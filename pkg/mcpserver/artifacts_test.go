@@ -365,7 +365,7 @@ func TestArtifactDeclaredListedAndRead(t *testing.T) {
 	h.writeFile("s1/shot.png", string(pngBytes(t, 2, 2)))
 	h.writeFile("docs/readme.md", "outside the run")
 
-	refs := h.svc.stageArtifacts("s1", state.StatusDone)
+	refs := h.svc.stageArtifacts("s1", state.StatusDone, ds.StageConfigs()["s1"].Artifacts)
 	got := map[string]bool{}
 	for _, r := range refs {
 		if r.Kind == kindDeclared {
@@ -443,7 +443,7 @@ func TestArtifactDeclaredRejectsEscapesAndUnsafeFiles(t *testing.T) {
 			wantCode(t, err, codeUnavailable)
 		})
 	}
-	for _, r := range h.svc.stageArtifacts("s1", state.StatusDone) {
+	for _, r := range h.svc.stageArtifacts("s1", state.StatusDone, ds.StageConfigs()["s1"].Artifacts) {
 		if r.Kind == kindDeclared {
 			t.Fatalf("unsafe declaration listed: %+v", r)
 		}
@@ -566,7 +566,7 @@ func TestDeclaredArtifactsHideSessionAndDialogFiles(t *testing.T) {
 	}
 	ds.set("s1", arts...)
 
-	for _, ref := range h.svc.stageArtifacts("s1", state.StatusDone) {
+	for _, ref := range h.svc.stageArtifacts("s1", state.StatusDone, ds.StageConfigs()["s1"].Artifacts) {
 		if ref.Kind == kindDeclared && ref.Name != "ok" {
 			t.Fatalf("forbidden declared artifact listed: %+v", ref)
 		}
@@ -677,7 +677,7 @@ func TestArtifactRejectsDeviceNode(t *testing.T) {
 	ds.set("s1", server.DeclaredArtifact{Name: "device", Path: "./null.md"})
 	_, err = h.read(h.refID(kindDeclared, "s1", "device"), 0, 0)
 	wantCode(t, err, codeUnavailable)
-	for _, r := range h.svc.stageArtifacts("s1", state.StatusDone) {
+	for _, r := range h.svc.stageArtifacts("s1", state.StatusDone, ds.StageConfigs()["s1"].Artifacts) {
 		if r.Kind == kindDeclared {
 			t.Fatalf("a device node was listed: %+v", r)
 		}
@@ -767,7 +767,7 @@ func TestArtifactDeclaredRecoveryAndDerivedFilesStayReserved(t *testing.T) {
 	ds.set("s1", arts...)
 
 	listed := map[string]bool{}
-	for _, ref := range h.svc.stageArtifacts("s1", state.StatusDone) {
+	for _, ref := range h.svc.stageArtifacts("s1", state.StatusDone, ds.StageConfigs()["s1"].Artifacts) {
 		listed[ref.Name] = true
 	}
 	if len(listed) != 2 || !listed["result"] || !listed["summary"] {
@@ -804,7 +804,7 @@ func TestArtifactRejectsSymlinkInEveryComponent(t *testing.T) {
 			if c, err := h.read(h.refID(kindDeclared, "s1", "file"), 0, 0); err == nil {
 				t.Fatalf("read through a symlinked %s: %q", link, c.Text)
 			}
-			if refs := h.svc.stageArtifacts("s1", state.StatusDone); len(refs) != 0 {
+			if refs := h.svc.stageArtifacts("s1", state.StatusDone, ds.StageConfigs()["s1"].Artifacts); len(refs) != 0 {
 				t.Fatalf("listed through a symlinked %s: %+v", link, refs)
 			}
 		})
@@ -899,7 +899,7 @@ func TestArtifactImageListingRefusesSymlinkedDirectory(t *testing.T) {
 	if err := os.Symlink(filepath.Join(h.dir, "other", "artifacts"), filepath.Join(h.dir, "s1", "artifacts")); err != nil {
 		t.Fatal(err)
 	}
-	if refs := h.svc.stageArtifacts("s1", state.StatusDone); len(refs) != 0 {
+	if refs := h.svc.stageArtifacts("s1", state.StatusDone, nil); len(refs) != 0 {
 		t.Fatalf("refs = %+v", refs)
 	}
 	if _, err := h.read(h.refID(kindImage, "s1", "a.png"), 0, 0); err == nil {

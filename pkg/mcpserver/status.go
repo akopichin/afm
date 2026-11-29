@@ -10,21 +10,22 @@ import (
 
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/stagestatus"
 	"github.com/akopichin/afm/pkg/server"
 )
 
 // stageSummary is the compact per-stage line of the status; the dashboard-only fields stay out.
 type stageSummary struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name,omitempty"`
-	Status     state.StageStatus `json:"status"`
-	PausedFrom state.StageStatus `json:"paused_from,omitempty"`
-	Verify     string            `json:"verify,omitempty"`
-	Quota      *server.QuotaView `json:"quota,omitempty"`
+	ID         string                 `json:"id"`
+	Name       string                 `json:"name,omitempty"`
+	Status     state.StageStatus      `json:"status"`
+	PausedFrom state.StageStatus      `json:"paused_from,omitempty"`
+	Verify     string                 `json:"verify,omitempty"`
+	Quota      *stagestatus.QuotaView `json:"quota,omitempty"`
 	// PreCompletion and PreCompletionBlocked repeat the dashboard projection of the review round.
-	PreCompletion        *server.PreCompletionView `json:"pre_completion,omitempty"`
-	PreCompletionBlocked bool                      `json:"pre_completion_blocked,omitempty"`
-	Artifacts            []artifactRef             `json:"artifacts,omitempty"`
+	PreCompletion        *stagestatus.PreCompletionView `json:"pre_completion,omitempty"`
+	PreCompletionBlocked bool                           `json:"pre_completion_blocked,omitempty"`
+	Artifacts            []artifactRef                  `json:"artifacts,omitempty"`
 }
 
 // statusResult is the body of afm_run_status and of the status resource.
@@ -77,7 +78,7 @@ func (s *Service) buildStatus(ctx context.Context) statusResult {
 		Cursor:         s.cursorOf(attention),
 		LastSeq:        rs.LastSeq,
 		attentionModel: attention,
-		Stages:         s.stageSummaries(rs, bundle.Stages),
+		Stages:         s.stageSummaries(rs),
 		Cost:           s.costOf(bundle),
 		Permissions:    s.cfg.Groups.Names(),
 	}
@@ -87,21 +88,30 @@ func (s *Service) buildStatus(ctx context.Context) statusResult {
 	return res
 }
 
-func (s *Service) stageSummaries(rs state.RunState, costs map[string]*accounting.CostView) []stageSummary {
+func (s *Service) stageSummaries(rs state.RunState) []stageSummary {
 	var configs map[string]server.StageConfig
 	if s.cfg.Stages != nil {
 		configs = s.cfg.Stages.StageConfigs()
 	}
-	views := server.BuildStageViews(rs, s.cfg.RunDir, configs, costs)
-	out := make([]stageSummary, 0, len(views))
-	for _, v := range views {
-		sum := stageSummary{ID: v.ID, Name: v.Name, Status: v.Status, PausedFrom: v.PausedFrom, Quota: v.Quota,
-			PreCompletion: v.PreCompletion, PreCompletionBlocked: v.PreCompletionBlocked}
-		if v.Verify != nil {
-			sum.Verify = v.Verify.Phase
-		}
-		sum.Artifacts = s.stageArtifacts(v.ID, v.Status)
-		out = append(out, sum)
+	dependsOn := make(map[string][]string, len(configs))
+	for id, cfg := range configs {
+		dependsOn[id] = cfg.DependsOn
+	}
+	verifies := stagestatus.LatestVerify(s.cfg.RunDir)
+	order := stagestatus.Order(rs.StageOrder, dependsOn)
+	out := make([]stageSummary, 0, len(order))
+	for _, id := range order {
+		cfg := configs[id]
+		facts := stagestatus.Project(rs, id, stagestatus.Settings{
+			Name:                     cfg.Name,
+			PreCompletionMaxFailures: cfg.PreCompletionMaxFailures,
+		})
+		out = append(out, stageSummary{
+			ID: facts.ID, Name: facts.Name, Status: facts.Status, PausedFrom: facts.PausedFrom,
+			Verify: verifies[id].Phase, Quota: facts.Quota,
+			PreCompletion: facts.PreCompletion, PreCompletionBlocked: facts.PreCompletionBlocked,
+			Artifacts: s.stageArtifacts(id, facts.Status, cfg.Artifacts),
+		})
 	}
 	return out
 }

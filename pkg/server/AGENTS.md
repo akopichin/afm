@@ -22,6 +22,8 @@
   только для paused. ShowPlan/attention должны позволять Continue для auto-стадий.
 - Dialog layout зависит от реальной истории или awaiting-user-input и должен
   совпадать с клиентским `hasContent`, иначе появляется пустая панель.
+- Общие факты стадии (статус, пауза, порядок, verify) вычисляет `internal/stagestatus`;
+  адаптеры HTTP и MCP не дублируют это правило.
 - Verify-report читай относительно `os.OpenRoot(runDir)`; client-supplied ID и
   путь из notice не должны давать произвольное чтение файлов.
 

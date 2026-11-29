@@ -190,7 +190,8 @@ func (s *Service) declaredPath(stageID, name string) (rel, declared string, ok b
 }
 
 // stageArtifacts lists what a client can read for one stage: its plan, its summary and its images.
-func (s *Service) stageArtifacts(stageID string, status state.StageStatus) []artifactRef {
+// declared comes from the caller's configuration snapshot, so one response never mixes registry revisions.
+func (s *Service) stageArtifacts(stageID string, status state.StageStatus, declared []server.DeclaredArtifact) []artifactRef {
 	if s.cfg.RunDir == "" {
 		return nil
 	}
@@ -205,7 +206,7 @@ func (s *Service) stageArtifacts(stageID string, status state.StageStatus) []art
 			refs = append(refs, s.refFor(spec))
 		}
 	}
-	refs = append(refs, s.declaredRefs(root, stageID)...)
+	refs = append(refs, s.declaredRefs(root, stageID, declared)...)
 	entries, err := readDirBeneath(root, path.Join(stageID, artifactsSubdir))
 	if err != nil {
 		return refs
@@ -228,12 +229,9 @@ func (s *Service) stageArtifacts(stageID string, status state.StageStatus) []art
 }
 
 // declaredRefs lists the stage's declared artifacts that exist now as regular files.
-func (s *Service) declaredRefs(root *os.Root, stageID string) []artifactRef {
-	if s.cfg.Stages == nil {
-		return nil
-	}
+func (s *Service) declaredRefs(root *os.Root, stageID string, declared []server.DeclaredArtifact) []artifactRef {
 	var refs []artifactRef
-	for _, a := range s.cfg.Stages.StageConfigs()[stageID].Artifacts {
+	for _, a := range declared {
 		if len(refs) == maxDeclared {
 			break
 		}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "baseline_head": "00dcb428ec3f95daa5e02170537c54edfc5966f7",
+  "delta_sha256": "f57de6ea90b4eb4561f159144dc91275a0f2187bde0bd8a6dfd3d860dd7c8379",
+  "acceptance": "PASS",
+  "decision": "continue",
+  "criteria": [],
+  "non_live": [
+    "MCP-S40"
+  ],
+  "deferred_requirements": []
+}

@@ -3,6 +3,12 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-11-29
+
+### Fix:
+
+- Take each stage's name and declared artifacts in the MCP `afm_run_status` response from one stage-configuration read, so a response no longer mixes two registry revisions. See [MCP](docs/mcp.md#tools).
+
 ## 2026-11-27
 
 ### Improvement:

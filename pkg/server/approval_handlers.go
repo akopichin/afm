@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"unicode/utf8"
 
-	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/control"
+	"github.com/akopichin/afm/internal/planapproval"
 )
 
 // approvalRequest is the strict body of POST /api/stages/{id}/approval; the stage comes from the URL.
@@ -41,7 +41,7 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 		}
 		// JSON would replace invalid bytes, so the client would approve a revision of text it never saw.
 		if !utf8.ValidString(snap.PlanMarkdown) {
-			writeCommandError(w, approvalConflict(control.CodeApprovalUnavailable, "plan is not valid UTF-8"))
+			writeCommandError(w, planapproval.Conflict(control.CodeApprovalUnavailable, "plan is not valid UTF-8"))
 			return
 		}
 		writeJSON(w, snap)
@@ -53,11 +53,11 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	// Another run's state is meaningless here, so this rejection reads nothing from the engine.
 	if runID := s.runID(); runID != "" && req.RunID != runID {
-		writeCommandError(w, approvalConflict(control.CodeApprovalRunChanged, "run_id does not match the run served here"))
+		writeCommandError(w, planapproval.Conflict(control.CodeApprovalRunChanged, "run_id does not match the run served here"))
 		return
 	}
 	approve := control.ApproveExpectedRequest{RunID: req.RunID, StageID: stageID, ExpectedRevision: req.ExpectedRevision}
-	if _, err := ApprovalPreflight(r.Context(), s.approval, approve); err != nil {
+	if _, err := planapproval.Preflight(r.Context(), s.approval, approve); err != nil {
 		writeCommandError(w, err)
 		return
 	}
@@ -69,31 +69,9 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, res)
 }
 
-// ApprovalPreflight returns the current snapshot only when req names exactly that plan and a transport can show
-// it unchanged. The engine's revision covers raw bytes, not displayability, so without this a client could
-// approve text it never saw. It is no substitute for ApproveExpected, whose atomic check must still follow.
+// ApprovalPreflight keeps the exported entry point for Go clients; the rule lives in planapproval.
 func ApprovalPreflight(ctx context.Context, approval ApprovalActions, req control.ApproveExpectedRequest) (control.ApprovalSnapshot, error) {
-	snap, err := approval.ApprovalSnapshot(ctx, req.StageID)
-	var ee *engine.Error
-	if errors.As(err, &ee) && ee.Kind == engine.KindInvalid {
-		// The stage no longer waits for approval, which ApproveExpected itself reports as stale.
-		return control.ApprovalSnapshot{}, approvalConflict(control.CodeApprovalStale, "the stage is no longer waiting for approval")
-	}
-	switch {
-	case err != nil:
-		return control.ApprovalSnapshot{}, err
-	case snap.RunID != req.RunID:
-		return control.ApprovalSnapshot{}, approvalConflict(control.CodeApprovalRunChanged, "run_id does not match the run served here")
-	case snap.StageID != req.StageID || !utf8.ValidString(snap.PlanMarkdown):
-		return control.ApprovalSnapshot{}, approvalConflict(control.CodeApprovalUnavailable, "the plan cannot be shown unchanged")
-	case snap.Revision != req.ExpectedRevision:
-		return control.ApprovalSnapshot{}, approvalConflict(control.CodeApprovalStale, "the plan changed since it was read")
-	}
-	return snap, nil
-}
-
-func approvalConflict(code, message string) *engine.Error {
-	return &engine.Error{Kind: engine.KindConflict, Code: code, Message: message}
+	return planapproval.Preflight(ctx, approval, req)
 }
 
 // decodeApprovalRequest rejects an empty body, unknown fields, trailing data and empty identifiers: a

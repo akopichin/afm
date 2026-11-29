@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -824,5 +825,49 @@ func TestCallAdmittedWaitEndsWhenCancelledWhileRetrying(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("calls = %d, want 1", calls)
+	}
+}
+
+// On one real run /api/status and afm_run_status list the same stages in the same order with the same shared
+// facts; each response keeps only its own extra fields.
+func TestMCPIntegrationStatusMatchesHTTP(t *testing.T) {
+	fx := newMCPFixture(t, modeCore, "question.yaml")
+	flow := strings.ReplaceAll(mustRead(t, filepath.Join(mcpFlows, "two-questions.yaml")), "__ASK_AGENT__", testdataAbs(t, "agents/ask_agent.sh"))
+	writeFile(t, fx.flowPath, flow)
+	fx.useAfmBinary()
+	fx.startMCP("")
+	session := fx.connect()
+	fx.waitStage("alpha", "awaiting_user_input")
+	fx.waitStage("beta", "awaiting_user_input")
+
+	type stages struct {
+		Stages []map[string]any `json:"stages"`
+	}
+	var httpStatus, viaMCP stages
+	code, body, _ := fx.get(http.MethodGet, "/api/status")
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &httpStatus) != nil {
+		t.Fatalf("GET /api/status = %d: %s", code, body)
+	}
+	decodeMCP(t, fx.call(session, "afm_run_status", nil), &viaMCP)
+	httpStages, mcpStages := httpStatus.Stages, viaMCP.Stages
+
+	if len(httpStages) != len(mcpStages) || len(mcpStages) == 0 {
+		t.Fatalf("stages: http %d, mcp %d", len(httpStages), len(mcpStages))
+	}
+	for i, h := range httpStages {
+		m := mcpStages[i]
+		for _, key := range []string{"id", "name", "status", "paused_from"} {
+			if !reflect.DeepEqual(h[key], m[key]) {
+				t.Errorf("stage %d key %q: http %v, mcp %v", i, key, h[key], m[key])
+			}
+		}
+		for _, key := range []string{"show_plan", "show_dialog", "timing"} {
+			if _, ok := h[key]; !ok {
+				t.Errorf("stage %v: http lacks %q", h["id"], key)
+			}
+			if _, ok := m[key]; ok {
+				t.Errorf("stage %v: mcp carries dashboard field %q", m["id"], key)
+			}
+		}
 	}
 }

@@ -3,17 +3,22 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/akopichin/afm-engine/engine"
+	implstagefiles "github.com/akopichin/afm-engine/testkit/orchestrator/stagefiles"
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/control"
+	bus "github.com/akopichin/afm/contracts/events"
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/pkg/server"
 )
@@ -337,4 +342,158 @@ func TestStatusReportsPreCompletionRounds(t *testing.T) {
 		got.PendingActions[0]["type"] != "assistants_blocked" || got.PendingActions[0]["reason"] != "pre_completion" {
 		t.Fatalf("pending_actions = %v", got.PendingActions)
 	}
+}
+
+// Guards the shared stage facts: HTTP and MCP must agree on order, keys and absence of optional keys.
+func TestStatusSharedFactsMatchHTTP(t *testing.T) {
+	until := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	round := func(d state.PreCompletionDecision) *state.PreCompletionRound {
+		return &state.PreCompletionRound{ID: "r", Phase: "execution", Decision: d}
+	}
+	ds := &declaredStages{configs: map[string]server.StageConfig{
+		"late":    {Name: "Late", DependsOn: []string{"early"}},
+		"early":   {},
+		"blocked": {PreCompletionMaxFailures: 2},
+	}}
+	h := newHarness(t, "", func(c *Config) { c.Stages = ds })
+	h.run.rs.StageNames = map[string]string{"early": "Recorded early"}
+	h.run.setStage("late", state.StageState{Status: state.StatusPending})
+	h.run.setStage("early", state.StageState{Status: state.StatusPaused, PausedFrom: state.StatusRunning})
+	h.run.setStage("quota", state.StageState{
+		Status: state.StatusAwaitingQuota, Quota: &state.QuotaWait{Provider: "claude", Source: "text", Until: until},
+	})
+	h.run.setStage("blocked", state.StageState{
+		Status: state.StatusAwaitingPreCompletion, PreCompletion: round(state.PreCompletionNeedsDecision),
+	})
+	h.run.setStage("pausedround", state.StageState{
+		Status: state.StatusPaused, PausedFrom: state.StatusAwaitingPreCompletion,
+		PreCompletion: round(state.PreCompletionReviewing),
+	})
+	h.run.setStatus("verified", state.StatusRunning)
+	implstagefiles.AppendNotice(h.dir, "verified", string(bus.EventVerifyStarted), map[string]any{"step": 1, "command": "codex"})
+
+	rs := h.run.Snapshot()
+	httpViews := server.BuildStageViews(rs, h.dir, ds.StageConfigs(), nil)
+	mcpStages := h.svc.buildStatus(context.Background()).Stages
+
+	if len(httpViews) != len(mcpStages) {
+		t.Fatalf("stage count: http %d, mcp %d", len(httpViews), len(mcpStages))
+	}
+	shared := []string{"id", "name", "status", "paused_from", "quota", "pre_completion", "pre_completion_blocked"}
+	for i, view := range httpViews {
+		if view.ID != mcpStages[i].ID {
+			t.Fatalf("order differs at %d: http %q, mcp %q", i, view.ID, mcpStages[i].ID)
+		}
+		httpKeys, mcpKeys := jsonKeys(t, view), jsonKeys(t, mcpStages[i])
+		for _, key := range shared {
+			if !reflect.DeepEqual(httpKeys[key], mcpKeys[key]) {
+				t.Errorf("stage %s key %q: http %s, mcp %s", view.ID, key, httpKeys[key], mcpKeys[key])
+			}
+		}
+		wantVerify := ""
+		if view.Verify != nil {
+			wantVerify = view.Verify.Phase
+		}
+		if mcpStages[i].Verify != wantVerify {
+			t.Errorf("stage %s verify: http %q, mcp %q", view.ID, wantVerify, mcpStages[i].Verify)
+		}
+	}
+}
+
+// A stage that only the runtime registry knows is ordered by its depends_on, as the HTTP status orders it.
+func TestStatusOrdersDynamicStageLikeHTTP(t *testing.T) {
+	ds := &declaredStages{configs: map[string]server.StageConfig{
+		"extra": {DependsOn: []string{"base"}},
+		"first": {},
+	}}
+	h := newHarness(t, "", func(c *Config) { c.Stages = ds })
+	h.run.setStatus("extra", state.StatusPending)
+	h.run.setStatus("first", state.StatusDone)
+	h.run.setStatus("base", state.StatusDone)
+
+	got := h.svc.buildStatus(context.Background()).Stages
+	httpViews := server.BuildStageViews(h.run.Snapshot(), h.dir, ds.StageConfigs(), nil)
+
+	want := []string{"first", "base", "extra"}
+	for i, id := range want {
+		if got[i].ID != id || httpViews[i].ID != id {
+			t.Fatalf("order differs at %d: mcp %q, http %q, want %q", i, got[i].ID, httpViews[i].ID, id)
+		}
+	}
+}
+
+// revisionStages returns a new configuration revision on every read, like a registry that changes between reads.
+type revisionStages struct {
+	mu    sync.Mutex
+	reads int
+}
+
+func (r *revisionStages) StageConfigs() map[string]server.StageConfig {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reads++
+	return map[string]server.StageConfig{"build": {
+		Name:      fmt.Sprintf("build v%d", r.reads),
+		Artifacts: []server.DeclaredArtifact{{Name: fmt.Sprintf("report-v%d", r.reads), Path: fmt.Sprintf("./report-v%d.md", r.reads)}},
+	}}
+}
+
+func (r *revisionStages) readCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reads
+}
+
+// One status response takes the stage name and its declared artifacts from a single configuration read.
+func TestStatusStageListUsesOneConfigSnapshot(t *testing.T) {
+	rev := &revisionStages{}
+	h := newHarness(t, "", func(c *Config) { c.Stages = rev })
+	h.run.setStatus("build", state.StatusDone)
+	h.writeFile("build/report-v1.md", "one")
+	h.writeFile("build/report-v2.md", "two")
+
+	for round := 1; round <= 2; round++ {
+		stages := h.svc.buildStatus(context.Background()).Stages
+		if rev.readCount() != round {
+			t.Fatalf("round %d: %d configuration reads in total, want one per response", round, rev.readCount())
+		}
+		if len(stages) != 1 || stages[0].Name != fmt.Sprintf("build v%d", round) {
+			t.Fatalf("round %d: stages = %+v, want build v%d", round, stages, round)
+		}
+		var declared []string
+		for _, a := range stages[0].Artifacts {
+			if a.Kind == kindDeclared {
+				declared = append(declared, a.Name)
+			}
+		}
+		if want := []string{fmt.Sprintf("report-v%d", round)}; !slices.Equal(declared, want) {
+			t.Fatalf("round %d: declared artifacts = %v, want %v", round, declared, want)
+		}
+	}
+}
+
+// An old verify notice has no name; the MCP status still reports its phase.
+func TestStatusLegacyVerifyNoticeHasPhase(t *testing.T) {
+	h := newHarness(t, "")
+	h.run.setStatus("build", state.StatusRunning)
+	implstagefiles.AppendNotice(h.dir, "build", string(bus.EventVerifyStarted), map[string]any{"step": 1, "kind": "agent", "command": "codex"})
+
+	got := h.svc.buildStatus(context.Background()).Stages
+	if len(got) != 1 || got[0].Verify != "running" {
+		t.Fatalf("stages = %+v, want build with verify running", got)
+	}
+}
+
+// jsonKeys returns the raw JSON value per key; a missing optional key stays missing.
+func jsonKeys(t *testing.T, v any) map[string]json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]json.RawMessage{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

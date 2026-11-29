@@ -8,7 +8,7 @@ import (
 
 	"github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/contracts/mcp"
-	"github.com/akopichin/afm/pkg/server"
+	"github.com/akopichin/afm/internal/planapproval"
 )
 
 const (
@@ -168,7 +168,7 @@ func (s *Service) approve(ctx context.Context, in decideInput) (controlResult, e
 		return controlResult{}, invalidArg("expected_revision is required to approve")
 	}
 	req := control.ApproveExpectedRequest{RunID: s.runID, StageID: in.StageID, ExpectedRevision: control.ApprovalRevision(in.ExpectedRevision)}
-	snap, err := server.ApprovalPreflight(ctx, s.cfg.Approval, req)
+	snap, err := planapproval.Preflight(ctx, s.cfg.Approval, req)
 	if err != nil {
 		return controlResult{}, err
 	}

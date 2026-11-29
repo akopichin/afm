@@ -1,23 +1,17 @@
 package server
 
 import (
-	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
-	bus "github.com/akopichin/afm/contracts/events"
-
 	"github.com/akopichin/afm/contracts/state"
 
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"time"
 
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm/contracts/accounting"
-	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/mcp"
+	"github.com/akopichin/afm/internal/stagestatus"
 )
 
 // StageView joins event-log state, StageConfig and on-disk artifacts for
@@ -66,30 +60,8 @@ type StageView struct {
 	DeclaredAssistants []DeclaredAssistant `json:"declared_assistants,omitempty"`
 }
 
-// PreCompletionView is the client form of state.PreCompletionRound. MaxFailures comes from the stage
-// configuration, because the round does not store its budget.
-type PreCompletionView struct {
-	RoundID         string                      `json:"round_id"`
-	Phase           string                      `json:"phase"`
-	Decision        state.PreCompletionDecision `json:"decision"`
-	CorrectionCount int                         `json:"correction_count"`
-	MaxFailures     int                         `json:"max_failures"`
-	TaskIDs         []assistants.TaskID         `json:"task_ids"`
-}
-
-func newPreCompletionView(round *state.PreCompletionRound, maxFailures int) *PreCompletionView {
-	if round == nil {
-		return nil
-	}
-	return &PreCompletionView{
-		RoundID:         round.ID,
-		Phase:           round.Phase,
-		Decision:        round.Decision,
-		CorrectionCount: round.CorrectionCount,
-		MaxFailures:     maxFailures,
-		TaskIDs:         round.TaskIDs,
-	}
-}
+// PreCompletionView is the client form of state.PreCompletionRound.
+type PreCompletionView = stagestatus.PreCompletionView
 
 // StageTimingView is the client form of state.StageTiming. The sums are present only for a started stage with
 // complete data (Complete); Open is the stored open interval, the client adds its live part.
@@ -143,42 +115,11 @@ func newStageTimingView(tm state.StageTiming) *StageTimingView {
 	return view
 }
 
-// QuotaView is the small shared dashboard view of a usage-limit wait — the stage's (StageView.quota) and a parked
-// helper task's (AssistantTaskView.quota). Times are RFC3339 UTC. It is deliberately not the whole
-// state.QuotaWait: the resume target, verify cursor, series counters and the manual-probe intent are journal
-// bookkeeping, not something a client acts on.
-type QuotaView struct {
-	Provider string `json:"provider"`
-	Window   string `json:"window,omitempty"`
-	// Source is where the wait came from: structured, text, probe or provider_hold.
-	Source string `json:"source"`
-	// Until is when the work wakes; absent while the limit cannot be waited out (PauseReason set).
-	Until time.Time `json:"until,omitzero"`
-	// ResetAt is the reset the provider reported; absent when unknown.
-	ResetAt time.Time `json:"reset_at,omitzero"`
-	// PauseReason is set when the limit cannot be waited out: exceeds_max_wait, no_reset or max_waits.
-	PauseReason string `json:"pause_reason,omitempty"`
-}
+// QuotaView is the shared dashboard view of a usage-limit wait, for a stage and for a parked helper task.
+type QuotaView = stagestatus.QuotaView
 
-// NewQuotaView projects a park for clients; nil for no park, or a quota that no longer describes a wait (only the
-// series counter is left after the work resumed).
-func NewQuotaView(q *state.QuotaWait) *QuotaView {
-	if q == nil || (q.Until.IsZero() && q.PauseReason == "") {
-		return nil
-	}
-	return &QuotaView{
-		Provider:    q.Provider,
-		Window:      q.Window,
-		Source:      q.Source,
-		Until:       quotaViewTime(q.Until),
-		ResetAt:     quotaViewTime(q.ResetAt),
-		PauseReason: q.PauseReason,
-	}
-}
-
-// quotaViewTime is t in UTC at second precision: the client parses plain RFC3339, and the jitter of an until is
-// sub-second noise.
-func quotaViewTime(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
+// NewQuotaView projects a park for clients; nil for no park or a quota that no longer describes a wait.
+func NewQuotaView(q *state.QuotaWait) *QuotaView { return stagestatus.NewQuotaView(q) }
 
 // VerifyView отражает последний verify_started как running, verify_result как verdict либо error; новый
 // проход снова даёт running.
@@ -212,27 +153,22 @@ func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageCo
 		// ShowDialog резервирует строку под DialogChannel в лейауте. interactive/autonomous сами по себе панель
 		// БОЛЬШЕ не открывают — раньше это и порождало пустую дыру.
 		showDialog := hasDialog || st.Status == state.StatusAwaitingUserInput
-		pausedFrom := state.StageStatus("")
-		if st.Status == state.StatusPaused {
-			pausedFrom = st.PausedFrom
-		}
 		awaitingAssistantsBlocked := st.Status == state.StatusAwaitingAssistants && rs.Assistants.NeedsHumanDecision(id)
-
-		name := cfg.Name
-		if name == "" {
-			name = rs.StageNames[id]
-		}
+		facts := stagestatus.Project(rs, id, stagestatus.Settings{
+			Name:                     cfg.Name,
+			PreCompletionMaxFailures: cfg.PreCompletionMaxFailures,
+		})
 		views = append(views, StageView{
-			ID:                        id,
-			Name:                      name,
-			Status:                    st.Status,
+			ID:                        facts.ID,
+			Name:                      facts.Name,
+			Status:                    facts.Status,
 			UpdatedAt:                 st.UpdatedAt,
 			Interactive:               cfg.Interactive,
 			Autonomous:                autonomous,
 			AutoApprove:               cfg.AutoApprove,
 			HasDialog:                 hasDialog,
 			IsScript:                  isScript,
-			PausedFrom:                pausedFrom,
+			PausedFrom:                facts.PausedFrom,
 			ShowPlan:                  showPlan,
 			ShowDialog:                showDialog,
 			PreNote:                   implstate.LoadPreNote(filepath.Join(runDir, id)),
@@ -240,61 +176,23 @@ func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageCo
 			Cost:                      stageCosts[id],
 			Verify:                    verifyByStage[id],
 			AwaitingAssistantsBlocked: awaitingAssistantsBlocked,
-			Quota:                     NewQuotaView(implorchestrator.StageQuota(st)),
-			PreCompletion:             newPreCompletionView(st.PreCompletion, cfg.PreCompletionMaxFailures),
-			PreCompletionBlocked: st.Status == state.StatusAwaitingPreCompletion &&
-				st.PreCompletion != nil && st.PreCompletion.Decision == state.PreCompletionNeedsDecision,
-			Timing:             newStageTimingView(st.Timing),
-			DeclaredAssistants: cfg.Assistants,
+			Quota:                     facts.Quota,
+			PreCompletion:             facts.PreCompletion,
+			PreCompletionBlocked:      facts.PreCompletionBlocked,
+			Timing:                    newStageTimingView(st.Timing),
+			DeclaredAssistants:        cfg.Assistants,
 		})
 	}
 	return views
 }
 
-// topoOrder returns ids reordered so every stage renders after all of its depends_on — a display-only
-// concern the dashboard's stage list uses instead of raw flow.yaml declaration order.
+// topoOrder is the display order of the stages: every stage after its depends_on, as in the MCP status.
 func topoOrder(ids []string, stages map[string]StageConfig) []string {
-	index := make(map[string]int, len(ids))
-	for i, id := range ids {
-		index[id] = i
+	dependsOn := make(map[string][]string, len(stages))
+	for id, cfg := range stages {
+		dependsOn[id] = cfg.DependsOn
 	}
-
-	indegree := make(map[string]int, len(ids))
-	dependents := make(map[string][]string, len(ids))
-	for _, id := range ids {
-		for _, dep := range stages[id].DependsOn {
-			if _, ok := index[dep]; !ok {
-				continue
-			}
-			indegree[id]++
-			dependents[dep] = append(dependents[dep], id)
-		}
-	}
-
-	queue := make([]string, 0, len(ids))
-	for _, id := range ids {
-		if indegree[id] == 0 {
-			queue = append(queue, id)
-		}
-	}
-
-	result := make([]string, 0, len(ids))
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		result = append(result, id)
-		for _, dependent := range dependents[id] {
-			indegree[dependent]--
-			if indegree[dependent] == 0 {
-				queue = append(queue, dependent)
-			}
-		}
-	}
-
-	if len(result) != len(ids) {
-		return ids
-	}
-	return result
+	return stagestatus.Order(ids, dependsOn)
 }
 
 func stageIsAutonomous(runDir, stageID string) bool {
@@ -311,101 +209,22 @@ func stageHasDialog(runDir, stageID string) bool {
 	return false
 }
 
-// verifyNotice is the on-disk shape of one notices.jsonl line, decoded just enough to pick out
-// verify_started/verify_result entries.
-type verifyNotice struct {
-	Time    time.Time      `json:"time"`
-	Type    string         `json:"type"`
-	StageID string         `json:"stage_id"`
-	Data    map[string]any `json:"data"`
-}
-
-// verifyTypePrefix starts both verify notice types as a quoted JSON string value.
-var verifyTypePrefix = []byte(`"verify_`)
-
-// latestVerifyByStage scans all notices once, keeping one verify notice per stage by timestamp, then file
-// order on ties.
+// latestVerifyByStage adds the HTTP-only fields to the shared verify read.
 func latestVerifyByStage(runDir string) map[string]*VerifyView {
-	f, err := os.Open(filepath.Join(runDir, "notices.jsonl"))
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-
-	best := make(map[string]*verifyNotice)
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for sc.Scan() {
-		// Activity notices are high volume and polled every few seconds: decode only lines that can be verify ones.
-		if !bytes.Contains(sc.Bytes(), verifyTypePrefix) {
-			continue
-		}
-		var n verifyNotice
-		if json.Unmarshal(sc.Bytes(), &n) != nil {
-			continue
-		}
-		if n.Type != string(bus.EventVerifyStarted) && n.Type != string(bus.EventVerifyResult) {
-			continue
-		}
-		if cur := best[n.StageID]; cur == nil || !n.Time.Before(cur.Time) {
-			entry := n
-			best[n.StageID] = &entry
-		}
-	}
-
-	views := make(map[string]*VerifyView, len(best))
-	for stageID, notice := range best {
-		views[stageID] = verifyViewFromNotice(notice)
+	shared := stagestatus.LatestVerify(runDir)
+	views := make(map[string]*VerifyView, len(shared))
+	for id, v := range shared {
+		views[id] = &VerifyView{Step: v.Step, Kind: v.Kind, Name: v.Name, Command: v.Command, Phase: v.Phase}
 	}
 	return views
 }
 
-// verifyViewFromNotice maps verify_started to running and verify_result to its verdict or error.
-func verifyViewFromNotice(n *verifyNotice) *VerifyView {
-	view := &VerifyView{
-		Step:    noticeIntField(n.Data, "step"),
-		Kind:    noticeStringField(n.Data, "kind"),
-		Name:    noticeStringField(n.Data, "name"),
-		Command: noticeStringField(n.Data, "command"),
-	}
-	if n.Type == string(bus.EventVerifyStarted) {
-		view.Phase = VerifyPhaseRunning
-		return view
-	}
-	switch verdict := noticeStringField(n.Data, "verdict"); verdict {
-	case VerifyPhasePass, VerifyPhaseNeedsChanges, VerifyPhaseInconclusive, VerifyPhaseAcceptedStalemate:
-		view.Phase = verdict
-	default:
-		view.Phase = VerifyPhaseError
-	}
-	return view
-}
-
-// VerifyView.Phase values — named constants for the same vocabulary as the deleted client
-// VerifyIndicatorPhase.
+// VerifyView.Phase values.
 const (
-	VerifyPhaseRunning = "running"
-	VerifyPhasePass    = "pass"
-	// VerifyPhaseAcceptedStalemate — терминальный ПРИНЯТЫЙ исход, синтезированный afm при срабатывании
-	// review_patience. Отличается от pass (это не чистое прохождение) и НЕ error — стадия принята.
-	VerifyPhaseAcceptedStalemate = "accepted_stalemate"
-	VerifyPhaseNeedsChanges      = "needs_changes"
-	VerifyPhaseInconclusive      = "inconclusive"
-	VerifyPhaseError             = "error"
+	VerifyPhaseRunning           = stagestatus.VerifyPhaseRunning
+	VerifyPhasePass              = stagestatus.VerifyPhasePass
+	VerifyPhaseAcceptedStalemate = stagestatus.VerifyPhaseAcceptedStalemate
+	VerifyPhaseNeedsChanges      = stagestatus.VerifyPhaseNeedsChanges
+	VerifyPhaseInconclusive      = stagestatus.VerifyPhaseInconclusive
+	VerifyPhaseError             = stagestatus.VerifyPhaseError
 )
-
-// noticeIntField/noticeStringField читают JSON-поля без panic; числовые значения после Unmarshal имеют тип
-// float64.
-func noticeIntField(data map[string]any, key string) int {
-	if n, ok := data[key].(float64); ok {
-		return int(n)
-	}
-	return 0
-}
-
-func noticeStringField(data map[string]any, key string) string {
-	if s, ok := data[key].(string); ok {
-		return s
-	}
-	return ""
-}
