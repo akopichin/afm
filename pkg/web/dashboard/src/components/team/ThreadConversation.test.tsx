@@ -978,7 +978,7 @@ describe('ThreadConversation in Run conversations mode', () => {
         useServer([agentMsg('old', 1), agentMsg('new1', 2), humanMsg('mine', 3), agentMsg('chatter', 4, { recipient_ids: ['run:dev'] }), agentMsg('auto', 5, { auto_result: true, kind: 'reply' })])
         render(<Harness seenSeq={1} />)
         await loaded('Question new1')
-        expect(observedIds()).toEqual(['new1'])
+        await waitFor(() => expect(observedIds()).toEqual(['new1']))
         expect(accented()).toEqual([])
         see('new1', 100)
         expect(accented()).toEqual(['new1'])
