@@ -5,9 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/akopichin/afm/contracts/config"
 )
 
 func TestDesktopRuntimeChecksHostAndImage(t *testing.T) {
+	t.Cleanup(config.SwapContainerMarkerPresent(func() bool { return false }))
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", home)

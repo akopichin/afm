@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -96,9 +97,14 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 		AssistantActions: assistantActions(collab, orch),
 		AssistantsReader: assistantsReader(collab, orch),
 	})
-	addr, err := srv.Start()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("srv.Start: %v", err)
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	addr, err := srv.StartOn(listener)
+	if err != nil {
+		t.Fatalf("srv.StartOn: %v", err)
 	}
 	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
 	baseURL := "http://" + addr
