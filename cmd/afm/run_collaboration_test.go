@@ -315,7 +315,7 @@ func TestAssistantProfilesAPI_ResolvesWhereAttached(t *testing.T) {
 		RunDir: t.TempDir(), Stages: stages, Store: store, Config: cfg, Prompts: implorchestrator.DefaultPrompts(),
 		AssistantsEnabled: collab.Policy.Enabled, AssistantsRegistry: collab.Registry,
 	})
-	handler := server.New(server.Config{Store: store, AssistantProfiles: profilesService(collab, orch)}).Handler()
+	handler := server.New(server.Config{Store: store, AssistantProfiles: profilesService(collab, engine.CollaborationOf(orch))}).Handler()
 	get := func(query string) (int, map[string]string) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -499,7 +499,7 @@ func TestCheckFlowTeam_SavedMemberSkipsProfileCheck(t *testing.T) {
 		RunDir: t.TempDir(), Stages: f.Stages, Store: store, Config: config.Default(), Prompts: implorchestrator.DefaultPrompts(),
 		AssistantsEnabled: true, AssistantsRegistry: collab.Registry,
 	})
-	if _, err := orch.AddRunAgent(context.Background(), orchestrator.AddRunAgentRequest{
+	if _, err := implorchestrator.DomainsOf(orch).Helpers.AddRunAgent(context.Background(), orchestrator.AddRunAgentRequest{
 		OperationID: "team/qa", ProfileID: "qa", Title: "QA", Actor: state.Actor{Kind: "system", ID: "flow"},
 	}); err != nil {
 		t.Fatalf("AddRunAgent: %v", err)

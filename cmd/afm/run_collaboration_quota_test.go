@@ -72,7 +72,7 @@ func TestCollaborationReader_ParkedHelperExposesTheSmallQuotaView(t *testing.T) 
 		t.Fatal("timed out waiting for the stage to start")
 	}
 
-	taskID, err := assistantActions(collab, orch).Attach(ctx, stageID, server.AttachRequest{RequestID: "req-1", ProfileID: "reviewer", Title: "Check", Instruction: "Look."})
+	taskID, err := assistantActions(collab, engine.CollaborationOf(orch)).Attach(ctx, stageID, server.AttachRequest{RequestID: "req-1", ProfileID: "reviewer", Title: "Check", Instruction: "Look."})
 	if err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestCollaborationReader_ParkedHelperExposesTheSmallQuotaView(t *testing.T) 
 	var view server.AssistantTaskView
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		tree, err := assistantsReader(collab, orch).TaskTree(stageID)
+		tree, err := assistantsReader(collab, engine.CollaborationOf(orch)).TaskTree(stageID)
 		if err != nil {
 			t.Fatal(err)
 		}

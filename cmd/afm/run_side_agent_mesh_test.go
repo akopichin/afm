@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/akopichin/afm-engine/testkit/engine"
+	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
 	implsideagent "github.com/akopichin/afm-engine/testkit/sideagent"
 	"github.com/akopichin/afm/contracts/agentcomm"
 	"github.com/akopichin/afm/pkg/server"
@@ -26,11 +27,12 @@ import (
 func TestSideAgentMesh_InboxReadDoesNotDeliverQueuedTurnAndEarlyReplyClosesReceipt(t *testing.T) {
 	runner := &meshSideRunner{started: make(chan struct{}, 2), release: make(chan struct{}), answer: "answer A"}
 	orch, store, _, mgr := meshSideHarness(t, runner)
+	mesh := implorchestrator.DomainsOf(orch).Mesh
 	ctx := context.Background()
 	send := func(op string) orchestrator.SendReceipt {
 		t.Helper()
-		got, err := orch.SendFromAgent(ctx, orchestrator.SendRequest{
-			OperationID: op, Sender: "stage:impl", Recipients: []agentcomm.ParticipantID{orch.SideAgentParticipantID()},
+		got, err := mesh.SendFromAgent(ctx, orchestrator.SendRequest{
+			OperationID: op, Sender: "stage:impl", Recipients: []agentcomm.ParticipantID{mesh.SideAgentParticipantID()},
 			Kind: agentcomm.MessageKindMessage, Body: op, Actor: state.Actor{Kind: "agent", ID: "stage:impl"},
 		})
 		if err != nil {
@@ -41,22 +43,22 @@ func TestSideAgentMesh_InboxReadDoesNotDeliverQueuedTurnAndEarlyReplyClosesRecei
 	_ = send("inbox-active")
 	<-runner.started
 	queued := send("inbox-queued")
-	a := agentMeshActions{Mesh: orch}
-	page, err := a.Inbox(ctx, string(orch.SideAgentParticipantID()), 0, 100, false)
+	a := agentMeshActions{Mesh: engine.MeshOf(orch)}
+	page, err := a.Inbox(ctx, string(mesh.SideAgentParticipantID()), 0, 100, false)
 	if err != nil || len(page.Messages) != 1 || page.Messages[0].ID != queued.MessageID {
 		t.Fatalf("side inbox = %+v, %v", page, err)
 	}
-	if got := store.Snapshot().Assistants.Mesh.Receipts[queued.MessageID][orch.SideAgentParticipantID()]; got != agentcomm.DeliveryAccepted {
+	if got := store.Snapshot().Assistants.Mesh.Receipts[queued.MessageID][mesh.SideAgentParticipantID()]; got != agentcomm.DeliveryAccepted {
 		t.Fatalf("queued receipt after inbox = %s, want accepted", got)
 	}
-	if _, err := a.Send(ctx, "inbox-early-reply", string(orch.SideAgentParticipantID()), server.MeshSendRequest{
+	if _, err := a.Send(ctx, "inbox-early-reply", string(mesh.SideAgentParticipantID()), server.MeshSendRequest{
 		Kind: string(agentcomm.MessageKindReply), InReplyTo: string(queued.MessageID), Body: "early answer",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	close(runner.release)
 	waitSideMesh(t, func() bool {
-		return store.Snapshot().Assistants.Mesh.Receipts[queued.MessageID][orch.SideAgentParticipantID()] == agentcomm.DeliveryAcknowledged
+		return store.Snapshot().Assistants.Mesh.Receipts[queued.MessageID][mesh.SideAgentParticipantID()] == agentcomm.DeliveryAcknowledged
 	})
 	if sideReplyCount(store.Snapshot(), queued.MessageID) != 0 {
 		t.Fatal("queued early reply gained automatic duplicate")
@@ -82,7 +84,9 @@ func TestSideAgentMesh_RealSubprocessCLIUsesAndRevokesDescriptor(t *testing.T) {
 		t.Fatalf("build afm CLI: %v\n%s", err, output)
 	}
 	orch, store := newSideMeshOrch(t)
-	httpServer := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: orch}, Mesh: meshActions{orch}}).Handler())
+	mesh := implorchestrator.DomainsOf(orch).Mesh
+	meshGroup := engine.MeshOf(orch)
+	httpServer := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}}).Handler())
 	t.Cleanup(httpServer.Close)
 	orch.SetAgentAPIURL(httpServer.URL)
 	sideStore, err := implsideagent.Open(t.TempDir(), "side-test")
@@ -112,9 +116,9 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"side fina
 	t.Setenv("AFM_TEST_DESCRIPTOR_PATH", descriptorPath)
 	mgr := newStartedSideManager(implsideagent.Config{
 		Store: sideStore, Command: script, ExtraArgs: []string{"--test"},
-		MeshClient: orch.SideAgentMeshClient,
+		MeshClient: mesh.SideAgentMeshClient,
 		OnSourceDelivered: func(id string) {
-			if err := orch.MarkMessageDelivered(context.Background(), agentcomm.MessageID(id), orch.SideAgentParticipantID()); err != nil {
+			if err := mesh.MarkMessageDelivered(context.Background(), agentcomm.MessageID(id), mesh.SideAgentParticipantID()); err != nil {
 				t.Errorf("mark delivered: %v", err)
 			}
 		},
@@ -128,8 +132,8 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"side fina
 		_ = mgr.Drain(ctx)
 	})
 	ctx := context.Background()
-	source, err := orch.SendFromAgent(ctx, orchestrator.SendRequest{
-		OperationID: "subprocess-source", Sender: "stage:impl", Recipients: []agentcomm.ParticipantID{orch.SideAgentParticipantID()},
+	source, err := mesh.SendFromAgent(ctx, orchestrator.SendRequest{
+		OperationID: "subprocess-source", Sender: "stage:impl", Recipients: []agentcomm.ParticipantID{mesh.SideAgentParticipantID()},
 		Kind: agentcomm.MessageKindMessage, Body: "please answer", Actor: state.Actor{Kind: "agent", ID: "stage:impl"},
 	})
 	if err != nil {
@@ -139,7 +143,7 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"side fina
 	waitSideMesh(t, func() bool {
 		rs := store.Snapshot()
 		for _, msg := range rs.Assistants.Mesh.Messages {
-			if msg != nil && msg.Sender == orch.SideAgentParticipantID() && msg.InReplyTo != nil && *msg.InReplyTo == source.MessageID && !msg.AutoResult {
+			if msg != nil && msg.Sender == mesh.SideAgentParticipantID() && msg.InReplyTo != nil && *msg.InReplyTo == source.MessageID && !msg.AutoResult {
 				return true
 			}
 		}
@@ -152,7 +156,7 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"side fina
 		t.Fatal("subprocess did not finish and reconcile")
 	}
 	list, err := os.ReadFile(listPath)
-	if err != nil || !strings.Contains(string(list), string(orch.SideAgentParticipantID())) {
+	if err != nil || !strings.Contains(string(list), string(mesh.SideAgentParticipantID())) {
 		t.Fatalf("afm agent list omitted side identity: %q, %v", list, err)
 	}
 	tokenBytes, err := os.ReadFile(tokenPath)
@@ -163,7 +167,7 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"side fina
 	if token == "" {
 		t.Fatal("subprocess did not inherit Mesh descriptor")
 	}
-	if _, valid := orch.ResolveMeshToken(token); valid {
+	if _, valid := mesh.ResolveMeshToken(token); valid {
 		t.Fatal("subprocess token remains valid after turn")
 	}
 	pathBytes, err := os.ReadFile(descriptorPath)
@@ -176,7 +180,7 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"side fina
 	rs := store.Snapshot()
 	var sent, replied bool
 	for _, msg := range rs.Assistants.Mesh.Messages {
-		if msg == nil || msg.Sender != orch.SideAgentParticipantID() {
+		if msg == nil || msg.Sender != mesh.SideAgentParticipantID() {
 			continue
 		}
 		if msg.Body == "side sent from subprocess" {
@@ -194,12 +198,13 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"side fina
 func TestSideAgentMesh_ClosedThreadReleasesWait(t *testing.T) {
 	runner := &meshSideRunner{started: make(chan struct{}, 1), release: make(chan struct{}), answer: "answer"}
 	orch, store, _, _ := meshSideHarness(t, runner)
-	msg, err := orch.SendFromAgent(context.Background(), orchestrator.SendRequest{OperationID: "side-closed-source", Sender: "user", Recipients: []agentcomm.ParticipantID{orch.SideAgentParticipantID()}, Kind: agentcomm.MessageKindMessage, Body: "question", OriginStage: "impl", Actor: state.Actor{Kind: "user"}})
+	mesh := implorchestrator.DomainsOf(orch).Mesh
+	msg, err := mesh.SendFromAgent(context.Background(), orchestrator.SendRequest{OperationID: "side-closed-source", Sender: "user", Recipients: []agentcomm.ParticipantID{mesh.SideAgentParticipantID()}, Kind: agentcomm.MessageKindMessage, Body: "question", OriginStage: "impl", Actor: state.Actor{Kind: "user"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-runner.started
-	wait, err := orch.Wait(context.Background(), orchestrator.WaitRequest{
+	wait, err := implorchestrator.DomainsOf(orch).MeshWaits.Wait(context.Background(), orchestrator.WaitRequest{
 		OperationID: "side-closed-wait", Waiter: "user",
 		Condition: agentcomm.WaitCondition{Kind: agentcomm.WaitOnReplyTo, MessageID: msg.MessageID},
 		Actor:     state.Actor{Kind: "user"},
@@ -207,12 +212,12 @@ func TestSideAgentMesh_ClosedThreadReleasesWait(t *testing.T) {
 	if err != nil || wait.Status != agentcomm.WaitPending {
 		t.Fatalf("pending reply wait = %+v, %v", wait, err)
 	}
-	if err := orch.CloseThread(context.Background(), orchestrator.CloseThreadRequest{OperationID: "side-close-thread", ThreadID: msg.ThreadID, Actor: state.Actor{Kind: "user"}}); err != nil {
+	if err := mesh.CloseThread(context.Background(), orchestrator.CloseThreadRequest{OperationID: "side-close-thread", ThreadID: msg.ThreadID, Actor: state.Actor{Kind: "user"}}); err != nil {
 		t.Fatal(err)
 	}
 	close(runner.release)
 	waitSideMesh(t, func() bool {
-		return store.Snapshot().Assistants.Mesh.Receipts[msg.MessageID][orch.SideAgentParticipantID()] == agentcomm.DeliveryUndeliverable
+		return store.Snapshot().Assistants.Mesh.Receipts[msg.MessageID][mesh.SideAgentParticipantID()] == agentcomm.DeliveryUndeliverable
 	})
 	if n := sideReplyCount(store.Snapshot(), msg.MessageID); n != 0 {
 		t.Fatalf("linked results = %d in closed thread", n)
@@ -220,7 +225,7 @@ func TestSideAgentMesh_ClosedThreadReleasesWait(t *testing.T) {
 	if got := store.Snapshot().Assistants.Mesh.Waits[wait.WaitID].Status; got != agentcomm.WaitCancelled {
 		t.Fatalf("reply wait after closed thread = %s, want cancelled", got)
 	}
-	ui := meshActions{orch}
+	ui := meshActions{engine.MeshOf(orch)}
 	threadPage, err := ui.Thread(context.Background(), string(msg.ThreadID), 0, 100)
 	if err != nil || !threadPage.SideAgentFailedIDs[msg.MessageID] {
 		t.Fatalf("human thread read lost durable side failure: %+v, %v", threadPage, err)
@@ -235,9 +240,10 @@ func TestSideAgentMesh_ClosedThreadReleasesWait(t *testing.T) {
 // adapter must not show it as a failed side answer.
 func TestSideAgentMesh_PassiveOrphanIsNotProjectedAsFailedAnswer(t *testing.T) {
 	orch, store := newSideMeshOrch(t)
-	orch.SetSideAgentAvailable(true)
-	source, err := orch.SendFromAgent(context.Background(), orchestrator.SendRequest{
-		OperationID: "side-passive-orphan", Sender: "stage:impl", Recipients: []agentcomm.ParticipantID{orch.SideAgentParticipantID()},
+	mesh := implorchestrator.DomainsOf(orch).Mesh
+	mesh.SetSideAgentAvailable(true)
+	source, err := mesh.SendFromAgent(context.Background(), orchestrator.SendRequest{
+		OperationID: "side-passive-orphan", Sender: "stage:impl", Recipients: []agentcomm.ParticipantID{mesh.SideAgentParticipantID()},
 		Kind: agentcomm.MessageKindResult, Body: "passive result", AutoResult: true, Actor: state.Actor{Kind: "system"},
 	})
 	if err != nil {
@@ -273,10 +279,10 @@ func TestSideAgentMesh_PassiveOrphanIsNotProjectedAsFailedAnswer(t *testing.T) {
 	if !bridge.Drain(ctx) || !mgr.Drain(ctx) {
 		t.Fatal("orphan reconciliation did not settle")
 	}
-	if got := store.Snapshot().Assistants.Mesh.Receipts[source.MessageID][orch.SideAgentParticipantID()]; got != agentcomm.DeliveryUndeliverable {
+	if got := store.Snapshot().Assistants.Mesh.Receipts[source.MessageID][mesh.SideAgentParticipantID()]; got != agentcomm.DeliveryUndeliverable {
 		t.Fatalf("passive orphan receipt = %s, want undeliverable", got)
 	}
-	page, err := (meshActions{orch: orch}).StageMessages(context.Background(), "impl", 0, 100)
+	page, err := (meshActions{orch: engine.MeshOf(orch)}).StageMessages(context.Background(), "impl", 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}

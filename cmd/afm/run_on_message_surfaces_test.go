@@ -64,9 +64,10 @@ func TestOnMessage_AttachAndSpawnSurfacesOverTheRealStack(t *testing.T) {
 		AssistantsEnabled: collab.Policy.Enabled, AssistantsRegistry: collab.Registry,
 	})
 	control := engine.StageControlFor(orch, runDir, store)
+	collabAPI := engine.CollaborationOf(orch)
 	srv := server.New(server.Config{
 		RunDir: runDir, Store: store, UIBus: orch.UIBus(), Actions: control, Secondary: control, FlowActions: orch,
-		Stages: registryStageProvider{reader: orchStages{orch}}, AssistantActions: assistantActions(collab, orch), AssistantsReader: assistantsReader(collab, orch),
+		Stages: registryStageProvider{reader: orchStages{orch}}, AssistantActions: assistantActions(collab, collabAPI), AssistantsReader: assistantsReader(collab, collabAPI),
 	})
 	handler := srv.Handler()
 
@@ -98,7 +99,7 @@ func TestOnMessage_AttachAndSpawnSurfacesOverTheRealStack(t *testing.T) {
 	if code := postAttachStatus(t, handler, stageID, attach); code != http.StatusOK {
 		t.Fatalf("attach to a running stage: HTTP %d, want 200", code)
 	}
-	spawned, err := agentMeshActions{Mesh: orch}.Spawn(ctx, "req-spawn", "stage:"+stageID, server.MeshSpawnRequest{
+	spawned, err := agentMeshActions{Mesh: engine.MeshOf(orch)}.Spawn(ctx, "req-spawn", "stage:"+stageID, server.MeshSpawnRequest{
 		ProfileID: "reviewer", Title: "Spawned Q&A", Instruction: "Answer questions.", Trigger: "on_message",
 	})
 	if err != nil {
@@ -128,7 +129,7 @@ func TestOnMessage_AttachAndSpawnSurfacesOverTheRealStack(t *testing.T) {
 		}
 	}
 
-	_, err = agentMeshActions{Mesh: orch}.Spawn(ctx, "req-bad", "stage:"+stageID, server.MeshSpawnRequest{
+	_, err = agentMeshActions{Mesh: engine.MeshOf(orch)}.Spawn(ctx, "req-bad", "stage:"+stageID, server.MeshSpawnRequest{
 		ProfileID: "reviewer", Title: "T", Instruction: "I", Trigger: "checkpoints",
 	})
 	var rejected *state.OperationRejectedError

@@ -24,6 +24,14 @@ import (
 // collaboration on and one run-agent role, "reviewer".
 func newMeshAdapterTestActions(t *testing.T, stageIDs ...string) (meshActions, *implstate.Store) {
 	t.Helper()
+	a, store, _ := newMeshAdapterTestRun(t, stageIDs...)
+	return a, store
+}
+
+// newMeshAdapterTestRun is newMeshAdapterTestActions that also returns the orchestrator: the adapter holds the
+// run's Mesh group, not the orchestrator itself.
+func newMeshAdapterTestRun(t *testing.T, stageIDs ...string) (meshActions, *implstate.Store, *implorchestrator.Orchestrator) {
+	t.Helper()
 	binDir := writeFakeCodexHelper(t, "pass", "ok")
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	runDir := t.TempDir()
@@ -49,7 +57,7 @@ func newMeshAdapterTestActions(t *testing.T, stageIDs ...string) (meshActions, *
 		RunDir: runDir, Stages: stages, Store: store, Config: cfg, Prompts: implorchestrator.DefaultPrompts(),
 		AssistantsEnabled: collab.Policy.Enabled, AssistantsRegistry: collab.Registry,
 	})
-	return meshActions{orch}, store
+	return meshActions{engine.MeshOf(orch)}, store, orch
 }
 
 // The human's send without a thread names its recipients by alias: one message to all of them in a
@@ -161,8 +169,8 @@ func TestMeshActions_AttachAndSendReturnsTheParticipant(t *testing.T) {
 // The stage conversation log and the stage feed's mesh messages carry the same journal seq for a post, so the
 // dashboard orders the two readers by it, not by timestamps.
 func TestDiscussionAdapter_MessagesCarryTheJournalSeq(t *testing.T) {
-	a, _ := newMeshAdapterTestActions(t, "impl")
-	d := collaborationDiscussion{a.orch.(engine.CollaborationAPI)}
+	a, _, orch := newMeshAdapterTestRun(t, "impl")
+	d := collaborationDiscussion{engine.CollaborationOf(orch)}
 	id, err := d.PostMessage(context.Background(), "impl", server.DiscussionPost{RequestID: "req-post", Body: "status?"})
 	if err != nil {
 		t.Fatalf("PostMessage: %v", err)

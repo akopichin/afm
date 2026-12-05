@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/testkit/engine"
+	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
 	"github.com/akopichin/afm/contracts/agentcomm"
 	"github.com/akopichin/afm/contracts/assistants"
 	orchestrator "github.com/akopichin/afm/contracts/control"
@@ -557,12 +559,13 @@ func (a asParticipant) ResolveToken(token string) (string, bool) {
 func TestAgentWait_BatchEndToEndOverTheRealService(t *testing.T) {
 	agent := startLiveStageAgent(t)
 	orch := agent.orch
+	domains, meshGroup := implorchestrator.DomainsOf(orch), engine.MeshOf(orch)
 	const stage, stranger = "stage:impl", "stage:other"
 	ctx := context.Background()
 	var requests []string
 	var thread agentcomm.ThreadID
 	for i := range 2 {
-		sent, err := orch.SendFromAgent(ctx, orchestrator.SendRequest{
+		sent, err := domains.Mesh.SendFromAgent(ctx, orchestrator.SendRequest{
 			OperationID: fmt.Sprintf("op-ask-%d", i), ThreadID: thread, Sender: stage, Recipients: []agentcomm.ParticipantID{"user"},
 			Kind: agentcomm.MessageKindRequest, Body: "please review", Actor: state.Actor{Kind: "agent", ID: stage},
 		})
@@ -572,9 +575,9 @@ func TestAgentWait_BatchEndToEndOverTheRealService(t *testing.T) {
 		requests, thread = append(requests, string(sent.MessageID)), sent.ThreadID
 	}
 	cli := func(participant string, cmd *cobra.Command, args ...string) (map[string]any, map[string]any, error) {
-		mesh, token := server.AgentMeshActions(asParticipant{agentMeshActions{Mesh: orch}, "tok", participant}), "tok"
+		mesh, token := server.AgentMeshActions(asParticipant{agentMeshActions{Mesh: meshGroup}, "tok", participant}), "tok"
 		if participant == stage {
-			mesh, token = agentMeshActions{Mesh: orch}, agent.token
+			mesh, token = agentMeshActions{Mesh: meshGroup}, agent.token
 		}
 		httpSrv := httptest.NewServer(server.New(server.Config{AgentMesh: mesh}).Handler())
 		t.Cleanup(httpSrv.Close)
@@ -596,7 +599,7 @@ func TestAgentWait_BatchEndToEndOverTheRealService(t *testing.T) {
 	}
 	batchID := out["batch_id"].(string)
 
-	if _, err := orch.Send(ctx, orchestrator.SendRequest{
+	if _, err := domains.Mesh.Send(ctx, orchestrator.SendRequest{
 		OperationID: "op-reply-1", ThreadID: thread, Sender: "user", Recipients: []agentcomm.ParticipantID{stage},
 		Kind: agentcomm.MessageKindReply, InReplyTo: new(agentcomm.MessageID(requests[1])), Body: "looks good",
 	}); err != nil {
@@ -628,7 +631,7 @@ func TestAgentWait_RepeatedSingleWaitReportsTheSameWaitAsAlreadyPending(t *testi
 	agent := startLiveStageAgent(t)
 	orch, store := agent.orch, agent.store
 	const stage = "stage:impl"
-	sent, err := orch.SendFromAgent(context.Background(), orchestrator.SendRequest{
+	sent, err := implorchestrator.DomainsOf(orch).Mesh.SendFromAgent(context.Background(), orchestrator.SendRequest{
 		OperationID: "op-ask", Sender: stage, Recipients: []agentcomm.ParticipantID{"user"},
 		Kind: agentcomm.MessageKindRequest, Body: "please review", Actor: state.Actor{Kind: "agent", ID: stage},
 	})
@@ -637,7 +640,7 @@ func TestAgentWait_RepeatedSingleWaitReportsTheSameWaitAsAlreadyPending(t *testi
 	}
 	wait := func() map[string]any {
 		t.Helper()
-		httpSrv := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: orch}}).Handler())
+		httpSrv := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: engine.MeshOf(orch)}}).Handler())
 		t.Cleanup(httpSrv.Close)
 		writeTestMeshDescriptor(t, httpSrv, agent.token, stage)
 		cmd := newAgentWaitCmd()
@@ -799,7 +802,7 @@ func TestAgentCmd_HasSpawnAndHelperResult(t *testing.T) {
 // Through the real adapter and orchestrator: only a stage agent may spawn, and an unknown task is not found.
 func TestAgentMeshActions_SpawnAndHelperResultOverTheRealService(t *testing.T) {
 	orch, _ := newSideMeshOrch(t)
-	actions := agentMeshActions{Mesh: orch}
+	actions := agentMeshActions{Mesh: engine.MeshOf(orch)}
 	ctx := context.Background()
 
 	_, err := actions.Spawn(ctx, "op-1", "run:t-9", server.MeshSpawnRequest{ProfileID: "reviewer", Title: "T", Instruction: "I"})

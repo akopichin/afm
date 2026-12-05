@@ -85,6 +85,7 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 	// startDashboard itself) only because that helper gates on a configured positive port and always binds
 	// the configured port; the test needs an ephemeral one.
 	control := engine.StageControlFor(orch, runDir, store)
+	collabAPI := engine.CollaborationOf(orch)
 	srv := server.New(server.Config{
 		Port:             0,
 		RunDir:           runDir,
@@ -94,8 +95,8 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 		Secondary:        control,
 		FlowActions:      orch,
 		Stages:           registryStageProvider{reader: orchStages{orch}},
-		AssistantActions: assistantActions(collab, orch),
-		AssistantsReader: assistantsReader(collab, orch),
+		AssistantActions: assistantActions(collab, collabAPI),
+		AssistantsReader: assistantsReader(collab, collabAPI),
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
