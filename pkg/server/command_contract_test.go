@@ -1097,8 +1097,8 @@ func TestCommandContract_Attachment(t *testing.T) {
 	})
 }
 
-// Ошибки файловой системы: 500 без побочных эффектов; исчезновение вопроса между чтением и записью ответа
-// откатывает ответ (400), а не оставляет его на диске.
+// Ошибки файловой системы: 500 без побочных эффектов; необычный файл на месте вопроса (FIFO) отклоняется сразу,
+// и ответ не появляется на диске.
 func TestCommandContract_FailureBranches(t *testing.T) {
 	const body = `{"id":"q1","phase":"planning","answer":"x"}`
 	t.Run("read_question_failure", func(t *testing.T) {
@@ -1133,37 +1133,23 @@ func TestCommandContract_FailureBranches(t *testing.T) {
 		}
 		wantNoFile(t, answerPath(env, "planning", "q1"))
 	})
-	t.Run("question_disappears_before_answer_is_written", func(t *testing.T) {
+	t.Run("non_regular_question_is_refused", func(t *testing.T) {
 		var calls []notifyCall
 		env := newContractEnv(t, contractOpts{status: state.StatusAwaitingUserInput, secondary: recordingSecondary(&calls, nil)})
 		if err := os.MkdirAll(env.stageDir(), 0755); err != nil {
 			t.Fatal(err)
 		}
-		q := filepath.Join(env.stageDir(), "planning.q1.question.json")
-		if err := syscall.Mkfifo(q, 0600); err != nil {
+		// Писателя у FIFO нет: движок отклоняет необычный файл вопроса, не дожидаясь писателя.
+		if err := syscall.Mkfifo(filepath.Join(env.stageDir(), "planning.q1.question.json"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		done := make(chan error, 1)
-		go func() {
-			f, err := os.OpenFile(q, os.O_WRONLY, 0)
-			if err != nil {
-				done <- err
-				return
-			}
-			if _, err = f.WriteString(openQuestion); err == nil {
-				err = os.Remove(q)
-			}
-			closeErr := f.Close()
-			if err == nil {
-				err = closeErr
-			}
-			done <- err
-		}()
 		w := env.postStage(t, "dialog/answer", body)
-		if err := <-done; err != nil {
-			t.Fatal(err)
+		if w.Code != 500 || !strings.HasPrefix(w.Body.String(), "read question: ") || !strings.Contains(w.Body.String(), "expected a regular file") {
+			t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
 		}
-		wantResponse(t, w, 400, contentTypeText, "question disappeared during write\n")
+		if got := w.Header().Get("Content-Type"); got != contentTypeText {
+			t.Errorf("Content-Type = %q, want %q", got, contentTypeText)
+		}
 		wantNoFile(t, answerPath(env, "planning", "q1"))
 		wantNoFile(t, dialogPath(env, "planning"))
 		if len(calls) != 0 {
