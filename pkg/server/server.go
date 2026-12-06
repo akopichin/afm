@@ -497,3 +497,20 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 	return err
 }
+
+// Close stops the server without waiting: unlike Shutdown, it drops every connection, also those whose requests are
+// still being read or handled, and does not wait for the handlers to return.
+func (s *Server) Close() error {
+	s.shutdownOnce.Do(func() { close(s.done) })
+	if s.mcp != nil {
+		// An ended context starts the MCP stop without waiting for its handlers; their connections drop below.
+		ended, cancel := context.WithCancel(context.Background())
+		cancel()
+		_ = s.mcp.Close(ended)
+	}
+	err := s.httpSrv.Close()
+	if s.workspace != nil {
+		_ = s.workspace.Close()
+	}
+	return err
+}

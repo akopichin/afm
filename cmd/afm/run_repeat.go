@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"os"
 	"reflect"
 
 	"github.com/akopichin/afm-engine/engine"
@@ -34,6 +35,8 @@ type cycleResult struct {
 	Budget *engine.BudgetOutcome
 	// Task — задача, с которой прошёл ран: следующий цикл получает её же, даже если её взяли из task.md.
 	Task string
+	// StopErr — остановка прохода не дренировала или не закрыла ран: следующего цикла нет, процесс не выходит с 0.
+	StopErr error
 }
 
 // cycleLoop — всё, что неизменно между циклами одного процесса `afm run`.
@@ -67,6 +70,10 @@ type cycleLoop struct {
 // очистки старых ранов. Очистка (keep_runs выполнившегося flow) идёт после создания run dir следующего цикла и
 // один раз при завершении повторения после успешного цикла; при ошибке или отмене раны остаются как есть.
 func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks.RegisteredHook) (created []string, err error) {
+	// Исход последнего цикла решает код выхода, как при чистой остановке (прерывание между циклами — 130), а
+	// ошибка его остановки лишь не даёт выйти с 0.
+	var stopErr error
+	defer func() { err = withStopError(err, stopErr, os.Stderr) }()
 	opts := runOptions{
 		launch:          l.launch,
 		requireApproval: l.requireApproval,
@@ -99,6 +106,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 			return next.continues()
 		}
 		res, err := executeCycle(ctx, f, cycleConfig(l.cfg, f, l.cliMaxParallel), hooks, opts)
+		stopErr = res.StopErr
 		opts.listener = nil // the first cycle's server owned it; later cycles listen on the pinned port themselves
 		if res.RunID != "" && !res.Resumed {
 			created = append(created, res.RunID)
@@ -137,6 +145,9 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		case next.stopReason != "":
 			fmt.Printf("afm: repeat finished: %s\n", next.stopReason)
 			created = prune(created, f.Repeat.KeepRuns)
+			return created, nil
+		case stopErr != nil:
+			// Ран этого цикла мог не завершить свою работу: следующий цикл поверх него не начинается.
 			return created, nil
 		}
 

@@ -19,19 +19,14 @@ const (
 	requestedDrainPeriod = 30 * time.Second
 )
 
-// stopPeriods are the two periods of a stop; tests pass shorter ones.
+// stopPeriods are the two periods of a stop.
 type stopPeriods struct {
 	unrequested time.Duration // no Ctrl+C yet
 	requested   time.Duration // Ctrl+C came before or during the stop
 }
 
-// of is the period that applies now.
-func (p stopPeriods) of(signal context.Context) time.Duration {
-	if signal.Err() != nil {
-		return p.requested
-	}
-	return p.unrequested
-}
+// runStopPeriods are the periods of `afm run`; tests shorten them.
+var runStopPeriods = stopPeriods{unrequested: drainPeriod, requested: requestedDrainPeriod}
 
 // stoppableRun is the part of engine.Run that a stop drives.
 type stoppableRun interface {
@@ -39,70 +34,104 @@ type stoppableRun interface {
 	Close() error
 }
 
+// stoppableServer is the part of the HTTP server that a stop drives.
+type stoppableServer interface {
+	Shutdown(ctx context.Context) error // stops accepting and waits for the requests in flight
+	Close() error                       // drops every connection at once
+}
+
 // stopRun ends a pass after Open: it drains the run while the server is still up, then stops the server, then
 // closes the run. signal ends on the owner's Ctrl+C. The lines on out explain every error it returns: a run that
 // is not drained after one retry loses its server without waiting, and Close keeps its journals open if work runs.
-func stopRun(signal context.Context, run stoppableRun, stopServer func(context.Context) error, periods stopPeriods, out io.Writer) error {
+func stopRun(signal context.Context, run stoppableRun, srv stoppableServer, periods stopPeriods, out io.Writer) error {
 	drainErr := drainRun(signal, run, periods, out)
 	if drainErr == nil {
-		serverErr := stopServer(context.Background())
+		serverErr := srv.Shutdown(context.Background())
 		reportStopError(out, "server shutdown", serverErr)
 		closeErr := run.Close()
 		reportStopError(out, "close", closeErr)
 		return errors.Join(serverErr, closeErr)
 	}
 	_, _ = fmt.Fprintf(out, "afm: shutdown: %s; stopping without a drain\n", notFinished(drainErr))
-	// An expired context closes the listener and leaves the requests of the stuck work to the process exit.
-	expired, cancel := context.WithCancel(context.Background())
-	cancel()
-	_ = stopServer(expired)
+	// The connections drop before Close, so a request still being read does not reach the run while Close releases it.
+	_ = srv.Close()
 	closeErr := run.Close()
 	reportStopError(out, "close", closeErr)
 	return errors.Join(drainErr, closeErr)
 }
 
-// drainRun calls Shutdown at most twice; the server stays up meanwhile, since a worker may need it to finish. A
-// Ctrl+C cuts the attempt it comes in at once (the engine then interrupts the Assistant's turn), and the retry
-// after it waits the short period.
+// drainRun gives the run one drain period and, if work is still running then, exactly one more; the server stays up
+// meanwhile, since a worker may need it to finish. A Ctrl+C ends the period it comes in at once (the engine then
+// interrupts the Assistant's turn), and the retry after it waits the short period.
 func drainRun(signal context.Context, run stoppableRun, periods stopPeriods, out io.Writer) error {
-	first, cancel := context.WithTimeout(signal, periods.of(signal))
-	err := run.Shutdown(first)
+	period := periods.unrequested
+	if signal.Err() != nil {
+		period = periods.requested
+	}
+	first, cancel := context.WithTimeout(signal, period)
+	err := drainWithin(first, run)
 	cancel()
 	if !errors.Is(err, engine.ErrNotDrained) {
 		return err
 	}
 
-	period := periods.of(signal)
-	retryBase, hint := signal, " (Ctrl+C stops waiting)"
-	if signal.Err() != nil {
-		// The Ctrl+C that already came chose the short period; it does not end the retry.
-		retryBase, hint = context.WithoutCancel(signal), ""
-	}
-	_, _ = fmt.Fprintf(out, "afm: shutdown: %s still running; waiting up to %s more%s\n", pendingWork(err), period, hint)
-	retry, cancel := context.WithTimeout(retryBase, period)
+	retry, cancel, waiting := retryPeriod(signal, periods)
 	defer cancel()
-	return run.Shutdown(retry)
+	_, _ = fmt.Fprintf(out, "afm: shutdown: %s still running; %s\n", pendingWork(err), waiting)
+	return drainWithin(retry, run)
 }
 
-// withStopError adds the stop's error to the pass's own: a run that did not stop cleanly never exits 0, and an exit
-// code the run already has stays.
-func withStopError(runErr, stopErr error) error {
+// retryPeriod chooses the retry from one look at signal: before Ctrl+C the long period, which a Ctrl+C ends at once;
+// after it the short period, which nothing ends sooner — the Ctrl+C that chose it is spent. waiting announces it.
+func retryPeriod(signal context.Context, periods stopPeriods) (retry context.Context, cancel context.CancelFunc, waiting string) {
+	if signal.Err() != nil {
+		retry, cancel = context.WithTimeout(context.WithoutCancel(signal), periods.requested)
+		return retry, cancel, fmt.Sprintf("waiting up to %s more", periods.requested)
+	}
+	retry, cancel = context.WithTimeout(signal, periods.unrequested)
+	return retry, cancel, fmt.Sprintf("waiting up to %s more (Ctrl+C stops waiting)", periods.unrequested)
+}
+
+// drainWithin waits for the drain until period ends. The engine gives an interrupted Assistant turn a few seconds per
+// Shutdown call and then reports it still running, before period ends; a new call waits for the turn again. So the
+// period, not one call, bounds the wait, and the last call may outlast it by those seconds.
+func drainWithin(period context.Context, run stoppableRun) error {
+	for {
+		err := run.Shutdown(period)
+		if !errors.Is(err, engine.ErrNotDrained) || period.Err() != nil {
+			return err
+		}
+	}
+}
+
+// withStopError adds the stop's error to the outcome of the passes: a run that did not stop cleanly never exits 0,
+// an exit code the run already has stays, and the run's own error is printed here instead of a usage dump.
+func withStopError(runErr, stopErr error, out io.Writer) error {
 	if stopErr == nil {
 		return runErr
 	}
-	if runErr == nil {
-		runErr = &ExitError{Code: 1, Silent: true}
+	var exitErr *ExitError
+	if !errors.As(runErr, &exitErr) {
+		if runErr != nil {
+			_, _ = fmt.Fprintf(out, "afm: %s\n", singleLineRunError(runErr.Error()))
+		}
+		runErr = errors.Join(&ExitError{Code: 1, Silent: true}, runErr)
 	}
 	return errors.Join(runErr, stopErr)
 }
 
-// serverStop is srv.Shutdown, or nothing to stop for a pass without the HTTP server.
-func serverStop(srv *server.Server) func(context.Context) error {
+// serverOf is the stop's view of the pass's HTTP server; a pass without one has nothing to stop.
+func serverOf(srv *server.Server) stoppableServer {
 	if srv == nil {
-		return func(context.Context) error { return nil }
+		return noServer{}
 	}
-	return srv.Shutdown
+	return srv
 }
+
+type noServer struct{}
+
+func (noServer) Shutdown(context.Context) error { return nil }
+func (noServer) Close() error                   { return nil }
 
 // pendingWork names what the engine reported still running.
 func pendingWork(err error) string {

@@ -386,7 +386,9 @@ func enginePaths(worktreeDir string) engine.Paths {
 
 // executeFlow runs one pass of the flow under the caller's signal context. The engine owns the run
 // resources; this function only composes the transports around it, in the order the run needs:
-// workspace, Open, dashboard, Start, Wait, hold, then stopRun: Shutdown, dashboard shutdown, Close.
+// workspace, Open, dashboard, Start, Wait, hold, then stopRun: Shutdown, dashboard shutdown, Close. The error is
+// the pass's own; the stop's error is in the result, since the exit code is decided by the caller that knows
+// whether the owner interrupted between cycles.
 func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, opts runOptions) (result cycleResult, err error) {
 	// Before the workspace, so a bad declaration leaves nothing to close.
 	loops, err := declaredAssistantLoops(f.Stages)
@@ -452,10 +454,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	var srv *server.Server
 	// Every way out from here drains the run while the dashboard is still up, then stops the dashboard, which
 	// reads the stores until then, and closes the run last.
-	defer func() {
-		periods := stopPeriods{unrequested: drainPeriod, requested: requestedDrainPeriod}
-		err = withStopError(err, stopRun(ctx, run, serverStop(srv), periods, os.Stderr))
-	}()
+	defer func() { result.StopErr = stopRun(ctx, run, serverOf(srv), runStopPeriods, os.Stderr) }()
 	if runCreatedErr != nil {
 		if ws != nil {
 			_ = ws.Close()

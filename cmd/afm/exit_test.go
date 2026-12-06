@@ -41,7 +41,15 @@ func TestMain(m *testing.M) {
 			os.Exit(9) //nolint:revive // deliberate custom exit code, see comment above
 		}
 		_ = os.Unsetenv(afmRunTestChildArgsEnv) // the run's own children must not re-enter this branch
-		os.Exit(runMain(args))                  //nolint:revive // deliberate custom exit code, see comment above
+		if raw := os.Getenv(afmRunTestRequestedDrainEnv); raw != "" {
+			period, err := time.ParseDuration(raw)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(9) //nolint:revive // deliberate custom exit code, see comment above
+			}
+			runStopPeriods.requested = period
+		}
+		os.Exit(runMain(args)) //nolint:revive // deliberate custom exit code, see comment above
 		return
 	}
 	if dir := os.Getenv(afmExitTestChildEnv); dir != "" {
