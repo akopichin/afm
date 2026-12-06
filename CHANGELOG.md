@@ -11,7 +11,7 @@ older ones further down. Dates follow the commits that shipped each change.
 
 ### Fix:
 
-- `afm approve`, `afm retry` and `afm revise` given only a stage ID no longer change a run of another flow, or an older run when the newest one cannot be read. When runs of several flows hold the stage, runs of one flow started in the same second, or a run that may hold it cannot be read, the command changes nothing and prints why and how to repeat it with `--run-id`, with a ready command for each run when several runs hold the stage. `--feedback` and feedback on stdin work as before. See [Getting started](docs/getting-started.md#which-run-a-cli-command-changes).
+- `afm approve`, `afm retry` and `afm revise` given only a stage ID no longer change a run of another flow or `--worktree` name, or an older run when the newest one cannot be read. When runs of several run names hold the stage, the newest two runs that hold it started in the same second, or a run that may hold it cannot be read, the command changes nothing and prints why and how to repeat it with `--run-id`, with a ready command for each run when several runs hold the stage; the command names the afm directory with `--dir` when `--dir` or `AFM_DIR` gave it. `--feedback` and feedback on stdin work as before. See [Getting started](docs/getting-started.md#which-run-a-cli-command-changes).
 
 ## 2026-11-29
 

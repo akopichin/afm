@@ -159,20 +159,25 @@ afm retry backend-auth
 
 #### Which run a CLI command changes
 
-Given only the stage ID, `approve`, `revise` and `retry` change the newest run that
-holds the stage, when the runs that hold it are of one flow. When runs of several
-flows hold the same stage ID, or runs of one flow started in the same second, or a
-run that may hold the stage cannot be read (for example, a newer afm wrote its log),
-the command changes nothing. It prints why and how to repeat it with `--run-id`;
-when the stage is in several runs, a ready command for each of them:
+A run's ID starts with its run name: the `--worktree` name the run was started
+with, otherwise the flow name (`jwt-auth-20260416-152543-a3f9` is a run of
+`jwt-auth`). Given only the stage ID, `approve`, `revise` and `retry` change the
+newest run that holds the stage, when all the runs that hold it have one run name.
+The command changes nothing when runs of several run names hold the same stage ID
+(two flows, or one flow started under two `--worktree` names), when the newest two
+runs that hold it started in the same second, or when a run that may hold the
+stage cannot be read (for example, a newer afm wrote its log). It prints why and
+how to repeat it with `--run-id`; when the stage is in several runs, a ready
+command for each of them:
 
 ```
-Error: stage "backend-auth" is in more than one run (runs of different flows, or runs of one flow started in the same second), so afm changed nothing. Repeat the command with the run you mean:
+Error: stage "backend-auth" is in more than one run, so afm changed nothing: the runs that hold it have different run names (the part of a run ID before its start time: the --worktree name of the run, otherwise its flow name), or the newest two of them started in the same second. Repeat the command with the run you mean:
   afm approve --run-id=jwt-auth-20260416-152543-a3f9 backend-auth
   afm approve --run-id=sso-20260415-101010-b2c4 backend-auth
 ```
 
-The printed command repeats the flags you gave (`--dir`, `--feedback`). When
+The printed command repeats the flags you gave, such as `--feedback`, and names
+the afm directory with `--dir` when you gave it by `--dir` or `AFM_DIR`. When
 `revise` read the feedback from stdin, pass it on stdin again.
 
 `--run-id` names the run: the name of its directory in `.afm/runs`. With it the

@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "baseline_head": "b9119f80e37a7358636a592697c55bf1657741ca",
-  "delta_sha256": "b994398604e7bfd58e7dd0af788d5f0657bd455abafffc90458f3dd74de44181",
+  "delta_sha256": "9b66c3770d3f1549ba5303947855d9e0572ad722ea04e74e28c9d75d57701155",
   "acceptance": "PASS",
   "decision": "continue",
   "criteria": [],
@@ -10,7 +10,10 @@
     "RUN-S25",
     "RUN-S26",
     "RUN-S27",
-    "RUN-S28"
+    "RUN-S28",
+    "RUN-S29",
+    "RUN-S30",
+    "RUN-S31"
   ],
   "deferred_requirements": []
 }
