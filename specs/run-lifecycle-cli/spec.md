@@ -141,6 +141,7 @@ Evidence: `afm:cmd/afm/run_stop_test.go` `TestStopRun_DrainedRunStopsTheServerTh
 `TestStopRun_PeriodOutlastsTheEnginesBoundedWait`, `TestStopRun_RetryEndsOnTimeWhileAShutdownCallStillWaits`,
 `TestStopRun_ForcedStopNamesTheWorkTheEngineReportedLast`,
 `TestDrainUntil_DrainAnsweredAfterTheRetryEndedDoesNotCount`,
+`TestDrainUntil_DrainAnsweredPastTheDeadlineBeforeTheContextNoticedDoesNotCount`,
 `TestStopRun_CtrlCCutsTheLongAttemptAndTheRetryWaitsTheShortPeriod`,
 `TestStopRun_CtrlCDuringTheLongRetryStopsWithoutWaiting`, `TestStopRun_OtherShutdownErrorIsNotRetried`,
 `TestStopRun_ForcedStopDropsEveryConnectionBeforeTheRunCloses`,

@@ -388,6 +388,37 @@ func TestDrainUntil_DrainAnsweredAfterTheRetryEndedDoesNotCount(t *testing.T) {
 	}
 }
 
+// unnoticedDeadline — повтор, срок которого прошёл, а горутина таймера контекста ещё не отменила его: Deadline уже в
+// прошлом, Err даёт nil, Done не закрывается.
+type unnoticedDeadline struct {
+	context.Context
+	deadline time.Time
+}
+
+func (r unnoticedDeadline) Deadline() (time.Time, bool) { return r.deadline, true }
+func (unnoticedDeadline) Done() <-chan struct{}         { return nil }
+func (unnoticedDeadline) Err() error                    { return nil }
+
+// Ход кончился сразу после срока повтора, когда контекст ещё не сообщил о его конце: срок решают часы, такой дренаж
+// запоздал и не засчитывается.
+func TestDrainUntil_DrainAnsweredPastTheDeadlineBeforeTheContextNoticedDoesNotCount(t *testing.T) {
+	retry := unnoticedDeadline{Context: context.Background(), deadline: time.Now().Add(20 * time.Millisecond)}
+	run := newFakeStoppableRun(func(context.Context, int) error {
+		time.Sleep(time.Until(retry.deadline) + 10*time.Millisecond) // the turn ends just past the deadline
+		return nil
+	})
+	pending := &engine.NotDrainedError{Pending: []string{"assistant"}}
+
+	late, err := drainUntil(retry, run, pending)
+
+	if late != nil {
+		t.Fatal("drainUntil handed over a call that has already answered")
+	}
+	if err != error(pending) {
+		t.Fatalf("drainUntil = %v, want the assistant still running: the drain came after the deadline", err)
+	}
+}
+
 // untilServerDropped — вызов, который движок держит, пока остановка не закрыла сервер, и затем отвечает answer.
 func untilServerDropped(run *fakeStoppableRun, answer error) error {
 	select {

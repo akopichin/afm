@@ -100,7 +100,7 @@ func drainUntil(retry context.Context, run stoppableRun, pending error) (<-chan 
 		answers := make(chan shutdownAnswer, 1)
 		go func() {
 			callErr := run.Shutdown(retry)
-			answers <- shutdownAnswer{err: callErr, inTime: retry.Err() == nil}
+			answers <- shutdownAnswer{err: callErr, inTime: stillRuns(retry)}
 		}()
 		var answer shutdownAnswer
 		select {
@@ -121,6 +121,13 @@ func drainUntil(retry context.Context, run stoppableRun, pending error) (<-chan 
 			return nil, answer.err // drained in time, or failed otherwise
 		}
 	}
+}
+
+// stillRuns reports whether the retry has not ended yet. The clock decides at the deadline: a context's timer cancels
+// it a moment after its deadline, and until then Err is still nil. Err still decides a Ctrl+C.
+func stillRuns(retry context.Context) bool {
+	deadline, bounded := retry.Deadline()
+	return retry.Err() == nil && (!bounded || time.Now().Before(deadline))
 }
 
 // afterRetry is the drain's error once a Shutdown call answered after the retry ended: work the answer names is the
