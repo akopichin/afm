@@ -92,10 +92,10 @@ type shutdownAnswer struct {
 	inTime bool // the call returned before the retry ended
 }
 
-// drainUntil calls Shutdown until the retry ends and ends with it, so the server stops on time. A call may still wait
-// then (the engine waits for an interrupted Assistant turn past any context); late delivers its answer. A drain counts
-// only if answered before the retry ended; err names the work the engine reported last, starting with pending.
-func drainUntil(retry context.Context, run stoppableRun, pending error) (late <-chan shutdownAnswer, err error) {
+// drainUntil calls Shutdown until the retry ends and ends with it, so the server stops on time; a call still waiting
+// then (the engine waits for an interrupted Assistant turn past any context) is returned to deliver its answer. A drain
+// counts only if answered in time; the error names the work the engine reported last, starting with pending.
+func drainUntil(retry context.Context, run stoppableRun, pending error) (<-chan shutdownAnswer, error) {
 	for {
 		answers := make(chan shutdownAnswer, 1)
 		go func() {
