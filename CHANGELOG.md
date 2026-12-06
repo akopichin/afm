@@ -3,6 +3,16 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-06
+
+### Improvement:
+
+- Add `--run-id` to `afm approve`, `afm retry` and `afm revise`: the command changes only the run whose directory in `.afm/runs` you name, including an older run of the same flow. See [Getting started](docs/getting-started.md#which-run-a-cli-command-changes).
+
+### Fix:
+
+- `afm approve`, `afm retry` and `afm revise` given only a stage ID no longer change a run of another flow, or an older run when the newest one cannot be read. When runs of several flows hold the stage, runs of one flow started in the same second, or a run that may hold it cannot be read, the command changes nothing and prints why and how to repeat it with `--run-id`, with a ready command for each run when several runs hold the stage. `--feedback` and feedback on stdin work as before. See [Getting started](docs/getting-started.md#which-run-a-cli-command-changes).
+
 ## 2026-11-29
 
 ### Fix:

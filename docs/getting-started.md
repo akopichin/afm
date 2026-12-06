@@ -157,6 +157,32 @@ afm retry backend-auth
 > (headless scenario). While `afm run` is active, approve through the dashboard —
 > otherwise the command will report that the run is locked.
 
+#### Which run a CLI command changes
+
+Given only the stage ID, `approve`, `revise` and `retry` change the newest run that
+holds the stage, when the runs that hold it are of one flow. When runs of several
+flows hold the same stage ID, or runs of one flow started in the same second, or a
+run that may hold the stage cannot be read (for example, a newer afm wrote its log),
+the command changes nothing. It prints why and the command to repeat for each run:
+
+```
+Error: stage "backend-auth" is in more than one run (runs of different flows, or runs of one flow started in the same second), so afm changed nothing. Repeat the command with the run you mean:
+  afm approve --run-id=jwt-auth-20260416-152543-a3f9 backend-auth
+  afm approve --run-id=sso-20260415-101010-b2c4 backend-auth
+```
+
+The printed command repeats the flags you gave (`--dir`, `--feedback`). When
+`revise` read the feedback from stdin, pass it on stdin again.
+
+`--run-id` names the run: the name of its directory in `.afm/runs`. With it the
+command changes only that run and never moves on to another one, so it also
+reaches an older run of the same flow:
+
+```bash
+afm approve --run-id jwt-auth-20260416-152543-a3f9 backend-auth
+afm revise --run-id jwt-auth-20260416-152543-a3f9 backend-auth --feedback "Split the plan"
+```
+
 ### 4. Follow progress
 
 ```bash

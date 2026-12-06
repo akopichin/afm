@@ -1,0 +1,16 @@
+{
+  "schema_version": 2,
+  "baseline_head": "b9119f80e37a7358636a592697c55bf1657741ca",
+  "delta_sha256": "b994398604e7bfd58e7dd0af788d5f0657bd455abafffc90458f3dd74de44181",
+  "acceptance": "PASS",
+  "decision": "continue",
+  "criteria": [],
+  "non_live": [
+    "RUN-S24",
+    "RUN-S25",
+    "RUN-S26",
+    "RUN-S27",
+    "RUN-S28"
+  ],
+  "deferred_requirements": []
+}
