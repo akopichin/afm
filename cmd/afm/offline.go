@@ -37,33 +37,32 @@ func offlineCLIError(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("run is active — %s via the dashboard, or stop `afm run` first", cmd.Name())
 	}
 	var lookup *engine.RunLookupError
-	if !errors.As(err, &lookup) || errors.Is(err, engine.ErrNoRunForStage) {
+	if !errors.As(err, &lookup) {
 		return err
 	}
-	cmd.PrintErrln(cmd.ErrPrefix(), runChoiceMessage(cmd, lookup))
-	return &ExitError{Code: 1, Silent: true}
-}
-
-func runChoiceMessage(cmd *cobra.Command, lookup *engine.RunLookupError) string {
 	var lines []string
-	if errors.Is(lookup, engine.ErrAmbiguousRun) {
+	switch {
+	case errors.Is(err, engine.ErrAmbiguousRun):
 		lines = append(lines, fmt.Sprintf("stage %q is in more than one run (runs of different flows, or runs of one "+
 			"flow started in the same second), so afm changed nothing. Repeat the command with the run you mean:",
 			lookup.StageID))
 		for _, runID := range lookup.RunIDs {
 			lines = append(lines, "  "+commandForRun(cmd, shellQuote(runID), lookup.StageID))
 		}
-	} else {
+	case errors.Is(err, engine.ErrRunUnreadable):
 		lines = append(lines, fmt.Sprintf("cannot tell which run holds stage %q: run %s cannot be read (%v), and afm "+
 			"does not fall back to an older run, so it changed nothing. To change another run, name it "+
 			"(the run IDs are the directory names in %s):",
 			lookup.StageID, strings.Join(lookup.RunIDs, ", "), lookup.Err, runsDir()))
 		lines = append(lines, "  "+commandForRun(cmd, "<run-id>", lookup.StageID))
+	default:
+		return err // no run holds the stage: the engine's text reads well
 	}
 	if readsFeedbackFromStdin(cmd) {
 		lines = append(lines, "Pass the feedback on stdin again, as before.")
 	}
-	return strings.Join(lines, "\n")
+	cmd.PrintErrln(cmd.ErrPrefix(), strings.Join(lines, "\n"))
+	return &ExitError{Code: 1, Silent: true}
 }
 
 // commandForRun is the command line that repeats cmd for one run: the flags given, --run-id and the stage. runID is

@@ -163,7 +163,8 @@ Given only the stage ID, `approve`, `revise` and `retry` change the newest run t
 holds the stage, when the runs that hold it are of one flow. When runs of several
 flows hold the same stage ID, or runs of one flow started in the same second, or a
 run that may hold the stage cannot be read (for example, a newer afm wrote its log),
-the command changes nothing. It prints why and the command to repeat for each run:
+the command changes nothing. It prints why and how to repeat it with `--run-id`;
+when the stage is in several runs, a ready command for each of them:
 
 ```
 Error: stage "backend-auth" is in more than one run (runs of different flows, or runs of one flow started in the same second), so afm changed nothing. Repeat the command with the run you mean:
