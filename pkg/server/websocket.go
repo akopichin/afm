@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	bus "github.com/akopichin/afm/contracts/events"
@@ -29,10 +30,12 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		log.Printf("websocket upgrade: %v", err)
 		return
 	}
+	if !s.webSockets.add(conn) {
+		_ = conn.Close()
+		return
+	}
+	defer s.webSockets.remove(conn) // last: Close waits until the handler has let go of the run's bus
 	defer conn.Close()
-
-	s.wsClients.Add(1)
-	defer s.wsClients.Add(-1)
 
 	id, ch := s.uiBus.Subscribe(64)
 	defer s.uiBus.Unsubscribe(id)
@@ -118,4 +121,55 @@ func (s *Server) writePump(conn *websocket.Conn, id uint64, ch <-chan bus.Event,
 			}
 		}
 	}
+}
+
+// webSocketSet holds the open /ws connections, so Close can drop them: a writePump blocked on a slow client sees no
+// shutdown signal, and readPump waits for the client until its read deadline.
+type webSocketSet struct {
+	mu       sync.Mutex
+	conns    map[*websocket.Conn]struct{}
+	closed   bool           // closeAll ran: no connection is added any more
+	handlers sync.WaitGroup // handlers of the connections in conns
+}
+
+// add registers conn and its handler; false once closeAll ran, and the handler must not serve conn.
+func (w *webSocketSet) add(conn *websocket.Conn) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return false
+	}
+	if w.conns == nil {
+		w.conns = make(map[*websocket.Conn]struct{})
+	}
+	w.conns[conn] = struct{}{}
+	w.handlers.Add(1)
+	return true
+}
+
+// count is the number of open connections.
+func (w *webSocketSet) count() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.conns)
+}
+
+// remove ends the handler of conn.
+func (w *webSocketSet) remove(conn *websocket.Conn) {
+	w.mu.Lock()
+	delete(w.conns, conn)
+	w.mu.Unlock()
+	w.handlers.Done()
+}
+
+// closeAll drops every connection without a close frame and waits for their handlers: a dropped connection fails the
+// write and the read that block them.
+func (w *webSocketSet) closeAll() {
+	w.mu.Lock()
+	w.closed = true
+	for conn := range w.conns {
+		_ = conn.Close()
+	}
+	w.mu.Unlock()
+	w.handlers.Wait()
 }

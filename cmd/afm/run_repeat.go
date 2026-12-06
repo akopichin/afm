@@ -68,7 +68,8 @@ type cycleLoop struct {
 // signal-контекст охватывает все циклы и межцикловое ожидание dashboard. created — ID существующих ранов,
 // созданных этим процессом (продолженный при старте ран и уже удалённые в него не входят): allowlist для
 // очистки старых ранов. Очистка (keep_runs выполнившегося flow) идёт после создания run dir следующего цикла и
-// один раз при завершении повторения после успешного цикла; при ошибке или отмене раны остаются как есть.
+// один раз при завершении повторения после успешного цикла, остановка которого дренировала ран; при ошибке, отмене
+// или остановке без дренажа раны остаются как есть.
 func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks.RegisteredHook) (created []string, err error) {
 	// Исход последнего цикла решает код выхода, как при чистой остановке (прерывание между циклами — 130), а
 	// ошибка его остановки лишь не даёт выйти с 0.
@@ -123,7 +124,10 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		if res.Budget != nil {
 			// Engine forbids starting another cycle after a hard or medium limit; this is an ordinary end.
 			fmt.Println("afm: repeat stopped: budget limit reached")
-			return prune(created, f.Repeat.KeepRuns), nil
+			if stopErr == nil {
+				created = prune(created, f.Repeat.KeepRuns)
+			}
+			return created, nil
 		}
 		completed++
 		early := next
@@ -144,7 +148,9 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 			return created, next.err
 		case next.stopReason != "":
 			fmt.Printf("afm: repeat finished: %s\n", next.stopReason)
-			created = prune(created, f.Repeat.KeepRuns)
+			if stopErr == nil {
+				created = prune(created, f.Repeat.KeepRuns)
+			}
 			return created, nil
 		case stopErr != nil:
 			// Ран этого цикла мог не завершить свою работу: следующий цикл поверх него не начинается.
