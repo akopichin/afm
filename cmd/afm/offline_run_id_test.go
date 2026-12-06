@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -72,6 +73,17 @@ func (c runIDCase) args(extra ...string) []string {
 // wantRepeat is the repeat command the case must print for runID, written out independently of the product.
 func (c runIDCase) wantRepeat(runID string) string {
 	return "afm " + c.name + " --dir=" + runIDTestDir + c.wantFlags + " --run-id=" + runID + " " + offlineStage
+}
+
+// wantAmbiguity is what the case prints when the stage alone may mean each of runIDs, newest first.
+func (c runIDCase) wantAmbiguity(runIDs ...string) string {
+	want := `Error: stage "impl" is in more than one run, so afm changed nothing: the runs that hold it have different ` +
+		"run names (the part of a run ID before its start time: the --worktree name of the run, otherwise its flow " +
+		"name), or the newest two of them started in the same second. Repeat the command with the run you mean:\n"
+	for _, runID := range runIDs {
+		want += "  " + c.wantRepeat(runID) + "\n"
+	}
+	return want + c.wantNote
 }
 
 // writeRunIDRun writes the run id of the afm directory runIDTestDir: a journal that puts the stage into status,
@@ -189,6 +201,27 @@ func runAFM(t *testing.T, stdin string, args ...string) (code int, stdout, stder
 	return code, stdout, stderr
 }
 
+// runAFMInChild runs the afm command line with stdin in another process: the test binary, which TestMain turns into
+// afm by afmRunTestChildArgsEnv. The child works in the test's directory with the test's environment.
+func runAFMInChild(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// os.Args[0] is the test binary itself, not user input — the standard os/exec "helper process" pattern.
+	cmd := exec.Command(os.Args[0]) //nolint:gosec // G702: os.Args[0] here is the test binary itself
+	cmd.Env = append(os.Environ(), afmRunTestChildArgsEnv+"="+string(raw))
+	cmd.Stdin = strings.NewReader(stdin)
+	var out, errOut strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	var exitErr *exec.ExitError
+	if err := cmd.Run(); err != nil && !errors.As(err, &exitErr) {
+		t.Fatal(err)
+	}
+	return cmd.ProcessState.ExitCode(), out.String(), errOut.String()
+}
+
 // shellArgs lets sh parse a printed afm command line and returns the arguments it gives afm.
 func shellArgs(t *testing.T, line string) []string {
 	t.Helper()
@@ -212,10 +245,7 @@ func TestOfflineByStage_SharedStageOfTwoFlowsPrintsACommandPerRun(t *testing.T) 
 
 			code, stdout, stderr := runAFM(t, c.stdin, c.args()...)
 
-			want := `Error: stage "impl" is in more than one run (runs of different flows, or runs of one flow ` +
-				"started in the same second), so afm changed nothing. Repeat the command with the run you mean:\n" +
-				"  " + c.wantRepeat(newer) + "\n" +
-				"  " + c.wantRepeat(older) + "\n" + c.wantNote
+			want := c.wantAmbiguity(newer, older)
 			if code != 1 || stdout != "" || stderr != want {
 				t.Fatalf("code = %d, stdout = %q, stderr:\n%s\nwant code 1, no stdout, stderr:\n%s", code, stdout, stderr, want)
 			}
@@ -228,6 +258,104 @@ func TestOfflineByStage_SharedStageOfTwoFlowsPrintsACommandPerRun(t *testing.T) 
 			}
 			requireOneTransition(t, olderDir, olderBefore, c)
 			requireRunUntouched(t, newerDir, newerBefore)
+		})
+	}
+}
+
+// The afm root comes from a one-off AFM_DIR. The printed command names it with --dir: run without the variable, in
+// a directory whose own runs have the same IDs, it changes the older run of that root and nothing else.
+func TestOfflineByStage_RepeatNamesTheRootGivenByAFMDir(t *testing.T) {
+	const older, newer = "zeta-20260101-100000-aaaa", "alpha-20260102-100000-bbbb"
+	for _, c := range runIDCases() {
+		t.Run(c.title(), func(t *testing.T) {
+			chdirTemp(t)
+			olderDir := writeRunIDRun(t, older, c.from)
+			newerDir := writeRunIDRun(t, newer, c.from)
+			// The current directory, the root without AFM_DIR, holds runs with the same IDs.
+			if err := os.CopyFS(".afm", os.DirFS(filepath.Join(runIDTestDir, ".afm"))); err != nil {
+				t.Fatal(err)
+			}
+			cwdOlderDir, cwdNewerDir := filepath.Join(".afm", "runs", older), filepath.Join(".afm", "runs", newer)
+			before := map[string]map[string][]byte{}
+			for _, dir := range []string{olderDir, newerDir, cwdOlderDir, cwdNewerDir} {
+				before[dir] = runFiles(t, dir)
+			}
+
+			t.Setenv(rootDirEnv, runIDTestDir)
+			code, stdout, stderr := runAFM(t, c.stdin, append(append([]string{c.name}, c.flags...), offlineStage)...)
+			if want := c.wantAmbiguity(newer, older); code != 1 || stdout != "" || stderr != want {
+				t.Fatalf("code = %d, stdout = %q, stderr:\n%s\nwant code 1, no stdout, stderr:\n%s", code, stdout, stderr, want)
+			}
+
+			if err := os.Unsetenv(rootDirEnv); err != nil {
+				t.Fatal(err)
+			}
+			code, _, stderr = runAFM(t, c.stdin, shellArgs(t, c.wantRepeat(older))...)
+			if code != 0 {
+				t.Fatalf("repeat for %s without %s: code = %d, stderr = %s", older, rootDirEnv, code, stderr)
+			}
+			requireOneTransition(t, olderDir, before[olderDir], c)
+			for _, dir := range []string{newerDir, cwdOlderDir, cwdNewerDir} {
+				requireRunUntouched(t, dir, before[dir])
+			}
+		})
+	}
+}
+
+// The stage alone groups runs by run name, the part of the run ID before the start time. Two --worktree names of one
+// flow are two run names. Within one run name only the newest runs that hold the stage are candidates: older runs
+// started in one second do not matter, the newest two started in one second are ambiguous.
+func TestOfflineByStage_RunNamesAndStartSeconds(t *testing.T) {
+	c := runIDCases()[0] // the choice of the run is the same for every command
+	for _, tc := range []struct {
+		name string
+		runs []string // the runs that hold the stage
+		// wantChanged is the run the stage alone changes; without it, wantCandidates are the runs the printed
+		// commands name, newest first.
+		wantChanged    string
+		wantCandidates []string
+	}{
+		{
+			name:           "two worktree names",
+			runs:           []string{"wt-a-20260101-100000-aaaa", "wt-b-20260102-100000-bbbb"},
+			wantCandidates: []string{"wt-b-20260102-100000-bbbb", "wt-a-20260101-100000-aaaa"},
+		},
+		{
+			name:        "older runs of one second",
+			runs:        []string{"flow-20260101-100000-aaaa", "flow-20260101-100000-bbbb", "flow-20260102-100000-cccc"},
+			wantChanged: "flow-20260102-100000-cccc",
+		},
+		{
+			name:           "newest runs of one second",
+			runs:           []string{"flow-20260101-100000-aaaa", "flow-20260102-100000-bbbb", "flow-20260102-100000-cccc"},
+			wantCandidates: []string{"flow-20260102-100000-bbbb", "flow-20260102-100000-cccc"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chdirTemp(t)
+			before := map[string]map[string][]byte{}
+			for _, run := range tc.runs {
+				dir := writeRunIDRun(t, run, c.from)
+				before[dir] = runFiles(t, dir)
+			}
+
+			code, stdout, stderr := runAFM(t, c.stdin, c.args()...)
+
+			changed := ""
+			if tc.wantChanged != "" {
+				changed = filepath.Join(runIDTestDir, ".afm", "runs", tc.wantChanged)
+				if code != 0 {
+					t.Fatalf("code = %d, stderr = %s, want %s changed", code, stderr, tc.wantChanged)
+				}
+				requireOneTransition(t, changed, before[changed], c)
+			} else if want := c.wantAmbiguity(tc.wantCandidates...); code != 1 || stdout != "" || stderr != want {
+				t.Fatalf("code = %d, stdout = %q, stderr:\n%s\nwant code 1, no stdout, stderr:\n%s", code, stdout, stderr, want)
+			}
+			for dir, files := range before {
+				if dir != changed {
+					requireRunUntouched(t, dir, files)
+				}
+			}
 		})
 	}
 }
@@ -258,8 +386,9 @@ func TestOfflineInRun_ChangesOnlyTheNamedOlderRun(t *testing.T) {
 	}
 }
 
-// Another process holds the run: named by --run-id, it is active and keeps its bytes. A run whose journal this build
-// cannot read is active as well while its lock is held, by the stage alone and by --run-id.
+// Another process holds the run: the test holds it, as afm run would, and the command runs in a child process. Named
+// by --run-id, the run is active and keeps its bytes. A run whose journal this build cannot read is active as well
+// while its lock is held, by the stage alone and by --run-id.
 func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 	const run = "flow-20260101-100000-aaaa"
 	for _, c := range runIDCases() {
@@ -274,7 +403,7 @@ func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 			defer holder.Close()
 			before := runFiles(t, dir)
 
-			code, stdout, stderr := runAFM(t, c.stdin, c.args("--run-id", run)...)
+			code, stdout, stderr := runAFMInChild(t, c.stdin, c.args("--run-id", run)...)
 
 			if code != 1 || stdout != "" || !strings.HasPrefix(stderr, wantErr) {
 				t.Fatalf("code = %d, stdout = %q, stderr = %s", code, stdout, stderr)
@@ -292,7 +421,7 @@ func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 				defer lock.Close()
 				before := runFiles(t, dir)
 
-				code, stdout, stderr := runAFM(t, c.stdin, c.args(extra...)...)
+				code, stdout, stderr := runAFMInChild(t, c.stdin, c.args(extra...)...)
 
 				if code != 1 || stdout != "" || !strings.HasPrefix(stderr, wantErr) {
 					t.Fatalf("code = %d, stdout = %q, stderr = %s", code, stdout, stderr)
@@ -317,7 +446,7 @@ func TestOffline_UnknownSchemaInTheNewerRun(t *testing.T) {
 			code, stdout, stderr := runAFM(t, c.stdin, c.args()...)
 
 			wantStart := `Error: cannot tell which run holds stage "impl": run ` + newer + " cannot be read ("
-			wantEnd := "), and afm does not fall back to an older run, so it changed nothing. To change another run, " +
+			wantEnd := "), and afm does not fall back to another run, so it changed nothing. To change another run, " +
 				"name it (the run IDs are the directory names in " + filepath.Join(runIDTestDir, ".afm", "runs") + "):\n" +
 				"  " + c.wantRepeat("<run-id>") + "\n" + c.wantNote
 			if code != 1 || stdout != "" || !strings.HasPrefix(stderr, wantStart) || !strings.HasSuffix(stderr, wantEnd) ||
@@ -358,6 +487,44 @@ func TestOfflineInRun_EmptyRunIDDoesNotFallBackToTheStage(t *testing.T) {
 				t.Fatalf("code = %d, stdout = %q, stderr = %s", code, stdout, stderr)
 			}
 			requireRunUntouched(t, dir, before)
+		})
+	}
+}
+
+// The named run holds another stage: the command fails and does not try the run that holds the stage. The named run
+// keeps its journal and stage files; opening it to look for the stage may leave its lock file.
+func TestOfflineInRun_RunWithoutTheStageKeepsItsJournalAndStageFiles(t *testing.T) {
+	const holder, named = "flow-20260101-100000-aaaa", "other-20260102-100000-bbbb"
+	for _, c := range runIDCases() {
+		t.Run(c.title(), func(t *testing.T) {
+			chdirTemp(t)
+			holderDir := writeRunIDRun(t, holder, c.from)
+			namedDir := filepath.Join(runIDTestDir, ".afm", "runs", named)
+			if err := os.MkdirAll(filepath.Join(namedDir, "review"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			journal := `{"seq":1,"time":"2026-01-02T10:00:00Z","stage_id":"review","from":"pending","to":"` +
+				string(c.from) + `","event":"fixture"}` + "\n"
+			if err := os.WriteFile(filepath.Join(namedDir, "events.jsonl"), []byte(journal), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(namedDir, "review", "plan.md"), []byte("plan of review"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			holderBefore, namedBefore := runFiles(t, holderDir), runFiles(t, namedDir)
+
+			code, stdout, stderr := runAFM(t, c.stdin, c.args("--run-id", named)...)
+
+			if code != 1 || stdout != "" || !strings.Contains(stderr, `does not contain stage "impl"`) {
+				t.Fatalf("code = %d, stdout = %q, stderr = %s", code, stdout, stderr)
+			}
+			namedAfter := runFiles(t, namedDir)
+			delete(namedAfter, ".lock")
+			if !maps.EqualFunc(namedAfter, namedBefore, bytes.Equal) {
+				t.Fatalf("files of the named run: %q, want %q and at most a lock file", slices.Sorted(maps.Keys(namedAfter)),
+					slices.Sorted(maps.Keys(namedBefore)))
+			}
+			requireRunUntouched(t, holderDir, holderBefore)
 		})
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 
@@ -15,11 +16,13 @@ import (
 const runIDFlag = "run-id"
 
 // offlineRunChoice is the part of the help of approve, retry and revise that tells which run they change.
-const offlineRunChoice = `The command changes a stopped run. Without --run-id it changes the newest run that holds
-the stage, when the runs that hold it are of one flow. When runs of several flows hold the
-stage, or runs of one flow started in the same second, or a run that may hold it cannot be
-read, it changes nothing and prints the command to repeat with --run-id. With --run-id it
-changes only that run: the run ID is the name of the run's directory in .afm/runs.`
+const offlineRunChoice = `The command changes a stopped run. Without --run-id the stage picks it: the newest run that
+holds the stage, when all the runs that hold it have one run name and the newest two of them
+did not start in the same second. The run name is the part of the run ID before its start
+time: the --worktree name the run was started with, otherwise the flow name. Otherwise, and
+when a run that may hold the stage cannot be read, the command changes nothing and prints
+how to repeat it with --run-id. With --run-id it changes only that run: the run ID is the
+name of the run's directory in .afm/runs.`
 
 func addRunIDFlag(cmd *cobra.Command, runID *string) {
 	cmd.Flags().StringVar(runID, runIDFlag, "", "change only this run: the name of its directory in .afm/runs")
@@ -43,15 +46,16 @@ func offlineCLIError(cmd *cobra.Command, err error) error {
 	var lines []string
 	switch {
 	case errors.Is(err, engine.ErrAmbiguousRun):
-		lines = append(lines, fmt.Sprintf("stage %q is in more than one run (runs of different flows, or runs of one "+
-			"flow started in the same second), so afm changed nothing. Repeat the command with the run you mean:",
-			lookup.StageID))
+		lines = append(lines, fmt.Sprintf("stage %q is in more than one run, so afm changed nothing: the runs that "+
+			"hold it have different run names (the part of a run ID before its start time: the --worktree name of "+
+			"the run, otherwise its flow name), or the newest two of them started in the same second. Repeat the "+
+			"command with the run you mean:", lookup.StageID))
 		for _, runID := range lookup.RunIDs {
 			lines = append(lines, "  "+commandForRun(cmd, shellQuote(runID), lookup.StageID))
 		}
 	case errors.Is(err, engine.ErrRunUnreadable):
 		lines = append(lines, fmt.Sprintf("cannot tell which run holds stage %q: run %s cannot be read (%v), and afm "+
-			"does not fall back to an older run, so it changed nothing. To change another run, name it "+
+			"does not fall back to another run, so it changed nothing. To change another run, name it "+
 			"(the run IDs are the directory names in %s):",
 			lookup.StageID, strings.Join(lookup.RunIDs, ", "), lookup.Err, runsDir()))
 		lines = append(lines, "  "+commandForRun(cmd, "<run-id>", lookup.StageID))
@@ -65,12 +69,18 @@ func offlineCLIError(cmd *cobra.Command, err error) error {
 	return &ExitError{Code: 1, Silent: true}
 }
 
-// commandForRun is the command line that repeats cmd for one run: the flags given, --run-id and the stage. runID is
-// already a shell word: a quoted run ID or a placeholder.
+// commandForRun is the command line that repeats cmd for one run: the afm root, the other flags given, --run-id and
+// the stage. runID is already a shell word: a quoted run ID or a placeholder.
 func commandForRun(cmd *cobra.Command, runID, stageID string) string {
 	words := []string{"afm", cmd.Name()}
+	if cmd.Flags().Changed(rootDirFlag) || os.Getenv(rootDirEnv) != "" {
+		// A root given by AFM_DIR is written out too: the repeat may run without the variable.
+		words = append(words, "--"+rootDirFlag+"="+shellQuote(rootDir))
+	}
 	cmd.Flags().Visit(func(flag *pflag.Flag) {
-		words = append(words, "--"+flag.Name+"="+shellQuote(flag.Value.String()))
+		if flag.Name != rootDirFlag {
+			words = append(words, "--"+flag.Name+"="+shellQuote(flag.Value.String()))
+		}
 	})
 	words = append(words, "--"+runIDFlag+"="+runID)
 	if strings.HasPrefix(stageID, "-") {

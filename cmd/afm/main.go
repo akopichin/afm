@@ -15,6 +15,13 @@ import (
 var rootDir string
 var debugEnabled bool
 
+// rootDirFlag and rootDirEnv name the afm root: the flag wins over the environment variable, and without both it is
+// the current directory (resolveRootDir).
+const (
+	rootDirFlag = "dir"
+	rootDirEnv  = "AFM_DIR"
+)
+
 // version вшивается через -ldflags "-X main.version=…" при сборке
 // (Makefile build/install, Dockerfile.runtime ARG AFM_VERSION). По умолчанию "dev".
 var version = "dev"
@@ -129,7 +136,7 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			rootDir = resolveRootDir(rootDir, os.Getenv("AFM_DIR"))
+			rootDir = resolveRootDir(rootDir, os.Getenv(rootDirEnv))
 			debugEnabled = resolveDebug(debugEnabled, os.Getenv("AFM_DEBUG"))
 			if debugEnabled {
 				// чтобы re-exec внутри Docker тоже логировал (launcher прокидывает AFM_DEBUG)
@@ -139,7 +146,7 @@ func newRootCmd() *cobra.Command {
 		},
 	}
 	root.Version = version // cobra регистрирует флаг --version
-	root.PersistentFlags().StringVar(&rootDir, "dir", "", "base directory for .afm (default: current dir, env: AFM_DIR)")
+	root.PersistentFlags().StringVar(&rootDir, rootDirFlag, "", "base directory for .afm (default: current dir, env: AFM_DIR)")
 	root.PersistentFlags().BoolVar(&debugEnabled, "debug", false, "log exact agent input (prompt) to <run>/debug.log and per-stage <phase>.prompt.log (env: AFM_DEBUG)")
 	root.AddCommand(
 		newRunCmd(),
