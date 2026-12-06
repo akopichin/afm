@@ -11,19 +11,22 @@ only a few seconds per call), afm calls `Shutdown` again, so the first attempt's
 by those seconds. On `nil` afm stops the server, waiting for its requests, then calls `Close`. On `ErrNotDrained`
 it keeps the server up and gives exactly one retry with the period that applies then, chosen from one look at
 SIGINT — 30 s once SIGINT came — after printing `afm: shutdown: <pending> still running; waiting up to <period>
-more`; a SIGINT during a 5-min retry ends it at once. Work that ends within the retry ends the stop as `nil` does.
-The retry's end is final: work still running then has not finished, even if the `Shutdown` call still waiting then
-reports a drain later. In that case, or on another `Shutdown` error, afm prints `afm: shutdown: <pending> did not
-finish; stopping without a drain` and closes the server without waiting, dropping every connection — WebSockets and
-requests still being read included — then waits for that call and calls `Close` (its error is printed as `afm:
-close: …`). The drain and `Close` errors reach the caller (`errors.Is` with `engine.ErrNotDrained`): the cycle that
-stopped so is the last one, no `keep_runs` cleanup follows it, and its own outcome sets the exit code — 130 for
-SIGINT between cycles — or 1 when it has none (RUN-R44). A repeated flow starts its next cycle only after the
-previous cycle's server stopped, on the same port.
+more`; a SIGINT during a 5-min retry ends it at once. A drain counts only if its answer came before the retry
+ended, and then ends the stop as `nil` does. The retry's end is final: work still running then has not finished,
+even if the `Shutdown` call still waiting then reports a drain later. In that case, or on another `Shutdown` error,
+afm closes the server without waiting, dropping every connection — WebSockets and requests still being read
+included — waits for that call, prints `afm: shutdown: <pending> did not finish; stopping without a drain`, where
+`<pending>` is the work the engine reported last (in an answer within the retry or in the answer of the call that
+waited at its end), and calls `Close` (its error is printed as `afm: close: …`). The drain and `Close` errors reach
+the caller (`errors.Is` with `engine.ErrNotDrained`): the cycle that stopped so is the last one, no `keep_runs`
+cleanup follows it, and its own outcome sets the exit code — 130 for SIGINT between cycles — or 1 when it has none
+(RUN-R44). A repeated flow starts its next cycle only after the previous cycle's server stopped, on the same port.
 
 Evidence: `afm:cmd/afm/run_stop_test.go` `TestStopRun_DrainedRunStopsTheServerThenClosesTheRun`,
 `TestStopRun_UndrainedRunIsRetriedOnceThenStoppedWithoutADrain`, `TestStopRun_RetryThatDrainsEndsTheStopNormally`,
 `TestStopRun_PeriodOutlastsTheEnginesBoundedWait`, `TestStopRun_RetryEndsOnTimeWhileAShutdownCallStillWaits`,
+`TestStopRun_ForcedStopNamesTheWorkTheEngineReportedLast`,
+`TestDrainUntil_DrainAnsweredAfterTheRetryEndedDoesNotCount`,
 `TestStopRun_CtrlCCutsTheLongAttemptAndTheRetryWaitsTheShortPeriod`,
 `TestStopRun_CtrlCDuringTheLongRetryStopsWithoutWaiting`, `TestStopRun_OtherShutdownErrorIsNotRetried`,
 `TestStopRun_ForcedStopDropsEveryConnectionBeforeTheRunCloses`,
@@ -34,7 +37,7 @@ Evidence: `afm:cmd/afm/run_stop_test.go` `TestStopRun_DrainedRunStopsTheServerTh
 `TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne`,
 `TestCoreChild_InterruptBetweenCyclesWithAStuckWorkerExits130`; `afm:pkg/server/close_test.go`
 `TestCloseDropsARequestStillBeingRead`, `TestCloseEndsAWebSocketWhoseWriteIsBlocked`;
-`afm:cmd/afm/run_stop.go` `stopRun`, `drainRun`, `drainWithin`;
+`afm:cmd/afm/run_stop.go` `stopRun`, `drainRun`, `drainUntil`, `drainWithin`;
 `afm:cmd/afm/run_repeat.go` `cycleLoop.run`; `afm:docs/stage-lifecycle.md` "Stopping afm run".
 
 #### Scenario: RUN-S43 — A stop nobody requested waits for the Assistant turn
@@ -65,7 +68,7 @@ Evidence: `afm:cmd/afm/run_stop_test.go` `TestStopRun_DrainedRunStopsTheServerTh
 
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
-| RUN-E46 | run not drained when the one retry ends | connections dropped at once, WebSockets included, pending work named, no next cycle and no `keep_runs` cleanup, exit 1 unless the cycle set a code (130 for SIGINT between cycles) | `TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne`, `TestCoreChild_InterruptBetweenCyclesWithAStuckWorkerExits130` |
+| RUN-E46 | run not drained when the one retry ends | connections dropped at once, WebSockets included, the work the engine reported last named, no next cycle and no `keep_runs` cleanup, exit 1 unless the cycle set a code (130 for SIGINT between cycles) | `TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne`, `TestCoreChild_InterruptBetweenCyclesWithAStuckWorkerExits130` |
 
 ### Terms: run-lifecycle-cli
 

@@ -188,8 +188,9 @@ finished. Only then does it stop the server and close the run.
   interrupted Assistant turn a few seconds before it reports the turn still
   running. The second wait ends on time.
 - If the second wait is not enough either, afm stops the server at once,
-  dropping open connections (dashboard tabs included), names what did not finish
-  and closes the run:
+  dropping open connections (dashboard tabs included). It then names the work
+  the engine reported last as still running, which for an interrupted Assistant
+  turn can take a few more seconds, and closes the run:
   `afm: shutdown: assistant did not finish; stopping without a drain`. Work that
   ends only after the second wait still counts as not finished. The command
   then exits with code `1`, unless the run already set its own code (`130` for an
