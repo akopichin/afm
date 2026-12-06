@@ -1,14 +1,15 @@
 {
   "schema_version": 2,
   "baseline_head": "a7aeb810c37e0378844ae4794d228139902fa3b5",
-  "delta_sha256": "8383263ba06c636544b5179e3f0d28944de45e113374f591dc605fac52a6ecd2",
+  "delta_sha256": "5f0bcf189edd1ac35977e3367ba5071e5bea60974bdc82ff88336aff6735867e",
   "acceptance": "PASS",
   "decision": "continue",
   "criteria": [],
   "non_live": [
     "RUN-S43",
     "RUN-S44",
-    "RUN-S45"
+    "RUN-S45",
+    "RUN-S46"
   ],
   "deferred_requirements": []
 }

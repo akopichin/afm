@@ -5,24 +5,34 @@
 ### Requirement: run-lifecycle-cli/RUN-R47 — A pass stops by the drain result, with one retry
 The stop calls `Shutdown` with the drain period that applies when it starts; a SIGINT, given before the stop or
 during it, ends that attempt at once, so the engine interrupts an active Assistant turn. Without SIGINT the first
-attempt lets the Assistant work through its accepted queue for up to 5 min. On `nil` afm stops the server, waiting
-for its requests, then calls `Close`. On `ErrNotDrained` it keeps the server up and gives exactly one retry with
-the period that applies then — 30 s once SIGINT came — after printing `afm: shutdown: <pending> still running;
-waiting up to <period> more`; a SIGINT during a 5-min retry ends it at once. A retry that drains ends the stop as
-`nil` does. Otherwise, or on another `Shutdown` error, afm prints `afm: shutdown: <pending> did not finish;
-stopping without a drain`, stops the server without waiting for its requests, calls `Close` (its error is printed
-as `afm: close: …`) and returns the drain and `Close` errors to the caller (`errors.Is` with
-`engine.ErrNotDrained`); the process exits non-zero (RUN-R44). A repeated flow starts its next cycle only after the
+attempt lets the Assistant work through its accepted queue for up to 5 min. A period, not one call, bounds an
+attempt: while the engine reports work still running before the period ends (it gives an interrupted Assistant turn
+only a few seconds per call), afm calls `Shutdown` again, so the last call may outlast the period by those seconds.
+On `nil` afm stops the server, waiting for its requests, then calls `Close`. On `ErrNotDrained` it keeps the server
+up and gives exactly one retry with the period that applies then, chosen from one look at SIGINT — 30 s once SIGINT
+came — after printing `afm: shutdown: <pending> still running; waiting up to <period> more`; a SIGINT during a
+5-min retry ends it at once. Work that ends within the retry ends the stop as `nil` does. Otherwise, or on another
+`Shutdown` error, afm prints `afm: shutdown: <pending> did not finish; stopping without a drain`, closes the server
+without waiting, dropping every connection, also one whose request is still read, then calls `Close` (its error is
+printed as `afm: close: …`). The drain and `Close` errors reach the caller (`errors.Is` with
+`engine.ErrNotDrained`): the cycle that stopped so is the last one, and its own outcome sets the exit code — 130
+for SIGINT between cycles — or 1 when it has none (RUN-R44). A repeated flow starts its next cycle only after the
 previous cycle's server stopped, on the same port.
 
 Evidence: `afm:cmd/afm/run_stop_test.go` `TestStopRun_DrainedRunStopsTheServerThenClosesTheRun`,
 `TestStopRun_UndrainedRunIsRetriedOnceThenStoppedWithoutADrain`, `TestStopRun_RetryThatDrainsEndsTheStopNormally`,
+`TestStopRun_PeriodOutlastsTheEnginesBoundedWait`,
 `TestStopRun_CtrlCCutsTheLongAttemptAndTheRetryWaitsTheShortPeriod`,
 `TestStopRun_CtrlCDuringTheLongRetryStopsWithoutWaiting`, `TestStopRun_OtherShutdownErrorIsNotRetried`,
+`TestStopRun_ForcedStopDropsARequestStillBeingReadBeforeTheRunCloses`,
+`TestRetryPeriod_CtrlCDuringTheChoiceNeverLeavesALongRetryItCannotEnd`, `TestWithStopError_KeepsTheRunsExitCode`,
+`TestRepeatLoop_StopThatDidNotDrainStartsNoNextCycle`,
 `TestCoreChild_StopBetweenCyclesWaitsForTheAssistantTurnWithTheAPIUp`,
 `TestCoreChild_InterruptedStopRetriesWithTheAPIUpUntilTheTurnEnds`,
-`TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne`; `afm:cmd/afm/run_stop.go` `stopRun`, `drainRun`;
-`afm:docs/stage-lifecycle.md` "Stopping afm run".
+`TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne`,
+`TestCoreChild_InterruptBetweenCyclesWithAStuckWorkerExits130`; `afm:pkg/server/close_test.go`
+`TestCloseDropsARequestStillBeingRead`; `afm:cmd/afm/run_stop.go` `stopRun`, `drainRun`, `drainWithin`;
+`afm:cmd/afm/run_repeat.go` `cycleLoop.run`; `afm:docs/stage-lifecycle.md` "Stopping afm run".
 
 #### Scenario: RUN-S43 — A stop nobody requested waits for the Assistant turn
 - GIVEN a core run with `repeat` whose Assistant turn runs when the inter-cycle hold ends
@@ -30,23 +40,29 @@ Evidence: `afm:cmd/afm/run_stop_test.go` `TestStopRun_DrainedRunStopsTheServerTh
 - THEN `/api/runtime` keeps serving the first run (not ready) and the turn is not interrupted; once the turn ends,
   the server stops and the next cycle serves its run on the same port; nothing is reported.
 
-#### Scenario: RUN-S44 — A retry after SIGINT keeps the API up
+#### Scenario: RUN-S44 — A retry after SIGINT keeps the API up for its whole period
 - GIVEN a core run in its final hold whose Assistant turn survives SIGINT
-- WHEN SIGINT arrives and the turn ends during the retry
+- WHEN SIGINT arrives and the turn ends during the retry, later than the engine waits for it in one `Shutdown` call
 - THEN afm prints `afm: shutdown: assistant still running; waiting up to 30s more` once, `/api/runtime` answers
-  during the retry, and the process exits 0 with the port and the run's lock released.
+  6 s into the retry, and the process exits 0 with the port and the run's lock released.
 
 #### Scenario: RUN-S45 — Work that outlives the retry
-- GIVEN a core run in its final hold whose Assistant turn survives SIGINT and never ends
+- GIVEN a core run in its final hold whose Assistant turn survives SIGINT and outlives the retry
 - WHEN SIGINT arrives
 - THEN afm announces exactly one retry, prints `afm: shutdown: assistant did not finish; stopping without a drain`,
   exits 1 and releases the port.
+
+#### Scenario: RUN-S46 — SIGINT between cycles with work that outlives the retry
+- GIVEN a core run with `repeat` in its inter-cycle hold whose Assistant turn survives SIGINT and outlives the retry
+- WHEN SIGINT arrives
+- THEN afm prints `afm: shutdown: assistant did not finish; stopping without a drain` and
+  ``afm: interrupted — run `afm run` again to resume``, starts no next cycle, exits 130 and releases the port.
 
 ### Errors: run-lifecycle-cli
 
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
-| RUN-E46 | run not drained after the one retry | server stopped without waiting, pending work named, exit 1 unless the run set a code | `TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne` |
+| RUN-E46 | run not drained after the one retry | connections dropped, pending work named, no next cycle, exit 1 unless the cycle set a code (130 for SIGINT between cycles) | `TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne`, `TestCoreChild_InterruptBetweenCyclesWithAStuckWorkerExits130` |
 
 ### Terms: run-lifecycle-cli
 

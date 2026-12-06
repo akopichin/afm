@@ -182,11 +182,15 @@ finished. Only then does it stop the server and close the run.
   5-minute wait ends that wait at once.
 - If something is still running when the time is up, afm names it and waits once
   more, for the same time, with the server still up:
-  `afm: shutdown: assistant still running; waiting up to 30s more`.
+  `afm: shutdown: assistant still running; waiting up to 30s more`. Work that
+  finishes at any point within that time ends the stop normally.
+- A wait can run a few seconds past its time: the engine gives an interrupted
+  Assistant turn a few seconds before it reports the turn still running.
 - If the second wait is not enough either, afm stops the server without waiting,
-  closes the run and names what did not finish:
+  dropping open connections, closes the run and names what did not finish:
   `afm: shutdown: assistant did not finish; stopping without a drain`. The command
   then exits with code `1`, unless the run already set its own code (`130` for an
-  interrupt, `1` for [exit on failure](#exit-on-stage-failure), `75` for a
-  [budget hold](#budget-holds)). The next `afm run` resumes the run as after an
-  interruption.
+  interrupt, also between repeat cycles; `1` for
+  [exit on failure](#exit-on-stage-failure); `75` for a
+  [budget hold](#budget-holds)). A repeated flow starts no further cycle. The next
+  `afm run` resumes the run as after an interruption.
