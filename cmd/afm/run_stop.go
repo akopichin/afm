@@ -44,7 +44,7 @@ type stoppableServer interface {
 // closes the run. signal ends on the owner's Ctrl+C. The lines on out explain every error it returns: a run that
 // is not drained when its one retry ends loses its server at once, and Close keeps its journals open if work runs.
 func stopRun(signal context.Context, run stoppableRun, srv stoppableServer, periods stopPeriods, out io.Writer) error {
-	unfinished, drainErr := drainRun(signal, run, periods, out)
+	late, drainErr := drainRun(signal, run, periods, out)
 	if drainErr == nil {
 		serverErr := srv.Shutdown(context.Background())
 		reportStopError(out, "server shutdown", serverErr)
@@ -52,26 +52,23 @@ func stopRun(signal context.Context, run stoppableRun, srv stoppableServer, peri
 		reportStopError(out, "close", closeErr)
 		return errors.Join(serverErr, closeErr)
 	}
-	_, _ = fmt.Fprintf(out, "afm: shutdown: %s; stopping without a drain\n", notFinished(drainErr))
-	// The connections drop before Close, so no request reaches the run while Close releases it.
+	// The connections drop at once, when the retry ends, so no request reaches the run while Close releases it.
 	_ = srv.Close()
-	var lateErr error
-	if unfinished != nil {
-		// Shutdown and Close never overlap; the engine bounds the call the end of the retry cut short.
-		lateErr = <-unfinished
+	if late != nil {
+		// Shutdown and Close never overlap. The engine bounds the call still waiting, and its answer is the latest
+		// news of the work that did not finish.
+		drainErr = afterRetry(drainErr, (<-late).err)
 	}
+	_, _ = fmt.Fprintf(out, "afm: shutdown: %s; stopping without a drain\n", notFinished(drainErr))
 	closeErr := run.Close()
 	reportStopError(out, "close", closeErr)
-	return errors.Join(drainErr, lateErr, closeErr)
+	return errors.Join(drainErr, closeErr)
 }
 
-// drainRun gives the run one drain period and, if work is still running then, exactly one more; the server stays up
-// meanwhile, since a worker may need it to finish. A Ctrl+C ends the period it comes in at once (the engine then
-// interrupts the Assistant's turn), and the retry after it waits the short period.
-//
-// The retry's end is final: the work it announced did not finish in time, even if a Shutdown call still waiting then
-// (for an interrupted Assistant turn) reports a drain later. unfinished delivers that call's result.
-func drainRun(signal context.Context, run stoppableRun, periods stopPeriods, out io.Writer) (unfinished <-chan error, err error) {
+// drainRun gives the run one drain period and, if work still runs then, exactly one more, with the server up: a worker
+// may need it. A Ctrl+C ends the period it comes in at once, and the retry after it waits the short period. err names
+// the work still running when the retry ended; late delivers a Shutdown call still waiting then (see drainUntil).
+func drainRun(signal context.Context, run stoppableRun, periods stopPeriods, out io.Writer) (late <-chan shutdownAnswer, err error) {
 	period := periods.unrequested
 	if signal.Err() != nil {
 		period = periods.requested
@@ -86,18 +83,56 @@ func drainRun(signal context.Context, run stoppableRun, periods stopPeriods, out
 	retry, cancel, waiting := retryPeriod(signal, periods)
 	defer cancel()
 	_, _ = fmt.Fprintf(out, "afm: shutdown: %s still running; %s\n", pendingWork(err), waiting)
-	result := make(chan error, 1)
-	go func() { result <- drainWithin(retry, run) }()
-	select {
-	case retryErr := <-result:
-		return nil, retryErr
-	case <-retry.Done():
+	return drainUntil(retry, run, err)
+}
+
+// shutdownAnswer is the answer of one Shutdown call of the retry.
+type shutdownAnswer struct {
+	err    error
+	inTime bool // the call returned before the retry ended
+}
+
+// drainUntil calls Shutdown until the retry ends and ends with it, so the server stops on time. A call may still wait
+// then (the engine waits for an interrupted Assistant turn past any context); late delivers its answer. A drain counts
+// only if answered before the retry ended; err names the work the engine reported last, starting with pending.
+func drainUntil(retry context.Context, run stoppableRun, pending error) (late <-chan shutdownAnswer, err error) {
+	for {
+		answers := make(chan shutdownAnswer, 1)
+		go func() {
+			callErr := run.Shutdown(retry)
+			answers <- shutdownAnswer{err: callErr, inTime: retry.Err() == nil}
+		}()
+		var answer shutdownAnswer
+		select {
+		case answer = <-answers:
+		case <-retry.Done():
+			select {
+			case answer = <-answers: // the call returned together with the retry's end
+			default:
+				return answers, pending
+			}
+		}
+		switch {
+		case !answer.inTime:
+			return nil, afterRetry(pending, answer.err)
+		case errors.Is(answer.err, engine.ErrNotDrained):
+			pending = answer.err // the next call waits for the work the engine names now
+		default:
+			return nil, answer.err // drained in time, or failed otherwise
+		}
 	}
-	select {
-	case retryErr := <-result: // the call ended together with the retry
-		return nil, retryErr
+}
+
+// afterRetry is the drain's error once a Shutdown call answered after the retry ended: work the answer names is the
+// latest news, and a drain it reports came too late to count.
+func afterRetry(pending, answer error) error {
+	switch {
+	case errors.Is(answer, engine.ErrNotDrained):
+		return answer
+	case answer != nil:
+		return errors.Join(pending, answer)
 	default:
-		return result, err
+		return pending
 	}
 }
 
@@ -112,9 +147,9 @@ func retryPeriod(signal context.Context, periods stopPeriods) (retry context.Con
 	return retry, cancel, fmt.Sprintf("waiting up to %s more (Ctrl+C stops waiting)", periods.unrequested)
 }
 
-// drainWithin waits for the drain until period ends. The engine gives an interrupted Assistant turn a few seconds per
-// Shutdown call and then reports it still running, before period ends; a new call waits for the turn again. So the
-// period, not one call, bounds the wait, and the last call may outlast it by those seconds.
+// drainWithin waits for the first period's drain until period ends. The engine reports an interrupted Assistant turn
+// still running after a few seconds per call, so a new call waits again: the period bounds the wait, and the last call
+// may outlast it by those seconds — a retry follows anyway.
 func drainWithin(period context.Context, run stoppableRun) error {
 	for {
 		err := run.Shutdown(period)

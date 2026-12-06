@@ -299,6 +299,104 @@ func TestStopRun_RetryEndsOnTimeWhileAShutdownCallStillWaits(t *testing.T) {
 	}
 }
 
+// Работа, которую называет движок, меняется за повтор: агенты стадии кончились, а прерванный ход Assistant ещё идёт.
+// Остановка без дренажа называет работу, о которой движок сообщил последней, — в ответе внутри срока или в ответе
+// вызова, который ещё ждал в конце срока, — а не работу из первого срока.
+func TestStopRun_ForcedStopNamesTheWorkTheEngineReportedLast(t *testing.T) {
+	cases := []struct {
+		name  string
+		retry func(run *fakeStoppableRun, ctx context.Context, n int) error // вызовы повтора, n ≥ 2
+	}{
+		{
+			// The engine named the Assistant within the retry; the next call waited for the turn past the retry.
+			name: "answer within the retry",
+			retry: func(run *fakeStoppableRun, ctx context.Context, n int) error {
+				if n == 2 {
+					return assistantRunning(ctx)
+				}
+				return untilServerDropped(run, nil)
+			},
+		},
+		{
+			// The stage agents ended near the end of the retry, and the same call still waited for the turn then.
+			name: "answer of the call still waiting",
+			retry: func(run *fakeStoppableRun, ctx context.Context, _ int) error {
+				<-ctx.Done()
+				return untilServerDropped(run, assistantRunning(ctx))
+			},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var run *fakeStoppableRun
+			run = newFakeStoppableRun(func(ctx context.Context, n int) error {
+				if n == 1 {
+					return untilPeriodEnds(ctx, n)
+				}
+				return c.retry(run, ctx, n)
+			})
+			var out bytes.Buffer
+
+			err := stopFake(context.Background(), run, stopPeriods{unrequested: 40 * time.Millisecond, requested: time.Minute}, &out)
+
+			var notDrained *engine.NotDrainedError
+			if !errors.As(err, &notDrained) || !slices.Equal(notDrained.Pending, []string{"assistant"}) {
+				t.Fatalf("stopRun = %v, want the undrained assistant", err)
+			}
+			want := "afm: shutdown: stage agents still running; waiting up to 40ms more (Ctrl+C stops waiting)\n" +
+				"afm: shutdown: assistant did not finish; stopping without a drain\n"
+			if out.String() != want {
+				t.Errorf("output:\n%s\nwant:\n%s", out.String(), want)
+			}
+		})
+	}
+}
+
+// expiringRetry — повтор, срок которого кончает сам тест: Err сообщает конец срока, как только тест его объявил, а Done
+// не закрывается никогда. Так ответ вызова оказывается у drainUntil раньше, чем тот увидит конец срока.
+type expiringRetry struct {
+	context.Context
+	expired atomic.Bool
+}
+
+func (r *expiringRetry) Done() <-chan struct{} { return nil }
+
+func (r *expiringRetry) Err() error {
+	if r.expired.Load() {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// Ход кончился уже после конца повтора, и ответ «дренирован» готов раньше, чем drainUntil обработал конец срока: такой
+// дренаж запоздал и не засчитывается, остановка называет работу, о которой движок сообщил последней.
+func TestDrainUntil_DrainAnsweredAfterTheRetryEndedDoesNotCount(t *testing.T) {
+	retry := &expiringRetry{Context: context.Background()}
+	run := newFakeStoppableRun(func(context.Context, int) error {
+		retry.expired.Store(true) // the retry ends while the engine still waits for the turn
+		return nil                // and the turn ends right after it
+	})
+	pending := &engine.NotDrainedError{Pending: []string{"assistant"}}
+
+	late, err := drainUntil(retry, run, pending)
+
+	if late != nil {
+		t.Fatal("drainUntil handed over a call that has already answered")
+	}
+	if err != error(pending) {
+		t.Fatalf("drainUntil = %v, want the assistant still running: the drain came after the retry", err)
+	}
+}
+
+// untilServerDropped — вызов, который движок держит, пока остановка не закрыла сервер, и затем отвечает answer.
+func untilServerDropped(run *fakeStoppableRun, answer error) error {
+	select {
+	case <-run.serverDropped:
+	case <-time.After(5 * time.Second):
+	}
+	return answer
+}
+
 // Движок ждёт прерванный ход Assistant лишь несколько секунд на вызов и отвечает «ещё идёт» раньше конца срока. Срок
 // ждёт сам: afm вызывает Shutdown снова, сервер жив, а ход, кончившийся до конца срока, даёт штатную остановку —
 // без второго объявления и без закрытия без дренажа.
