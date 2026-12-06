@@ -314,21 +314,7 @@ func TestCoreChild_InterruptDrainsActiveAssistantTurn(t *testing.T) {
 	child.waitOutput(t, holdingFinalState)
 	runID := fx.runtimeRunID(t)
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, fx.base()+"/api/side-agent/messages",
-		strings.NewReader(`{"client_message_id":"c19","text":"hello"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Origin", fx.base())
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("POST /api/side-agent/messages = %d, want 202", resp.StatusCode)
-	}
+	sendAssistantMessage(t, fx.base(), "c19")
 	var pid int
 	waitFor(t, "the Assistant turn to start its process", func() bool {
 		raw, err := os.ReadFile(pidFile)

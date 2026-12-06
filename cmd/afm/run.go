@@ -386,8 +386,8 @@ func enginePaths(worktreeDir string) engine.Paths {
 
 // executeFlow runs one pass of the flow under the caller's signal context. The engine owns the run
 // resources; this function only composes the transports around it, in the order the run needs:
-// workspace, Open, dashboard, Start, Wait, hold, Shutdown, dashboard shutdown, Close.
-func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, opts runOptions) (cycleResult, error) {
+// workspace, Open, dashboard, Start, Wait, hold, then stopRun: Shutdown, dashboard shutdown, Close.
+func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, opts runOptions) (result cycleResult, err error) {
 	// Before the workspace, so a bad declaration leaves nothing to close.
 	loops, err := declaredAssistantLoops(f.Stages)
 	if err != nil {
@@ -449,8 +449,13 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		}
 		return cycleResult{}, err
 	}
-	// Runs last: stores are released after the dashboard, which reads them until it is shut down.
-	defer func() { _ = run.Close() }()
+	var srv *server.Server
+	// Every way out from here drains the run while the dashboard is still up, then stops the dashboard, which
+	// reads the stores until then, and closes the run last.
+	defer func() {
+		periods := stopPeriods{unrequested: drainPeriod, requested: requestedDrainPeriod}
+		err = withStopError(err, stopRun(ctx, run, serverStop(srv), periods, os.Stderr))
+	}()
 	if runCreatedErr != nil {
 		if ws != nil {
 			_ = ws.Close()
@@ -518,11 +523,8 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		return cycleResult{}, err
 	}
 	if srv != nil {
-		defer func() { _ = srv.Shutdown(context.Background()) }()
 		opts.registrar.SetEndpoint(loopbackURL(agentAPIURL))
 	}
-	// Drains the Assistant and its bridges before the dashboard they talk to goes away.
-	defer func() { _ = run.Shutdown(context.Background()) }()
 
 	if err := run.Start(ctx, engine.Endpoints{AgentAPIURL: agentAPIURL}); err != nil {
 		return cycleResult{}, err
@@ -549,8 +551,6 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	if srv != nil {
 		holdAfterResult(ctx, srv, opts.launch, moreCycles)
 	}
-	// Normal end: wait for an active Assistant turn without the emergency cap.
-	_ = run.Shutdown(ctx)
 	return out, nil
 }
 
