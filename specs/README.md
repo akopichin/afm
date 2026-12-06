@@ -28,7 +28,7 @@ new behavior is introduced only through deltas.
 |---|---|---|---|
 | RUN | Run lifecycle | [run-lifecycle](run-lifecycle/spec.md) | Engine ownership `Open → Start → Wait → Shutdown → Close`, readiness, drain, run context |
 | RUN | | [run-lifecycle-resume](run-lifecycle-resume/spec.md) | Run directory selection, resume/new run, frozen graph, offline approve/retry/revise and `--run-id` |
-| RUN | | [run-lifecycle-cli](run-lifecycle-cli/spec.md) | `afm run` composition, modes, hold after result, exit codes, exit-on-fail, `--task` |
+| RUN | | [run-lifecycle-cli](run-lifecycle-cli/spec.md) | `afm run` composition, modes, hold after result, stop by the drain result with one retry, exit codes, exit-on-fail, `--task` |
 | LOG | Event journal | [event-journal](event-journal/spec.md) | `events.jsonl` source of truth, fsync, lock, read-only replay, corruption, timers, legacy |
 | LOG | | [event-journal-commit](event-journal-commit/spec.md) | CAS transitions, fences, durable intent, storage-fatal, `notices.jsonl`, redaction |
 | STG | Stage lifecycle | [stage-lifecycle](stage-lifecycle/spec.md) | Status FSM, durable CAS, turn ownership, dependencies, command slots, Pause/Continue, cascade |

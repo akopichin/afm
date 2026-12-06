@@ -4,8 +4,8 @@
 
 ## Scope
 - How `afm run` (`afm:cmd/afm/run.go`) validates its command line before anything is created, composes the
-  engine run with transports, holds after the result per mode (`dashboard`/`core`), and maps outcomes to exit
-  codes (`afm:cmd/afm/exit.go`).
+  engine run with transports, holds after the result per mode (`dashboard`/`core`), stops a pass by the drain
+  result (`afm:cmd/afm/run_stop.go`), and maps outcomes to exit codes (`afm:cmd/afm/exit.go`).
 - Part of the run-lifecycle family: engine ownership — [run-lifecycle](../run-lifecycle/spec.md); resume and
   offline control — [run-lifecycle-resume](../run-lifecycle-resume/spec.md).
 - Out of scope: HTTP routes and readiness endpoint ([http-api](../http-api/spec.md)), MCP
@@ -15,6 +15,9 @@
 ## Terms
 - **Hold** — keeping the HTTP server up after `Wait` returned so clients can read the final state.
 - **Silent exit** — `ExitError{Silent: true}`: the process exits with the code without a usage dump.
+- **Stop** — what ends a pass after `engine.Open`: `Shutdown` while the server is up, server shutdown, `Close`.
+- **Drain period** — how long one `Shutdown` attempt of a stop may wait: 5 min while no stop was requested,
+  30 s once SIGINT came (before the stop or during it).
 
 ## Requirements
 
@@ -45,12 +48,15 @@ Evidence: `afm:cmd/afm/run_mode_test.go` `TestParseLaunchMode`, `TestLaunchModeV
 
 ### RUN-R42 Composition order around the engine
 For each pass `executeFlow` opens the workspace, calls `engine.Open`, starts the HTTP server, calls `Start`,
-waits with a non-cancelling ctx, holds, then `Shutdown` (while the server is up), server shutdown, and `Close`
-last. A `Start` failure or `Open` failure still shuts down/closes what was opened. Interrupt via the signal ctx
-passed to `Start` cancels the run; `Wait` still reports the interrupted result.
+waits with a non-cancelling ctx, holds, then stops the pass (RUN-R47): `Shutdown` while the server is up, server
+shutdown, and `Close` last. Every way out after a successful `Open` takes that one stop, so a `Start` failure, an
+error result or a refused server still drains and closes what was opened; an `Open` failure has nothing to close.
+Interrupt via the signal ctx passed to `Start` cancels the run; `Wait` still reports the interrupted result.
 
 Evidence: `afm:cmd/afm/run_core_lifetime_test.go` `TestCoreChild_InterruptDrainsActiveAssistantTurn`;
-`afm:cmd/afm/run.go` `executeFlow`; `afm:AGENTS.md` "Composition and shared policies".
+`afm:cmd/afm/run_stop_test.go` `TestStopRun_DrainedRunStopsTheServerThenClosesTheRun`;
+`afm:cmd/afm/run.go` `executeFlow`; `afm:cmd/afm/run_stop.go` `stopRun`; `afm:AGENTS.md` "Composition and shared
+policies".
 
 ### RUN-R43 Hold after the result depends on the mode
 After a non-failed result: core prints `api: holding the final state until interrupted` and holds until SIGINT,
@@ -74,14 +80,16 @@ Evidence: `afm:cmd/afm/run_core_lifetime_test.go` `TestExecuteFlow_CoreHoldsUnti
 `afm run` exits 0 on a completed run; 1 (silent, one stderr line naming stage, reason and run dir, joined
 persistence errors on extra lines) when a committed stage failure stopped the run — a committed failure wins
 over a concurrent SIGINT; 130 with `interrupted — run afm run again to resume` on SIGINT cancellation outside the
-final hold; 75 when a run without API is held by a budget (lists held scopes and how to continue); 1 with usage
-for other errors. Under Docker the container's exit code is propagated.
+final hold; 75 when a run without API is held by a budget (lists held scopes and how to continue); 1 (silent) when
+the stop did not drain the run (RUN-R47) and the run had no code of its own — a code the run set stays; 1 with
+usage for other errors. Under Docker the container's exit code is propagated.
 
 Evidence: `afm:cmd/afm/run_exit_on_fail_test.go` `TestExitOnFailExitError`, `TestExitOnFailSignal`,
 `TestExitOnFailJoinedError`, `TestExitOnFailSingleLineReason`; `afm:cmd/afm/exit_test.go`
 `TestRunExitError_InterruptIsNotAUsageError`, `TestRunMain_ExitErrorSilentSuppressesPrinting`;
 `afm:cmd/afm/run_core_lifetime_test.go` `TestCoreChild_InterruptBetweenCyclesExits130`;
 `afm:cmd/afm/budget_integration_test.go` `TestBudgetIntegration_HeldRunWithoutAPIExits75`;
+`afm:cmd/afm/run_stop_test.go` `TestWithStopError_KeepsTheRunsExitCode`;
 `afm:cmd/afm/exit.go` `runExitError`; `afm:cmd/afm/main.go` `runMain`; `afm:cmd/afm/run.go` `budgetHeldExit`.
 
 #### RUN-S42 Exit on fail
@@ -108,6 +116,46 @@ saved as `task.md` (0600) in the run directory and reused on resume and in every
 Evidence: `afm:cmd/afm/run_task_test.go` `TestRunTask_ReachesAgentAndRunDir`, `TestRunTask_ResumeKeepsTask`,
 `TestRunTask_RepeatCarriesTask`; `afm:cmd/afm/run.go` (`forceNewRun`); `afm:docs/core-mode.md` "Initial task".
 
+### RUN-R47 A pass stops by the drain result, with one retry
+The stop calls `Shutdown` with the drain period that applies when it starts; a SIGINT, given before the stop or
+during it, ends that attempt at once, so the engine interrupts an active Assistant turn. Without SIGINT the first
+attempt lets the Assistant work through its accepted queue for up to 5 min. On `nil` afm stops the server, waiting
+for its requests, then calls `Close`. On `ErrNotDrained` it keeps the server up and gives exactly one retry with
+the period that applies then — 30 s once SIGINT came — after printing `afm: shutdown: <pending> still running;
+waiting up to <period> more`; a SIGINT during a 5-min retry ends it at once. A retry that drains ends the stop as
+`nil` does. Otherwise, or on another `Shutdown` error, afm prints `afm: shutdown: <pending> did not finish;
+stopping without a drain`, stops the server without waiting for its requests, calls `Close` (its error is printed
+as `afm: close: …`) and returns the drain and `Close` errors to the caller (`errors.Is` with
+`engine.ErrNotDrained`); the process exits non-zero (RUN-R44). A repeated flow starts its next cycle only after the
+previous cycle's server stopped, on the same port.
+
+Evidence: `afm:cmd/afm/run_stop_test.go` `TestStopRun_DrainedRunStopsTheServerThenClosesTheRun`,
+`TestStopRun_UndrainedRunIsRetriedOnceThenStoppedWithoutADrain`, `TestStopRun_RetryThatDrainsEndsTheStopNormally`,
+`TestStopRun_CtrlCCutsTheLongAttemptAndTheRetryWaitsTheShortPeriod`,
+`TestStopRun_CtrlCDuringTheLongRetryStopsWithoutWaiting`, `TestStopRun_OtherShutdownErrorIsNotRetried`,
+`TestCoreChild_StopBetweenCyclesWaitsForTheAssistantTurnWithTheAPIUp`,
+`TestCoreChild_InterruptedStopRetriesWithTheAPIUpUntilTheTurnEnds`,
+`TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne`; `afm:cmd/afm/run_stop.go` `stopRun`, `drainRun`;
+`afm:docs/stage-lifecycle.md` "Stopping afm run".
+
+#### RUN-S43 A stop nobody requested waits for the Assistant turn
+- GIVEN a core run with `repeat` whose Assistant turn runs when the inter-cycle hold ends
+- WHEN the first cycle stops
+- THEN `/api/runtime` keeps serving the first run (not ready) and the turn is not interrupted; once the turn ends,
+  the server stops and the next cycle serves its run on the same port; nothing is reported.
+
+#### RUN-S44 A retry after SIGINT keeps the API up
+- GIVEN a core run in its final hold whose Assistant turn survives SIGINT
+- WHEN SIGINT arrives and the turn ends during the retry
+- THEN afm prints `afm: shutdown: assistant still running; waiting up to 30s more` once, `/api/runtime` answers
+  during the retry, and the process exits 0 with the port and the run's lock released.
+
+#### RUN-S45 Work that outlives the retry
+- GIVEN a core run in its final hold whose Assistant turn survives SIGINT and never ends
+- WHEN SIGINT arrives
+- THEN afm announces exactly one retry, prints `afm: shutdown: assistant did not finish; stopping without a drain`,
+  exits 1 and releases the port.
+
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
@@ -117,10 +165,12 @@ Evidence: `afm:cmd/afm/run_task_test.go` `TestRunTask_ReachesAgentAndRunDir`, `T
 | RUN-E43 | `--listen-any-port` with `--port` | error before run | `afm:cmd/afm/run.go` (untested) |
 | RUN-E44 | stage failure under exit-on-fail | exit 1, silent | `TestExitOnFailExitError` |
 | RUN-E45 | budget hold, no API | exit 75 | `TestBudgetIntegration_HeldRunWithoutAPIExits75` |
+| RUN-E46 | run not drained after the one retry | server stopped without waiting, pending work named, exit 1 unless the run set a code | `TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne` |
 
 ## Coverage gaps and discrepancies
 - **RUN-G40** (doc-only): only SIGINT is a clean stop; SIGTERM does not drain (`afm:docs/core-mode.md`). Code
   registers only `os.Interrupt` (`signal.NotifyContext`), no test asserts SIGTERM behaviour.
-- **RUN-G41** (untested): the exact composition order of `executeFlow` (Shutdown before server shutdown, Close
-  last) is code-only; tests observe effects (drained Assistant turn) but not ordering.
+- **RUN-G41** (resolved by RUN-R47): the composition order (Shutdown before server shutdown, Close last) was
+  code-only; `TestStopRun_*` now pins the order of the stop, and the core child tests observe the server during
+  the drain.
 - **RUN-G42** (untested): `--listen-any-port` combined with `--port` refusal.

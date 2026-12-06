@@ -357,8 +357,10 @@ project, or run a quick command-style exchange *without* touching the run.
   page and restarting afm. Messages sent to `@assistant` through Agent Mesh join
   this history too, but they wait for their turn and are never merged into a
   group; while the modal queue is not empty, a Mesh turn and the end of the flow
-  wait for it. A normal finish of afm works through the accepted queue first;
-  `Ctrl+C` keeps messages that have not started for the next resume.
+  wait for it. A normal finish of afm works through the accepted queue first,
+  for up to 5 minutes; `Ctrl+C` interrupts the running turn and keeps messages
+  that have not started for the next resume (see
+  [Stopping afm run](stage-lifecycle.md#stopping-afm-run)).
 - **Independent execution.** The Assistant chat has its own journal and its own
   cost accounting; it is *not* part of any stage. Its turns do not change stage
   status or trigger stage timers or lifecycle hooks, and an error in a turn cannot
