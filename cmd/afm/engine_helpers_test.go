@@ -64,6 +64,7 @@ func (r *meshSideRunner) RunAgent(ctx context.Context, _, _, _, _ string) error 
 func meshSideHarness(t *testing.T, runner *meshSideRunner, builders ...implsideagent.ContextBuilder) (*implorchestrator.Orchestrator, *implstate.Store, *engine.AssistantMeshBridge, *implsideagent.Manager) {
 	t.Helper()
 	orch, meshStore := newSideMeshOrch(t)
+	mesh := implorchestrator.DomainsOf(orch).Mesh
 	sideStore, err := implsideagent.Open(t.TempDir(), "side-test")
 	if err != nil {
 		t.Fatal(err)
@@ -77,9 +78,9 @@ func meshSideHarness(t *testing.T, runner *meshSideRunner, builders ...implsidea
 		Store:       sideStore,
 		Command:     "codex",
 		Context:     builder,
-		SourceReply: orch.SideAgentExplicitReply,
+		SourceReply: mesh.SideAgentExplicitReply,
 		OnSourceDelivered: func(id string) {
-			if err := orch.MarkMessageDelivered(context.Background(), agentcomm.MessageID(id), orch.SideAgentParticipantID()); err != nil {
+			if err := mesh.MarkMessageDelivered(context.Background(), agentcomm.MessageID(id), mesh.SideAgentParticipantID()); err != nil {
 				t.Errorf("deliver: %v", err)
 			}
 		},
@@ -125,7 +126,7 @@ func newSideMeshOrchAt(t *testing.T, runDir string) (*implorchestrator.Orchestra
 		RunDir: runDir, RunID: "side-test", HumanControl: true, Store: meshStore, Config: config.Default(), Prompts: implorchestrator.DefaultPrompts(),
 		Stages: []flow.Stage{{ID: "impl", Name: "impl", Agents: []flow.AgentType{flow.AgentAuto}}},
 	})
-	if _, err := orch.RegisterSideAgent(context.Background(), orchestrator.RegisterSideAgentRequest{Command: "codex", Actor: state.Actor{Kind: "system"}}); err != nil {
+	if _, err := implorchestrator.DomainsOf(orch).Mesh.RegisterSideAgent(context.Background(), orchestrator.RegisterSideAgentRequest{Command: "codex", Actor: state.Actor{Kind: "system"}}); err != nil {
 		t.Fatal(err)
 	}
 	return orch, meshStore

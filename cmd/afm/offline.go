@@ -1,0 +1,106 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
+	"github.com/akopichin/afm-engine/engine"
+)
+
+const runIDFlag = "run-id"
+
+// offlineRunChoice is the part of the help of approve, retry and revise that tells which run they change.
+const offlineRunChoice = `The command changes a stopped run. Without --run-id the stage picks it: the newest run that
+holds the stage, when all the runs that hold it have one run name and the newest two of them
+did not start in the same second. The run name is the part of the run ID before its start
+time: the --worktree name the run was started with, otherwise the flow name. Otherwise, and
+when a run that may hold the stage cannot be read, the command changes nothing and prints
+how to repeat it with --run-id. With --run-id it changes only that run: the run ID is the
+name of the run's directory in .afm/runs.`
+
+func addRunIDFlag(cmd *cobra.Command, runID *string) {
+	cmd.Flags().StringVar(runID, runIDFlag, "", "change only this run: the name of its directory in .afm/runs")
+}
+
+// runIDGiven tells the two ways of addressing apart: an empty --run-id is an invalid run ID, not the stage alone.
+func runIDGiven(cmd *cobra.Command) bool {
+	return cmd.Flags().Changed(runIDFlag)
+}
+
+// offlineCLIError words the errors of an offline command for the CLI. When the stage alone does not tell which run
+// is meant, it prints why and the commands that name the run, and exits without the usage text.
+func offlineCLIError(cmd *cobra.Command, err error) error {
+	if errors.Is(err, engine.ErrRunActive) {
+		return fmt.Errorf("run is active — %s via the dashboard, or stop `afm run` first", cmd.Name())
+	}
+	var lookup *engine.RunLookupError
+	if !errors.As(err, &lookup) {
+		return err
+	}
+	var lines []string
+	switch {
+	case errors.Is(err, engine.ErrAmbiguousRun):
+		lines = append(lines, fmt.Sprintf("stage %q is in more than one run, so afm changed nothing: the runs that "+
+			"hold it have different run names (the part of a run ID before its start time: the --worktree name of "+
+			"the run, otherwise its flow name), or the newest two of them started in the same second. Repeat the "+
+			"command with the run you mean:", lookup.StageID))
+		for _, runID := range lookup.RunIDs {
+			lines = append(lines, "  "+commandForRun(cmd, shellQuote(runID), lookup.StageID))
+		}
+	case errors.Is(err, engine.ErrRunUnreadable):
+		lines = append(lines, fmt.Sprintf("cannot tell which run holds stage %q: run %s cannot be read (%v), and afm "+
+			"does not fall back to another run, so it changed nothing. To change another run, name it "+
+			"(the run IDs are the directory names in %s):",
+			lookup.StageID, strings.Join(lookup.RunIDs, ", "), lookup.Err, runsDir()))
+		lines = append(lines, "  "+commandForRun(cmd, "<run-id>", lookup.StageID))
+	default:
+		return err // no run holds the stage: the engine's text reads well
+	}
+	if readsFeedbackFromStdin(cmd) {
+		lines = append(lines, "Pass the feedback on stdin again, as before.")
+	}
+	cmd.PrintErrln(cmd.ErrPrefix(), strings.Join(lines, "\n"))
+	return &ExitError{Code: 1, Silent: true}
+}
+
+// commandForRun is the command line that repeats cmd for one run: the afm root, the other flags given, --run-id and
+// the stage. runID is already a shell word: a quoted run ID or a placeholder.
+func commandForRun(cmd *cobra.Command, runID, stageID string) string {
+	words := []string{"afm", cmd.Name()}
+	if cmd.Flags().Changed(rootDirFlag) || os.Getenv(rootDirEnv) != "" {
+		// A root given by AFM_DIR is written out too: the repeat may run without the variable.
+		words = append(words, "--"+rootDirFlag+"="+shellQuote(rootDir))
+	}
+	cmd.Flags().Visit(func(flag *pflag.Flag) {
+		if flag.Name != rootDirFlag {
+			words = append(words, "--"+flag.Name+"="+shellQuote(flag.Value.String()))
+		}
+	})
+	words = append(words, "--"+runIDFlag+"="+runID)
+	if strings.HasPrefix(stageID, "-") {
+		words = append(words, "--") // a stage ID may start with a dash
+	}
+	return strings.Join(append(words, shellQuote(stageID)), " ")
+}
+
+// readsFeedbackFromStdin: revise with an empty or no --feedback read the feedback from stdin, and so does its repeat.
+func readsFeedbackFromStdin(cmd *cobra.Command) bool {
+	flag := cmd.Flags().Lookup(feedbackFlag)
+	return flag != nil && flag.Value.String() == ""
+}
+
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+// shellQuote quotes s for a POSIX shell, unless a shell takes it as one word as it is.
+func shellQuote(s string) string {
+	if shellSafe.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}

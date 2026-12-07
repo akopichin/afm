@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/testkit/engine"
 	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/config"
@@ -53,7 +54,7 @@ func startTestDashboard(t *testing.T, cfg config.Config, extend func(sc *server.
 	if extend != nil {
 		extend(&sc, runDir, store, orch)
 	}
-	srv, _, err := startServer(cfg, sc, orch, launchDashboard, false)
+	srv, _, err := startServer(cfg, sc, runSurface{Mesh: engine.MeshOf(orch), Graph: orch, FlowReview: orch}, launchDashboard, false)
 	if err != nil {
 		t.Fatalf("startServer: %v", err)
 	}

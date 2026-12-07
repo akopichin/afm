@@ -3,6 +3,17 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-06
+
+### Improvement:
+
+- Add `--run-id` to `afm approve`, `afm retry` and `afm revise`: the command changes only the run whose directory in `.afm/runs` you name, including an older run of the same flow. See [Getting started](docs/getting-started.md#which-run-a-cli-command-changes).
+
+### Fix:
+
+- `afm run` no longer waits forever for work that outlives the run, and no longer exits 0 when the run did not finish its work. It keeps the dashboard and API up while the run drains: up to 5 minutes when nobody asked it to stop (the Assistant works through its accepted queue within that time), up to 30 seconds after `Ctrl+C`. Work still running then is named and given one more wait of the same length; if it is still running when that wait ends, afm stops the server at once and drops its open connections, dashboard WebSockets included, names what did not finish and exits with code 1, unless the run already set its own exit code (an interrupt between repeat cycles still exits 130); no further repeat cycle starts and `keep_runs` removes no run. See [Stage lifecycle](docs/stage-lifecycle.md#stopping-afm-run).
+- `afm approve`, `afm retry` and `afm revise` given only a stage ID no longer change a run of another flow or `--worktree` name, or an older run when the newest one cannot be read. When runs of several run names hold the stage, the newest two runs that hold it started in the same second, or a run that may hold it cannot be read, the command changes nothing and prints why and how to repeat it with `--run-id`, with a ready command for each run when several runs hold the stage; the command names the afm directory with `--dir` when `--dir` or `AFM_DIR` gave it. `--feedback` and feedback on stdin work as before. See [Getting started](docs/getting-started.md#which-run-a-cli-command-changes).
+
 ## 2026-11-29
 
 ### Fix:

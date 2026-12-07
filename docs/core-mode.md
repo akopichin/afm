@@ -50,6 +50,10 @@ connection dropping.
 - After the run reaches its result, core keeps the API up so a client can read
   the final state, and prints `api: holding the final state until interrupted`.
   It stops only on interrupt (`Ctrl+C` / `SIGINT`) and exits with code `0`.
+- The API stays up until the run is drained. After `SIGINT` afm waits up to 30
+  seconds for work that is still running, and once more if needed; work that
+  outlives both waits is named, the API stops without waiting, and the command
+  exits with code `1`. See [Stopping afm run](stage-lifecycle.md#stopping-afm-run).
 - A run held by a [budget limit](budgets.md) stays open: update the limit and
   continue through `POST /api/budgets/update` with `resume: true`.
 - A failed stage does not stop the process: you can inspect it and use **Retry**

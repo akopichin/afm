@@ -53,8 +53,9 @@ func startBoardGateRun(t *testing.T, mode assistants.CollaborationMode) boardGat
 		}
 		runOpts = *opts
 	})
+	meshGroup := engine.MeshOf(agent.orch)
 	srv := httptest.NewServer(server.New(server.Config{
-		AgentMesh: agentMeshActions{Mesh: agent.orch}, Mesh: meshActions{agent.orch}, CollaborationMode: mode,
+		AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}, CollaborationMode: mode,
 	}).Handler())
 	t.Cleanup(srv.Close)
 	return boardGateRun{agent: agent, srv: srv, opts: runOpts}
@@ -278,7 +279,7 @@ func (r boardGateRun) boardNoticeToStageAgent(t *testing.T) agentcomm.Message {
 	teamOpts := r.opts
 	teamOpts.CollaborationMode = assistants.CollaborationModeTeam
 	stage := agentcomm.ParticipantID("stage:impl")
-	if _, err := implorchestrator.New(teamOpts).Publish(r.agent.ctx, orchestrator.PublishRequest{
+	if _, err := implorchestrator.DomainsOf(implorchestrator.New(teamOpts)).Board.Publish(r.agent.ctx, orchestrator.PublishRequest{
 		OperationID: "gate-notice-publish", Author: agentcomm.UserParticipantID, Key: "notes/api", Status: "ready",
 		Notify: []agentcomm.ParticipantID{stage}, Actor: state.Actor{Kind: "user"},
 	}); err != nil {
@@ -319,7 +320,7 @@ func TestAgentMailboxHidesBoardNoticeInAssistantsMode(t *testing.T) {
 		t.Run(string(tc.mode), func(t *testing.T) {
 			run := startBoardGateRun(t, tc.mode)
 			notice := run.boardNoticeToStageAgent(t)
-			note, err := run.agent.orch.SendFromAgent(run.agent.ctx, orchestrator.SendRequest{
+			note, err := implorchestrator.DomainsOf(run.agent.orch).Mesh.SendFromAgent(run.agent.ctx, orchestrator.SendRequest{
 				OperationID: "gate-note", ThreadID: notice.ThreadID, Sender: agentcomm.UserParticipantID,
 				Recipients: []agentcomm.ParticipantID{"stage:impl"}, Kind: agentcomm.MessageKindMessage,
 				Body: "ordinary note", Actor: state.Actor{Kind: "user"},
@@ -378,22 +379,22 @@ func TestSideAgentMesh_AssistantsModeDoesNotPromptBoardNotice(t *testing.T) {
 		Stages:            []flow.Stage{{ID: "impl", Name: "impl", Agents: []flow.AgentType{flow.AgentAuto}}},
 		CollaborationMode: assistants.CollaborationModeTeam,
 	}
-	team := implorchestrator.New(opts)
-	if _, err := team.RegisterSideAgent(ctx, orchestrator.RegisterSideAgentRequest{Command: "codex", Actor: state.Actor{Kind: "system"}}); err != nil {
+	team := implorchestrator.DomainsOf(implorchestrator.New(opts))
+	if _, err := team.Mesh.RegisterSideAgent(ctx, orchestrator.RegisterSideAgentRequest{Command: "codex", Actor: state.Actor{Kind: "system"}}); err != nil {
 		t.Fatal(err)
 	}
-	team.SetSideAgentAvailable(true)
+	team.Mesh.SetSideAgentAvailable(true)
 	// Two notices: the Assistant answered the first in team mode, the second never reached it.
 	for _, key := range []string{"notes/answered", "notes/pending"} {
-		if _, err := team.Publish(ctx, orchestrator.PublishRequest{
+		if _, err := team.Board.Publish(ctx, orchestrator.PublishRequest{
 			OperationID: "side-notice-" + key, Author: agentcomm.UserParticipantID, Key: key, Status: "ready",
-			Notify: []agentcomm.ParticipantID{team.SideAgentParticipantID()}, Actor: state.Actor{Kind: "user"},
+			Notify: []agentcomm.ParticipantID{team.Mesh.SideAgentParticipantID()}, Actor: state.Actor{Kind: "user"},
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	mesh := teamStore.Snapshot().Assistants.Mesh
-	notices := mesh.Inbox[team.SideAgentParticipantID()]
+	notices := mesh.Inbox[team.Mesh.SideAgentParticipantID()]
 	if len(notices) != 2 {
 		t.Fatalf("persisted notices = %v, want exactly two", notices)
 	}
@@ -411,6 +412,7 @@ func TestSideAgentMesh_AssistantsModeDoesNotPromptBoardNotice(t *testing.T) {
 	opts.Store = store
 	opts.CollaborationMode = assistants.CollaborationModeAssistants
 	orch := implorchestrator.New(opts)
+	domains := implorchestrator.DomainsOf(orch)
 
 	// The Assistant answered the notice in team mode: its journal still holds that turn.
 	sideStore, err := implsideagent.Open(t.TempDir(), "side-test")
@@ -434,10 +436,10 @@ func TestSideAgentMesh_AssistantsModeDoesNotPromptBoardNotice(t *testing.T) {
 
 	prompts := make(chan string, 2)
 	mgr := newStartedSideManager(implsideagent.Config{
-		Store: sideStore, Command: "codex", SourceReply: orch.SideAgentExplicitReply,
-		HideSource: func(id string) bool { return orch.HidesFromAgents(agentcomm.MessageID(id)) },
+		Store: sideStore, Command: "codex", SourceReply: domains.Mesh.SideAgentExplicitReply,
+		HideSource: func(id string) bool { return domains.Board.HidesFromAgents(agentcomm.MessageID(id)) },
 		OnSourceDelivered: func(id string) {
-			if err := orch.MarkMessageDelivered(ctx, agentcomm.MessageID(id), orch.SideAgentParticipantID()); err != nil {
+			if err := domains.Mesh.MarkMessageDelivered(ctx, agentcomm.MessageID(id), domains.Mesh.SideAgentParticipantID()); err != nil {
 				t.Errorf("deliver: %v", err)
 			}
 		},
@@ -456,8 +458,8 @@ func TestSideAgentMesh_AssistantsModeDoesNotPromptBoardNotice(t *testing.T) {
 	})
 
 	// The ordinary message is the control: its turn proves the bridge ran past the notice.
-	ordinary, err := orch.SendFromAgent(ctx, orchestrator.SendRequest{
-		OperationID: "side-ordinary", Sender: agentcomm.UserParticipantID, Recipients: []agentcomm.ParticipantID{orch.SideAgentParticipantID()},
+	ordinary, err := domains.Mesh.SendFromAgent(ctx, orchestrator.SendRequest{
+		OperationID: "side-ordinary", Sender: agentcomm.UserParticipantID, Recipients: []agentcomm.ParticipantID{domains.Mesh.SideAgentParticipantID()},
 		Kind: agentcomm.MessageKindMessage, Body: "ordinary question", Actor: state.Actor{Kind: "user"},
 	})
 	if err != nil {

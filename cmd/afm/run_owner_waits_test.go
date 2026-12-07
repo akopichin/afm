@@ -379,14 +379,14 @@ func pointTerminalAt(t *testing.T, path string) {
 // newOwnerWaitAdapter is a real orchestrator and store behind the owner adapter.
 func newOwnerWaitAdapter(t *testing.T) (ownerWaitActions, *implorchestrator.Orchestrator) {
 	t.Helper()
-	a, _ := newMeshAdapterTestActions(t, "impl", "docs")
-	return ownerWaitActions(a), a.orch.(*implorchestrator.Orchestrator)
+	a, _, orch := newMeshAdapterTestRun(t, "impl", "docs")
+	return ownerWaitActions(a), orch
 }
 
 func registerStageWait(t *testing.T, orch *implorchestrator.Orchestrator, stage, op, thread string) agentcomm.WaitID {
 	t.Helper()
 	deadline := time.Now().Add(time.Hour)
-	receipt, err := orch.Wait(context.Background(), orchestrator.WaitRequest{
+	receipt, err := implorchestrator.DomainsOf(orch).MeshWaits.Wait(context.Background(), orchestrator.WaitRequest{
 		OperationID: op, Waiter: agentcomm.ParticipantID("stage:" + stage), Deadline: &deadline,
 		Condition: agentcomm.WaitCondition{Kind: agentcomm.WaitOnAddressedMessage, ThreadID: agentcomm.ThreadID(thread)},
 	})
@@ -470,8 +470,7 @@ func TestOwnerWaitActions_ARequestIdUsedByAnotherOperationDoesNotConflict(t *tes
 // startOwnerTestDashboard starts the real dashboard via startServer with the owner token delivered into a pipe.
 func startOwnerTestDashboard(t *testing.T) (baseURL, token string, orch *implorchestrator.Orchestrator) {
 	t.Helper()
-	a, store := newMeshAdapterTestActions(t, "impl")
-	orch = a.orch.(*implorchestrator.Orchestrator)
+	a, store, orch := newMeshAdapterTestRun(t, "impl")
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -490,7 +489,7 @@ func startOwnerTestDashboard(t *testing.T) (baseURL, token string, orch *implorc
 	ownerTokenPipe = w
 	t.Cleanup(func() { ownerTokenPipe = old })
 
-	srv, _, err := startServer(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}}, orch, launchDashboard, false)
+	srv, _, err := startServer(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}}, runSurface{Mesh: a.orch, Graph: orch, FlowReview: orch}, launchDashboard, false)
 	if err != nil {
 		t.Fatalf("startServer: %v", err)
 	}
@@ -566,7 +565,7 @@ func TestStartDashboard_OwnerTokenOpensTheOwnerRoutesAndLeaksNowhere(t *testing.
 
 // With no way to hand the token over the routes do not exist, even for a caller that guesses a bearer.
 func TestStartDashboard_WithoutADeliveryChannelTheOwnerRoutesStayClosed(t *testing.T) {
-	a, store := newMeshAdapterTestActions(t, "impl")
+	a, store, orch := newMeshAdapterTestRun(t, "impl")
 	listener, _ := net.Listen("tcp", "127.0.0.1:0")
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
@@ -576,7 +575,7 @@ func TestStartDashboard_WithoutADeliveryChannelTheOwnerRoutesStayClosed(t *testi
 	ownerTokenPipe = nil
 	t.Cleanup(func() { ownerTokenPipe = old })
 
-	srv, _, err := startServer(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{a.orch.(*implorchestrator.Orchestrator)}}}, a.orch.(*implorchestrator.Orchestrator), launchDashboard, false)
+	srv, _, err := startServer(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}}, runSurface{Mesh: a.orch, Graph: orch, FlowReview: orch}, launchDashboard, false)
 	if err != nil {
 		t.Fatal(err)
 	}

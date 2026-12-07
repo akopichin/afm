@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/akopichin/afm/contracts/accounting"
@@ -94,9 +93,10 @@ type Server struct {
 	wsPongWait   time.Duration
 	wsPingPeriod time.Duration
 	wsWriteWait  time.Duration
-	// wsClients — число открытых сейчас /ws-соединений. Используется CLI при завершении run'а, чтобы не
-	// гасить дашборд, пока за ним кто-то следит (см. waitForDashboardDrain в cmd/afm/run.go).
-	wsClients atomic.Int64
+	// webSockets — открытые /ws-соединения. Их число CLI смотрит при завершении run'а, чтобы не гасить дашборд,
+	// пока за ним кто-то следит (см. waitForDashboardDrain в cmd/afm/run.go). http.Server после Upgrade их не
+	// знает, поэтому Close рвёт их сам и ждёт их обработчики; после Close новое соединение сразу закрывается.
+	webSockets webSocketSet
 
 	// done закрывается в Shutdown — server-level сигнал для долгоживущих стрим-хендлеров, чтобы они не
 	// держали http.Server.Shutdown открытым бесконечно.
@@ -106,7 +106,7 @@ type Server struct {
 
 // ConnectedClients возвращает текущее число открытых /ws-соединений.
 func (s *Server) ConnectedClients() int {
-	return int(s.wsClients.Load())
+	return s.webSockets.count()
 }
 
 // stageConfigs returns ONE consistent snapshot of every stage's static config — callers building a response
@@ -492,6 +492,24 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		mcpErr = s.mcp.Close(ctx)
 	}
 	err := errors.Join(mcpErr, s.httpSrv.Shutdown(ctx))
+	if s.workspace != nil {
+		_ = s.workspace.Close()
+	}
+	return err
+}
+
+// Close stops the server without waiting: unlike Shutdown, it drops every connection, WebSockets and requests still
+// being read or handled included. It waits only for the WebSocket handlers, which end with their connections.
+func (s *Server) Close() error {
+	s.shutdownOnce.Do(func() { close(s.done) })
+	if s.mcp != nil {
+		// An ended context starts the MCP stop without waiting for its handlers; their connections drop below.
+		ended, cancel := context.WithCancel(context.Background())
+		cancel()
+		_ = s.mcp.Close(ended)
+	}
+	err := s.httpSrv.Close()
+	s.webSockets.closeAll()
 	if s.workspace != nil {
 		_ = s.workspace.Close()
 	}

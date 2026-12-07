@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/testkit/engine"
 	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/agentcomm"
@@ -67,7 +68,8 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"stage tex
 	}
 	mutate(&opts)
 	orch := implorchestrator.New(opts)
-	httpServer := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: orch}, Mesh: meshActions{orch}}).Handler())
+	meshGroup := engine.MeshOf(orch)
+	httpServer := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}}).Handler())
 	t.Cleanup(httpServer.Close)
 	orch.SetAgentAPIURL(httpServer.URL) // without a mesh endpoint the agent gets no descriptor
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
@@ -102,7 +104,7 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"stage tex
 func TestAgentMeshWait_IsDecidedAgainstTheInvocationOfItsToken(t *testing.T) {
 	agent := startLiveStageAgent(t)
 	orch, store, ctx, token := agent.orch, agent.store, agent.ctx, agent.token
-	actions := agentMeshActions{Mesh: orch}
+	actions := agentMeshActions{Mesh: engine.MeshOf(orch)}
 	deadline := time.Now().Add(time.Hour).Unix()
 	boardWait := func(key string) server.MeshWaitRequest {
 		return server.MeshWaitRequest{
@@ -117,7 +119,7 @@ func TestAgentMeshWait_IsDecidedAgainstTheInvocationOfItsToken(t *testing.T) {
 	}
 
 	agent.release()
-	waitSideMesh(t, func() bool { _, valid := orch.ResolveMeshToken(token); return !valid })
+	waitSideMesh(t, func() bool { _, valid := implorchestrator.DomainsOf(orch).Mesh.ResolveMeshToken(token); return !valid })
 
 	late, err := actions.Wait(server.WithMeshToken(ctx, token), "req-late", "stage:impl", boardWait("nobody-publishes-this-either"))
 	if err == nil || !strings.Contains(err.Error(), "invocation") || !strings.Contains(err.Error(), "has ended") {

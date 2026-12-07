@@ -161,6 +161,41 @@ restarting the `afm run` process starts that count over.
 
 Between runs, the dashboard shows the completed run for about five seconds,
 then restarts on the same port without waiting for an open tab to disconnect.
-There is no configured pause between cycles. On final exit, the normal
+There is no configured pause between cycles. Each cycle [stops](#stopping-afm-run)
+before the next one starts, so the port is free again by then. On final exit, the normal
 dashboard drain applies. An open tab follows the new run automatically; see
 [Web dashboard](dashboard.md#following-a-repeated-flow).
+
+## Stopping afm run
+
+When a pass ends — by itself, on `Ctrl+C`, or on a failure — afm keeps the dashboard
+and the HTTP API up until the run is drained: the workflow, accepted stage commands,
+stage agents, budget pauses, the question poller and the Assistant have all
+finished. Only then does it stop the server and close the run.
+
+- **No stop requested** (the run reached its end by itself): afm waits up to
+  **5 minutes**. Meanwhile the Assistant works through its accepted queue; a turn
+  still running when the time is up is interrupted, and messages that have not
+  started stay for the next resume.
+- **After `Ctrl+C`**, given before the stop or during it: the Assistant's turn is
+  interrupted at once and afm waits up to **30 seconds**. `Ctrl+C` during a
+  5-minute wait ends that wait at once.
+- If something is still running when the time is up, afm names it and waits once
+  more, for the same time, with the server still up:
+  `afm: shutdown: assistant still running; waiting up to 30s more`. Work that
+  finishes at any point within that time ends the stop normally.
+- The first wait can run a few seconds past its time: the engine gives an
+  interrupted Assistant turn a few seconds before it reports the turn still
+  running. The second wait ends on time.
+- If the second wait is not enough either, afm stops the server at once,
+  dropping open connections (dashboard tabs included). It then names the work
+  the engine reported last as still running, which for an interrupted Assistant
+  turn can take a few more seconds, and closes the run:
+  `afm: shutdown: assistant did not finish; stopping without a drain`. Work that
+  ends only after the second wait still counts as not finished. The command
+  then exits with code `1`, unless the run already set its own code (`130` for an
+  interrupt, also between repeat cycles; `1` for
+  [exit on failure](#exit-on-stage-failure); `75` for a
+  [budget hold](#budget-holds)). A repeated flow starts no further cycle and
+  removes no old runs. The next `afm run` resumes the run as after an
+  interruption.
