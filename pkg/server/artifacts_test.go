@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/akopichin/afm/internal/runfile"
 )
 
 // artifactsDir creates <runDir>/<testStageID>/artifacts and returns its path.
@@ -275,7 +277,7 @@ func TestHandleArtifact_Oversize(t *testing.T) {
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatal(err)
 	}
-	data := append(buf.Bytes(), bytes.Repeat([]byte{0x00}, maxArtifactBytes+1)...)
+	data := append(buf.Bytes(), bytes.Repeat([]byte{0x00}, runfile.MaxImageBytes+1)...)
 	if err := os.WriteFile(filepath.Join(dir, "big.png"), data, 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +290,7 @@ func TestHandleArtifact_Oversize(t *testing.T) {
 func TestHandleArtifact_OversizeDims(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	dir := artifactsDir(t, runDir)
-	// 9000x1 is a tiny file but its header reports width > maxArtifactDim.
+	// 9000x1 is a tiny file but its header reports width > runfile.MaxImageDim.
 	writePNG(t, filepath.Join(dir, "wide.png"), 9000, 1)
 	w := getArtifact(t, srv, "wide.png")
 	if w.Code != http.StatusRequestEntityTooLarge {

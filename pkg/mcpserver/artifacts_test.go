@@ -24,6 +24,7 @@ import (
 	"github.com/akopichin/afm/contracts/control"
 	dialog "github.com/akopichin/afm/contracts/mcp"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/runfile"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -612,13 +613,13 @@ func TestArtifactOpenRejectsSwappedAndSpecialFiles(t *testing.T) {
 	// A file swapped for a symlink once its directory is held, just before its own open, is refused by that open.
 	h.writeFile("s1/swap.md", "plain")
 	swapped := false
-	lookupHook = func(rel string, i int) {
+	runfile.LookupHook = func(rel string, i int) {
 		if rel == "s1/swap.md" && i == 0 {
 			swapped = os.Remove(filepath.Join(h.dir, "s1", "swap.md")) == nil &&
 				os.Symlink("plan.md", filepath.Join(h.dir, "s1", "swap.md")) == nil
 		}
 	}
-	defer func() { lookupHook = nil }()
+	defer func() { runfile.LookupHook = nil }()
 	if f, _, err := openArtifact(root, "s1/swap.md"); err == nil {
 		f.Close()
 		t.Fatal("a file swapped for a symlink before its open was accepted")
@@ -626,7 +627,7 @@ func TestArtifactOpenRejectsSwappedAndSpecialFiles(t *testing.T) {
 	if !swapped {
 		t.Fatal("the walk never held s1, so the swap was not exercised")
 	}
-	lookupHook = nil
+	runfile.LookupHook = nil
 	// A FIFO must be rejected without blocking on a missing writer.
 	fifo := filepath.Join(h.dir, "s1", "pipe.md")
 	if err := mkfifo(fifo); err != nil {
@@ -636,7 +637,7 @@ func TestArtifactOpenRejectsSwappedAndSpecialFiles(t *testing.T) {
 		f.Close()
 		t.Fatal("FIFO was opened")
 	}
-	f, err := openBeneath(root, "s1/pipe.md", false) // must return, not wait for a writer
+	f, err := runfile.OpenBeneath(root, "s1/pipe.md", false) // must return, not wait for a writer
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -822,7 +823,7 @@ func TestArtifactParentSwapCannotRedirect(t *testing.T) {
 			ds.set("s1", server.DeclaredArtifact{Name: "nested", Path: "./sub/state.json"})
 			sub := filepath.Join(h.dir, "s1", "sub")
 			swaps := 0
-			lookupHook = func(rel string, i int) {
+			runfile.LookupHook = func(rel string, i int) {
 				if rel != "s1/sub/state.json" || i != swapAfter {
 					return
 				}
@@ -834,7 +835,7 @@ func TestArtifactParentSwapCannotRedirect(t *testing.T) {
 				}
 				swaps++
 			}
-			defer func() { lookupHook = nil }()
+			defer func() { runfile.LookupHook = nil }()
 
 			got, err := h.read(h.refID(kindDeclared, "s1", "nested"), 0, 0)
 			if swaps != 1 {
@@ -865,12 +866,12 @@ func TestArtifactAllReadsUseDescriptorWalk(t *testing.T) {
 	ds.set("s1", server.DeclaredArtifact{Name: "report", Path: "./out/report.md"})
 	var mu sync.Mutex
 	walked := map[string]bool{}
-	lookupHook = func(rel string, _ int) {
+	runfile.LookupHook = func(rel string, _ int) {
 		mu.Lock()
 		walked[rel] = true
 		mu.Unlock()
 	}
-	defer func() { lookupHook = nil }()
+	defer func() { runfile.LookupHook = nil }()
 
 	for _, id := range []string{
 		h.refID(kindPlan, "s1", ""), h.refID(kindSummary, "s1", ""), h.refID(kindImage, "s1", "a.png"), h.refID(kindDeclared, "s1", "report"),

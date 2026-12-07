@@ -2,11 +2,12 @@ package server
 
 import (
 	"encoding/json"
-	"io"
+	"errors"
 	"net/http"
-	"os"
 
 	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
+
+	"github.com/akopichin/afm/internal/runfile"
 )
 
 // maxAssistantRawBytes caps the raw answer file we'll read into memory — same discipline as
@@ -24,35 +25,11 @@ func (s *Server) handleAssistantRawResult(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	root, err := os.OpenRoot(s.runDir)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	defer root.Close()
-
-	f, err := root.Open(implorchestrator.TaskRawResultRelPath(taskID))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	defer f.Close()
-
-	fi, err := f.Stat()
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	if !fi.Mode().IsRegular() {
-		http.NotFound(w, r)
-		return
-	}
-	if fi.Size() > maxAssistantRawBytes {
+	data, err := readRunFile(s.runDir, implorchestrator.TaskRawResultRelPath(taskID), maxAssistantRawBytes)
+	if errors.Is(err, runfile.ErrTooLarge) {
 		http.Error(w, "raw answer too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-
-	data, err := io.ReadAll(f)
 	if err != nil {
 		http.NotFound(w, r)
 		return

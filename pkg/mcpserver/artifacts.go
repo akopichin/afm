@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"image"
 	"io"
 	"io/fs"
 	"os"
@@ -14,16 +13,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	// Blank imports register the decoders whose formats an image artifact may use.
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
-
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/akopichin/afm/contracts/activity"
 	"github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/runfile"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -44,17 +39,12 @@ const (
 	defaultTextPage = 32 << 10
 	maxTextPage     = 64 << 10
 	// maxTextFile bounds what is read to redact and page; a larger file is not a plan or summary a model can use.
-	maxTextFile = 4 << 20
-	maxInline   = 1 << 20
-	// maxImageFile and maxImageDim mirror the dashboard artifact route.
-	maxImageFile    = 10 << 20
-	maxImageDim     = 8192
+	maxTextFile     = 4 << 20
+	maxInline       = 1 << 20
 	maxStageImages  = 20
 	maxDeclared     = 50
 	artifactsSubdir = "artifacts"
 )
-
-var imageTypes = map[string]string{"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif"}
 
 // safeName is one path component of an image artifact, the same charset the dashboard route accepts.
 var safeName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -264,42 +254,9 @@ func hasImageExt(name string) bool {
 	return false
 }
 
-// lookupHook is a test seam that runs once the directory parts[:i+1] of rel is held by descriptor.
-var lookupHook func(rel string, i int)
-
-// openBeneath opens rel under root one component at a time, each relative to the descriptor of its parent and
-// refusing symlinks. A component renamed or swapped during the walk cannot redirect it, which no pathname recheck
-// can promise.
-func openBeneath(root *os.Root, rel string, wantDir bool) (*os.File, error) {
-	parts := strings.Split(rel, "/")
-	for _, part := range parts {
-		if part == "" || part == "." || part == parentDir || strings.ContainsAny(part, "\\\x00") {
-			return nil, errors.New("invalid artifact path")
-		}
-	}
-	dir, err := root.Open(".")
-	if err != nil {
-		return nil, err
-	}
-	last := len(parts) - 1
-	for i, part := range parts[:last] {
-		next, err := openAt(dir, part, true)
-		_ = dir.Close()
-		if err != nil {
-			return nil, err
-		}
-		dir = next
-		if lookupHook != nil {
-			lookupHook(rel, i)
-		}
-	}
-	defer dir.Close()
-	return openAt(dir, parts[last], wantDir)
-}
-
-// readDirBeneath lists the directory rel through openBeneath, sorted by name like fs.ReadDir.
+// readDirBeneath lists the directory rel through runfile.OpenBeneath, sorted by name like fs.ReadDir.
 func readDirBeneath(root *os.Root, rel string) ([]fs.DirEntry, error) {
-	dir, err := openBeneath(root, rel, true)
+	dir, err := runfile.OpenBeneath(root, rel, true)
 	if err != nil {
 		return nil, err
 	}
@@ -309,40 +266,25 @@ func readDirBeneath(root *os.Root, rel string) ([]fs.DirEntry, error) {
 	return entries, err
 }
 
-// openArtifact opens the regular, non-reserved file rel names. The read then comes from the file the descriptor
-// pinned, whatever is renamed afterwards; the open does not block on a FIFO.
+// openArtifact opens the regular, non-reserved file rel names through runfile.Open.
 func openArtifact(root *os.Root, rel string) (*os.File, fs.FileInfo, error) {
 	if reservedPath(rel) {
 		return nil, nil, errors.New("reserved file")
 	}
-	f, err := openBeneath(root, rel, false)
-	if err != nil {
-		return nil, nil, err
-	}
-	info, err := f.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = errors.New("not a regular file")
-	}
-	if err != nil {
-		_ = f.Close()
-		return nil, nil, err
-	}
-	return f, info, nil
+	return runfile.Open(root, rel)
 }
 
-// readRunFile reads a whole text artifact under limit through openArtifact.
+// readRunFile reads a whole non-reserved text artifact under limit.
 func readRunFile(root *os.Root, rel string, limit int64) ([]byte, error) {
-	f, info, err := openArtifact(root, rel)
-	if err != nil {
+	if reservedPath(rel) {
 		return nil, unavailable("the artifact does not exist")
 	}
-	defer f.Close()
-	if info.Size() > limit {
+	raw, err := runfile.Read(root, rel, limit)
+	if errors.Is(err, runfile.ErrTooLarge) {
 		return nil, &ToolError{Code: codeTooLarge, Kind: codeInvalid, Message: "the artifact is too large to read as text"}
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || int64(len(raw)) > limit {
-		return nil, &ToolError{Code: codeTooLarge, Kind: codeInvalid, Message: "the artifact is too large to read as text"}
+	if err != nil {
+		return nil, unavailable("the artifact does not exist")
 	}
 	return raw, nil
 }
@@ -477,36 +419,33 @@ func (s *Service) confinedPlan(snap control.ApprovalSnapshot) ([]byte, error) {
 	return raw, nil
 }
 
-// readImage returns the picture's bytes when it is at most inlineLimit; larger images up to maxImageFile come
-// back as metadata only.
+// readImage returns the picture's bytes when it is at most inlineLimit; larger images up to
+// runfile.MaxImageBytes come back as metadata only.
 func (s *Service) readImage(spec artifactSpec, out artifactContent, inlineLimit int64) (artifactContent, error) {
 	root, err := s.openRunRoot()
 	if err != nil {
 		return artifactContent{}, err
 	}
 	defer root.Close()
-	f, info, err := openArtifact(root, spec.relPath())
-	if err != nil {
+	rel := spec.relPath()
+	if reservedPath(rel) {
+		return artifactContent{}, unavailable("the artifact does not exist")
+	}
+	f, info, mime, err := runfile.OpenImage(root, rel)
+	switch {
+	case errors.Is(err, runfile.ErrTooLarge):
+		return artifactContent{}, &ToolError{Code: codeTooLarge, Kind: codeInvalid, Message: "the image is too large"}
+	case errors.Is(err, runfile.ErrDimensionsTooLarge):
+		return artifactContent{}, &ToolError{Code: codeTooLarge, Kind: codeInvalid, Message: "the image dimensions are too large"}
+	case errors.Is(err, runfile.ErrNotImage):
+		return artifactContent{}, &ToolError{Code: "unsupported_type", Kind: codeInvalid, Message: "the file is not a png, jpeg or gif image"}
+	case err != nil:
 		return artifactContent{}, unavailable("the artifact does not exist")
 	}
 	defer f.Close()
-	if info.Size() > maxImageFile {
-		return artifactContent{}, &ToolError{Code: codeTooLarge, Kind: codeInvalid, Message: "the image is too large"}
-	}
-	cfg, format, err := image.DecodeConfig(f)
-	mime, known := imageTypes[format]
-	if err != nil || !known {
-		return artifactContent{}, &ToolError{Code: "unsupported_type", Kind: codeInvalid, Message: "the file is not a png, jpeg or gif image"}
-	}
-	if cfg.Width > maxImageDim || cfg.Height > maxImageDim {
-		return artifactContent{}, &ToolError{Code: codeTooLarge, Kind: codeInvalid, Message: "the image dimensions are too large"}
-	}
 	out.ImageType, out.ImageSize = mime, info.Size()
 	if info.Size() > inlineLimit {
 		return out, nil
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return artifactContent{}, unavailable("the artifact does not exist")
 	}
 	out.Image, err = io.ReadAll(io.LimitReader(f, inlineLimit+1))
 	if err != nil || int64(len(out.Image)) > inlineLimit {

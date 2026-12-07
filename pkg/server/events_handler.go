@@ -8,14 +8,17 @@ import (
 
 	"bufio"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/runfile"
 )
 
 // maxReplayEvents bounds the GLOBAL /api/events history. Raised to 10000 so the whole-flow feed is deep
@@ -112,21 +115,20 @@ func transitionToFeedEvents(t state.Transition) []feedEvent {
 // reconstructAgentActions парсит <phase>.jsonl каждой фазы стадии тем же парсером, что и живой лог, и
 // распределяет найденные действия равномерно во времени между началом и концом фазы.
 func reconstructAgentActions(runDir, stageID string) []feedEvent {
-	stageDir := filepath.Join(runDir, stageID)
+	root, err := os.OpenRoot(runDir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
 	var out []feedEvent
 	for _, p := range flow.Phases() {
-		path := filepath.Join(stageDir, flow.PhaseJSONL(p))
-		info, err := os.Stat(path)
-		if err != nil {
-			continue
-		}
-		lines := readLines(path)
-		if len(lines) == 0 {
+		lines, mtime, ok := readLogTail(root, path.Join(stageID, flow.PhaseJSONL(p)))
+		if !ok || len(lines) == 0 {
 			continue
 		}
 		// Окно интерполяции: [mtime - len(lines)*shortStep, mtime]. Абсолютная точность не нужна — важно, чтобы
 		// записи одной фазы шли по порядку и попадали в примерно правильный участок общей ленты.
-		end := info.ModTime()
+		end := mtime
 		step := time.Second
 		start := end.Add(-time.Duration(len(lines)) * step)
 		for i, line := range lines {
@@ -145,28 +147,35 @@ func reconstructAgentActions(runDir, stageID string) []feedEvent {
 	return out
 }
 
-// maxLinesPerLog bounds how many trailing lines readLines keeps per file. 2400 gives comfortable headroom
+// maxLinesPerLog bounds how many trailing lines readLogTail keeps per file. 2400 gives comfortable headroom
 // above the 2000 per-stage cap while bounding worst case regardless of total log size.
 const maxLinesPerLog = 2400
 
-// readLines reads path and keeps only the last maxLinesPerLog lines — bounds memory even for very large
-// logs. Returns nil if the file doesn't exist or can't be opened.
-func readLines(path string) []string {
-	f, err := os.Open(path)
+// maxLogTailBytes bounds how much of a phase log the replay reads: only its last lines are replayed anyway.
+const maxLogTailBytes = 64 << 20
+
+// readLogTail returns the last maxLinesPerLog lines within the last maxLogTailBytes of the log rel names and its
+// mtime. The agent writes the log, so it is read through runfile: never a symlink, a FIFO or past its size.
+func readLogTail(root *os.Root, rel string) ([]string, time.Time, bool) {
+	f, info, err := runfile.Open(root, rel)
 	if err != nil {
-		return nil
+		return nil, time.Time{}, false
 	}
 	defer f.Close()
-	lines := make([]string, 0, maxLinesPerLog)
-	sc := bufio.NewScanner(f)
+	offset := max(info.Size()-maxLogTailBytes, 0)
+	sc := bufio.NewScanner(io.NewSectionReader(f, offset, info.Size()-offset))
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for sc.Scan() {
+	lines := make([]string, 0, maxLinesPerLog)
+	for skipPartial := offset > 0; sc.Scan(); skipPartial = false {
+		if skipPartial {
+			continue // the tail starts inside a line
+		}
 		lines = append(lines, sc.Text())
 		if len(lines) > maxLinesPerLog {
 			lines = lines[1:]
 		}
 	}
-	return lines
+	return lines, info.ModTime(), true
 }
 
 // dialogDedupTypes — allowlist of notice types deduped by content in reconstructNotices.
@@ -192,8 +201,7 @@ func isDialogDedupable(typ string, data any) bool {
 // reconstructNotices reads the shared notices.jsonl. O(file) time, O(cap) memory; only invoked on an
 // /api/events request, not a hot path. Verify notices are presented like the live stream (presentVerifyData).
 func reconstructNotices(runDir, stageID string, commandName func(string) string) []feedEvent {
-	path := filepath.Join(runDir, "notices.jsonl")
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Join(runDir, "notices.jsonl"))
 	if err != nil {
 		return nil
 	}

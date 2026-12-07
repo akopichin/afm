@@ -3,34 +3,15 @@ package server
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"image"
-	"io"
 	"net/http"
 	"os"
-	"path/filepath"
+	"path"
 	"strings"
 
-	// Blank imports register the decoders whose formats we accept.
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
+	"github.com/akopichin/afm/internal/runfile"
 )
-
-// maxArtifactBytes mirrors maxAttachmentBytes: an agent-produced image artifact
-// larger than 10 MiB is refused rather than streamed.
-const maxArtifactBytes = 10 << 20
-
-// maxArtifactDim caps the pixel width/height read from the image header, a cheap guard against
-// decompression-bomb artifacts.
-const maxArtifactDim = 8192
-
-// artifactContentTypes maps a confirmed decoder format to the Content-Type we serve.
-var artifactContentTypes = map[string]string{
-	"png":  mimePNG,
-	"jpeg": mimeJPEG,
-	"gif":  mimeGIF,
-}
 
 // handleArtifact serves an immutable image artifact a stage published under <runDir>/<stageID>/artifacts/<name>.
 // Addressing is opaque (stageID + name); no client-supplied path is ever joined.
@@ -54,8 +35,6 @@ func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Pin os.Root at runDir so every stage/artifacts path component is contained; opening artifacts as the
-	// root would follow its symlink.
 	root, err := os.OpenRoot(s.runDir)
 	if err != nil {
 		http.NotFound(w, r)
@@ -63,46 +42,22 @@ func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	defer root.Close()
 
-	// root.Open resolves the path relative to the pinned runDir fd.
-	f, err := root.Open(filepath.Join(id, "artifacts", name))
-	if err != nil {
+	f, fi, contentType, err := runfile.OpenImage(root, path.Join(id, "artifacts", name))
+	switch {
+	case errors.Is(err, runfile.ErrTooLarge):
+		http.Error(w, "artifact too large", http.StatusRequestEntityTooLarge)
+		return
+	case errors.Is(err, runfile.ErrDimensionsTooLarge):
+		http.Error(w, "artifact dimensions too large", http.StatusRequestEntityTooLarge)
+		return
+	case errors.Is(err, runfile.ErrNotImage):
+		http.Error(w, "unsupported artifact type", http.StatusUnsupportedMediaType)
+		return
+	case err != nil:
 		http.NotFound(w, r)
 		return
 	}
 	defer f.Close()
-
-	fi, err := f.Stat()
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	if !fi.Mode().IsRegular() {
-		http.NotFound(w, r)
-		return
-	}
-	if fi.Size() > maxArtifactBytes {
-		http.Error(w, "artifact too large", http.StatusRequestEntityTooLarge)
-		return
-	}
-
-	cfg, format, err := image.DecodeConfig(f)
-	if err != nil {
-		http.Error(w, "unsupported artifact type", http.StatusUnsupportedMediaType)
-		return
-	}
-	contentType, ok := artifactContentTypes[format]
-	if !ok {
-		http.Error(w, "unsupported artifact type", http.StatusUnsupportedMediaType)
-		return
-	}
-	if cfg.Width > maxArtifactDim || cfg.Height > maxArtifactDim {
-		http.Error(w, "artifact dimensions too large", http.StatusRequestEntityTooLarge)
-		return
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		http.NotFound(w, r)
-		return
-	}
 
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -120,8 +75,8 @@ func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
 
 // parseArtifactPath splits /api/stages/{id}/artifacts/{name} into id and name.
 // It returns ok=false when the path does not carry both segments.
-func parseArtifactPath(path string) (id, name string, ok bool) {
-	rest := strings.TrimPrefix(path, "/api/stages/")
+func parseArtifactPath(urlPath string) (id, name string, ok bool) {
+	rest := strings.TrimPrefix(urlPath, "/api/stages/")
 	parts := strings.SplitN(rest, "/artifacts/", 2)
 	if len(parts) != 2 {
 		return "", "", false

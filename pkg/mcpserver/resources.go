@@ -9,6 +9,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/runfile"
 )
 
 const jsonMIME = "application/json"
@@ -116,7 +117,7 @@ func (s *Service) readArtifactResource(ctx context.Context, req *sdkmcp.ReadReso
 	if !ok || len(parts) != 2 || parts[0] != "artifacts" {
 		return nil, sdkmcp.ResourceNotFoundError(uri)
 	}
-	content, err := s.readArtifactLimit(ctx, parts[1], 0, maxTextPage, maxImageFile)
+	content, err := s.readArtifactLimit(ctx, parts[1], 0, maxTextPage, runfile.MaxImageBytes)
 	if err != nil {
 		return nil, sdkmcp.ResourceNotFoundError(uri)
 	}

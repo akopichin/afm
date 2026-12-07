@@ -3,10 +3,8 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -21,6 +19,7 @@ import (
 	"github.com/akopichin/afm/contracts/mcp"
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/contracts/timezone"
+	"github.com/akopichin/afm/internal/runfile"
 )
 
 const (
@@ -238,16 +237,22 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
+// maxPlanBytes bounds the plan served to the dashboard, the same bound MCP reads a plan with.
+const maxPlanBytes = 4 << 20
+
 func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 	stageID := extractStageID(r.URL.Path, "/api/stages/", "/plan")
 	if !isValidStageID(stageID) {
 		http.Error(w, "invalid stage id", http.StatusBadRequest)
 		return
 	}
-	planFile := filepath.Join(s.runDir, stageID, "plan.md")
-	data, err := os.ReadFile(planFile)
+	data, err := readRunFile(s.runDir, stageID+"/plan.md", maxPlanBytes)
+	if errors.Is(err, runfile.ErrTooLarge) {
+		http.Error(w, "plan too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err != nil {
-		http.Error(w, fmt.Sprintf("plan not found: %v", err), http.StatusNotFound)
+		http.Error(w, "plan not found", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
