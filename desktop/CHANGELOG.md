@@ -1,5 +1,11 @@
 # AFM Desktop changelog
 
+## 2026-12-07
+
+### Improvement:
+
+- Bundle AFM 3.2.0 and speed up seven-day cost history charts for projects with many runs.
+
 ## 2026-11-27
 
 ### Improvement:

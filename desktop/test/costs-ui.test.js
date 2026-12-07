@@ -98,11 +98,14 @@ test('a stale run says so and its clocks stay where they stopped', async t => {
 });
 
 test('a running clock advances in place without rebuilding the table', async t => {
-  const running = entry('ra', { elapsed: { ms: 0, since: Date.now() - 59500 } });
-  const shell = await openCosts(t, [running]);
+  const shell = await openCosts(t);
+  const now = t.mock.method(shell.w.Date, 'now', () => NOW);
+  const running = entry('ra', { elapsed: { ms: 0, since: NOW - 59500 } });
+  shell.native.publishCosts(view([running]));
   const row = shell.d.querySelector('[data-cost-row]');
   const clock = shell.d.querySelector('[data-clock="elapsed"]');
   assert.equal(clock.textContent, '59s');
+  now.mock.mockImplementation(() => NOW + 1000);
   await tick(1200);
   assert.equal(clock.textContent, '1m');
   assert.equal(shell.d.querySelector('[data-cost-row]'), row, 'same element');

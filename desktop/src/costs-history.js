@@ -213,26 +213,46 @@ export class CostsHistory {
     if (!run) return ranges.map(() => null);
     // Every chart slice uses the same gaps, including stretches ending after that slice.
     const stretches = missedStretches(run, field);
-    return ranges.map(([from, to]) => deltaWithin(run, field, from, to, stretches));
+    const ordered = run.samples.every((sample, i, samples) => i === 0 || sample.t >= samples[i - 1].t);
+    return ranges.map(([from, to]) => deltaWithin(run, field, from, to, stretches, ordered));
   }
 }
 
-function deltaWithin(run, field, from, to, stretches) {
-  let first, base;
-  for (const sample of run.samples) {
-    if (!(sample.t <= to) || sample[field] == null) continue;
-    first ??= sample;
-    if (sample.t <= from) base = sample;
+function afterTime(samples, time) {
+  let lo = 0, hi = samples.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (samples[mid].t <= time) lo = mid + 1;
+    else hi = mid;
   }
-  if (!first) return null;
+  return lo;
+}
+
+function deltaWithin(run, field, from, to, stretches, ordered) {
+  const samples = run.samples;
+  const end = ordered ? afterTime(samples, to) : samples.length;
+  const boundary = ordered ? afterTime(samples, Math.min(from, to)) : end;
+  let base;
+  for (let i = boundary - 1; i >= 0; i--) {
+    const sample = samples[i];
+    if (sample.t <= from && sample.t <= to && sample[field] != null) {
+      base = sample;
+      break;
+    }
+  }
+  let first = base;
   let value = 0;
   let observed = false;
   let previous = base;
   let unobserved = false;
-  for (const sample of run.samples) {
-    if (!(sample.t <= to) || (base && !(sample.t > base.t))) continue;
+  // A host clock adjustment can leave older history out of order.
+  const start = ordered && base ? afterTime(samples, base.t) : 0;
+  for (let i = start; i < end; i++) {
+    const sample = samples[i];
+    if (!ordered && (!(sample.t <= to) || (base && !(sample.t > base.t)))) continue;
     if (sample.gapFrom !== undefined) unobserved = true;
     if (sample[field] == null) { unobserved = true; continue; }
+    first ??= sample;
     if (previous && !unobserved && !sample.breaks?.includes(field)) {
       observed = true;
       value += sample[field] - previous[field];
@@ -240,6 +260,7 @@ function deltaWithin(run, field, from, to, stretches) {
     previous = sample;
     unobserved = false;
   }
+  if (!first) return null;
   const gaps = stretches.filter(([start, end]) => start < to && end > from).length;
   const covered = run.startedAt >= from && !run.truncated;
   return { value, observed, partial: !base && !covered, gaps, from: (base ?? first).t };

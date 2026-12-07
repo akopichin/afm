@@ -61,6 +61,13 @@ test('history survives a restart and a first sample is a baseline, not a change'
   assert.equal(second.delta('i:r', 'tokens', T0 - MIN, T0 + 2 * MIN).value, 2000, 'the first value is only the starting point');
 });
 
+test('a range between samples still includes readings after a clock adjustment', async t => {
+  const samples = [[0, 0], [3, 30], [1, 10], [4, 40]].map(([minute, tokens]) => ({ t: T0 + minute * MIN, tokens }));
+  const history = await legacy(t, { startedAt: T0, samples }, 2);
+  const [slice] = history.deltas('i:r', 'tokens', [[T0 + MIN, T0 + 3 * MIN]]);
+  assert.deepEqual(slice, { value: 20, observed: true, partial: false, gaps: 0, from: T0 + MIN });
+});
+
 test('an unchanged run adds no sample', async t => {
   const history = new CostsHistory(await home(t));
   await history.record([entry('i:r', 1000)], T0);
