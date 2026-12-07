@@ -39,7 +39,10 @@ type bridgeBackend struct {
 	release chan struct{} // closed on cleanup so a parked call never outlives the test
 }
 
-func newBridgeBackend(t *testing.T) *bridgeBackend {
+func newBridgeBackend(t *testing.T) *bridgeBackend { return newIdleBridgeBackend(t, 0) }
+
+// newIdleBridgeBackend closes a session no POST reached for idle, like the afm endpoint does; zero never does.
+func newIdleBridgeBackend(t *testing.T, idle time.Duration) *bridgeBackend {
 	t.Helper()
 	b := &bridgeBackend{parked: make(chan struct{}, 4), release: make(chan struct{})}
 	b.server = sdkmcp.NewServer(&sdkmcp.Implementation{Name: "fake-afm", Version: "0"}, &sdkmcp.ServerOptions{
@@ -63,7 +66,7 @@ func newBridgeBackend(t *testing.T) *bridgeBackend {
 	b.server.AddResource(&sdkmcp.Resource{URI: testStatusURI, Name: "status"}, func(context.Context, *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
 		return &sdkmcp.ReadResourceResult{Contents: []*sdkmcp.ResourceContents{{URI: testStatusURI, Text: "ok"}}}, nil
 	})
-	streamable := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return b.server }, nil)
+	streamable := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return b.server }, &sdkmcp.StreamableHTTPOptions{SessionTimeout: idle})
 	b.http = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if b.gone.Load() && r.Header.Get("Mcp-Session-Id") != "" && r.Method != http.MethodDelete {
 			http.Error(w, "session not found", http.StatusNotFound)
@@ -963,7 +966,7 @@ func TestMCPBridgeBoundsCancelledCalls(t *testing.T) {
 	for i := range ids {
 		ids[i] = mustID(t, float64(i))
 		req := callMsg(ids[i])
-		call := b.register(ctx, req)
+		call := b.register(ctx, req, false)
 		b.forward(ctx, req, call)
 		if b.pending(ids[i]) != call || call.ctx.Err() != nil {
 			t.Fatalf("call %d did not get its answer headers", i)
@@ -983,10 +986,82 @@ func TestMCPBridgeBoundsCancelledCalls(t *testing.T) {
 			t.Fatalf("cancelled call %d gave up its ID = %v, want %v", i, gaveUp, oldest)
 		}
 	}
-	if b.register(ctx, callMsg(ids[0])) == nil {
+	if b.register(ctx, callMsg(ids[0]), false) == nil {
 		t.Error("the ID given up by the oldest cancelled call is still refused")
 	}
-	if b.register(ctx, callMsg(ids[len(ids)-1])) != nil {
+	if b.register(ctx, callMsg(ids[len(ids)-1]), false) != nil {
 		t.Error("the latest cancelled call lost its ID to a new call")
+	}
+}
+
+// refusingTransport holds requests until n of them arrived, then refuses them all at once.
+type refusingTransport struct {
+	n       int
+	mu      sync.Mutex
+	arrived int
+	all     chan struct{}
+}
+
+func (r *refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.arrived++
+	if r.arrived == r.n {
+		close(r.all)
+	}
+	r.mu.Unlock()
+	<-r.all
+	return nil, errors.New("connection refused")
+}
+
+// Failed forwards and the two pumps share one report queue: three forward failures before the pumps report must
+// not leave a pump blocked on it, or the bridge never returns.
+func TestMCPServeReturnsAfterManyFailedForwards(t *testing.T) {
+	refusing := &refusingTransport{n: 3, all: make(chan struct{})}
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	go func() { _, _ = io.Copy(io.Discard, outR) }()
+	t.Cleanup(func() { _ = inW.Close(); _ = outR.Close() })
+	done := make(chan error, 1)
+	go func() {
+		done <- serveMCPBridge(context.Background(), "http://127.0.0.1:1/mcp", refusing, inR, outW, io.Discard)
+	}()
+	for range refusing.n {
+		if _, err := io.WriteString(inW, `{"jsonrpc":"2.0","method":"notifications/roots/list_changed"}`+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("the bridge reported success after every forward failed")
+		}
+	case <-time.After(bridgeGuard):
+		t.Fatal("the bridge never returned after its forwards failed")
+	}
+}
+
+// The endpoint's idle timer counts only POSTs, so the bridge pings a quiet session; the answers stay off stdout.
+func TestMCPServeKeepsAQuietSessionAlive(t *testing.T) {
+	const idle = 300 * time.Millisecond
+	prev := mcpKeepAliveEvery
+	mcpKeepAliveEvery = idle / 6
+	t.Cleanup(func() { mcpKeepAliveEvery = prev })
+	backend := newIdleBridgeBackend(t, idle)
+	bridge := startBridge(t, backend.endpoint())
+	toolNames(t, bridge.session)
+
+	time.Sleep(4 * idle)
+
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeGuard)
+	defer cancel()
+	res, err := bridge.session.CallTool(ctx, &sdkmcp.CallToolParams{Name: "afm_echo", Arguments: map[string]any{"text": "still here"}})
+	if err != nil || res.IsError {
+		t.Fatalf("call after a quiet period: %v %+v\nstderr: %s", err, res, bridge.stderr.String())
+	}
+	if out := bridge.stdout.text(); strings.Contains(out, mcpKeepAliveIDPrefix) {
+		t.Errorf("a keepalive answer reached the client: %s", out)
+	}
+	if versions, _ := backend.recorded(); len(versions) < 4 {
+		t.Errorf("POSTs after initialize = %d, want the keepalive pings among them", len(versions))
 	}
 }

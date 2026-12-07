@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +35,12 @@ const (
 	// A cancelled call may never be answered, so only the latest ones keep their IDs. MCP forbids reusing an ID
 	// within a session, so only a client that breaks this rule can reuse an ID that a late answer may still carry.
 	mcpCancelledCallsKept = 256
+	// mcpKeepAliveIDPrefix prefixes the IDs of the bridge's own pings, whose answers the client never sees.
+	mcpKeepAliveIDPrefix = "afm-bridge-keepalive-"
 )
+
+// mcpKeepAliveEvery spaces the bridge's pings well inside the endpoint's 30-minute idle timeout; tests shorten it.
+var mcpKeepAliveEvery = 5 * time.Minute
 
 func newMCPCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -94,7 +100,7 @@ func serveMCPBridge(ctx context.Context, endpoint string, base http.RoundTripper
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	b := &mcpBridge{endpoint: endpoint, stderr: stderr}
+	b := &mcpBridge{endpoint: endpoint, stderr: stderr, keepAliveEvery: mcpKeepAliveEvery}
 	// A redirect would carry the JSON-RPC body and session headers off the validated loopback endpoint.
 	b.client = &http.Client{
 		Transport:     &bridgeRoundTripper{bridge: b, base: base},
@@ -109,8 +115,9 @@ func serveMCPBridge(ctx context.Context, endpoint string, base http.RoundTripper
 		return err
 	}
 
-	// Two pumps and the notification stream; the first failure ends the bridge.
-	errs := make(chan error, 3)
+	// The pumps, the forwards and the notification stream report here. Only the first report ends the bridge, so the
+	// later ones are dropped instead of blocking their sender.
+	errs := make(chan error, 1)
 	b.fail = func(err error) {
 		select {
 		case errs <- err:
@@ -119,8 +126,8 @@ func serveMCPBridge(ctx context.Context, endpoint string, base http.RoundTripper
 	}
 	b.stdio, b.remote = stdio, remote
 	var wg sync.WaitGroup
-	wg.Go(func() { errs <- b.toServer(ctx) })
-	wg.Go(func() { errs <- b.fromServer(ctx) })
+	wg.Go(func() { b.fail(b.toServer(ctx)) })
+	wg.Go(func() { b.fail(b.fromServer(ctx)) })
 
 	result := <-errs
 	if result != nil && !errors.Is(result, io.EOF) {
@@ -143,12 +150,13 @@ func serveMCPBridge(ctx context.Context, endpoint string, base http.RoundTripper
 }
 
 type mcpBridge struct {
-	endpoint string
-	stderr   io.Writer
-	client   *http.Client
-	stdio    sdkmcp.Connection
-	remote   sdkmcp.Connection
-	fail     func(error)
+	endpoint       string
+	stderr         io.Writer
+	client         *http.Client
+	stdio          sdkmcp.Connection
+	remote         sdkmcp.Connection
+	fail           func(error)
+	keepAliveEvery time.Duration
 
 	// forwards tracks messages being sent on; each runs on its own goroutine so a parked call blocks nothing.
 	forwards sync.WaitGroup
@@ -157,7 +165,8 @@ type mcpBridge struct {
 	initID   jsonrpc.ID
 	version  string
 	rejected string // last non-2xx answer of the endpoint, for the exit message
-	listenOn sync.Once
+	// initialized starts the session's notification stream and keepalive once the client initialized it.
+	initialized sync.Once
 	// calls are the calls sent on and not answered yet, by JSON-RPC ID. A cancelled call stays here too: its late
 	// answer carries only the ID, so the ID cannot go to another call before that answer.
 	calls map[jsonrpc.ID]*bridgeCall
@@ -172,6 +181,8 @@ type bridgeCall struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	cancelled bool // guarded by mcpBridge.mu
+	// keepAlive marks the bridge's own ping: its answer is not the client's.
+	keepAlive bool
 }
 
 // awaitForwards lets a refusal being written to stdio finish before the bridge closes it: the SDK connection
@@ -215,7 +226,7 @@ func (b *mcpBridge) toServer(ctx context.Context) error {
 		var call *bridgeCall
 		switch {
 		case isRequest && req.IsCall():
-			if call = b.register(ctx, req); call == nil {
+			if call = b.register(ctx, req, false); call == nil {
 				b.forwards.Go(func() {
 					b.answerLocally(ctx, req.ID, jsonrpc.CodeInvalidRequest, "the request id is in use by an earlier call that has not been answered yet")
 				})
@@ -232,14 +243,14 @@ func (b *mcpBridge) toServer(ctx context.Context) error {
 
 // register makes req the owner of its ID until its answer or failed send; nil means an earlier call, pending or
 // cancelled, still owns the ID. MCP forbids reusing an ID within a session, so a compliant client loses nothing.
-func (b *mcpBridge) register(ctx context.Context, req *jsonrpc.Request) *bridgeCall {
+func (b *mcpBridge) register(ctx context.Context, req *jsonrpc.Request, keepAlive bool) *bridgeCall {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, taken := b.calls[req.ID]; taken {
 		return nil
 	}
 	callCtx, cancel := context.WithCancel(ctx) //nolint:gosec // retire and cancelCall call cancel
-	call := &bridgeCall{id: req.ID, ctx: callCtx, cancel: cancel}
+	call := &bridgeCall{id: req.ID, ctx: callCtx, cancel: cancel, keepAlive: keepAlive}
 	if b.calls == nil {
 		b.calls = map[jsonrpc.ID]*bridgeCall{}
 	}
@@ -314,7 +325,10 @@ func (b *mcpBridge) forward(ctx context.Context, msg jsonrpc.Message, call *brid
 	if err == nil {
 		// Writing returns with the answer's headers: the call stays registered until fromServer sees its answer.
 		if req, ok := msg.(*jsonrpc.Request); ok && req.Method == "notifications/initialized" {
-			b.listenOn.Do(func() { go b.listen(ctx) })
+			b.initialized.Do(func() {
+				go b.listen(ctx)
+				go b.keepAlive(ctx)
+			})
 		}
 		return
 	}
@@ -352,6 +366,9 @@ func (b *mcpBridge) fromServer(ctx context.Context) error {
 			b.noteInitializeResult(resp)
 			if call := b.callFor(resp.ID); call != nil {
 				b.retire(call)
+				if call.keepAlive {
+					continue
+				}
 			}
 		}
 		if err := b.stdio.Write(ctx, msg); err != nil {
@@ -372,6 +389,47 @@ func (b *mcpBridge) noteInitializeResult(resp *jsonrpc.Response) {
 	if json.Unmarshal(resp.Result, &result) == nil {
 		b.version = result.ProtocolVersion
 	}
+}
+
+// keepAlive pings the session while the bridge runs: the endpoint closes a session no POST reached for 30 minutes,
+// and the open notification stream does not count. One ping is in flight at a time.
+func (b *mcpBridge) keepAlive(ctx context.Context) {
+	if b.remote.SessionID() == "" {
+		return
+	}
+	ticker := time.NewTicker(b.keepAliveEvery)
+	defer ticker.Stop()
+	var last *bridgeCall
+	for n := 1; ; n++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if last != nil && b.callFor(last.id) == last {
+			continue
+		}
+		last = b.ping(ctx, n)
+	}
+}
+
+// ping sends the n-th keepalive ping and returns its registration, or nil when it was not sent. A failed send
+// that broke the connection ends the bridge through fromServer.
+func (b *mcpBridge) ping(ctx context.Context, n int) *bridgeCall {
+	id, err := jsonrpc.MakeID(mcpKeepAliveIDPrefix + strconv.Itoa(n))
+	if err != nil {
+		return nil
+	}
+	req := &jsonrpc.Request{ID: id, Method: "ping"}
+	call := b.register(ctx, req, true)
+	if call == nil {
+		return nil
+	}
+	if err := b.remote.Write(call.ctx, req); err != nil {
+		b.retire(call)
+		return nil
+	}
+	return call
 }
 
 // listen opens the session's standalone GET stream, the only path for server notifications such as
