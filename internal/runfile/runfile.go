@@ -1,6 +1,5 @@
-// Package runfile reads the files an agent can write inside a run directory. A path is opened one component at
-// a time from a root descriptor, never through a symlink and never waiting on a FIFO, and only a regular file of
-// bounded size is read: whatever an agent puts in a file's place cannot redirect, block or exhaust a reader.
+// Package runfile reads agent-writable run files without following a symlink, waiting on a FIFO or reading past a
+// limit: whatever an agent puts in a file's place cannot redirect, block or exhaust a reader.
 package runfile
 
 import (
@@ -19,9 +18,8 @@ var errNotRegular = errors.New("not a regular file")
 // LookupHook is a test seam that runs once the directory parts[:i+1] of rel is held by descriptor.
 var LookupHook func(rel string, i int)
 
-// OpenBeneath opens the slash-separated rel under root one component at a time, each relative to the descriptor
-// of its parent and refusing symlinks. A component renamed or swapped during the walk cannot redirect it, which
-// no pathname recheck can promise.
+// OpenBeneath opens the slash-separated rel under root one component at a time from its parent's descriptor,
+// refusing symlinks: a component swapped during the walk cannot redirect it, which no pathname recheck promises.
 func OpenBeneath(root *os.Root, rel string, wantDir bool) (*os.File, error) {
 	parts := strings.Split(rel, "/")
 	for _, part := range parts {

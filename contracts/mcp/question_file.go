@@ -6,9 +6,8 @@ import (
 	"os"
 )
 
-// readQuestionFile reads a question file the way the engine does: a FIFO, device, symlink or hard link in its place
-// is refused unread, so a scan polled by the dashboard never blocks on it, reads it without end or repairs a file
-// shared with another name. More than MaxQuestionBytes is never read: such a question is malformed anyway.
+// readQuestionFile refuses a FIFO, device, symlink or hard link unread, as the engine does: a polled scan must not
+// block, read without end or repair a file shared with another name. A larger question is malformed anyway.
 func readQuestionFile(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|openNoFollowNonBlocking, 0)
 	if err != nil {

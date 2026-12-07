@@ -4,8 +4,8 @@ import (
 	"errors"
 	"image"
 	"io"
-	"io/fs"
 	"os"
+	"time"
 
 	// Blank imports register the decoders whose formats an image artifact may use.
 	_ "image/gif"
@@ -27,26 +27,37 @@ var (
 
 var imageTypes = map[string]string{"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif"}
 
-// OpenImage opens the stage image rel names, as Open does, and checks it is a png, jpeg or gif within MaxImageBytes
-// and MaxImageDim. The file is returned at offset 0 with its Content-Type.
-func OpenImage(root *os.Root, rel string) (*os.File, fs.FileInfo, string, error) {
-	f, info, err := Open(root, rel)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	mimeType, err := checkImage(f, info)
-	if err != nil {
-		_ = f.Close()
-		return nil, nil, "", err
-	}
-	return f, info, mimeType, nil
+// Image is a stage image that passed OpenImage's checks. It reads only the checked bytes: an agent appending to
+// the file afterwards cannot push what is served past MaxImageBytes.
+type Image struct {
+	*io.SectionReader
+	Type    string
+	ModTime time.Time
+	file    *os.File
 }
 
-func checkImage(f *os.File, info fs.FileInfo) (string, error) {
-	if info.Size() > MaxImageBytes {
+func (img Image) Close() error { return img.file.Close() }
+
+// OpenImage opens the stage image rel names, as Open does, and checks it is a png, jpeg or gif within MaxImageBytes
+// and MaxImageDim.
+func OpenImage(root *os.Root, rel string) (Image, error) {
+	f, info, err := Open(root, rel)
+	if err != nil {
+		return Image{}, err
+	}
+	img := Image{SectionReader: io.NewSectionReader(f, 0, info.Size()), ModTime: info.ModTime(), file: f}
+	if img.Type, err = checkImage(img.SectionReader); err != nil {
+		_ = f.Close()
+		return Image{}, err
+	}
+	return img, nil
+}
+
+func checkImage(content *io.SectionReader) (string, error) {
+	if content.Size() > MaxImageBytes {
 		return "", ErrTooLarge
 	}
-	cfg, format, err := image.DecodeConfig(f)
+	cfg, format, err := image.DecodeConfig(content)
 	mimeType, known := imageTypes[format]
 	if err != nil || !known {
 		return "", ErrNotImage
@@ -54,6 +65,6 @@ func checkImage(f *os.File, info fs.FileInfo) (string, error) {
 	if cfg.Width > MaxImageDim || cfg.Height > MaxImageDim {
 		return "", ErrDimensionsTooLarge
 	}
-	_, err = f.Seek(0, io.SeekStart)
+	_, err = content.Seek(0, io.SeekStart)
 	return mimeType, err
 }

@@ -42,7 +42,7 @@ func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	defer root.Close()
 
-	f, fi, contentType, err := runfile.OpenImage(root, path.Join(id, "artifacts", name))
+	img, err := runfile.OpenImage(root, path.Join(id, "artifacts", name))
 	switch {
 	case errors.Is(err, runfile.ErrTooLarge):
 		http.Error(w, "artifact too large", http.StatusRequestEntityTooLarge)
@@ -57,20 +57,20 @@ func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	defer f.Close()
+	defer img.Close()
 
-	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Type", img.Type)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	// NOT immutable: the same stage dir is reused across retry/revision and the prompt permits renaming over
 	// the same final name, so the bytes behind a URL CAN change within a run.
 	w.Header().Set("Cache-Control", "private, no-cache")
-	w.Header().Set("ETag", artifactETag(name, fi.Size(), fi.ModTime().UnixNano()))
+	w.Header().Set("ETag", artifactETag(name, img.Size(), img.ModTime.UnixNano()))
 
 	// ServeContent honors If-None-Match/If-Modified-Since (→ 304) and Range,
 	// and will not override the Content-Type we already set.
-	http.ServeContent(w, r, name, fi.ModTime(), f)
+	http.ServeContent(w, r, name, img.ModTime, img)
 }
 
 // parseArtifactPath splits /api/stages/{id}/artifacts/{name} into id and name.

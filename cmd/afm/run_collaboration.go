@@ -13,9 +13,8 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// wireCollaboration sets the collaboration surfaces of the dashboard server. The task tree and the commands on a
-// helper are wired with the capability off too: a required helper attached before the switch still blocks its
-// stage, and the engine refuses a new one itself.
+// wireCollaboration wires the task tree and helper commands with collaboration off too: a required helper
+// attached before the switch still blocks its stage, and the engine itself refuses a new one.
 func wireCollaboration(cfg *server.Config, caps engine.Capabilities, api engine.CollaborationAPI) {
 	cfg.AssistantActions = collaborationActions{api}
 	cfg.AssistantsReader = collaborationReader{api}

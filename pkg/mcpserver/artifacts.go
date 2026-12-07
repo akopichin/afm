@@ -431,7 +431,7 @@ func (s *Service) readImage(spec artifactSpec, out artifactContent, inlineLimit 
 	if reservedPath(rel) {
 		return artifactContent{}, unavailable("the artifact does not exist")
 	}
-	f, info, mime, err := runfile.OpenImage(root, rel)
+	img, err := runfile.OpenImage(root, rel)
 	switch {
 	case errors.Is(err, runfile.ErrTooLarge):
 		return artifactContent{}, &ToolError{Code: codeTooLarge, Kind: codeInvalid, Message: "the image is too large"}
@@ -442,13 +442,13 @@ func (s *Service) readImage(spec artifactSpec, out artifactContent, inlineLimit 
 	case err != nil:
 		return artifactContent{}, unavailable("the artifact does not exist")
 	}
-	defer f.Close()
-	out.ImageType, out.ImageSize = mime, info.Size()
-	if info.Size() > inlineLimit {
+	defer img.Close()
+	out.ImageType, out.ImageSize = img.Type, img.Size()
+	if img.Size() > inlineLimit {
 		return out, nil
 	}
-	out.Image, err = io.ReadAll(io.LimitReader(f, inlineLimit+1))
-	if err != nil || int64(len(out.Image)) > inlineLimit {
+	out.Image, err = io.ReadAll(img)
+	if err != nil {
 		return artifactContent{}, unavailable("the artifact changed while it was read")
 	}
 	return out, nil
