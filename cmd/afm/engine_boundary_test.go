@@ -10,27 +10,21 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/akopichin/afm/internal/testenv"
 )
 
-const (
-	orchestratorPath = "github.com/akopichin/afm-engine/internal/orchestrator"
-	statePath        = "github.com/akopichin/afm-engine/internal/state"
-	mcpPath          = "github.com/akopichin/afm/contracts/mcp"
-	stagefilesPath   = "github.com/akopichin/afm-engine/internal/stagefiles"
-)
+const mcpPath = "github.com/akopichin/afm/contracts/mcp"
 
-// engineInternalPrefix roots the engine packages a product file may not import, whatever the symbol: AFM reaches the
-// engine through engine, host and engine/inspection/*, and testkit/* only from tests, which this check skips.
-const engineInternalPrefix = "github.com/akopichin/afm-engine/internal/"
+// engineTestkit roots the engine's test fixtures. AFM reaches the engine through engine, host and
+// engine/inspection/*; the compiler already rejects afm-engine/internal/*, but not testkit/*.
+const engineTestkit = "github.com/akopichin/afm-engine/testkit"
 
 // facadeBypasses are the package symbols (by import path, so an alias does not hide them) that
 // transports must not use: they reach around the engine facade.
 var facadeBypasses = map[string]map[string]bool{
-	orchestratorPath: {"Orchestrator": true, "New": true},
-	statePath:        {"Open": true, "Store": true, "SavePreNote": true},
-	mcpPath:          {"WriteAnswerFile": true, "AppendAnswer": true},
-	stagefilesPath:   {"AppendNotice": true},
-	"os":             {"WriteFile": true, "Create": true, "OpenFile": true, "Rename": true},
+	mcpPath: {"WriteAnswerFile": true, "AppendAnswer": true},
+	"os":    {"WriteFile": true, "Create": true, "OpenFile": true, "Rename": true},
 }
 
 // facadeExceptions lists the exact operations a transport file may still use outside the run
@@ -40,6 +34,17 @@ var facadeExceptions = map[string]map[string]bool{
 	"cmd/afm/run_dashboard.go": {"os.OpenFile": true},
 	// The flow file lives outside the run directory; the budget export replaces it atomically.
 	"cmd/afm/run_budget_export.go": {"os.Rename": true},
+}
+
+// Test fixtures stay out of the product: only test files may import the engine testkit.
+func TestBoundary_ProductDoesNotDependOnEngineTestkit(t *testing.T) {
+	product := []string{"github.com/akopichin/afm/cmd/...", "github.com/akopichin/afm/pkg/...",
+		"github.com/akopichin/afm/internal/...", "github.com/akopichin/afm/tools/..."}
+	for _, dep := range testenv.ListDeps(t, product...) {
+		if dep == engineTestkit || strings.HasPrefix(dep, engineTestkit+"/") {
+			t.Errorf("non-test code under cmd, pkg, internal or tools depends on %s", dep)
+		}
+	}
 }
 
 // Transports reach the run only through the engine facade; these selectors would bypass it.
@@ -76,8 +81,6 @@ func facadeViolations(t *testing.T, file string, src []byte, allowed map[string]
 	}
 	// Local name -> import path, so aliased imports are recognized.
 	imports := map[string]string{}
-	// Import paths already reported by a more precise violation than the internal-package one.
-	reported := map[string]bool{}
 	var out []string
 	for _, imp := range parsed.Imports {
 		path, err := strconv.Unquote(imp.Path.Value)
@@ -90,7 +93,6 @@ func facadeViolations(t *testing.T, file string, src []byte, allowed map[string]
 		}
 		if name == "." && facadeBypasses[path] != nil {
 			out = append(out, fmt.Sprintf("%s: dot import of %s hides facade bypasses", fset.Position(imp.Pos()), path))
-			reported[path] = true
 		}
 		imports[name] = path
 	}
@@ -105,7 +107,6 @@ func facadeViolations(t *testing.T, file string, src []byte, allowed map[string]
 				name := filepath.Base(path) + "." + sel.Sel.Name
 				if !allowed[name] {
 					out = append(out, fmt.Sprintf("%s: %s bypasses the engine facade", pos, name))
-					reported[path] = true
 				}
 			}
 		}
@@ -117,12 +118,6 @@ func facadeViolations(t *testing.T, file string, src []byte, allowed map[string]
 		}
 		return true
 	})
-	for _, imp := range parsed.Imports {
-		path, _ := strconv.Unquote(imp.Path.Value) // checked in the loop above
-		if strings.HasPrefix(path, engineInternalPrefix) && !reported[path] {
-			out = append(out, fmt.Sprintf("%s: import of an engine internal package %s", fset.Position(imp.Pos()), path))
-		}
-	}
 	return out
 }
 
@@ -150,23 +145,13 @@ func TestBoundary_FacadeCheckCatchesBypasses(t *testing.T) {
 		allowed map[string]bool
 		want    int
 	}{
-		{"orchestrator type", `package p; import "github.com/akopichin/afm-engine/internal/orchestrator"; var _ *orchestrator.Orchestrator`, nil, 1},
-		{"aliased orchestrator", `package p; import raworch "github.com/akopichin/afm-engine/internal/orchestrator"; var _ *raworch.Orchestrator`, nil, 1},
-		{"orchestrator constructor", `package p; import "github.com/akopichin/afm-engine/internal/orchestrator"; var _ = orchestrator.New`, nil, 1},
-		{"state open", `package p; import "github.com/akopichin/afm-engine/internal/state"; var _ = state.Open`, nil, 1},
-		{"aliased state store", `package p; import st "github.com/akopichin/afm-engine/internal/state"; var _ st.Store`, nil, 1},
-		{"dot import", `package p; import . "github.com/akopichin/afm-engine/internal/state"`, nil, 1},
+		{"dot import", `package p; import . "github.com/akopichin/afm/contracts/mcp"`, nil, 1},
 		{"nested uiBus publish", `package p; func f(s struct{ uiBus interface{ Publish() } }) { s.uiBus.Publish() }`, nil, 1},
 		{"bare uiBus publish", `package p; func f(uiBus interface{ Publish() }) { uiBus.Publish() }`, nil, 1},
 		{"asserted uiBus publish", `package p; func f(s struct{ uiBus any }) { s.uiBus.(interface{ Publish() }).Publish() }`, nil, 1},
 		{"parenthesized uiBus publish", `package p; func f(s struct{ uiBus interface{ Publish() } }) { (s.uiBus).Publish() }`, nil, 1},
-		{"state pre-note", `package p; import "github.com/akopichin/afm-engine/internal/state"; var _ = state.SavePreNote`, nil, 1},
 		{"mcp answer file", `package p; import "github.com/akopichin/afm/contracts/mcp"; var _ = mcp.WriteAnswerFile`, nil, 1},
 		{"mcp append answer", `package p; import "github.com/akopichin/afm/contracts/mcp"; var _ = mcp.AppendAnswer`, nil, 1},
-		{"stagefiles notice", `package p; import "github.com/akopichin/afm-engine/internal/stagefiles"; var _ = stagefiles.AppendNotice`, nil, 1},
-		{"engine internal package", `package p; import "github.com/akopichin/afm-engine/internal/mesh"; var _ mesh.Controller`, nil, 1},
-		{"orchestrator symbol outside the list", `package p; import "github.com/akopichin/afm-engine/internal/orchestrator"; var _ = orchestrator.DefaultPrompts`, nil, 1},
-		{"engine inspection package", `package p; import "github.com/akopichin/afm-engine/engine/inspection/state"; var _ state.RunState`, nil, 0},
 		{"wiring call", `package p; func f(run interface{ Wiring() struct{ Store interface{ Close() } } }) { run.Wiring().Store.Close() }`, nil, 1},
 		{"os write", `package p; import "os"; var _ = os.WriteFile`, nil, 1},
 		{"aliased os create", `package p; import stdos "os"; var _ = stdos.Create`, nil, 1},
