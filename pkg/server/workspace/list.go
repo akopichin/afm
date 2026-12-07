@@ -113,7 +113,7 @@ func buildEntries(dirRelPath string, dirents []os.DirEntry) []Entry {
 	entries := make([]Entry, 0, len(dirents))
 	for _, d := range dirents {
 		name := d.Name()
-		if name == hiddenGitDir || name == hiddenAfmDir {
+		if isHiddenName(name) {
 			continue
 		}
 		entries = append(entries, buildEntry(dirRelPath, d, name))

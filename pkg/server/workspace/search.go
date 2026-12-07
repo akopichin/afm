@@ -128,7 +128,7 @@ func (fs *fsImpl) Search(ctx context.Context, rootID, query string) (SearchResul
 			}
 			scanned++
 			name := d.Name()
-			if name == hiddenGitDir || name == hiddenAfmDir {
+			if isHiddenName(name) {
 				continue
 			}
 			if d.IsDir() {

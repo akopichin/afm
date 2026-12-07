@@ -12,6 +12,11 @@ const (
 	hiddenAfmDir = ".afm"
 )
 
+// isHiddenName ignores case: a case-insensitive bind mount serves ".GIT/config" as ".git/config".
+func isHiddenName(name string) bool {
+	return strings.EqualFold(name, hiddenGitDir) || strings.EqualFold(name, hiddenAfmDir)
+}
+
 // validateRelPath cleans and validates a path relative to a root: it rejects absolute paths, `..` escapes,
 // NUL bytes, and hidden service subtrees anywhere in the path.
 func validateRelPath(p string) (string, error) {
@@ -33,7 +38,7 @@ func validateRelPath(p string) (string, error) {
 	}
 	clean := path.Clean(p)
 	for _, seg := range strings.Split(clean, "/") {
-		if seg == hiddenGitDir || seg == hiddenAfmDir {
+		if isHiddenName(seg) {
 			return "", ErrNotFound // hidden service subtrees
 		}
 	}
