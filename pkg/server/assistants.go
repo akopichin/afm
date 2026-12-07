@@ -303,7 +303,11 @@ func (s *Server) handleAssistantEvents(w http.ResponseWriter, r *http.Request, t
 		http.NotFound(w, r)
 		return
 	}
-	cursor := parseUintQuery(r, "cursor")
+	cursor, ok := parseUintQuery(r, "cursor")
+	if !ok {
+		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_cursor")
+		return
+	}
 	limit := defaultAssistantEventsLimit
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= maxAssistantEventsLimit {

@@ -117,7 +117,11 @@ func (s *Server) handleSideAgentState(w http.ResponseWriter, r *http.Request) {
 	history := s.sideAgent.History()
 	lastSeq := lastSideSeq(history)
 	conv := implsideagent.ProjectConversation(history)
-	after := parseUintQuery(r, "after_seq")
+	after, ok := parseUintQuery(r, "after_seq")
+	if !ok {
+		writeSideAgentErrCode(w, http.StatusBadRequest, "invalid_after_seq")
+		return
+	}
 	limit := parseSideAgentLimit(r)
 
 	events := []sideagent.Event{}
@@ -294,9 +298,14 @@ func writeSideAgentErrCode(w http.ResponseWriter, status int, code string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
 
-func parseUintQuery(r *http.Request, key string) uint64 {
-	n, _ := strconv.ParseUint(r.URL.Query().Get(key), 10, 64)
-	return n
+// parseUintQuery reads an unsigned cursor parameter: 0 when absent, ok=false when it is not a number.
+func parseUintQuery(r *http.Request, key string) (n uint64, ok bool) {
+	raw := r.URL.Query().Get(key)
+	if raw == "" {
+		return 0, true
+	}
+	n, err := strconv.ParseUint(raw, 10, 64)
+	return n, err == nil
 }
 
 // parseSideAgentLimit читает ?limit= (0/отсутствие/мусор → 0 = без лимита).

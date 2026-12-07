@@ -194,14 +194,9 @@ type collaborationDiscussion struct{ orch engine.CollaborationAPI }
 
 func (d collaborationDiscussion) Messages(stageID string, cursor uint64, limit int) ([]server.DiscussionMessageView, uint64, bool, error) {
 	all := d.orch.DiscussionMessages(stageID)
-	start := int(cursor)
-	if start > len(all) {
-		start = len(all)
-	}
-	end := start + limit
-	if end > len(all) {
-		end = len(all)
-	}
+	// Clamp before the conversion: a cursor of 2^63 or more is negative as an int.
+	start := int(min(cursor, uint64(len(all))))
+	end := min(start+limit, len(all))
 	out := make([]server.DiscussionMessageView, 0, end-start)
 	unanswered := d.orch.UnansweredDiscussionPosts(stageID)
 	for _, m := range all[start:end] {

@@ -18,7 +18,11 @@ var sideAgentHeartbeatPeriod = 15 * time.Second
 // handleSideAgentStream стримит журнал разговора через Server-Sent Events: сначала replay истории после
 // курсора, затем live-события. id каждого SSE-события = chat seq.
 func (s *Server) handleSideAgentStream(w http.ResponseWriter, r *http.Request) {
-	cursor := streamCursor(r)
+	cursor, ok := streamCursor(r)
+	if !ok {
+		writeSideAgentErrCode(w, http.StatusBadRequest, "invalid_after_seq")
+		return
+	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -70,10 +74,10 @@ func (s *Server) handleSideAgentStream(w http.ResponseWriter, r *http.Request) {
 
 // streamCursor берёт курсор из Last-Event-ID (EventSource reconnect) или, если
 // заголовка нет, из ?after_seq=.
-func streamCursor(r *http.Request) uint64 {
+func streamCursor(r *http.Request) (uint64, bool) {
 	if v := r.Header.Get("Last-Event-ID"); v != "" {
 		if n, err := strconv.ParseUint(v, 10, 64); err == nil {
-			return n
+			return n, true
 		}
 	}
 	return parseUintQuery(r, "after_seq")
