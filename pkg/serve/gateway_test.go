@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -473,6 +474,41 @@ func TestSessionVerificationCatchesARecordThatLags(t *testing.T) {
 	}
 }
 
+// A run whose MCP initialize hangs holds up only the callers of that run: a first session to another run connects at
+// once, and another caller of the stuck run gives up with its own context.
+func TestHungConnectHoldsUpOnlyItsOwnRun(t *testing.T) {
+	stuck := newFakeChild(t, testInstance, "run-1")
+	initialize := stuck.gate("initialize", false)
+	other := newFakeChild(t, otherInstance, "run-2")
+	s := &Sessions{}
+	t.Cleanup(s.Close)
+	view := func(c *fakeChild) RunView {
+		return RunView{RunID: c.runID, InstanceID: c.instance, Endpoint: c.srv.URL}
+	}
+	first := make(chan error, 1)
+	go func() { _, _, err := s.Status(context.Background(), view(stuck)); first <- err }()
+	<-initialize.entered
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, _, err := s.Status(ctx, view(other)); err != nil {
+		t.Errorf("status of another run while a connect hangs: %v", err)
+	}
+	short, cancelShort := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancelShort()
+	started := time.Now()
+	if _, _, err := s.Status(short, view(stuck)); err == nil {
+		t.Error("a caller of the stuck run got a status before its connect finished")
+	}
+	if waited := time.Since(started); waited > 2*time.Second {
+		t.Errorf("a caller of the stuck run waited %s past its context", waited)
+	}
+	close(initialize.release)
+	if err := <-first; err != nil {
+		t.Errorf("the stuck connect after it was released: %v", err)
+	}
+}
+
 func TestControlIsAppliedOnceWhenTheConnectionBreaks(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -702,6 +738,38 @@ func TestRunsListShowsOwnershipLivenessAndActions(t *testing.T) {
 	}
 }
 
+// An orphaned Docker run is listed with its status but without cancel or release: its host-side afm, the only
+// process the host can signal, is gone. A call names the container as what to stop instead.
+func TestOrphanedContainerOffersNoStop(t *testing.T) {
+	f := newHostFixture(t, AllHostGroups())
+	child := newFakeChild(t, testInstance, "run-1")
+	f.managed(child, "req")
+	rec := child.publish(f.regDir, LaunchID("req"))
+	rec.Docker = true
+	if err := runregistry.Publish(f.regDir, rec); err != nil {
+		t.Fatal(err)
+	}
+	f.inv.Discovery.ProcessStart = func(int) (string, error) { return "", fs.ErrNotExist }
+	f.ctl.Signal = func(int, string, syscall.Signal) error { t.Error("an orphaned container was signalled"); return nil }
+
+	for _, status := range []state.RunStatus{state.RunStatusRunning, state.RunStatusFinished} {
+		child.setStatus(status)
+		body, _ := f.call(toolRunsList, nil)
+		rows := body["runs"].([]any)
+		row := rows[0].(map[string]any)
+		if len(rows) != 1 || row["liveness"] != string(LiveActiveOrphaned) || row["run_status"] != string(status) ||
+			slices.ContainsFunc(toStrings(row["actions"]), func(a string) bool { return a == ActionCancel || a == ActionRelease }) {
+			t.Errorf("%s orphaned row = %v, want its status without cancel or release", status, row)
+		}
+	}
+	for _, tool := range []string{toolCancel, toolRelease} {
+		body, isErr := f.call(tool, map[string]any{"run_id": "run-1"})
+		if !isErr || body["code"] != codeOrphanedContainer || !strings.Contains(fmt.Sprint(body["message"]), "docker stop") {
+			t.Errorf("%s of an orphaned container = %v", tool, body)
+		}
+	}
+}
+
 func toStrings(v any) []string {
 	var out []string
 	for _, x := range v.([]any) {
@@ -790,6 +858,58 @@ func TestReportReadsAFinishedRunFromItsFiles(t *testing.T) {
 	body, isErr = f.call(toolReport, map[string]any{"run_id": "../../etc"})
 	if !isErr {
 		t.Errorf("a path-like run_id must be refused: %v", body)
+	}
+}
+
+// The status of a launch whose process ended comes from what the host saved then, not from a replay of the journal,
+// which a later process may also have changed. A launch without a saved outcome still reads its files.
+func TestRunsListTakesTheEndedStatusFromTheReceipt(t *testing.T) {
+	f := newHostFixture(t, AllHostGroups())
+	runsDir := t.TempDir()
+	// The journals disagree with the saved outcomes or are missing: only the launch without an outcome reads its own.
+	for _, run := range []string{"run-f", "run-x", "run-l", "run-r"} {
+		if err := os.MkdirAll(filepath.Join(runsDir, run), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started, _ := json.Marshal(state.Transition{Seq: 1, Time: time.Now(), Event: "run_started"})
+	for _, run := range []string{"run-l", "run-r"} {
+		if err := os.WriteFile(filepath.Join(runsDir, run, "events.jsonl"), append(started, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ended := func(request, runID, outcome string) {
+		if _, _, err := f.host.CreateReceipt(request, baseParams, LaunchIdentity{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.host.UpdateReceipt(LaunchID(request), time.Now(), func(r *Receipt) {
+			r.State, r.ProcessGone, r.PID, r.RunID, r.RunsDir = StateExited, true, 4242, runID, runsDir
+			if outcome != "" {
+				r.Outcome, r.OutcomeRunID = outcome, runID
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ended("finished", "run-f", string(state.RunStatusFinished))
+	ended("exited", "run-x", outcomeProcessExited)
+	ended("failed", "run-l", outcomeLaunchFailed)
+	ended("older", "run-r", "")
+
+	body, isErr := f.call(toolRunsList, nil)
+	if isErr {
+		t.Fatal(body)
+	}
+	got := map[string]any{}
+	for _, r := range body["runs"].([]any) {
+		row := r.(map[string]any)
+		got[row["run_id"].(string)] = row["run_status"]
+	}
+	want := map[string]any{"run-f": "finished", "run-x": "running", "run-l": nil, "run-r": "running"}
+	for run, status := range want {
+		if got[run] != status {
+			t.Errorf("run_status of %s = %v, want %v (all: %v)", run, got[run], status, got)
+		}
 	}
 }
 

@@ -99,8 +99,8 @@ func TestStartupReapSavesTheExitedRecordsRunsFirst(t *testing.T) {
 		t.Errorf("receipt = %+v", got)
 	}
 	for _, id := range []string{"run-1", "run-2", "run-3"} {
-		if v, err := inv.Find(context.Background(), id); err != nil || v.RunsDir != "/work/.afm/runs" {
-			t.Errorf("Find(%s) = %+v, %v", id, v, err)
+		if v, err := inv.findReportRun(context.Background(), id, ""); err != nil || v.RunsDir != "/work/.afm/runs" {
+			t.Errorf("find(%s) = %+v, %v", id, v, err)
 		}
 	}
 }
@@ -165,8 +165,8 @@ func TestRegisteredAttachmentKeepsItsRunsAfterExit(t *testing.T) {
 	}
 	w.runtimes, w.markers = nil, nil
 	for _, id := range []string{"run-1", "run-2"} {
-		if v, err := inv.Find(ctx, id); err != nil || v.RunsDir != "/work/.afm/runs" {
-			t.Errorf("Find(%s) after exit = %+v, %v", id, v, err)
+		if v, err := inv.findReportRun(ctx, id, ""); err != nil || v.RunsDir != "/work/.afm/runs" {
+			t.Errorf("find(%s) after exit = %+v, %v", id, v, err)
 		}
 	}
 }
@@ -198,8 +198,8 @@ func TestAttachingAgainKeepsWhatTheHostKnew(t *testing.T) {
 		if list, _ := h.LoadAttached(); len(list) != 1 {
 			t.Errorf("attached = %+v", list)
 		}
-		if _, err := inv.Find(ctx, "run-1"); err != nil {
-			t.Errorf("Find(run-1) after attaching again: %v", err)
+		if _, err := inv.findReportRun(ctx, "run-1", ""); err != nil {
+			t.Errorf("find(run-1) after attaching again: %v", err)
 		}
 	})
 	t.Run("a process attached at its third cycle", func(t *testing.T) {
@@ -251,7 +251,7 @@ func TestRecordOfAnotherInstanceIsNotMergedIntoTheLaunch(t *testing.T) {
 	if got, _ := h.Receipt(LaunchID("req")); got.RunID != "" || got.PID != 0 {
 		t.Errorf("receipt took the foreign record: %+v", got)
 	}
-	if _, err := inv.Find(context.Background(), "run-9"); !errors.Is(err, ErrRunNotFound) {
+	if _, err := inv.findReportRun(context.Background(), "run-9", ""); !errors.Is(err, ErrRunNotFound) {
 		t.Errorf("the foreign run must not be found as owned: %v", err)
 	}
 }
@@ -354,8 +354,8 @@ func TestADelayedReattachCannotMoveTheRunBack(t *testing.T) {
 	if v, err := inv.Resolve(ctx, "run-3"); err != nil || v.RunID != "run-3" {
 		t.Errorf("Resolve(run-3) = %+v, %v", v, err)
 	}
-	if _, err := inv.Find(ctx, "run-2"); err != nil {
-		t.Errorf("Find(run-2): %v", err)
+	if _, err := inv.findReportRun(ctx, "run-2", ""); err != nil {
+		t.Errorf("find(run-2): %v", err)
 	}
 }
 
@@ -442,8 +442,8 @@ func TestARacingObservationKeepsTheNewerRunAndItsOwn(t *testing.T) {
 			if got := read(); got.RunID != "run-3" || !slices.Equal(got.PreviousRunIDs, []string{"run-1", "run-2"}) {
 				t.Fatalf("binding = %+v, want run-3 after run-1 and run-2", got)
 			}
-			if _, err := inv.Find(context.Background(), "run-2"); err != nil {
-				t.Errorf("Find(run-2) of the slower observation: %v", err)
+			if _, err := inv.findReportRun(context.Background(), "run-2", ""); err != nil {
+				t.Errorf("find(run-2) of the slower observation: %v", err)
 			}
 		})
 	}
@@ -511,8 +511,8 @@ func TestAnObservationOvertakenByTheExitKeepsItsRun(t *testing.T) {
 	if r.State != StateExited || !r.ProcessGone || r.holdsRuntime() {
 		t.Errorf("receipt = %+v, want the exit kept", r)
 	}
-	if _, err := inv.Find(context.Background(), "run-2"); err != nil {
-		t.Errorf("Find(run-2) after the exit: %v", err)
+	if _, err := inv.findReportRun(context.Background(), "run-2", ""); err != nil {
+		t.Errorf("find(run-2) after the exit: %v", err)
 	}
 }
 
@@ -546,7 +546,7 @@ func TestStartupScanSavesALiveObservation(t *testing.T) {
 				t.Fatal(err)
 			}
 			w.runtimes, w.markers = nil, nil
-			if _, err := inv.Find(context.Background(), "run-2"); err != nil {
+			if _, err := inv.findReportRun(context.Background(), "run-2", ""); err != nil {
 				t.Errorf("the cycle startup saw is lost once the process exited: %v", err)
 			}
 		})
@@ -593,7 +593,7 @@ func TestStartupSavesAnExitedObservationWhoseRecordVanished(t *testing.T) {
 			if !checked.Load() {
 				t.Fatal("startup never checked the process")
 			}
-			if _, err := inv.Find(context.Background(), "run-2"); err != nil {
+			if _, err := inv.findReportRun(context.Background(), "run-2", ""); err != nil {
 				t.Errorf("the cycle startup read is lost once its record vanished: %v", err)
 			}
 		})
@@ -624,7 +624,7 @@ func TestStartupRecheckSavesWhatTheRunAnswered(t *testing.T) {
 		t.Fatal(err)
 	}
 	inv.Discovery.Probe = func(context.Context, string) (Runtime, error) { return Runtime{}, errors.New("connection refused") }
-	if _, err := inv.Find(context.Background(), "run-2"); err != nil {
+	if _, err := inv.findReportRun(context.Background(), "run-2", ""); err != nil {
 		t.Errorf("the cycle the recheck saw is lost once the container is gone: %v", err)
 	}
 }
@@ -650,7 +650,7 @@ func TestReaperSavesTheCycleAnOrphanedContainerServes(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.runtimes = nil
-	if _, err := inv.Find(context.Background(), "run-2"); err != nil {
+	if _, err := inv.findReportRun(context.Background(), "run-2", ""); err != nil {
 		t.Errorf("the cycle the reaper saw is lost once the container is gone: %v", err)
 	}
 }

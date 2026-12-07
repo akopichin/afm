@@ -33,6 +33,11 @@ var processStart = runregistry.ProcessStart
 // ErrNotManaged means the run was not started by this host: attached runs are never signalled.
 var ErrNotManaged = errors.New("the run is attached, not started by this host; the host never signals it")
 
+// ErrOrphanedContainer means the host-side afm of a Docker run is gone while its container still answers: the host
+// has no process left to signal.
+var ErrOrphanedContainer = errors.New("the run's afm process is gone and only its Docker container still runs; " +
+	"the host cannot stop it: stop the container by hand (docker ps, docker stop)")
+
 // PreconditionError means the run is in the wrong phase for the action.
 type PreconditionError struct {
 	Action    string
@@ -103,6 +108,9 @@ func (c *Controller) stop(ctx context.Context, runID, action string) (ControlRes
 	}
 	if v.Ownership != OwnershipManaged {
 		return ControlResult{}, ErrNotManaged
+	}
+	if v.Liveness == LiveActiveOrphaned {
+		return ControlResult{}, ErrOrphanedContainer
 	}
 	st, _, err := c.Status.Status(ctx, v)
 	if err != nil {
@@ -232,7 +240,7 @@ func (c *Controller) Sweep(ctx context.Context, views []RunView) []string {
 	seen := map[string]bool{}
 	var released []string
 	for _, v := range views {
-		if v.Ownership != OwnershipManaged || (v.Liveness != LiveActive && v.Liveness != LiveActiveOrphaned) {
+		if v.Ownership != OwnershipManaged || v.Liveness != LiveActive {
 			continue
 		}
 		key := v.InstanceID + "/" + v.RunID

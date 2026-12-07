@@ -13,16 +13,17 @@ import (
 )
 
 const (
-	hostLockFile     = "host.lock"
-	hostInfoFile     = "host.json"
-	attachedFile     = "attached.json"
-	launchesDirName  = "launches"
-	logsDirName      = "logs"
-	tasksDirName     = "tasks"
-	stateDirMode     = 0o700
-	stateFileMode    = 0o600
-	stateSchemaVer   = 1
-	staleTmpGlobName = ".*.tmp-*"
+	hostLockFile    = "host.lock"
+	hostInfoFile    = "host.json"
+	attachedFile    = "attached.json"
+	launchesDirName = "launches"
+	logsDirName     = "logs"
+	tasksDirName    = "tasks"
+	stateDirMode    = 0o700
+	stateFileMode   = 0o600
+	stateSchemaVer  = 1
+	// Matches the dotted temp of linkReceipt and the undotted one of fsutil.AtomicWriteFile: Go's * takes a leading dot.
+	staleTmpGlobName = "*.tmp-*"
 )
 
 var errLocked = errors.New("host lock is held")
@@ -191,7 +192,7 @@ type attachedDoc struct {
 	Attached      []Attached `json:"attached"`
 }
 
-// removeStaleTmp drops receipt temp files left by a crash between write and link; the lock makes this safe.
+// removeStaleTmp drops receipt temp files left by a crash before their link or rename; the lock makes this safe.
 func (h *Host) removeStaleTmp() error {
 	stale, err := filepath.Glob(filepath.Join(h.dir, launchesDirName, staleTmpGlobName))
 	if err != nil {

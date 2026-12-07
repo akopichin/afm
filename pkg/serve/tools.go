@@ -161,7 +161,7 @@ func (g *Gateway) registerHostTools() {
 		})
 	sdkmcp.AddTool(s, &sdkmcp.Tool{Name: toolCancel, Annotations: destructiveAction, Description: "Stop a run this host started " +
 		"while its workflow is active: interrupt, then kill after a grace period (Docker runs are only interrupted and may report " +
-		"stop_pending). Attached runs are refused. Needs group runs."},
+		"stop_pending). Attached runs are refused, and so is an active_orphaned Docker run: stop its container by hand. Needs group runs."},
 		func(ctx context.Context, _ *sdkmcp.CallToolRequest, in runIDInput) (*sdkmcp.CallToolResult, any, error) {
 			return g.control(ctx, toolCancel, in.RunID, g.cfg.Controller.Cancel)
 		})
@@ -215,7 +215,8 @@ func (g *Gateway) entry(ctx context.Context, v RunView) runEntry {
 			e.Outcome = st.RunStatus
 		}
 		e.AttentionRequired = &st.AttentionRequired
-		if v.Ownership == OwnershipManaged && g.cfg.Groups.Runs {
+		// An orphaned container has no host-side process left to signal.
+		if v.Ownership == OwnershipManaged && v.Liveness == LiveActive && g.cfg.Groups.Runs {
 			if runFinished(st.RunStatus) {
 				e.Actions = append(e.Actions, ActionRelease)
 			} else {
@@ -223,12 +224,23 @@ func (g *Gateway) entry(ctx context.Context, v RunView) runEntry {
 			}
 		}
 	default:
-		e.RunStatus = finalStatus(v)
+		e.RunStatus = endedStatus(v)
 	}
 	if runDirOf(v, v.RunID) != "" {
 		e.Actions = append(e.Actions, actionReport)
 	}
 	return e
+}
+
+// endedStatus is the status of a run whose process does not answer: the one saved when its launch ended, so the
+// journal is not replayed on every listing, else what its files say.
+func endedStatus(v RunView) string {
+	if v.Launch != nil {
+		if status, saved := v.Launch.endedRunStatus(v.RunID); saved {
+			return status
+		}
+	}
+	return finalStatus(v)
 }
 
 // finalStatus reads the status a run ended with from its files; empty when they cannot be read.

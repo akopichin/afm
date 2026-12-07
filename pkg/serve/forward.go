@@ -55,12 +55,13 @@ type Sessions struct {
 	// Probe asks an endpoint for its identity when a session is established; nil means ProbeRuntime.
 	Probe func(ctx context.Context, endpoint string) (Runtime, error)
 
-	mu      sync.Mutex
-	connect sync.Mutex // one connect at a time keeps the cache free of duplicates
-	// transitions orders subscription changes together with the run's answer to them, and the replay of a new
-	// session: a last unsubscribe still in flight must not undo a newer subscribe. Taken after connect, never
-	// before it, and never across a dial.
-	transitions transitionLock
+	mu sync.Mutex
+	// connecting holds one lock per session key, kept for the host's life: one connect at a time keeps the cache of
+	// that key free of duplicates, and a run whose connect hangs holds up only its own callers.
+	connecting map[string]*contextLock
+	// transitions orders subscription changes with the run's answers and a new session's replay, so an unsubscribe in
+	// flight cannot undo a newer subscribe. Taken after a connect lock, never before it, never across a dial.
+	transitions contextLock
 	sessions    map[string]*childSession
 	subs        map[string]map[string]map[any]struct{} // session key -> resource URI -> subscribed host sessions
 	closed      bool
@@ -82,14 +83,14 @@ type childSession struct {
 	retired  bool // guarded by Sessions.mu: no longer offered, and its loss was handled once
 }
 
-// transitionLock is a mutex whose waiters give up with their context, so a subscription change that waits for
-// another one stays within its own deadline.
-type transitionLock struct {
+// contextLock is a mutex whose waiters give up with their context, so a call that waits for another one stays
+// within its own deadline.
+type contextLock struct {
 	once sync.Once
 	ch   chan struct{}
 }
 
-func (l *transitionLock) lock(ctx context.Context) error {
+func (l *contextLock) lock(ctx context.Context) error {
 	l.once.Do(func() { l.ch = make(chan struct{}, 1) })
 	select {
 	case l.ch <- struct{}{}:
@@ -99,7 +100,7 @@ func (l *transitionLock) lock(ctx context.Context) error {
 	}
 }
 
-func (l *transitionLock) unlock() { <-l.ch }
+func (l *contextLock) unlock() { <-l.ch }
 
 // noTimeoutClient serves streaming responses, so it has no overall timeout, and never follows redirects.
 var noTimeoutClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -178,12 +179,27 @@ func (s *Sessions) session(ctx context.Context, v RunView) (*childSession, error
 	if sess := s.cached(v); sess != nil {
 		return sess, nil
 	}
-	s.connect.Lock()
-	defer s.connect.Unlock()
+	connect := s.connectLock(sessionKey(v))
+	if err := connect.lock(ctx); err != nil {
+		return nil, remoteFailure("connect to the run", err)
+	}
+	defer connect.unlock()
 	if sess := s.cached(v); sess != nil {
 		return sess, nil
 	}
 	return s.dial(ctx, v)
+}
+
+func (s *Sessions) connectLock(key string) *contextLock {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.connecting == nil {
+		s.connecting = map[string]*contextLock{}
+	}
+	if s.connecting[key] == nil {
+		s.connecting[key] = &contextLock{}
+	}
+	return s.connecting[key]
 }
 
 func (s *Sessions) cached(v RunView) *childSession {

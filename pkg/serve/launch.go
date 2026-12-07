@@ -521,7 +521,7 @@ func (l *Launcher) ended(r *Receipt, message string) {
 		case runFinished(status):
 			r.Outcome = status
 		case status == string(state.RunStatusRunning):
-			r.Outcome = "process_exited"
+			r.Outcome = outcomeProcessExited
 		case r.State == StateFailed || r.State == StateStarting || r.State == StateAccepted:
 			r.Outcome = outcomeLaunchFailed
 		default:
@@ -536,6 +536,21 @@ func (l *Launcher) ended(r *Receipt, message string) {
 		r.State, r.Error = StateFailed, message
 	default:
 		// A failed launch keeps the diagnosis it already has.
+	}
+}
+
+// endedRunStatus is the run status ended derived the saved outcome of runID from; saved is false without one.
+func (r Receipt) endedRunStatus(runID string) (status string, saved bool) {
+	if r.Outcome == "" || r.OutcomeRunID != runID {
+		return "", false
+	}
+	switch {
+	case runFinished(r.Outcome):
+		return r.Outcome, true
+	case r.Outcome == outcomeProcessExited:
+		return string(state.RunStatusRunning), true
+	default:
+		return "", true // launch_failed and unknown: the journal named no status
 	}
 }
 

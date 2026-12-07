@@ -206,6 +206,7 @@ func TestRepeatDoesNotCarryOldRunSubscriptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	child.nextCycle("run-2")
+	child.publish(f.regDir, LaunchID("req"))
 	wantUpdate(t, f.updates, run1Status) // the lost session tells the subscriber to look again
 	if body, isErr := f.call("afm_run_status", map[string]any{"run_id": "run-2"}); isErr {
 		t.Fatalf("status of the new cycle = %v", body)

@@ -248,9 +248,9 @@ func TestFindResolvesEarlierCyclesFromTheReceiptAfterExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"run-1", "run-2", "run-3"} {
-		v, err := inv.Find(context.Background(), id)
+		v, err := inv.findReportRun(context.Background(), id, "")
 		if err != nil || v.RunsDir != "/work/.afm/runs" {
-			t.Errorf("Find(%s) = %+v, %v", id, v, err)
+			t.Errorf("find(%s) = %+v, %v", id, v, err)
 		}
 	}
 }
@@ -289,5 +289,52 @@ func TestResolveActiveDiscoveredNeedsAttach(t *testing.T) {
 	w.runtimes = answering(rec)
 	if _, err := inv.Resolve(context.Background(), "run-1"); !errors.Is(err, ErrNotOwned) {
 		t.Errorf("active discovered run = %v, want not owned", err)
+	}
+}
+
+// A process that died without removing its record, and the process that resumed its run directory, both name the
+// run: the live one is resolved whichever record comes first, and the dead record is removed while listing.
+func TestResolvePrefersTheLiveProcessOfARun(t *testing.T) {
+	w := &fakeWorld{markers: map[int]string{200: "m2"}}
+	inv, _, regDir := newInventory(t, w)
+	// Records are listed by file name, so the dead one (pid 100, gone) comes first.
+	publish(t, regDir, nil)
+	live := publish(t, regDir, func(r *runregistry.Record) {
+		r.InstanceID, r.PID, r.ProcessStart, r.APIURL = otherInstance, 200, "m2", "http://127.0.0.1:9002"
+	})
+	w.runtimes = answering(live)
+
+	v, err := inv.Resolve(context.Background(), "run-1")
+	if err != nil || v.InstanceID != otherInstance || v.Ownership != OwnershipAttached {
+		t.Fatalf("Resolve(run-1) = %+v, %v; want the live process", v, err)
+	}
+	records, err := runregistry.List(regDir)
+	if err != nil || len(records) != 1 || records[0].InstanceID != otherInstance {
+		t.Errorf("registry after listing = %+v, %v; want only the live record", records, err)
+	}
+}
+
+// Resolving a run probes only the processes that may serve it: one that does not answer delays only the calls
+// about its own runs.
+func TestResolveProbesOnlyTheProcessesOfTheRun(t *testing.T) {
+	w := &fakeWorld{markers: map[int]string{100: "m1", 200: "m2"}}
+	inv, _, regDir := newInventory(t, w)
+	target := publish(t, regDir, nil)
+	publish(t, regDir, func(r *runregistry.Record) {
+		r.InstanceID, r.PID, r.ProcessStart, r.APIURL, r.RunID = otherInstance, 200, "m2", "http://127.0.0.1:9002", "run-2"
+	})
+	w.runtimes = answering(target)
+	var probed []string
+	probe := inv.Discovery.Probe
+	inv.Discovery.Probe = func(ctx context.Context, endpoint string) (Runtime, error) {
+		probed = append(probed, endpoint)
+		return probe(ctx, endpoint)
+	}
+
+	if _, err := inv.Resolve(context.Background(), "run-1"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(probed, []string{target.APIURL}) {
+		t.Errorf("probed %v, want only the endpoint of run-1", probed)
 	}
 }

@@ -301,3 +301,42 @@ func TestSweepIsOffByDefault(t *testing.T) {
 		t.Errorf("sweep with retention off: %v", got)
 	}
 }
+
+// The host-side afm of an orphaned Docker run is gone, so there is nothing to signal: cancel and release are refused
+// with what to do instead, no cancel is recorded, and the sweep leaves the run alone.
+func TestOrphanedContainerIsNotStopped(t *testing.T) {
+	h, _ := acquire(t)
+	if _, _, err := h.CreateReceipt("req", baseParams, LaunchIdentity{}, now0); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := h.UpdateReceipt(LaunchID("req"), now0, func(r *Receipt) { r.State, r.RunID = StateReady, "run-1" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := managedView(100, "m1")
+	view.Docker, view.Liveness, view.Launch = true, LiveActiveOrphaned, &receipt
+	c, st := controllerFor(t, view, "running")
+	c.Host = h
+	c.Signal = func(int, string, syscall.Signal) error { t.Error("an orphaned container was signalled"); return nil }
+	c.Alive = func(int, string) bool { return false }
+	ctx := context.Background()
+
+	if _, err := c.Cancel(ctx, "run-1"); !errors.Is(err, ErrOrphanedContainer) {
+		t.Errorf("Cancel = %v, want %v", err, ErrOrphanedContainer)
+	}
+	if r, _ := h.Receipt(LaunchID("req")); r.CancelRequestedRunID != "" {
+		t.Errorf("a cancel that cannot be delivered was recorded: %+v", r)
+	}
+	st.set("finished")
+	if _, err := c.Release(ctx, "run-1"); !errors.Is(err, ErrOrphanedContainer) {
+		t.Errorf("Release = %v, want %v", err, ErrOrphanedContainer)
+	}
+	c.ReleaseAfter = time.Minute
+	clock := now0
+	c.Now = func() time.Time { return clock }
+	c.Sweep(ctx, []RunView{view})
+	clock = clock.Add(time.Hour)
+	if got := c.Sweep(ctx, []RunView{view}); len(got) != 0 {
+		t.Errorf("sweep released %v", got)
+	}
+}

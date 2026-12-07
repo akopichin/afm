@@ -28,8 +28,9 @@ const (
 )
 
 const (
-	outcomeLaunchFailed = "launch_failed"
-	outcomeUnknown      = "unknown"
+	outcomeLaunchFailed  = "launch_failed"
+	outcomeUnknown       = "unknown"
+	outcomeProcessExited = "process_exited"
 )
 
 // ErrRequestConflict means a request_id was reused with different parameters.
@@ -292,6 +293,11 @@ type runBinding struct {
 	RunsDir        string
 	// Live means RunID is what the process itself answered after the caller read the saved binding.
 	Live bool
+}
+
+// names reports whether runID is the current or an earlier run of the binding.
+func (b runBinding) names(runID string) bool {
+	return b.RunID == runID || slices.Contains(b.PreviousRunIDs, runID)
 }
 
 // mergeRunBinding folds an observation into the saved binding (history only grows); based is the saved run read

@@ -151,6 +151,7 @@ const (
 	codeOutcomeUnknown     = "outcome_unknown"
 	codeWaitCapacity       = "wait_capacity"
 	codeNotAttached        = "not_attached"
+	codeOrphanedContainer  = "orphaned_container"
 )
 
 const (
@@ -192,6 +193,8 @@ func failure(err error) *sdkmcp.CallToolResult {
 		f.Code, f.Kind = codeNotAttached, kindConflict
 	case errors.Is(err, ErrNotManaged):
 		f.Code, f.Kind = codeNotManaged, kindConflict
+	case errors.Is(err, ErrOrphanedContainer):
+		f.Code, f.Kind, f.Liveness = codeOrphanedContainer, kindConflict, LiveActiveOrphaned
 	case errors.Is(err, ErrRequestConflict):
 		f.Code, f.Kind = codeRequestConflict, kindConflict
 	case errors.Is(err, ErrInvalidRequest):

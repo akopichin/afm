@@ -102,6 +102,31 @@ func TestCreateReceiptSurvivesCrashBeforeLink(t *testing.T) {
 	}
 }
 
+// A receipt rewrite killed before its rename leaves the temp file of fsutil.AtomicWriteFile, named without a dot.
+func TestAcquireRemovesTheTempOfAnInterruptedRewrite(t *testing.T) {
+	h, dir := acquire(t)
+	r, _, err := h.CreateReceipt("req-1", baseParams, LaunchIdentity{}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stray := h.receiptPath(r.LaunchID) + ".tmp-crash"
+	if err := os.WriteFile(stray, []byte(`{"launch_id": "tru`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+	h2, err := AcquireHost(dir, 1, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h2.Close()
+	if _, err := os.Stat(stray); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stale temp must be removed on acquire: %v", err)
+	}
+	if _, err := h2.Receipt(r.LaunchID); err != nil {
+		t.Errorf("the receipt itself must stay: %v", err)
+	}
+}
+
 func TestUpdateReceiptPersistsTransition(t *testing.T) {
 	h, dir := acquire(t)
 	r, _, err := h.CreateReceipt("req-1", baseParams, LaunchIdentity{}, t0)

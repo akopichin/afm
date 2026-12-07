@@ -139,7 +139,7 @@ func (a *App) reapExited(d *Discovery) error {
 	if err != nil {
 		return err
 	}
-	keep := func(obs Observation) error { return a.keepObserved(obs, receipts, attached) }
+	keep := func(obs Observation) error { return a.inventory.keepObserved(obs, receipts, attached) }
 	for _, obs := range observed {
 		// Saved before the recheck: an exiting process may unlink its record first, and the recheck then finds none.
 		if err := keep(obs); err != nil {
@@ -155,21 +155,6 @@ func (a *App) reapExited(d *Discovery) error {
 		default:
 			// Not exited, or changed since the scan: a later start looks again.
 		}
-	}
-	return nil
-}
-
-// keepObserved saves what a record, and the endpoint that answered for it, say about the runs of a process on the
-// receipt of its launch or on its attachment; receipts and attached are what the host knew before it scanned.
-func (a *App) keepObserved(obs Observation, receipts []Receipt, attached []Attached) error {
-	rec := obs.Record
-	if r := receiptFor(receipts, rec.LaunchID); r != nil && recordOfLaunch(*r, rec) {
-		_, err := a.host.UpdateReceipt(r.LaunchID, time.Now(), func(cur *Receipt) { cur.bindRecord(rec, obs.Runtime, r.RunID) })
-		return err
-	}
-	if cur := attachedFor(attached, rec.InstanceID); cur != nil {
-		_, err := a.inventory.rebind(*cur, cur.RunID, recordBinding(rec, obs.Runtime))
-		return err
 	}
 	return nil
 }

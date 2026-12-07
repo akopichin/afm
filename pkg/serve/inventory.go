@@ -77,6 +77,12 @@ type Inventory struct {
 // record or an endpoint says about a managed or attached process's runs is saved before it is shown: the record
 // may be gone by the next listing.
 func (inv *Inventory) List(ctx context.Context) ([]RunView, error) {
+	return inv.listFor(ctx, "")
+}
+
+// listFor is List; a runID limits the probes to the processes whose record or saved binding names it, so a process
+// that does not answer delays only the calls about its own runs.
+func (inv *Inventory) listFor(ctx context.Context, runID string) ([]RunView, error) {
 	// Read before the probes, so a slower probe that raced with a newer listing cannot move a binding back.
 	receipts, err := inv.Host.Receipts()
 	if err != nil {
@@ -86,25 +92,36 @@ func (inv *Inventory) List(ctx context.Context) ([]RunView, error) {
 	if err != nil {
 		return nil, err
 	}
-	observed, err := inv.Discovery.Scan(ctx)
+	records, err := runregistry.List(inv.Discovery.RegistryDir)
 	if err != nil {
 		return nil, err
 	}
 	var views []RunView
 	seenLaunch := map[string]bool{}
 	seenInstance := map[string]bool{}
-	for _, obs := range observed {
+	for _, rec := range records {
+		seenInstance[rec.InstanceID] = true
+		r := receiptFor(receipts, rec.LaunchID)
+		if r != nil && !recordOfLaunch(*r, rec) {
+			r = nil
+		}
+		a := attachedFor(attached, rec.InstanceID)
+		if r != nil {
+			seenLaunch[r.LaunchID] = true
+		}
+		if runID != "" && !mayServe(runID, rec, r, a) {
+			continue
+		}
+		obs := inv.Discovery.Classify(ctx, rec)
 		view := viewOf(obs)
-		seenInstance[view.InstanceID] = true
-		if r := receiptFor(receipts, obs.Record.LaunchID); r != nil && recordOfLaunch(*r, obs.Record) {
+		if r != nil {
 			bound, err := inv.Host.UpdateReceipt(r.LaunchID, inv.Now(), func(cur *Receipt) { cur.bindRecord(obs.Record, obs.Runtime, r.RunID) })
 			if err != nil {
 				return nil, err
 			}
 			view.Ownership, view.Launch = OwnershipManaged, &bound
 			view.RunID, view.PreviousRunIDs, view.RunsDir = bound.RunID, bound.PreviousRunIDs, bound.RunsDir
-			seenLaunch[r.LaunchID] = true
-		} else if a := attachedFor(attached, view.InstanceID); a != nil {
+		} else if a != nil {
 			bound, err := inv.rebind(*a, a.RunID, recordBinding(obs.Record, obs.Runtime))
 			if err != nil {
 				return nil, err
@@ -113,6 +130,8 @@ func (inv *Inventory) List(ctx context.Context) ([]RunView, error) {
 			view.RunID, view.PreviousRunIDs, view.RunsDir = bound.RunID, bound.PreviousRunIDs, bound.RunsDir
 		}
 		views = append(views, view)
+		// The record of a process proven gone would pile up; a failed reap leaves it for the next look.
+		_, _ = inv.Discovery.Reap(ctx, obs, func(again Observation) error { return inv.keepObserved(again, receipts, attached) })
 	}
 	for i := range receipts {
 		if !seenLaunch[receipts[i].LaunchID] {
@@ -129,6 +148,27 @@ func (inv *Inventory) List(ctx context.Context) ([]RunView, error) {
 		}
 	}
 	return views, nil
+}
+
+// mayServe reports whether the process of rec may serve runID: its record names the run, or so does what the host
+// saved for its launch or attachment, which a live answer may have moved past the record.
+func mayServe(runID string, rec runregistry.Record, r *Receipt, a *Attached) bool {
+	return recordBinding(rec, nil).names(runID) || (r != nil && r.binding().names(runID)) || (a != nil && a.binding().names(runID))
+}
+
+// keepObserved saves what a record, and the endpoint that answered for it, say about the runs of a process on the
+// receipt of its launch or on its attachment; receipts and attached are what the host knew before it observed.
+func (inv *Inventory) keepObserved(obs Observation, receipts []Receipt, attached []Attached) error {
+	rec := obs.Record
+	if r := receiptFor(receipts, rec.LaunchID); r != nil && recordOfLaunch(*r, rec) {
+		_, err := inv.Host.UpdateReceipt(r.LaunchID, inv.Now(), func(cur *Receipt) { cur.bindRecord(rec, obs.Runtime, r.RunID) })
+		return err
+	}
+	if cur := attachedFor(attached, rec.InstanceID); cur != nil {
+		_, err := inv.rebind(*cur, cur.RunID, recordBinding(rec, obs.Runtime))
+		return err
+	}
+	return nil
 }
 
 func attachedFor(list []Attached, instanceID string) *Attached {
@@ -157,25 +197,28 @@ func (inv *Inventory) rebind(a Attached, based string, observed runBinding) (run
 	return bound, err
 }
 
-// Resolve finds the run to control or forward to. A run_id of an earlier run of a repeating process is not
-// answered with the current run's data: the caller must see that the run changed.
+// Resolve finds the run to control or forward to: a live owned match wins, since a dead process may name the run too.
+// An earlier run of a repeating process is not answered with the current run's data: the caller sees run_changed.
 func (inv *Inventory) Resolve(ctx context.Context, runID string) (RunView, error) {
-	views, err := inv.List(ctx)
+	views, err := inv.listFor(ctx, runID)
 	if err != nil {
 		return RunView{}, err
 	}
+	var refusal error
 	for _, v := range views {
 		if v.RunID != runID {
 			continue
 		}
-		// The liveness reason comes first: a forged or stale record must be refused as untrusted, not as "attach it".
-		switch {
-		case v.Liveness != LiveActive && v.Liveness != LiveActiveOrphaned:
-			return RunView{}, &RunUnavailableError{RunID: runID, Liveness: v.Liveness}
-		case v.Ownership == OwnershipDiscovered:
-			return RunView{}, ErrNotOwned
+		err := refusalOf(v)
+		if err == nil {
+			return v, nil
 		}
-		return v, nil
+		if refusal == nil {
+			refusal = err
+		}
+	}
+	if refusal != nil {
+		return RunView{}, refusal
 	}
 	for _, v := range views {
 		if v.Ownership != OwnershipDiscovered && slices.Contains(v.PreviousRunIDs, runID) {
@@ -185,10 +228,16 @@ func (inv *Inventory) Resolve(ctx context.Context, runID string) (RunView, error
 	return RunView{}, ErrRunNotFound
 }
 
-// Find returns a run the host owns (started or attached) whatever its liveness, for reading what it left on
-// disk. An earlier run of a repeating process matches too: its directory is a sibling of the current one.
-func (inv *Inventory) Find(ctx context.Context, runID string) (RunView, error) {
-	return inv.findReportRun(ctx, runID, "")
+// refusalOf says why a run cannot be controlled or forwarded to, nil when it can. The liveness reason comes first:
+// a forged or stale record must be refused as untrusted, not as "attach it".
+func refusalOf(v RunView) error {
+	switch {
+	case v.Liveness != LiveActive && v.Liveness != LiveActiveOrphaned:
+		return &RunUnavailableError{RunID: v.RunID, Liveness: v.Liveness}
+	case v.Ownership == OwnershipDiscovered:
+		return ErrNotOwned
+	}
+	return nil
 }
 
 func (inv *Inventory) findReportRun(ctx context.Context, runID, instanceID string) (RunView, error) {
