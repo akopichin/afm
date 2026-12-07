@@ -271,18 +271,10 @@ func indexOf(list []string, want string) int {
 
 func (h *dockerHarness) lastCall() dockerCall { return h.calls[len(h.calls)-1] }
 
-// artifact stores evidence for the live run when PIPELINE_IT_ARTIFACTS names a directory (not AFM_*: the
-// test environment clears those).
+// artifact stores evidence for the live run in the test's temp artifact dir; only an explicit
+// `go test -artifacts -outputdir DIR` keeps it.
 func (h *dockerHarness) artifact(name, content string) {
-	dir := os.Getenv("PIPELINE_IT_ARTIFACTS")
-	if dir == "" {
-		return
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		h.t.Logf("artifacts: %v", err)
-		return
-	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(h.t.ArtifactDir(), name), []byte(content), 0o644); err != nil {
 		h.t.Logf("artifacts: %v", err)
 	}
 }
@@ -294,6 +286,23 @@ func (h *pipelineFixture) runDirState(runID string) (stages map[string]string, f
 		stages[id] = string(st.Status)
 	}
 	return stages, string(rs.RunStatus) == "finished"
+}
+
+// Live-run evidence stays in the test's own artifact directory: an inherited variable cannot point it elsewhere.
+func TestDockerHarnessArtifact_StaysInTestArtifactDir(t *testing.T) {
+	elsewhere := t.TempDir()
+	t.Setenv("PIPELINE_IT_ARTIFACTS", elsewhere)
+	t.Setenv("AFM_IT_ARTIFACTS", elsewhere)
+	h := &dockerHarness{pipelineFixture: &pipelineFixture{cycleFixture: &cycleFixture{t: t}}}
+
+	h.artifact("evidence.txt", "argv")
+
+	if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) != 0 {
+		t.Errorf("artifact wrote outside the test's artifact dir: %v, %v", entries, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(t.ArtifactDir(), "evidence.txt")); err != nil || string(got) != "argv" {
+		t.Errorf("t.ArtifactDir()/evidence.txt = %q, %v; want %q", got, err, "argv")
+	}
 }
 
 func TestPipelineDocker(t *testing.T) {

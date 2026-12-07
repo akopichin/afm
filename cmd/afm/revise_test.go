@@ -16,14 +16,50 @@ const flagFeedback = "--feedback"
 // chdirTemp switches the working directory to a temp dir and restores it after the test.
 func chdirTemp(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	t.Chdir(dir)
-	// После Chdir код видит каталог через os.Getwd — реальным путём (на macOS /var -> /private/var).
-	realDir, err := filepath.EvalSymlinks(dir)
+	// t.Chdir записывает путь в $PWD, а os.Getwd отдаёт $PWD: переходим по реальному пути (на macOS /var -> /private/var).
+	realDir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Chdir(realDir)
 	return realDir
+}
+
+// chdirTemp keeps os.Getwd and $PWD, which child processes inherit, on the returned real path even when the
+// temp root is a symlink (macOS /var), and restores both after the test.
+func TestChdirTemp_MovesGetwdAndPWDTogetherAndRestores(t *testing.T) {
+	root := t.TempDir()
+	realRoot := filepath.Join(root, "real")
+	if err := os.Mkdir(realRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(realRoot, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", link)
+	wdBefore, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pwdBefore := os.Getenv("PWD")
+
+	t.Run("switched", func(t *testing.T) {
+		dir := chdirTemp(t)
+		if wd, err := os.Getwd(); err != nil || wd != dir {
+			t.Errorf("os.Getwd() = %q, %v; want %q", wd, err, dir)
+		}
+		if pwd := os.Getenv("PWD"); pwd != dir {
+			t.Errorf("$PWD = %q, want %q", pwd, dir)
+		}
+	})
+
+	if wd, err := os.Getwd(); err != nil || wd != wdBefore {
+		t.Errorf("after the test os.Getwd() = %q, %v; want %q", wd, err, wdBefore)
+	}
+	if pwd := os.Getenv("PWD"); pwd != pwdBefore {
+		t.Errorf("after the test $PWD = %q, want %q", pwd, pwdBefore)
+	}
 }
 
 // makeRunState creates .afm/runs/{runName}/events.jsonl with a single transition into status for stageID.
