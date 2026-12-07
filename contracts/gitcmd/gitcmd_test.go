@@ -1,4 +1,4 @@
-package gitcmd
+package gitcmd_test
 
 import (
 	"context"
@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/akopichin/afm/contracts/gitcmd"
+	"github.com/akopichin/afm/contracts/internal/testenv"
 )
 
 func TestSanitizeEnv_StripsGitVars(t *testing.T) {
@@ -23,7 +26,7 @@ func TestSanitizeEnv_StripsGitVars(t *testing.T) {
 		"HOME=/h",
 		"GITHUB_TOKEN=t",
 	}
-	got := SanitizeEnv(in)
+	got := gitcmd.SanitizeEnv(in)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("SanitizeEnv(%v) = %v, want %v", in, got, want)
 	}
@@ -40,17 +43,13 @@ func initRepo(t *testing.T) string {
 	t.Helper()
 	requireGit(t)
 	dir := t.TempDir()
-	cmd := exec.Command("git", "init")
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v: %s", err, out)
-	}
+	testenv.Git(t, dir, "init", "-q")
 	return dir
 }
 
 func TestRun_SucceedsInRepo(t *testing.T) {
 	dir := initRepo(t)
-	stdout, ok, err := Run(context.Background(), dir, "rev-parse", "--git-common-dir")
+	stdout, ok, err := gitcmd.Run(context.Background(), dir, "rev-parse", "--git-common-dir")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -64,7 +63,7 @@ func TestRun_SucceedsInRepo(t *testing.T) {
 
 func TestRun_NonZeroExitIsNotAnError(t *testing.T) {
 	dir := initRepo(t)
-	_, ok, err := Run(context.Background(), dir, "rev-parse", "--verify", "refs/heads/nope")
+	_, ok, err := gitcmd.Run(context.Background(), dir, "rev-parse", "--verify", "refs/heads/nope")
 	if err != nil {
 		t.Fatalf("Run: err = %v, want nil", err)
 	}
@@ -76,7 +75,7 @@ func TestRun_NonZeroExitIsNotAnError(t *testing.T) {
 func TestRun_IgnoresAmbientGitEnv(t *testing.T) {
 	dir := initRepo(t)
 	t.Setenv("GIT_DIR", "/nonexistent")
-	_, ok, err := Run(context.Background(), dir, "rev-parse", "--git-common-dir")
+	_, ok, err := gitcmd.Run(context.Background(), dir, "rev-parse", "--git-common-dir")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -93,7 +92,7 @@ func TestRun_RespectsContextCancellation(t *testing.T) {
 	done := make(chan struct{})
 	var err error
 	go func() {
-		_, _, err = Run(ctx, dir, "rev-parse", "--git-common-dir")
+		_, _, err = gitcmd.Run(ctx, dir, "rev-parse", "--git-common-dir")
 		close(done)
 	}()
 	select {

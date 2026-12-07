@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/akopichin/afm/contracts/internal/testenv"
 )
 
 // initTestRepo initializes a git repo in a fresh t.TempDir() with a local user.email/name configured, so
@@ -14,25 +16,14 @@ import (
 func initTestRepo(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
-	for _, args := range [][]string{{"init"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
-		c := exec.Command("git", args...)
-		c.Dir = repo
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
+		testenv.Git(t, repo, args...)
 	}
 	return repo
 }
 
 func TestCommit_AddsAndCommitsOnlyOnChange(t *testing.T) {
-	repo := t.TempDir()
-	for _, args := range [][]string{{"init"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
-		c := exec.Command("git", args...)
-		c.Dir = repo
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
+	repo := initTestRepo(t)
 	memDir := filepath.Join(repo, "m")
 	os.MkdirAll(memDir, 0755)
 	if err := os.WriteFile(filepath.Join(memDir, "memory.md"), []byte("# Project rules\n"), 0644); err != nil {
@@ -53,14 +44,7 @@ func TestCommit_AddsAndCommitsOnlyOnChange(t *testing.T) {
 func TestCommit_DoesNotSweepUnrelatedStagedFiles(t *testing.T) {
 	// Regression test for pathspec scoping: ensure Commit(dir) doesn't sweep
 	// unrelated staged files from elsewhere in the repo into the memory commit.
-	repo := t.TempDir()
-	for _, args := range [][]string{{"init"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
-		c := exec.Command("git", args...)
-		c.Dir = repo
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
+	repo := initTestRepo(t)
 
 	// Create memory directory with memory.md
 	memDir := filepath.Join(repo, "m")
@@ -76,11 +60,7 @@ func TestCommit_DoesNotSweepUnrelatedStagedFiles(t *testing.T) {
 	}
 
 	// Stage both files
-	addCmd := exec.Command("git", "add", ".")
-	addCmd.Dir = repo
-	if out, err := addCmd.CombinedOutput(); err != nil {
-		t.Fatalf("git add: %v %s", err, out)
-	}
+	testenv.Git(t, repo, "add", ".")
 
 	// Commit memory directory (should only commit memory.md)
 	committed, err := Commit(memDir, "chore(memory): initial memory")
@@ -90,13 +70,7 @@ func TestCommit_DoesNotSweepUnrelatedStagedFiles(t *testing.T) {
 
 	// Verify that other.txt is still staged (not swept into the commit)
 	// by checking "git diff --cached --name-only"
-	statusCmd := exec.Command("git", "diff", "--cached", "--name-only")
-	statusCmd.Dir = repo
-	output, err := statusCmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git diff --cached: %v %s", err, output)
-	}
-	stagedFiles := string(output)
+	stagedFiles := testenv.Git(t, repo, "diff", "--cached", "--name-only")
 	if !strings.Contains(stagedFiles, "other.txt") {
 		t.Errorf("other.txt should still be staged, but git status shows: %q", stagedFiles)
 	}
@@ -105,14 +79,7 @@ func TestCommit_DoesNotSweepUnrelatedStagedFiles(t *testing.T) {
 	}
 
 	// Also verify the log shows only memory.md was committed (not other.txt)
-	logCmd := exec.Command("git", "log", "--oneline", "-1", "--")
-	logCmd.Dir = repo
-	logOutput, err := logCmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git log: %v %s", err, logOutput)
-	}
-	logLine := string(logOutput)
-	if logLine == "" {
+	if testenv.Git(t, repo, "log", "--oneline", "-1", "--") == "" {
 		t.Error("expected at least one commit in log")
 	}
 }
@@ -147,13 +114,7 @@ func TestCommitPaths_CommitsOnlyGivenPaths(t *testing.T) {
 	}
 
 	// wanted is committed; unrelated stays untracked.
-	statusCmd := exec.Command("git", "status", "--porcelain")
-	statusCmd.Dir = repo
-	out, err := statusCmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git status: %v %s", err, out)
-	}
-	status := string(out)
+	status := testenv.Git(t, repo, "status", "--porcelain")
 	if strings.Contains(status, "memory.md") {
 		t.Errorf("memory.md should be committed, but still shows in status: %q", status)
 	}
@@ -162,13 +123,8 @@ func TestCommitPaths_CommitsOnlyGivenPaths(t *testing.T) {
 	}
 
 	// sha matches HEAD.
-	headCmd := exec.Command("git", "-C", repo, "rev-parse", "HEAD")
-	headOut, err := headCmd.Output()
-	if err != nil {
-		t.Fatalf("rev-parse HEAD: %v", err)
-	}
-	if strings.TrimSpace(string(headOut)) != sha {
-		t.Errorf("sha=%q does not match HEAD=%q", sha, strings.TrimSpace(string(headOut)))
+	if head := testenv.Git(t, repo, "rev-parse", "HEAD"); head != sha {
+		t.Errorf("sha=%q does not match HEAD=%q", sha, head)
 	}
 }
 

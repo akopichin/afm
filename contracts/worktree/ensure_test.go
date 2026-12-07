@@ -3,30 +3,28 @@ package worktree
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/akopichin/afm/contracts/internal/testenv"
 )
 
 // newRepo creates a fresh git repository in a temp dir with one commit and
-// returns its absolute path. Modeled on pkg/server/workspace/diff_test.go's
-// gitInit/gitCommitAll helpers.
+// returns its absolute path.
 func newRepo(t *testing.T) string {
 	t.Helper()
 	requireGit(t)
 
 	dir := t.TempDir()
-	runGit(t, dir, "init", "-q")
-	runGit(t, dir, "config", "user.email", "t@t")
-	runGit(t, dir, "config", "user.name", "t")
+	testenv.Git(t, dir, "init", "-q")
 
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	runGit(t, dir, "add", ".")
-	runGit(t, dir, "commit", "-qm", "initial")
+	testenv.Git(t, dir, "add", ".")
+	testenv.Git(t, dir, "commit", "-qm", "initial")
 
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -35,46 +33,19 @@ func newRepo(t *testing.T) string {
 	return abs
 }
 
-func runGit(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	c := exec.Command("git", args...)
-	c.Dir = dir
-	if out, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("git %v (dir=%s): %v\n%s", args, dir, err, out)
-	}
-}
-
 func headCommit(t *testing.T, dir string) string {
 	t.Helper()
-	c := exec.Command("git", "rev-parse", "HEAD")
-	c.Dir = dir
-	out, err := c.Output()
-	if err != nil {
-		t.Fatalf("rev-parse HEAD in %s: %v", dir, err)
-	}
-	return strings.TrimSpace(string(out))
+	return testenv.Git(t, dir, "rev-parse", "HEAD")
 }
 
 func branchTip(t *testing.T, dir, branch string) string {
 	t.Helper()
-	c := exec.Command("git", "rev-parse", branch)
-	c.Dir = dir
-	out, err := c.Output()
-	if err != nil {
-		t.Fatalf("rev-parse %s in %s: %v", branch, dir, err)
-	}
-	return strings.TrimSpace(string(out))
+	return testenv.Git(t, dir, "rev-parse", branch)
 }
 
 func worktreeList(t *testing.T, dir string) string {
 	t.Helper()
-	c := exec.Command("git", "worktree", "list", "--porcelain")
-	c.Dir = dir
-	out, err := c.Output()
-	if err != nil {
-		t.Fatalf("worktree list in %s: %v", dir, err)
-	}
-	return string(out)
+	return testenv.Git(t, dir, "worktree", "list", "--porcelain")
 }
 
 func readExclude(t *testing.T, base string) string {
@@ -212,7 +183,7 @@ func TestEnsure_ReusesWithUncommittedChanges(t *testing.T) {
 
 func TestEnsure_BranchCheckedOutElsewhere(t *testing.T) {
 	base := newRepo(t)
-	runGit(t, base, "worktree", "add", "other", "-b", "myflow")
+	testenv.Git(t, base, "worktree", "add", "other", "-b", "myflow")
 
 	p, err := PlanFor(base, "myflow")
 	if err != nil {
@@ -237,8 +208,8 @@ func TestEnsure_BranchCheckedOutElsewhere(t *testing.T) {
 
 func TestEnsure_BranchIsMainCheckoutBranch(t *testing.T) {
 	base := newRepo(t)
-	runGit(t, base, "branch", "myflow")
-	runGit(t, base, "checkout", "-q", "myflow")
+	testenv.Git(t, base, "branch", "myflow")
+	testenv.Git(t, base, "checkout", "-q", "myflow")
 
 	p, err := PlanFor(base, "myflow")
 	if err != nil {
@@ -252,7 +223,7 @@ func TestEnsure_BranchIsMainCheckoutBranch(t *testing.T) {
 
 func TestEnsure_PathHoldsDifferentBranch(t *testing.T) {
 	base := newRepo(t)
-	runGit(t, base, "worktree", "add", filepath.Join(".worktrees", "myflow"), "-b", "other")
+	testenv.Git(t, base, "worktree", "add", filepath.Join(".worktrees", "myflow"), "-b", "other")
 
 	p, err := PlanFor(base, "myflow")
 	if err != nil {
@@ -266,7 +237,7 @@ func TestEnsure_PathHoldsDifferentBranch(t *testing.T) {
 
 func TestEnsure_BranchExistsWithoutWorktree(t *testing.T) {
 	base := newRepo(t)
-	runGit(t, base, "branch", "myflow")
+	testenv.Git(t, base, "branch", "myflow")
 
 	p, err := PlanFor(base, "myflow")
 	if err != nil {
@@ -328,7 +299,7 @@ func TestEnsure_DetachedWorktreeAtPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PlanFor: %v", err)
 	}
-	runGit(t, base, "worktree", "add", "--detach", p.Path)
+	testenv.Git(t, base, "worktree", "add", "--detach", p.Path)
 
 	if err := Ensure(context.Background(), p, ClearNone); err == nil {
 		t.Fatal("Ensure: expected error, got nil")
@@ -351,8 +322,8 @@ func TestEnsure_ClearWorktree_KeepsCommits(t *testing.T) {
 	if err := os.WriteFile(committed, []byte("committed\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile committed: %v", err)
 	}
-	runGit(t, p.Path, "add", ".")
-	runGit(t, p.Path, "commit", "-qm", "add committed file")
+	testenv.Git(t, p.Path, "add", ".")
+	testenv.Git(t, p.Path, "commit", "-qm", "add committed file")
 	tipBefore := branchTip(t, base, "myflow")
 
 	uncommitted := filepath.Join(p.Path, "uncommitted.txt")
@@ -403,8 +374,8 @@ func TestEnsure_ClearAll_DropsCommits(t *testing.T) {
 	if err := os.WriteFile(committed, []byte("committed\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile committed: %v", err)
 	}
-	runGit(t, p.Path, "add", ".")
-	runGit(t, p.Path, "commit", "-qm", "add committed file")
+	testenv.Git(t, p.Path, "add", ".")
+	testenv.Git(t, p.Path, "commit", "-qm", "add committed file")
 
 	if err := Ensure(context.Background(), p, ClearAll); err != nil {
 		t.Fatalf("Ensure (ClearAll): %v", err)
@@ -485,7 +456,7 @@ func TestEnsure_ClearRefusesWorktreeOnAnotherBranch(t *testing.T) {
 			if err != nil {
 				t.Fatalf("PlanFor: %v", err)
 			}
-			runGit(t, base, "worktree", "add", p.Path, "-b", "other")
+			testenv.Git(t, base, "worktree", "add", p.Path, "-b", "other")
 
 			uncommitted := filepath.Join(p.Path, "uncommitted.txt")
 			if err := os.WriteFile(uncommitted, []byte("uncommitted\n"), 0o644); err != nil {
@@ -509,8 +480,8 @@ func TestEnsure_ClearRefusesWorktreeOnAnotherBranch(t *testing.T) {
 
 func TestEnsure_ClearAllRefusesWhenBranchIsCheckedOutInMain(t *testing.T) {
 	base := newRepo(t)
-	runGit(t, base, "branch", "myflow")
-	runGit(t, base, "checkout", "-q", "myflow")
+	testenv.Git(t, base, "branch", "myflow")
+	testenv.Git(t, base, "checkout", "-q", "myflow")
 
 	p, err := PlanFor(base, "myflow")
 	if err != nil {
@@ -542,14 +513,14 @@ func TestEnsure_ClearReattachesOrphanBranch(t *testing.T) {
 		// remove the worktree registration (but keep the branch) so the state
 		// matches test 7's "branch exists, no worktree" case.
 		tmpWt := filepath.Join(base, "tmp-wt")
-		runGit(t, base, "worktree", "add", tmpWt, "-b", "myflow")
+		testenv.Git(t, base, "worktree", "add", tmpWt, "-b", "myflow")
 		marker := filepath.Join(tmpWt, "orphan.txt")
 		if err := os.WriteFile(marker, []byte("orphan\n"), 0o644); err != nil {
 			t.Fatalf("WriteFile: %v", err)
 		}
-		runGit(t, tmpWt, "add", ".")
-		runGit(t, tmpWt, "commit", "-qm", "orphan commit")
-		runGit(t, base, "worktree", "remove", "--force", tmpWt)
+		testenv.Git(t, tmpWt, "add", ".")
+		testenv.Git(t, tmpWt, "commit", "-qm", "orphan commit")
+		testenv.Git(t, base, "worktree", "remove", "--force", tmpWt)
 		expectTip := branchTip(t, base, "myflow")
 
 		if err := Ensure(context.Background(), p, ClearWorktree); err != nil {
@@ -571,14 +542,14 @@ func TestEnsure_ClearReattachesOrphanBranch(t *testing.T) {
 		}
 
 		tmpWt := filepath.Join(base, "tmp-wt")
-		runGit(t, base, "worktree", "add", tmpWt, "-b", "myflow")
+		testenv.Git(t, base, "worktree", "add", tmpWt, "-b", "myflow")
 		marker := filepath.Join(tmpWt, "orphan.txt")
 		if err := os.WriteFile(marker, []byte("orphan\n"), 0o644); err != nil {
 			t.Fatalf("WriteFile: %v", err)
 		}
-		runGit(t, tmpWt, "add", ".")
-		runGit(t, tmpWt, "commit", "-qm", "orphan commit")
-		runGit(t, base, "worktree", "remove", "--force", tmpWt)
+		testenv.Git(t, tmpWt, "add", ".")
+		testenv.Git(t, tmpWt, "commit", "-qm", "orphan commit")
+		testenv.Git(t, base, "worktree", "remove", "--force", tmpWt)
 
 		if err := Ensure(context.Background(), p, ClearAll); err != nil {
 			t.Fatalf("Ensure(ClearAll): %v", err)
@@ -688,7 +659,7 @@ func TestEnsure_ClearWorktreeRemovesLockedWorktree(t *testing.T) {
 	if err := Ensure(context.Background(), p, ClearNone); err != nil {
 		t.Fatalf("Ensure (create): %v", err)
 	}
-	runGit(t, base, "worktree", "lock", p.Path)
+	testenv.Git(t, base, "worktree", "lock", p.Path)
 
 	if err := Ensure(context.Background(), p, ClearWorktree); err != nil {
 		t.Fatalf("Ensure(ClearWorktree) on a locked worktree: %v", err)

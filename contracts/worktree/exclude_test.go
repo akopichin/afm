@@ -7,25 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/akopichin/afm/contracts/internal/testenv"
 )
 
-// gitInitExclude runs `git init` + identity config in dir, failing the test on
-// error. It also removes any template-populated info/exclude (most git
-// installs ship a template with boilerplate comments) so callers start from a
-// genuinely absent file, matching the scenarios under test.
+// gitInitExclude creates a repository in dir without the template info/exclude (most git installs ship one
+// with boilerplate comments), so callers start from a genuinely absent file.
 func gitInitExclude(t *testing.T, dir string) {
 	t.Helper()
-	for _, args := range [][]string{
-		{"init", "-q"},
-		{"config", "user.email", "t@t"},
-		{"config", "user.name", "t"},
-	} {
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
-	}
+	testenv.Git(t, dir, "init", "-q")
 	if err := os.Remove(filepath.Join(dir, ".git", "info", "exclude")); err != nil && !os.IsNotExist(err) {
 		t.Fatalf("remove template exclude: %v", err)
 	}
