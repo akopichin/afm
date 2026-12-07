@@ -153,7 +153,6 @@ func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageCo
 		// ShowDialog резервирует строку под DialogChannel в лейауте. interactive/autonomous сами по себе панель
 		// БОЛЬШЕ не открывают — раньше это и порождало пустую дыру.
 		showDialog := hasDialog || st.Status == state.StatusAwaitingUserInput
-		awaitingAssistantsBlocked := st.Status == state.StatusAwaitingAssistants && rs.Assistants.NeedsHumanDecision(id)
 		facts := stagestatus.Project(rs, id, stagestatus.Settings{
 			Name:                     cfg.Name,
 			PreCompletionMaxFailures: cfg.PreCompletionMaxFailures,
@@ -175,7 +174,7 @@ func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageCo
 			Buttons:                   cfg.Buttons,
 			Cost:                      stageCosts[id],
 			Verify:                    verifyByStage[id],
-			AwaitingAssistantsBlocked: awaitingAssistantsBlocked,
+			AwaitingAssistantsBlocked: facts.AssistantsBlocked,
 			Quota:                     facts.Quota,
 			PreCompletion:             facts.PreCompletion,
 			PreCompletionBlocked:      facts.PreCompletionBlocked,

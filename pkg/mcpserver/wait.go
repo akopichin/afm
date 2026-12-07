@@ -62,7 +62,8 @@ func (s *Service) wait(ctx context.Context, in runWaitInput) (waitResult, error)
 	defer releaseWait()
 
 	if in.RunID != s.runID || (in.Cursor != "" && !s.cursorBelongs(in.Cursor)) {
-		return waitResult{Reset: true, Changed: true, statusResult: s.buildStatus(ctx)}, nil
+		status, err := s.buildStatus(ctx)
+		return waitResult{Reset: true, Changed: true, statusResult: status}, err
 	}
 	seconds := in.TimeoutSeconds
 	if seconds <= 0 {
@@ -76,7 +77,10 @@ func (s *Service) wait(ctx context.Context, in runWaitInput) (waitResult, error)
 	}()
 	for {
 		changed := s.changedChan()
-		status := s.buildStatus(ctx)
+		status, err := s.buildStatus(ctx)
+		if err != nil {
+			return waitResult{}, err
+		}
 		if in.Cursor == "" || status.Cursor != in.Cursor {
 			return waitResult{Changed: true, statusResult: status}, nil
 		}
@@ -88,7 +92,9 @@ func (s *Service) wait(ctx context.Context, in runWaitInput) (waitResult, error)
 		case <-changed:
 		case <-timer.C():
 			// A change without a bus impulse may land before the next notifier tick, so read again.
-			status = s.buildStatus(ctx)
+			if status, err = s.buildStatus(ctx); err != nil {
+				return waitResult{}, err
+			}
 			return waitResult{Changed: status.Cursor != in.Cursor, TimedOut: true, statusResult: status}, nil
 		case <-ctx.Done():
 			return waitResult{}, ctx.Err()

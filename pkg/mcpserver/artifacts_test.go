@@ -528,7 +528,7 @@ func TestPlanWithoutConsistentSnapshotOffersNoRevision(t *testing.T) {
 			if _, err := session.ReadResource(context.Background(), &sdkmcp.ReadResourceParams{URI: planURI("run-1", "plan", "rev-1")}); err == nil {
 				t.Fatal("plan resource resolved without a consistent snapshot")
 			}
-			got := actionsOf(t, h.svc.buildStatus(context.Background()), actionApproval)
+			got := actionsOf(t, h.status(), actionApproval)
 			if len(got) != 1 || got[0].Revision != "" || slices.Contains(got[0].AllowedActions, toolActionApprove) {
 				t.Fatalf("approval action = %+v", got)
 			}

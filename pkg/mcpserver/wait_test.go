@@ -44,7 +44,7 @@ func recv(t *testing.T, ch <-chan waitOutcome) waitOutcome {
 	}
 }
 
-func (h *harness) cursor() string { return h.svc.buildStatus(context.Background()).Cursor }
+func (h *harness) cursor() string { return h.status().Cursor }
 
 func TestWaitImmediateOnStaleCursor(t *testing.T) {
 	h := newHarness(t, "")

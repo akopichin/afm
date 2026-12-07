@@ -127,9 +127,14 @@ func (s *Service) runNotifier() {
 	}
 }
 
-// refresh recomputes the model, broadcasts a change to waiters and notifies resource subscribers.
+// refresh recomputes the model, broadcasts a change to waiters and notifies resource subscribers. A model that
+// cannot be built (the run shuts down) changes nothing: waiters keep the last one they saw.
 func (s *Service) refresh(ctx context.Context) {
-	cursor := s.cursorOf(s.buildAttention(ctx, s.cfg.Reader.Snapshot()))
+	model, err := s.buildAttention(ctx, s.cfg.Reader.Snapshot())
+	if err != nil {
+		return
+	}
+	cursor := s.cursorOf(model)
 	cost := digestOf(s.costNow())
 
 	s.mu.Lock()

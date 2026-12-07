@@ -173,9 +173,6 @@ func (s *Service) redactAll(texts []string) []string {
 
 func validStage(id string) bool { return server.ValidStageID(id) }
 
-// RunID is the run this service is bound to.
-func (s *Service) RunID() string { return s.runID }
-
 // enter registers a running handler. It fails once Close has begun, so no handler starts after Close returns.
 func (s *Service) enter() (release func(), err error) {
 	s.mu.Lock()

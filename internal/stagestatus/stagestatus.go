@@ -89,6 +89,8 @@ type Facts struct {
 	PreCompletion *PreCompletionView
 	// PreCompletionBlocked is true only while the round waits for a person (awaiting_pre_completion + needs_decision).
 	PreCompletionBlocked bool
+	// AssistantsBlocked is true only while a required helper waits for a person (awaiting_assistants).
+	AssistantsBlocked bool
 }
 
 // Project derives the shared facts of stage id from the run state and its settings.
@@ -111,5 +113,6 @@ func Project(rs state.RunState, id string, s Settings) Facts {
 		PreCompletion: NewPreCompletionView(st.PreCompletion, s.PreCompletionMaxFailures),
 		PreCompletionBlocked: st.Status == state.StatusAwaitingPreCompletion &&
 			st.PreCompletion != nil && st.PreCompletion.Decision == state.PreCompletionNeedsDecision,
+		AssistantsBlocked: st.Status == state.StatusAwaitingAssistants && rs.Assistants.NeedsHumanDecision(id),
 	}
 }

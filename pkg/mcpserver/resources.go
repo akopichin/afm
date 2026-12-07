@@ -34,7 +34,11 @@ func (s *Service) readStatusResource(ctx context.Context, req *sdkmcp.ReadResour
 		return nil, err
 	}
 	defer release()
-	return jsonResource(req.Params.URI, s.buildStatus(ctx))
+	status, err := s.buildStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return jsonResource(req.Params.URI, status)
 }
 
 func (s *Service) readCostResource(_ context.Context, req *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {

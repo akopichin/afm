@@ -13,6 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/contracts/mcp"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/stagestatus"
 )
 
 // Pending action types; each one is a distinct reason the run waits for a person, so clients never have to
@@ -71,8 +72,13 @@ var activeStatuses = []state.StageStatus{
 	state.StatusPlanning, state.StatusRunning, state.StatusRevising, state.StatusRetrying,
 }
 
-// buildAttention derives the model from the run state, the dialog files, the plan snapshots and the budgets.
-func (s *Service) buildAttention(ctx context.Context, rs state.RunState) attentionModel {
+// buildAttention derives the model from the run state, the dialog files, the plan snapshots and the budgets. It fails
+// while the run shuts down: a model without its holds and approvals would tell a waiting client nothing is left to do.
+func (s *Service) buildAttention(ctx context.Context, rs state.RunState) (attentionModel, error) {
+	views, err := s.budgetViews(ctx)
+	if err != nil {
+		return attentionModel{}, err
+	}
 	model := attentionModel{
 		RunStatus:      rs.RunStatus,
 		PendingActions: []pendingAction{},
@@ -92,34 +98,37 @@ func (s *Service) buildAttention(ctx context.Context, rs state.RunState) attenti
 		if slices.Contains(activeStatuses, st.Status) {
 			model.ActiveStages = append(model.ActiveStages, id)
 		}
-		if action, ok := s.stageAction(ctx, id, st, rs); ok {
-			model.PendingActions = append(model.PendingActions, action)
+		actions, err := s.stageActions(ctx, id, st, rs, views)
+		if err != nil {
+			return attentionModel{}, err
 		}
+		model.PendingActions = append(model.PendingActions, actions...)
 	}
-	model.PendingActions = append(model.PendingActions, s.budgetActions(ctx)...)
+	model.PendingActions = append(model.PendingActions, s.budgetActions(views)...)
 	model.AttentionRequired = len(model.PendingActions) > 0
-	return model
+	return model, nil
 }
 
-// stageAction maps one stage to the decision it waits for, if any.
-func (s *Service) stageAction(ctx context.Context, id string, st state.StageState, rs state.RunState) (pendingAction, bool) {
+func (s *Service) budgetViews(ctx context.Context) ([]budget.View, error) {
+	if s.cfg.Budgets == nil {
+		return nil, nil
+	}
+	return s.cfg.Budgets.List(ctx)
+}
+
+// stageActions maps one stage to the decisions it waits for: usually one, and a paused stage keeps its open
+// question answerable.
+func (s *Service) stageActions(ctx context.Context, id string, st state.StageState, rs state.RunState, views []budget.View) ([]pendingAction, error) {
+	facts := stagestatus.Project(rs, id, stagestatus.Settings{})
 	action := pendingAction{StageID: id, AllowedActions: []string{}}
 	switch st.Status {
 	case state.StatusAwaitingUserInput:
-		q, ok, err := mcp.CurrentQuestion(filepath.Join(s.cfg.RunDir, id))
-		if err != nil || !ok || q.Malformed {
-			// The question file is not readable yet; the dialog poller notices it on a later tick.
-			return pendingAction{}, false
-		}
-		allowCustom := q.AllowCustom
-		action.Type = actionQuestion
-		action.Phase, action.QuestionID, action.Question = q.Phase, q.ID, s.redact(q.Question)
-		action.Options, action.AllowCustom = s.redactAll(q.Options), &allowCustom
-		action.ID = id + ":" + actionQuestion + ":" + q.Phase + ":" + q.ID
-		s.allow(&action, GroupReply, toolActionReply)
+		return s.questionActions(id), nil
 	case state.StatusAwaitingApproval:
 		action.Type = actionApproval
-		s.approvalAction(ctx, &action)
+		if err := s.approvalAction(ctx, &action); err != nil {
+			return nil, err
+		}
 	case state.StatusFailed:
 		action.Type = actionFailed
 		s.allow(&action, GroupStages, toolActionRetry)
@@ -128,7 +137,15 @@ func (s *Service) stageAction(ctx context.Context, id string, st state.StageStat
 	case state.StatusPaused:
 		action.Type = actionPaused
 		action.Reason = string(st.PausedFrom)
-		s.allow(&action, GroupStages, toolActionContinue)
+		// The engine refuses a manual Continue while the budget holds the stage; resuming the budget continues it.
+		if hold := stageHold(views, id); hold != nil {
+			action.Reason, action.Scope = string(hold.Reason), string(hold.Scope)
+		} else {
+			s.allow(&action, GroupStages, toolActionContinue)
+		}
+		if st.PausedFrom == state.StatusAwaitingUserInput {
+			return append([]pendingAction{withID(action)}, s.questionActions(id)...), nil
+		}
 	case state.StatusAwaitingQuota:
 		action.Type = actionQuota
 		if st.Quota != nil {
@@ -136,57 +153,91 @@ func (s *Service) stageAction(ctx context.Context, id string, st state.StageStat
 		}
 		s.allow(&action, GroupStages, toolActionPause)
 	case state.StatusAwaitingAssistants:
-		if !rs.Assistants.NeedsHumanDecision(id) {
-			return pendingAction{}, false
+		if !facts.AssistantsBlocked {
+			return nil, nil
 		}
 		action.Type = actionAssistants
 	case state.StatusAwaitingPreCompletion:
 		// Only a review nobody can settle by waiting is the person's decision; a running review is machine work.
-		if st.PreCompletion == nil || st.PreCompletion.Decision != state.PreCompletionNeedsDecision {
-			return pendingAction{}, false
+		if !facts.PreCompletionBlocked {
+			return nil, nil
 		}
 		action.Type = actionAssistants
 		action.Reason = reasonPreCompletion
 	default:
-		return pendingAction{}, false
+		return nil, nil
 	}
+	return []pendingAction{withID(action)}, nil
+}
+
+// withID gives an action without a cause-specific ID the stage-and-type one.
+func withID(action pendingAction) pendingAction {
 	if action.ID == "" {
-		action.ID = id + ":" + action.Type
+		action.ID = action.StageID + ":" + action.Type
 	}
-	return action, true
+	return action
+}
+
+// questionActions is the stage's open question, if its file is readable yet; the dialog poller notices a file
+// that is not on a later tick.
+func (s *Service) questionActions(id string) []pendingAction {
+	q, ok, err := mcp.CurrentQuestion(filepath.Join(s.cfg.RunDir, id))
+	if err != nil || !ok || q.Malformed {
+		return nil
+	}
+	allowCustom := q.AllowCustom
+	action := pendingAction{
+		ID:   id + ":" + actionQuestion + ":" + q.Phase + ":" + q.ID,
+		Type: actionQuestion, StageID: id, AllowedActions: []string{},
+		Phase: q.Phase, QuestionID: q.ID, Question: s.redact(q.Question),
+		Options: s.redactAll(q.Options), AllowCustom: &allowCustom,
+	}
+	s.allow(&action, GroupReply, toolActionReply)
+	return []pendingAction{action}
 }
 
 // approvalAction fills the approval action from the engine's plan snapshot. Without a consistent snapshot
-// approve is not offered: there is no fallback to the legacy approve that takes no revision.
-func (s *Service) approvalAction(ctx context.Context, action *pendingAction) {
+// approve is not offered: there is no fallback to the legacy approve that takes no revision. A closed engine
+// fails the whole model instead of reading as a plan that cannot be approved.
+func (s *Service) approvalAction(ctx context.Context, action *pendingAction) error {
 	s.allow(action, GroupStages, toolActionRevise)
 	if s.cfg.Approval == nil {
 		action.Reason = control.CodeApprovalUnavailable
-		return
+		return nil
 	}
 	_, revision, err := s.reviewedPlan(ctx, action.StageID)
 	if err != nil {
-		action.Reason = toolError(err).Code
-		return
+		te := toolError(err)
+		if te.Kind == kindClosed {
+			return te
+		}
+		action.Reason = te.Code
+		return nil
 	}
 	action.Revision = revision
 	action.ID = action.StageID + ":" + actionApproval + ":" + action.Revision
 	action.Resources = []string{planURI(s.runID, action.StageID, action.Revision)}
 	s.allow(action, GroupApprove, toolActionApprove)
+	return nil
 }
 
-// budgetActions lists the scopes that are held by a budget limit.
-func (s *Service) budgetActions(ctx context.Context) []pendingAction {
-	if s.cfg.Budgets == nil {
-		return nil
+// stageHold is the budget hold that refuses a manual Continue of the stage: the stage's own or the run's, the scopes
+// the engine checks.
+func stageHold(views []budget.View, stageID string) *budget.Hold {
+	for _, scope := range []budget.ScopeID{budget.StageScope(stageID), budget.RunScope()} {
+		if i := slices.IndexFunc(views, func(v budget.View) bool { return v.Scope == scope && v.Hold != nil }); i >= 0 {
+			return views[i].Hold
+		}
 	}
-	views, err := s.cfg.Budgets.List(ctx)
-	if err != nil {
-		return nil
-	}
+	return nil
+}
+
+// budgetActions lists one action per scope whose limit holds work. A scope held through another one is acted
+// on at that scope (Hold.Scope), whose own view says which actions apply.
+func (s *Service) budgetActions(views []budget.View) []pendingAction {
 	var out []pendingAction
 	for _, v := range views {
-		if v.Hold == nil {
+		if v.Hold == nil || (v.Hold.Scope != "" && v.Hold.Scope != v.Scope) {
 			continue
 		}
 		action := pendingAction{
@@ -197,13 +248,19 @@ func (s *Service) budgetActions(ctx context.Context) []pendingAction {
 			Reason:         string(v.Hold.Reason),
 			AllowedActions: []string{},
 		}
-		if v.Scope != budget.RunScope() {
-			action.StageID = strings.TrimPrefix(string(v.Scope), string(budget.ScopeStage)+":")
-			if action.StageID == string(v.Scope) {
-				action.StageID = ""
+		if stageID, ok := strings.CutPrefix(string(v.Scope), string(budget.ScopeStage)+":"); ok {
+			action.StageID = stageID
+		}
+		for _, a := range v.Actions {
+			switch a {
+			case budget.ActionUpdate:
+				s.allow(&action, GroupBudget, toolActionBudgetSet)
+			case budget.ActionResume:
+				s.allow(&action, GroupBudget, toolActionBudgetCont)
+			default:
+				// save_to_yaml has no MCP tool.
 			}
 		}
-		s.allow(&action, GroupBudget, toolActionBudgetSet, toolActionBudgetCont)
 		out = append(out, action)
 	}
 	return out

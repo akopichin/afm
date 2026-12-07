@@ -194,6 +194,7 @@ func (a *fakeApproval) approveCount() int {
 type fakeBudgets struct {
 	mu      sync.Mutex
 	views   []budget.View
+	listErr error
 	updates []budget.UpdateRequest
 	resumes []budget.ResumeRequest
 	lists   int
@@ -203,7 +204,17 @@ func (b *fakeBudgets) List(context.Context) ([]budget.View, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.lists++
+	if b.listErr != nil {
+		return nil, b.listErr
+	}
 	return append([]budget.View(nil), b.views...), nil
+}
+
+// failList makes every later List fail with err, like the engine once its command admission closed.
+func (b *fakeBudgets) failList(err error) {
+	b.mu.Lock()
+	b.listErr = err
+	b.mu.Unlock()
 }
 func (b *fakeBudgets) View(context.Context, budget.ScopeID) (budget.View, error) {
 	return budget.View{}, nil
@@ -369,4 +380,14 @@ func (b *fakeBudgets) listCount() int {
 
 func controlSnapWithPlan(revision, plan string) control.ApprovalSnapshot {
 	return control.ApprovalSnapshot{Revision: control.ApprovalRevision(revision), PlanMarkdown: plan}
+}
+
+// status builds the status the way afm_run_status does; it fails the test when the model cannot be built.
+func (h *harness) status() statusResult {
+	h.t.Helper()
+	res, err := h.svc.buildStatus(context.Background())
+	if err != nil {
+		h.t.Fatalf("build status: %v", err)
+	}
+	return res
 }

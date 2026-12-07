@@ -30,12 +30,16 @@ type postState struct {
 
 func (s *Service) postState(ctx context.Context, stageID string) *postState {
 	rs := s.cfg.Reader.Snapshot()
-	return &postState{
+	post := &postState{
 		StageID:     stageID,
 		StageStatus: string(rs.Stages[stageID].Status),
 		RunStatus:   string(rs.RunStatus),
-		Cursor:      s.cursorOf(s.buildAttention(ctx, rs)),
 	}
+	// A run shutting down has no cursor: a wait from an empty one returns at once and reports the closing.
+	if model, err := s.buildAttention(ctx, rs); err == nil {
+		post.Cursor = s.cursorOf(model)
+	}
+	return post
 }
 
 // controlResult is the success body of every control tool.

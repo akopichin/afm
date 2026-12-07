@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/internal/stagestatus"
 )
@@ -119,5 +120,33 @@ func TestProjectKeepsExplicitZeroLimit(t *testing.T) {
 	got := stagestatus.Project(runWith("a", st), "a", stagestatus.Settings{PreCompletionMaxFailures: 0})
 	if got.PreCompletion == nil || got.PreCompletion.MaxFailures != 0 {
 		t.Fatalf("pre_completion = %+v", got.PreCompletion)
+	}
+}
+
+func TestProjectAssistantsBlocked(t *testing.T) {
+	failedRequired := state.AssistantsState{
+		Tasks: map[assistants.TaskID]*state.TaskState{
+			"t1": {Task: assistants.Task{ID: "t1", RootStageID: "a", Mode: assistants.ModeRequired, Status: assistants.StatusFailed}},
+		},
+		ByRootStage: map[string][]assistants.TaskID{"a": {"t1"}},
+	}
+	tests := []struct {
+		name   string
+		status state.StageStatus
+		as     state.AssistantsState
+		want   bool
+	}{
+		{"failed required helper blocks", state.StatusAwaitingAssistants, failedRequired, true},
+		{"no helper to decide on", state.StatusAwaitingAssistants, state.AssistantsState{}, false},
+		{"a stage that is not waiting is not blocked", state.StatusRunning, failedRequired, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rs := runWith("a", state.StageState{Status: tt.status})
+			rs.Assistants = tt.as
+			if got := stagestatus.Project(rs, "a", stagestatus.Settings{}).AssistantsBlocked; got != tt.want {
+				t.Fatalf("AssistantsBlocked = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

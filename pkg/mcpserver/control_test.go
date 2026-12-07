@@ -135,7 +135,7 @@ func TestControlRetryPauseContinue(t *testing.T) {
 			t.Fatalf("result %d = %+v (state %+v), want %s/%s", i, got, got.State, want.applied, want.status)
 		}
 	}
-	if got := h.svc.cursorOf(h.svc.buildAttention(ctx, h.run.Snapshot())); got == "" {
+	if got := h.status().Cursor; got == "" {
 		t.Fatal("no current cursor")
 	}
 	if got := h.cmds.callList(); !slices.Equal(got, []string{"retry:s", "pause:s", "continue:s"}) {
@@ -149,7 +149,7 @@ func TestControlApproveStateIsReadAfterCommand(t *testing.T) {
 	h.run.setStatus("plan", state.StatusAwaitingApproval)
 	h.writeFile("plan/plan.md", "# p")
 	h.approval.snaps["plan"] = control.ApprovalSnapshot{Revision: "rev-1", PlanMarkdown: "# p"}
-	before := h.svc.buildStatus(ctx).Cursor
+	before := h.status().Cursor
 	h.approval.onApprove = func() { h.run.setStatus("plan", state.StatusRunning) }
 
 	res := h.svc.decide(ctx, decideInput{RunID: "run-1", StageID: "plan", Decision: decisionApprove, ExpectedRevision: "rev-1"})
@@ -159,7 +159,7 @@ func TestControlApproveStateIsReadAfterCommand(t *testing.T) {
 	if res.IsError || got.State.StageStatus != "running" || got.State.Cursor == before {
 		t.Fatalf("approve answer = %+v, state %+v (cursor before %s)", got, got.State, before)
 	}
-	if want := h.svc.buildStatus(ctx).Cursor; got.State.Cursor != want {
+	if want := h.status().Cursor; got.State.Cursor != want {
 		t.Fatalf("answer cursor %s is not the post-command cursor %s", got.State.Cursor, want)
 	}
 
@@ -413,7 +413,7 @@ func TestControlApproveNeedsReviewablePlan(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, "approve,stages")
 			tc.tune(h)
-			shown := actionsOf(t, h.svc.buildStatus(context.Background()), actionApproval)
+			shown := actionsOf(t, h.status(), actionApproval)
 			if len(shown) != 1 || slices.Contains(shown[0].AllowedActions, toolActionApprove) {
 				t.Fatalf("status offers approve: %+v", shown)
 			}

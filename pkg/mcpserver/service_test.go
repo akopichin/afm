@@ -215,7 +215,7 @@ func TestNewRequiresReaderAndRun(t *testing.T) {
 		t.Error("New without run identity succeeded")
 	}
 	svc, err := New(Config{RunDir: "/tmp/x/run-42", Reader: &fakeReader{t: t}})
-	if err != nil || svc.RunID() != "run-42" {
+	if err != nil || svc.runID != "run-42" {
 		t.Fatalf("RunID from RunDir = %v, %v", svc, err)
 	}
 }
@@ -256,6 +256,22 @@ func TestToolErrorUsesRESTClassifier(t *testing.T) {
 	}
 	if got := toolError(errors.New("boom")); got.Code != codeInternal {
 		t.Fatalf("plain error code = %q, want %q", got.Code, codeInternal)
+	}
+}
+
+// An engine failure without a code is named by its kind, the code REST gives it; a closed engine is mcp_closed.
+func TestToolErrorNamesACodelessFailureByItsKind(t *testing.T) {
+	for kind, want := range map[engine.Kind]string{
+		engine.KindInvalid:  codeInvalid,
+		engine.KindNotFound: "not_found",
+		engine.KindConflict: codeConflict,
+		engine.KindClosed:   codeClosed,
+		engine.KindInternal: codeInternal,
+	} {
+		got := toolError(&engine.Error{Kind: kind, Message: "m"})
+		if got.Code != want || got.Kind != string(kind) || got.Message != "m" {
+			t.Errorf("kind %s: toolError = %+v, want code %s", kind, got, want)
+		}
 	}
 }
 

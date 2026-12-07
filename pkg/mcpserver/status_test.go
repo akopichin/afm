@@ -42,7 +42,7 @@ func TestStatusQuestionsInTwoStagesGiveTwoActions(t *testing.T) {
 	h.ask("a", "q1", "first?")
 	h.ask("b", "q1", "second?")
 
-	res := h.svc.buildStatus(context.Background())
+	res := h.status()
 
 	qs := actionsOf(t, res, actionQuestion)
 	if len(qs) != 2 || !res.AttentionRequired {
@@ -62,7 +62,7 @@ func TestStatusQuestionsInTwoStagesGiveTwoActions(t *testing.T) {
 func TestStatusReadOnlyOffersNoActions(t *testing.T) {
 	h := newHarness(t, "")
 	h.run.setStatus("a", state.StatusFailed)
-	res := h.svc.buildStatus(context.Background())
+	res := h.status()
 	if got := actionsOf(t, res, actionFailed); len(got) != 1 || len(got[0].AllowedActions) != 0 {
 		t.Fatalf("read-only must list the failure with no actions: %+v", res.PendingActions)
 	}
@@ -77,7 +77,7 @@ func TestStatusApprovalCarriesSnapshotRevision(t *testing.T) {
 	h.writeFile("plan/plan.md", "# p")
 	h.approval.snaps["plan"] = control.ApprovalSnapshot{RunID: "run-1", StageID: "plan", Revision: "rev-7", PlanMarkdown: "# p"}
 
-	res := h.svc.buildStatus(context.Background())
+	res := h.status()
 
 	got := actionsOf(t, res, actionApproval)
 	if len(got) != 1 || got[0].Revision != "rev-7" {
@@ -110,7 +110,7 @@ func TestStatusApprovalUnavailableOffersNoApprove(t *testing.T) {
 			h.writeFile("plan/plan.md", "# p")
 			h.run.setStatus("plan", state.StatusAwaitingApproval)
 
-			got := actionsOf(t, h.svc.buildStatus(context.Background()), actionApproval)
+			got := actionsOf(t, h.status(), actionApproval)
 
 			if len(got) != 1 || got[0].Reason != control.CodeApprovalUnavailable || got[0].Revision != "" {
 				t.Fatalf("approval action = %+v", got)
@@ -130,11 +130,11 @@ func TestStatusDistinguishesCauses(t *testing.T) {
 	h.run.setStage("q", state.StageState{Status: state.StatusAwaitingQuota, Quota: &state.QuotaWait{PauseReason: "no_reset"}})
 	h.run.setStatus("ok", state.StatusDone)
 	h.budgets.views = []budget.View{
-		{Scope: budget.RunScope(), Revision: 3, Hold: &budget.Hold{Reason: budget.HoldLimitReached}},
-		{Scope: budget.StageScope("f"), Revision: 1},
+		{Scope: budget.RunScope(), Revision: 3, Actions: updateOnly},
+		{Scope: budget.StageScope("f"), Revision: 1, Hold: &budget.Hold{Reason: budget.HoldLimitReached}, Actions: updateAndResume},
 	}
 
-	res := h.svc.buildStatus(context.Background())
+	res := h.status()
 
 	byType := map[string]pendingAction{}
 	for _, a := range res.PendingActions {
@@ -152,7 +152,7 @@ func TestStatusDistinguishesCauses(t *testing.T) {
 		t.Errorf("reasons: paused=%q quota=%q", byType[actionPaused].Reason, byType[actionQuota].Reason)
 	}
 	hold := byType[actionBudgetHold]
-	if hold.Scope != "run" || hold.Revision != "3" || !slices.Equal(hold.AllowedActions, []string{toolActionBudgetSet, toolActionBudgetCont}) {
+	if hold.Scope != "stage:f" || hold.StageID != "f" || hold.Revision != "1" || !slices.Equal(hold.AllowedActions, []string{toolActionBudgetSet, toolActionBudgetCont}) {
 		t.Errorf("budget hold = %+v", hold)
 	}
 	if len(byType[actionHookFailed].AllowedActions) != 0 {
@@ -163,12 +163,12 @@ func TestStatusDistinguishesCauses(t *testing.T) {
 func TestStatusCursorChangesOnlyWithModel(t *testing.T) {
 	h := newHarness(t, "reply")
 	h.run.setStatus("a", state.StatusRunning)
-	first := h.svc.buildStatus(context.Background()).Cursor
-	if again := h.svc.buildStatus(context.Background()).Cursor; again != first {
+	first := h.status().Cursor
+	if again := h.status().Cursor; again != first {
 		t.Fatalf("cursor moved without a change: %s -> %s", first, again)
 	}
 	h.run.setStatus("a", state.StatusFailed)
-	if next := h.svc.buildStatus(context.Background()).Cursor; next == first {
+	if next := h.status().Cursor; next == first {
 		t.Fatal("cursor did not move after a stage failed")
 	}
 	if !h.svc.cursorBelongs(first) || h.svc.cursorBelongs("v1:other:0123456789abcdef") || h.svc.cursorBelongs("junk") {
@@ -210,7 +210,7 @@ func TestStatusCostMoneyAndUnknown(t *testing.T) {
 					c.Cost = fakeCost{*tc.bundle}
 				}
 			})
-			got := h.svc.buildStatus(context.Background()).Cost
+			got := h.status().Cost
 			if got.Health != tc.want.Health || got.HasData != tc.want.HasData || got.Coverage != tc.want.Coverage || got.Issues != tc.want.Issues {
 				t.Fatalf("cost = %+v, want %+v", got, tc.want)
 			}
@@ -246,13 +246,13 @@ func TestStatusReportsRunStatus(t *testing.T) {
 	h.run.rs.RunStatus = state.RunStatusInterrupted
 	h.run.mu.Unlock()
 	h.run.setStatus("a", state.StatusRunning)
-	if got := h.svc.buildStatus(context.Background()).RunStatus; got != state.RunStatusInterrupted {
+	if got := h.status().RunStatus; got != state.RunStatusInterrupted {
 		t.Fatalf("run_status = %q, want %q", got, state.RunStatusInterrupted)
 	}
 	h.run.mu.Lock()
 	h.run.rs.RunStatus = state.RunStatusFinished
 	h.run.mu.Unlock()
-	if got := h.svc.buildStatus(context.Background()).RunStatus; got != state.RunStatusFinished {
+	if got := h.status().RunStatus; got != state.RunStatusFinished {
 		t.Fatalf("run_status = %q, want %q", got, state.RunStatusFinished)
 	}
 }
@@ -374,7 +374,7 @@ func TestStatusSharedFactsMatchHTTP(t *testing.T) {
 
 	rs := h.run.Snapshot()
 	httpViews := server.BuildStageViews(rs, h.dir, ds.StageConfigs(), nil)
-	mcpStages := h.svc.buildStatus(context.Background()).Stages
+	mcpStages := h.status().Stages
 
 	if len(httpViews) != len(mcpStages) {
 		t.Fatalf("stage count: http %d, mcp %d", len(httpViews), len(mcpStages))
@@ -411,7 +411,7 @@ func TestStatusOrdersDynamicStageLikeHTTP(t *testing.T) {
 	h.run.setStatus("first", state.StatusDone)
 	h.run.setStatus("base", state.StatusDone)
 
-	got := h.svc.buildStatus(context.Background()).Stages
+	got := h.status().Stages
 	httpViews := server.BuildStageViews(h.run.Snapshot(), h.dir, ds.StageConfigs(), nil)
 
 	want := []string{"first", "base", "extra"}
@@ -453,7 +453,7 @@ func TestStatusStageListUsesOneConfigSnapshot(t *testing.T) {
 	h.writeFile("build/report-v2.md", "two")
 
 	for round := 1; round <= 2; round++ {
-		stages := h.svc.buildStatus(context.Background()).Stages
+		stages := h.status().Stages
 		if rev.readCount() != round {
 			t.Fatalf("round %d: %d configuration reads in total, want one per response", round, rev.readCount())
 		}
@@ -478,7 +478,7 @@ func TestStatusLegacyVerifyNoticeHasPhase(t *testing.T) {
 	h.run.setStatus("build", state.StatusRunning)
 	implstagefiles.AppendNotice(h.dir, "build", string(bus.EventVerifyStarted), map[string]any{"step": 1, "kind": "agent", "command": "codex"})
 
-	got := h.svc.buildStatus(context.Background()).Stages
+	got := h.status().Stages
 	if len(got) != 1 || got[0].Verify != "running" {
 		t.Fatalf("stages = %+v, want build with verify running", got)
 	}

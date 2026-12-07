@@ -65,13 +65,16 @@ type tokenTotals struct {
 }
 
 // buildStatus reads the run once and derives every part of the status from that one snapshot.
-func (s *Service) buildStatus(ctx context.Context) statusResult {
+func (s *Service) buildStatus(ctx context.Context) (statusResult, error) {
 	rs := s.cfg.Reader.Snapshot()
 	var bundle accounting.CostBundle
 	if s.cfg.Cost != nil {
 		bundle = s.cfg.Cost.CostSnapshot()
 	}
-	attention := s.buildAttention(ctx, rs)
+	attention, err := s.buildAttention(ctx, rs)
+	if err != nil {
+		return statusResult{}, err
+	}
 	res := statusResult{
 		RunID:          s.runID,
 		FlowName:       rs.FlowName,
@@ -85,7 +88,7 @@ func (s *Service) buildStatus(ctx context.Context) statusResult {
 	if res.Permissions == nil {
 		res.Permissions = []Group{}
 	}
-	return res
+	return res, nil
 }
 
 func (s *Service) stageSummaries(rs state.RunState) []stageSummary {
@@ -191,6 +194,10 @@ func (s *Service) registerStatusTool() {
 			return errorResult(err), nil, nil
 		}
 		defer release()
-		return okResult(s.buildStatus(ctx)), nil, nil
+		status, err := s.buildStatus(ctx)
+		if err != nil {
+			return errorResult(err), nil, nil
+		}
+		return okResult(status), nil, nil
 	})
 }
