@@ -95,8 +95,8 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 		Secondary:        control,
 		FlowActions:      orch,
 		Stages:           registryStageProvider{reader: orchStages{orch}},
-		AssistantActions: assistantActions(collab, collabAPI),
-		AssistantsReader: assistantsReader(collab, collabAPI),
+		AssistantActions: collaborationActions{collabAPI},
+		AssistantsReader: collaborationReader{collabAPI},
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

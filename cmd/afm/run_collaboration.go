@@ -13,20 +13,24 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// profilesService returns the server-facing view of the profiles. nil receiver, a disabled policy, or a failed
-// registry build all return a nil interface — capability off: /api/assistant-profiles is not registered.
-// Built from the opened run: stages added during the run live only in its runtime registry.
-func profilesService(r *engine.Collaboration, orch engine.CollaborationAPI) server.AssistantProfilesService {
-	if r == nil || !r.Policy.Enabled || r.Registry == nil {
-		return nil
+// wireCollaboration sets the collaboration surfaces of the dashboard server. The task tree and the commands on a
+// helper are wired with the capability off too: a required helper attached before the switch still blocks its
+// stage, and the engine refuses a new one itself.
+func wireCollaboration(cfg *server.Config, caps engine.Capabilities, api engine.CollaborationAPI) {
+	cfg.AssistantActions = collaborationActions{api}
+	cfg.AssistantsReader = collaborationReader{api}
+	if !caps.Collaboration {
+		return
 	}
-	return collaborationService{policy: r.Policy, orch: orch}
+	cfg.AssistantProfiles = collaborationService{caps: caps, orch: api}
+	cfg.DiscussionService = collaborationDiscussion{api}
+	cfg.ProposalActions = collaborationProposals{api}
 }
 
 // collaborationService adapts engine.CollaborationAPI to server.AssistantProfilesService.
 type collaborationService struct {
-	policy engine.CollaborationPolicy
-	orch   engine.CollaborationAPI
+	caps engine.Capabilities
+	orch engine.CollaborationAPI
 }
 
 func (s collaborationService) Profiles(stageID string) ([]assistants.ProfileView, error) {
@@ -34,24 +38,7 @@ func (s collaborationService) Profiles(stageID string) ([]assistants.ProfileView
 }
 
 func (s collaborationService) MaxDepth() (depth int, source string) {
-	return s.policy.Depth.MaxDepth, string(s.policy.Depth.Source)
-}
-
-// assistantActions is the write adapter of the collaboration HTTP API, nil when the capability is off.
-// It needs the built orchestrator, unlike profilesService, which only needs the registry.
-func assistantActions(r *engine.Collaboration, orch engine.CollaborationAPI) server.AssistantActions {
-	if r == nil || !r.Policy.Enabled || r.Registry == nil {
-		return nil
-	}
-	return collaborationActions{orch}
-}
-
-// assistantsReader is the read adapter (task tree, event history), nil under the gate of assistantActions.
-func assistantsReader(r *engine.Collaboration, orch engine.CollaborationAPI) server.AssistantsReader {
-	if r == nil || !r.Policy.Enabled || r.Registry == nil {
-		return nil
-	}
-	return collaborationReader{orch}
+	return s.caps.MaxDepth, string(s.caps.DepthSource)
 }
 
 // collaborationActions adapts engine.CollaborationAPI to server.AssistantActions, translating HTTP request
@@ -170,23 +157,6 @@ func (r collaborationReader) TaskEvents(taskID string, cursor uint64, limit int)
 
 func (r collaborationReader) TaskActivity(taskID string, q stagefiles.ActivityQuery) (stagefiles.ActivityPage, error) {
 	return r.orch.TaskActivity(assistants.TaskID(taskID), q)
-}
-
-// discussionService and proposalActions are nil-gated like actions() and reader(): both wrap the run's
-// engine.CollaborationAPI, so they exist only after the orchestrator does.
-
-func discussionService(r *engine.Collaboration, orch engine.CollaborationAPI) server.DiscussionService {
-	if r == nil || !r.Policy.Enabled {
-		return nil
-	}
-	return collaborationDiscussion{orch}
-}
-
-func proposalActions(r *engine.Collaboration, orch engine.CollaborationAPI) server.ProposalActions {
-	if r == nil || !r.Policy.Enabled {
-		return nil
-	}
-	return collaborationProposals{orch}
 }
 
 // collaborationDiscussion adapts engine.CollaborationAPI to server.DiscussionService.

@@ -473,7 +473,6 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 
 	read := run.Read()
 	collab := run.CollaborationSetup()
-	api := run.Collaboration()
 	serverCfg := server.Config{
 		RunDir:      read.RunDir(),
 		Runtime:     server.RuntimeInfo{Mode: opts.launch.String(), InstanceID: opts.instanceID, Ready: run.Ready},
@@ -491,14 +490,10 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		Accounting:        run.CostProvider(cfg.Accounting.IsEnabled()),
 		UsageAnalytics:    run.UsageAnalytics(),
 		SideAgent:         run.Assistant(),
-		AssistantProfiles: profilesService(collab, api),
 		CollaborationMode: run.Capabilities().Mode,
-		AssistantActions:  assistantActions(collab, api),
-		AssistantsReader:  assistantsReader(collab, api),
-		DiscussionService: discussionService(collab, api),
-		ProposalActions:   proposalActions(collab, api),
 		Budgets:           run.Budgets(),
 	}
+	wireCollaboration(&serverCfg, run.Capabilities(), run.Collaboration())
 	if exporter != nil {
 		serverCfg.BudgetExport = exporter
 	}
