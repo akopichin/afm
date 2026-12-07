@@ -267,9 +267,10 @@ func TestSideAgent_SendPassesStageContext(t *testing.T) {
 	}
 }
 
-func deleteMessage(srv *Server, id string, origin bool) *httptest.ResponseRecorder {
+func deleteMessage(srv *Server, id string, sameOrigin bool) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodDelete, "/api/side-agent/messages/"+id, nil)
-	if origin {
+	req.Header.Set("Origin", foreignOrigin)
+	if sameOrigin {
 		req.Header.Set("Origin", "http://"+req.Host)
 	}
 	w := httptest.NewRecorder()
@@ -484,14 +485,6 @@ func TestSideAgent_ForeignOriginRejected(t *testing.T) {
 	srv.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusForbidden {
 		t.Errorf("foreign origin: HTTP %d, want 403", w.Code)
-	}
-
-	// Missing Origin on POST is also rejected (defence-in-depth).
-	req2 := httptest.NewRequest(http.MethodPost, "/api/side-agent/messages", bytes.NewReader(body))
-	w2 := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w2, req2)
-	if w2.Code != http.StatusForbidden {
-		t.Errorf("missing origin: HTTP %d, want 403", w2.Code)
 	}
 
 	fake.mu.Lock()

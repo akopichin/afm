@@ -75,20 +75,20 @@ func TestLocalGuardIgnoresBindAddress(t *testing.T) {
 }
 
 func TestLocalGuardLimitsBody(t *testing.T) {
-	big := strings.Repeat("x", maxLocalBodyBytes+1)
+	big := strings.Repeat("x", maxBodyBytes+1)
 	if w := guardedRequest("POST", "localhost:8080", "", big); w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("declared oversize: status = %d, want 413", w.Code)
 	}
 
 	h := LocalGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		buf := make([]byte, maxLocalBodyBytes+2)
+		buf := make([]byte, maxBodyBytes+2)
 		n, err := r.Body.Read(buf)
 		for err == nil {
 			var m int
 			m, err = r.Body.Read(buf[n:])
 			n += m
 		}
-		if n > maxLocalBodyBytes {
+		if n > maxBodyBytes {
 			t.Errorf("read %d bytes past the limit", n)
 		}
 	}))

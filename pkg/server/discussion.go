@@ -102,10 +102,6 @@ func (s *Server) handleDiscussionGet(w http.ResponseWriter, r *http.Request, sta
 }
 
 func (s *Server) handleDiscussionPost(w http.ResponseWriter, r *http.Request, stageID string) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	if !isValidStageID(stageID) {
 		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return

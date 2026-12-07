@@ -226,16 +226,12 @@ func TestBudgets_PostRejectsForeignOrigin(t *testing.T) {
 	fake := &fakeBudgets{}
 	srv := budgetServer(t, fake, nil)
 	for _, route := range []string{"/api/budgets/update", "/api/budgets/resume"} {
-		for _, origin := range []string{"", "http://evil.example"} {
-			req := httptest.NewRequest(http.MethodPost, route, strings.NewReader(updateBody))
-			if origin != "" {
-				req.Header.Set("Origin", origin)
-			}
-			w := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(w, req)
-			if w.Code != http.StatusForbidden || decodeBody[budgetError](t, w).Code != budgetCodeForbiddenOrigin {
-				t.Errorf("%s origin %q: status %d body %s", route, origin, w.Code, w.Body)
-			}
+		req := httptest.NewRequest(http.MethodPost, route, strings.NewReader(updateBody))
+		req.Header.Set("Origin", "http://evil.example")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden || decodeBody[budgetError](t, w).Code != "forbidden_origin" {
+			t.Errorf("%s: status %d body %s", route, w.Code, w.Body)
 		}
 	}
 	if fake.callCount() != 0 {

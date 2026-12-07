@@ -56,6 +56,10 @@ Display-order — стабильный топологический порядо
 - `/mcp` регистрируется всегда: без маршрута SPA-fallback отдал бы HTML. Выключенный
   MCP отвечает 404 `mcp_disabled`. Типизированный nil `*Service` в `Config.MCP`
   выглядел бы как включённый MCP: присваивай поле только когда он включён.
+- Весь mux обёрнут `browserGuard`: мутирующий метод или WebSocket upgrade с чужим `Origin` — 403
+  `forbidden_origin`; запрос без `Origin` (агенты, SDK, Desktop) проходит, loopback-`Host` вне `LocalGuard` не
+  требуется. Тело ≤ 1 MiB, кроме загрузки вложения (`isAttachmentUpload`): маршрут с большим телом исключай там,
+  своя проверка Origin хендлеру не нужна.
 - `/mcp` и `/api/stages/{id}/approval` идут через `LocalGuard` (экспортирован: его же использует host `afm serve`): loopback `Host`,
   отсутствующий или same-origin `Origin`, лимит тела. Bind-адрес ничего не доказывает —
   контейнер слушает все интерфейсы. Группы разрешений — не аутентификация.

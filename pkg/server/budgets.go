@@ -18,11 +18,10 @@ const maxBudgetBodyBytes = 16 << 10
 
 // Error codes of the budget routes that the engine does not name.
 const (
-	budgetCodeForbiddenOrigin = "forbidden_origin"
-	budgetCodeMethod          = "method_not_allowed"
-	budgetCodeTooLarge        = "request_too_large"
-	budgetCodeInvalid         = "budget_invalid"
-	budgetCodeClosed          = "budget_closed"
+	budgetCodeMethod   = "method_not_allowed"
+	budgetCodeTooLarge = "request_too_large"
+	budgetCodeInvalid  = "budget_invalid"
+	budgetCodeClosed   = "budget_closed"
 )
 
 // BudgetActions is the budget surface of the run; the implementation is engine.Budgets. nil = capability off:
@@ -166,10 +165,6 @@ func (s *Server) handleBudgetResume(w http.ResponseWriter, r *http.Request) {
 func decodeBudgetRequest(w http.ResponseWriter, r *http.Request, into any) bool {
 	if r.Method != http.MethodPost {
 		writeBudgetError(w, http.StatusMethodNotAllowed, budgetError{Code: budgetCodeMethod})
-		return false
-	}
-	if !sameOriginOK(r) {
-		writeBudgetError(w, http.StatusForbidden, budgetError{Code: budgetCodeForbiddenOrigin})
 		return false
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBudgetBodyBytes))

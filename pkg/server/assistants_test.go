@@ -322,11 +322,12 @@ func TestAttach_OriginCheckedForBrowserMutations(t *testing.T) {
 		t.Fatalf("foreign origin: HTTP %d, want 403", w.Code)
 	}
 
+	// A non-browser client sends no Origin.
 	req2 := httptest.NewRequest(http.MethodPost, "/api/stages/"+testStageID+"/assistants", bytes.NewReader(attachBody("req-1", "reviewer")))
 	w2 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w2, req2)
-	if w2.Code != http.StatusForbidden {
-		t.Fatalf("missing origin: HTTP %d, want 403", w2.Code)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("missing origin: HTTP %d, want 200", w2.Code)
 	}
 }
 

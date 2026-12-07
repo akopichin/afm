@@ -101,10 +101,6 @@ func (s *Server) handleConfirmActionDraft(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDraftConfirmBodyBytes))
 	if err != nil {

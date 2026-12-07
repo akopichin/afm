@@ -125,15 +125,16 @@ func TestCloseEndsAWebSocketWhoseWriteIsBlocked(t *testing.T) {
 }
 
 // pushedEvents — поток событий UI, который наполняет сам тест. Канал без буфера: отправка проходит, только когда
-// писатель WebSocket свободен.
+// писатель WebSocket свободен. dropped — сколько событий подписчик якобы потерял.
 type pushedEvents struct {
 	events       chan bus.Event
 	unsubscribed chan struct{}
+	dropped      uint64
 }
 
 func (p *pushedEvents) Subscribe(int) (uint64, <-chan bus.Event) { return 1, p.events }
 func (p *pushedEvents) Unsubscribe(uint64)                       { close(p.unsubscribed) }
-func (p *pushedEvents) SubscriberDroppedCount(uint64) uint64     { return 0 }
+func (p *pushedEvents) SubscriberDroppedCount(uint64) uint64     { return p.dropped }
 
 // countingWorkspace counts Close calls; the server reaches no other method in these tests.
 type countingWorkspace struct {

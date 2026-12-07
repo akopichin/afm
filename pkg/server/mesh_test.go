@@ -402,17 +402,9 @@ func TestMesh_Threads_ErrorSurfacesThroughWriteAssistantError(t *testing.T) {
 	}
 }
 
-func TestMesh_OpenThread_RequiresOriginAndRequestID(t *testing.T) {
+func TestMesh_OpenThread_RefusesForeignOriginAndRequiresRequestID(t *testing.T) {
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
-
-	// Missing Origin -> 403, no call reaches the Service.
-	w, _ := doMeshJSON(t, srv, http.MethodPost, "/api/mesh/threads", map[string]any{
-		"request_id": "req-1", "title": "t", "scope": "stage", "member_ids": []string{"stage:s1"},
-	}, false)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("no Origin: HTTP %d, want 403", w.Code)
-	}
 
 	// Foreign Origin -> 403.
 	req := httptest.NewRequest(http.MethodPost, "/api/mesh/threads", bytes.NewReader([]byte(`{"request_id":"req-1"}`)))
@@ -450,7 +442,6 @@ func TestMesh_UpdateThreadTitle_ValidationAndReceipt(t *testing.T) {
 		origin bool
 		status int
 	}{
-		{"missing origin", path, body, false, http.StatusForbidden},
 		{"invalid id", "/api/mesh/threads/bad%20id/topic", body, true, http.StatusBadRequest},
 		{"missing request id", path, map[string]any{"title": "New topic", "expected_title_seq": 0}, true, http.StatusBadRequest},
 		{"missing title", path, map[string]any{"request_id": "req-topic", "expected_title_seq": 0}, true, http.StatusBadRequest},
@@ -581,13 +572,13 @@ func TestMesh_SendToSet(t *testing.T) {
 	}
 }
 
-func TestMesh_Send_RequiresOriginAndRequestID(t *testing.T) {
+func TestMesh_Send_RefusesForeignOriginAndRequiresRequestID(t *testing.T) {
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
 
-	w, _ := doMeshJSON(t, srv, http.MethodPost, "/api/mesh/threads/mt-1/messages", map[string]any{"body": "hi"}, false)
+	w := postFromForeignOrigin(t, srv, "/api/mesh/threads/mt-1/messages", map[string]any{"body": "hi"})
 	if w.Code != http.StatusForbidden {
-		t.Fatalf("no Origin: HTTP %d, want 403", w.Code)
+		t.Fatalf("foreign Origin: HTTP %d, want 403", w.Code)
 	}
 	w2, _ := doMeshJSON(t, srv, http.MethodPost, "/api/mesh/threads/mt-1/messages", map[string]any{"body": "hi"}, true)
 	if w2.Code != http.StatusBadRequest {
@@ -638,12 +629,9 @@ func TestMesh_CloseThread(t *testing.T) {
 		t.Fatalf("closedThreads = %v, want [mt-1]", fake.closedThreads)
 	}
 
-	// Origin required.
-	req := httptest.NewRequest(http.MethodPost, "/api/mesh/threads/mt-1/close", bytes.NewReader([]byte(`{"request_id":"req-2"}`)))
-	w2 := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w2, req)
-	if w2.Code != http.StatusForbidden {
-		t.Fatalf("no Origin: HTTP %d, want 403", w2.Code)
+	// A foreign page cannot close it.
+	if w2 := postFromForeignOrigin(t, srv, "/api/mesh/threads/mt-1/close", map[string]any{"request_id": "req-2"}); w2.Code != http.StatusForbidden {
+		t.Fatalf("foreign Origin: HTTP %d, want 403", w2.Code)
 	}
 }
 
@@ -783,15 +771,15 @@ func TestMesh_Inbox_CursorAndLimitPassThrough(t *testing.T) {
 	}
 }
 
-func TestMesh_AttachAndSend_RequiresOriginAndRequestID(t *testing.T) {
+func TestMesh_AttachAndSend_RefusesForeignOriginAndRequiresRequestID(t *testing.T) {
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
 
-	w, _ := doMeshJSON(t, srv, http.MethodPost, "/api/mesh/attach-and-send", map[string]any{
+	w := postFromForeignOrigin(t, srv, "/api/mesh/attach-and-send", map[string]any{
 		"profile_id": "reviewer", "stage_id": "s1",
-	}, false)
+	})
 	if w.Code != http.StatusForbidden {
-		t.Fatalf("no Origin: HTTP %d, want 403", w.Code)
+		t.Fatalf("foreign Origin: HTTP %d, want 403", w.Code)
 	}
 
 	w2, _ := doMeshJSON(t, srv, http.MethodPost, "/api/mesh/attach-and-send", map[string]any{
@@ -865,9 +853,9 @@ func TestMesh_PublishBoard(t *testing.T) {
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
 
-	w, _ := doMeshJSON(t, srv, http.MethodPost, "/api/mesh/board", map[string]any{"request_id": "req-b1", "key": "task/csv-export", "status": "Add GET /todos.csv"}, false)
+	w := postFromForeignOrigin(t, srv, "/api/mesh/board", map[string]any{"request_id": "req-b1", "key": "task/csv-export", "status": "Add GET /todos.csv"})
 	if w.Code != http.StatusForbidden {
-		t.Fatalf("no Origin: HTTP %d, want 403", w.Code)
+		t.Fatalf("foreign Origin: HTTP %d, want 403", w.Code)
 	}
 	w, _ = doMeshJSON(t, srv, http.MethodPost, "/api/mesh/board", map[string]any{"key": "task/csv-export"}, true)
 	if w.Code != http.StatusBadRequest {
@@ -947,14 +935,14 @@ func TestMesh_Board_TypedRunWithoutTasksShowsEmptyList(t *testing.T) {
 	}
 }
 
-func TestMesh_BoardTask_RequiresOriginAndRequestID(t *testing.T) {
+func TestMesh_BoardTask_RefusesForeignOriginAndRequiresRequestID(t *testing.T) {
 	fake := newFakeMeshActions()
 	fake.boardTasksEnabled = true
 	srv := newTestServer(t, Config{Mesh: fake})
 
-	w, _ := doMeshJSON(t, srv, http.MethodPost, "/api/mesh/tasks", map[string]any{"request_id": "req-t1", "action": "create", "key": "task/api", "title": "API"}, false)
+	w := postFromForeignOrigin(t, srv, "/api/mesh/tasks", map[string]any{"request_id": "req-t1", "action": "create", "key": "task/api", "title": "API"})
 	if w.Code != http.StatusForbidden {
-		t.Fatalf("no Origin: HTTP %d, want 403", w.Code)
+		t.Fatalf("foreign Origin: HTTP %d, want 403", w.Code)
 	}
 	w, _ = doMeshJSON(t, srv, http.MethodPost, "/api/mesh/tasks", map[string]any{"action": "create", "key": "task/api", "title": "API"}, true)
 	if w.Code != http.StatusBadRequest {
@@ -1098,7 +1086,6 @@ func TestMesh_Loop_RejectsBeforeTheService(t *testing.T) {
 		sameOrigin bool
 		want       int
 	}{
-		{"no Origin", add, false, http.StatusForbidden},
 		{"no request id", with("request_id", nil), true, http.StatusBadRequest},
 		{"no action", with("action", nil), true, http.StatusBadRequest},
 		{"unknown action", with("action", "pause"), true, http.StatusBadRequest},

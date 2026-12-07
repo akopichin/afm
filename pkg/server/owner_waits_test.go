@@ -154,31 +154,24 @@ func TestOwnerWaits_UnauthenticatedCallersGet401WithoutTouchingTheService(t *tes
 	}
 }
 
-// Authentication is the first check: a caller without the token learns nothing about the Origin rule or the body
-// rule, and no body is parsed for them.
-func TestOwnerWaits_AuthenticationComesBeforeOriginAndBodyChecks(t *testing.T) {
-	cases := map[string]struct {
-		origin string
-		body   []byte
-	}{
-		"foreign origin":      {"http://evil.test", mustJSON(t, cancelBody())},
-		"no origin":           {"", mustJSON(t, cancelBody())},
-		"malformed body":      {"http://evil.test", []byte("{not json")},
-		"oversized body":      {"", mustJSON(t, map[string]any{"request_id": "r", "wait_ids": []string{"mw-1"}, "reason": strings.Repeat("x", 40<<10)})},
-		"missing fields":      {"http://evil.test", []byte(`{}`)},
-		"invalid stage in id": {"http://evil.test", mustJSON(t, cancelBody())},
+// Authentication is the route's first check: a caller without the token learns nothing about the body rule, and no
+// body is parsed for them. Only the API-wide Origin rule comes before it.
+func TestOwnerWaits_AuthenticationComesBeforeBodyChecks(t *testing.T) {
+	cases := map[string][]byte{
+		"valid body":          mustJSON(t, cancelBody()),
+		"malformed body":      []byte("{not json"),
+		"oversized body":      mustJSON(t, map[string]any{"request_id": "r", "wait_ids": []string{"mw-1"}, "reason": strings.Repeat("x", 40<<10)}),
+		"missing fields":      []byte(`{}`),
+		"invalid stage in id": mustJSON(t, cancelBody()),
 	}
-	for name, tc := range cases {
+	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newOwnerFixture(t)
 			path := cancelPath
 			if name == "invalid stage in id" {
 				path = "/api/mesh/stages/bad%20id/waits/cancel"
 			}
-			req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(tc.body))
-			if tc.origin != "" {
-				req.Header.Set("Origin", tc.origin)
-			}
+			req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
 			rec := httptest.NewRecorder()
 			f.srv.Handler().ServeHTTP(rec, req)
 			if rec.Code != http.StatusUnauthorized {
@@ -294,10 +287,6 @@ func TestOwnerWaits_CancelPassesRequestIDStageIDsAndReasonToTheService(t *testin
 	w := f.do(http.MethodPost, cancelPath, cancelBody(), ownerHeaders("Origin=http://evil.test"))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("a foreign Origin: HTTP %d, want 403", w.Code)
-	}
-	w = f.do(http.MethodPost, cancelPath, cancelBody(), ownerHeaders())
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("no Origin: HTTP %d, want 403", w.Code)
 	}
 	if f.owner.calls() != 0 {
 		t.Fatal("a refused origin must not reach the Service")

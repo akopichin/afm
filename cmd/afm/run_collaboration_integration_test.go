@@ -315,8 +315,8 @@ func writeFakeCodexHelper(t *testing.T, verdict, summary string) string {
 	return dir
 }
 
-// postAssistant POSTs body to path (setting Origin so the handler's sameOriginOK same-origin check passes —
-// a Go http.Client does not set that header on its own) and returns the created task id.
+// postAssistant POSTs body to path with the dashboard's own Origin, as the browser sends it, and returns the
+// created task id.
 func postAssistant(t *testing.T, baseURL, path string, body []byte) string {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, baseURL+path, bytes.NewReader(body))

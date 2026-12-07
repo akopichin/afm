@@ -147,10 +147,6 @@ func (s *Server) handleAttachAssistant(w http.ResponseWriter, r *http.Request, s
 		http.NotFound(w, r)
 		return
 	}
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	if !isValidStageID(stageID) {
 		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
@@ -250,10 +246,6 @@ func (s *Server) handleWaiveTask(w http.ResponseWriter, r *http.Request, taskID 
 		http.NotFound(w, r)
 		return
 	}
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	var body struct {
 		Reason string `json:"reason"`
 	}
@@ -281,10 +273,6 @@ func (s *Server) handleWaiveTask(w http.ResponseWriter, r *http.Request, taskID 
 func (s *Server) handleAssistantTaskAction(w http.ResponseWriter, r *http.Request, taskID, action string) {
 	if s.assistantActions == nil {
 		http.NotFound(w, r)
-		return
-	}
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
 		return
 	}
 	var err error

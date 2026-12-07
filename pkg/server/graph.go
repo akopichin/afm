@@ -85,10 +85,6 @@ func (s *Server) routeRunGraph(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !sameOriginOK(r) {
-		writeGraphErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	if r.Method != http.MethodPost {
 		writeGraphErrCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return

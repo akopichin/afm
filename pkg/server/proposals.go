@@ -96,10 +96,6 @@ func (s *Server) routeProposals(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleProposalAction(w http.ResponseWriter, r *http.Request, proposalID, action string) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	var body struct {
 		RequestID string `json:"request_id"`
 		Reason    string `json:"reason"`

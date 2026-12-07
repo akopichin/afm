@@ -11,9 +11,13 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// browserGuard refuses a foreign Origin before the upgrade, so the Origin rule lives in one place.
 var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
+
+// maxClientFrameBytes caps what the server reads from a client: the dashboard sends no data frames, only control ones.
+const maxClientFrameBytes = 4 << 10
 
 // Дефолтные keepalive-таймауты (применяются в New, если Config не задаёт).
 // pingPeriod < pongWait, иначе сервер порвёт живых клиентов.
@@ -45,6 +49,8 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer close(writerDone)
 		s.writePump(conn, id, ch, done)
+		// Nothing reaches this client any more; closing ends readPump now, not at the pong deadline.
+		_ = conn.Close()
 	}()
 	s.readPump(conn)
 	close(done)
@@ -53,6 +59,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 // readPump дренирует входящие фреймы. Нужны сами read-вызовы, чтобы gorilla обрабатывала pong/close.
 func (s *Server) readPump(conn *websocket.Conn) {
+	conn.SetReadLimit(maxClientFrameBytes)
 	_ = conn.SetReadDeadline(time.Now().Add(s.wsPongWait))
 	conn.SetPongHandler(func(string) error {
 		return conn.SetReadDeadline(time.Now().Add(s.wsPongWait))
@@ -77,14 +84,12 @@ func (s *Server) writePump(conn *websocket.Conn, id uint64, ch <-chan bus.Event,
 		case <-done:
 			return
 		case <-s.done:
-			// Shutdown: http.Server не трогает hijacked-соединения, закрываем сами.
-			// Close разблокирует readPump, после чего handleWebSocket снимает подписку.
+			// Shutdown: http.Server не трогает hijacked-соединения, поэтому close frame шлём сами.
 			_ = conn.WriteControl(
 				websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.CloseGoingAway, "server shutting down"),
 				time.Now().Add(s.wsWriteWait),
 			)
-			_ = conn.Close()
 			return
 		case ev, ok := <-ch:
 			if !ok {

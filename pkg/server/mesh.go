@@ -274,10 +274,6 @@ func (s *Server) handleOwnerCancelWaits(w http.ResponseWriter, r *http.Request, 
 	if !s.authenticateOwner(w, r) {
 		return
 	}
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	if !isValidStageID(stageID) {
 		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
@@ -357,10 +353,6 @@ func (s *Server) handleMeshBoard(w http.ResponseWriter, r *http.Request) {
 // handleMeshBoardTask is POST /api/mesh/tasks: the human operator's change to a typed board task. Same-origin
 // and request_id rules as every other dashboard mutation.
 func (s *Server) handleMeshBoardTask(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	requestID, req, ok := decodeBoardTaskBody(w, r)
 	if !ok {
 		return
@@ -386,10 +378,6 @@ func (s *Server) handleMeshLoops(w http.ResponseWriter, r *http.Request) {
 // handleMeshLoop is POST /api/mesh/loop: the human operator adds or stops a loop. Same-origin and request_id
 // rules as every other dashboard mutation; origin_stage is the Feed the loop is created from.
 func (s *Server) handleMeshLoop(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	requestID, cmd, ok := decodeLoopBody(w, r)
 	if !ok {
 		return
@@ -462,10 +450,6 @@ func meshMessagesForClient(messages []agentcomm.Message, failed map[agentcomm.Me
 // handleMeshOpenThread decodes ONLY the fields a dashboard operator is trusted to supply — there is no actor
 // or sender field here for a client to set; the human identity is fixed server-side by the adapter.
 func (s *Server) handleMeshOpenThread(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	var body struct {
 		RequestID string `json:"request_id"`
 		MeshOpenThreadRequest
@@ -490,10 +474,6 @@ func (s *Server) handleMeshOpenThread(w http.ResponseWriter, r *http.Request) {
 // handleAttachAssistant documents for stage id. Without one (POST /api/mesh/messages) the body may name a
 // thread, or leave it to the Service to pick or open the recipients' conversation.
 func (s *Server) handleMeshSend(w http.ResponseWriter, r *http.Request, pathThreadID string) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	if pathThreadID != "" && !isValidStageID(pathThreadID) {
 		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_thread_id")
 		return
@@ -529,10 +509,6 @@ func (s *Server) handleMeshSend(w http.ResponseWriter, r *http.Request, pathThre
 }
 
 func (s *Server) handleMeshCloseThread(w http.ResponseWriter, r *http.Request, threadID string) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	if !isValidStageID(threadID) {
 		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_thread_id")
 		return
@@ -555,10 +531,6 @@ func (s *Server) handleMeshCloseThread(w http.ResponseWriter, r *http.Request, t
 }
 
 func (s *Server) handleMeshUpdateThreadTitle(w http.ResponseWriter, r *http.Request, threadID string) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	if !isValidStageID(threadID) {
 		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_thread_id")
 		return
@@ -593,10 +565,6 @@ func (s *Server) handleMeshUpdateThreadTitle(w http.ResponseWriter, r *http.Requ
 // agents, a decision) and notifies the participants named in `notify`. Same-origin and request_id rules as
 // every other dashboard mutation.
 func (s *Server) handleMeshPublishBoard(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	var body struct {
 		RequestID string `json:"request_id"`
 		MeshBoardPublishRequest
@@ -617,10 +585,6 @@ func (s *Server) handleMeshPublishBoard(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleMeshAttachAndSend(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginOK(r) {
-		writeAssistantErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	var body struct {
 		RequestID string `json:"request_id"`
 		MeshAttachAndSendRequest

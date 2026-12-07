@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -159,10 +158,6 @@ func (s *Server) handleSideAgentState(w http.ResponseWriter, r *http.Request) {
 // mentions) тут читать НЕКУДА — у структуры запроса нет для них поля, они всегда вычисляются сервером
 // (TestTurn_DepthAndRootDerivedServerSide, mentions — sideagent.Manager.Enqueue через Config.MentionResolve).
 func (s *Server) handleSideAgentSend(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginOK(r) {
-		writeSideAgentErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	var req struct {
 		ClientMessageID string `json:"client_message_id"`
 		Text            string `json:"text"`
@@ -201,10 +196,6 @@ func (s *Server) handleSideAgentSend(w http.ResponseWriter, r *http.Request) {
 // handleSideAgentCancel удаляет ожидающее сообщение из очереди. Повтор уже отменённого — тоже 200;
 // забранное ходом — 409 message_not_queued.
 func (s *Server) handleSideAgentCancel(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginOK(r) {
-		writeSideAgentErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	id := strings.TrimPrefix(r.URL.Path, sideAgentMessagesPrefix)
 	if !safeMessageIDPattern.MatchString(id) {
 		writeSideAgentErrCode(w, http.StatusNotFound, string(sideagent.ErrCodeMessageNotFound))
@@ -249,10 +240,6 @@ func toSideAgentQueued(queue []sideagent.MessageInfo) []sideAgentQueued {
 // handleSideAgentInterrupt прерывает ровно указанный ход. Устаревший turn_id →
 // 409 stale_turn (Manager.Stop).
 func (s *Server) handleSideAgentInterrupt(w http.ResponseWriter, r *http.Request) {
-	if !sameOriginOK(r) {
-		writeSideAgentErrCode(w, http.StatusForbidden, "forbidden_origin")
-		return
-	}
 	var req struct {
 		TurnID string `json:"turn_id"`
 	}
@@ -270,20 +257,6 @@ func (s *Server) handleSideAgentInterrupt(w http.ResponseWriter, r *http.Request
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "interrupting"})
-}
-
-// sameOriginOK — defence-in-depth проверка Origin для мутирующих POST'ов. Это НЕ авторизация: реальная
-// граница — loopback-bind (инвариант 9, dashboardListenAddr).
-func sameOriginOK(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return false
-	}
-	u, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	return u.Host == r.Host
 }
 
 // sideAgentErrStatus маппит стабильный код ошибки в HTTP-статус.

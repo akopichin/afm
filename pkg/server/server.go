@@ -394,7 +394,7 @@ func New(cfg Config) *Server {
 
 	s.httpSrv = &http.Server{
 		Addr:              dashboardListenAddr(cfg.Port, config.ReExecedIntoContainer()),
-		Handler:           mux,
+		Handler:           browserGuard(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	return s
@@ -433,7 +433,7 @@ func (s *Server) routeStages(w http.ResponseWriter, r *http.Request) {
 		s.handleRetryHook(w, r)
 	case strings.HasSuffix(path, "/skip-hook") && r.Method == http.MethodPost:
 		s.handleSkipHook(w, r)
-	case strings.HasSuffix(path, "/attachments") && r.Method == http.MethodPost:
+	case isAttachmentUpload(r):
 		s.handleUploadAttachment(w, r)
 	case strings.Contains(path, "/artifacts/") && r.Method == http.MethodGet:
 		s.handleArtifact(w, r)
@@ -454,6 +454,11 @@ func (s *Server) routeStages(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// isAttachmentUpload reports POST /api/stages/{id}/attachments, the one route whose body exceeds maxBodyBytes.
+func isAttachmentUpload(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/stages/") && strings.HasSuffix(r.URL.Path, "/attachments")
 }
 
 // Handler returns the HTTP handler for testing.
