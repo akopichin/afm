@@ -9,13 +9,13 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 func TestMemoryRebuildCmd_Registered(t *testing.T) {
@@ -566,12 +566,8 @@ func TestRebuildHandler_WorktreeUsesWorktreeRunsAndMemoryDir(t *testing.T) {
 func initGitRepoCLI(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
-	for _, args := range [][]string{{"init"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
-		c := exec.Command("git", args...)
-		c.Dir = repo
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
+		testenv.Git(t, repo, args...)
 	}
 	return repo
 }
@@ -610,10 +606,7 @@ func TestCommitPreflight_RejectsPreStagedChangesUnderMemDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(memDir, "memory.md"), []byte("# rules\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	addCmd := exec.Command("git", "-C", repo, "add", "memory")
-	if out, err := addCmd.CombinedOutput(); err != nil {
-		t.Fatalf("git add: %v %s", err, out)
-	}
+	testenv.Git(t, repo, "add", "memory")
 
 	if err := commitPreflight(memDir); err == nil {
 		t.Fatal("expected error for pre-staged changes under memDir")

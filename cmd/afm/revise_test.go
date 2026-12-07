@@ -17,14 +17,7 @@ const flagFeedback = "--feedback"
 func chdirTemp(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	orig, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chdir(orig) }) //nolint:errcheck
+	t.Chdir(dir)
 	// После Chdir код видит каталог через os.Getwd — реальным путём (на macOS /var -> /private/var).
 	realDir, err := filepath.EvalSymlinks(dir)
 	if err != nil {

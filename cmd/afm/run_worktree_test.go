@@ -13,6 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/worktree"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 func TestWorktreesEnabled_Precedence(t *testing.T) {
@@ -85,14 +86,7 @@ func TestWorktreeBase_FallsBackToAfmRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	orig, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(orig) })
+	t.Chdir(tmp)
 
 	f := &flow.Flow{}
 	got, err := engine.WorktreeBase("project", f)
@@ -234,14 +228,10 @@ func TestResolveWorktree_CustomNameCreatesNamedWorktree(t *testing.T) {
 		t.Errorf("resolveWorktree: got %q, want %q", got, want)
 	}
 
-	cmd := exec.Command("git", "rev-parse", "--verify", "refs/heads/feature-x")
-	cmd.Dir = repo
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := testenv.GitCommand(repo, "rev-parse", "--verify", "refs/heads/feature-x").CombinedOutput(); err != nil {
 		t.Errorf("branch feature-x was not created: %v: %s", err, out)
 	}
-	cmd = exec.Command("git", "rev-parse", "--verify", "refs/heads/flow")
-	cmd.Dir = repo
-	if err := cmd.Run(); err == nil {
+	if err := testenv.GitCommand(repo, "rev-parse", "--verify", "refs/heads/flow").Run(); err == nil {
 		t.Error("branch 'flow' (the flow name) should not exist when --worktree overrides it")
 	}
 }
@@ -313,20 +303,8 @@ func initGitRepoWithCommit(t *testing.T) string {
 		t.Skip("git not on PATH")
 	}
 	dir := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=afm-test", "GIT_AUTHOR_EMAIL=afm-test@example.com",
-			"GIT_COMMITTER_NAME=afm-test", "GIT_COMMITTER_EMAIL=afm-test@example.com",
-		)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	run("init")
-	run("commit", "--allow-empty", "-m", "init")
+	testenv.Git(t, dir, "init", "-q")
+	testenv.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "init")
 	return dir
 }
 

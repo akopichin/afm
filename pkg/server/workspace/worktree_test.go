@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // requireGit skips the test when git is not on PATH — the git worktree tests
@@ -24,7 +26,7 @@ func requireGit(t *testing.T) {
 // test on error.
 func addWorktree(t *testing.T, root, rel, branch string) {
 	t.Helper()
-	gitRun(t, root, "worktree", "add", filepath.FromSlash(rel), "-b", branch)
+	testenv.Git(t, root, "worktree", "add", filepath.FromSlash(rel), "-b", branch)
 }
 
 // TestDiff_InsideLinkedWorktree proves Diff addresses a file inside a linked

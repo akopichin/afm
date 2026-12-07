@@ -1,0 +1,161 @@
+package testenv
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// realHome is HOME before Isolate; the probes are variables Isolate must remove.
+var realHome = os.Getenv("HOME")
+
+func TestMain(m *testing.M) {
+	_ = os.Setenv("AFM_TESTENV_PROBE", "1")
+	_ = os.Setenv("GIT_DIR", "/nonexistent")
+	cleanup := Isolate()
+	defer cleanup()
+	m.Run()
+}
+
+func TestIsolate_ClearsAmbientVariables(t *testing.T) {
+	allowed := map[string]bool{"GIT_CONFIG_GLOBAL": true, "GIT_CONFIG_NOSYSTEM": true, "GIT_CEILING_DIRECTORIES": true}
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "AFM_") || strings.HasPrefix(name, "GIT_") && !allowed[name] {
+			t.Errorf("%s survived Isolate", name)
+		}
+	}
+	for name, want := range map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": os.TempDir()} {
+		if got := os.Getenv(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestIsolate_MovesHomeIntoTemp(t *testing.T) {
+	home := os.Getenv("HOME")
+	if home == realHome || !strings.HasPrefix(home, os.TempDir()) {
+		t.Fatalf("HOME = %q, want a fresh directory under %s", home, os.TempDir())
+	}
+	if got := os.Getenv("XDG_CONFIG_HOME"); !strings.HasPrefix(got, home+string(filepath.Separator)) {
+		t.Fatalf("XDG_CONFIG_HOME = %q, want it inside HOME %q", got, home)
+	}
+}
+
+func TestIsolate_StubsExternalTools(t *testing.T) {
+	for _, name := range stubbedTools {
+		out, err := exec.Command(name, "--version").CombinedOutput()
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() != StubExitCode {
+			t.Errorf("%s: err = %v, want exit code %d", name, err, StubExitCode)
+		}
+		if want := "real " + name + " must not run in tests"; !strings.Contains(string(out), want) {
+			t.Errorf("%s: output %q, want %q", name, out, want)
+		}
+	}
+}
+
+// A per-test PATH prepend still wins over the stubs.
+func TestIsolate_TestStubsComeFirst(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho fake\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := exec.Command("claude").Output(); err != nil || strings.TrimSpace(string(out)) != "fake" {
+		t.Fatalf("claude = %q, %v; want the test's own fake", out, err)
+	}
+}
+
+// Nested go commands keep the module cache: HOME no longer leads to it, and private modules cannot be downloaded.
+func TestIsolate_GoModuleCacheSurvives(t *testing.T) {
+	cmd := exec.Command(GoTool(), "list", "-mod=readonly", "-find", "github.com/akopichin/afm-engine/engine")
+	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("private module lookup with isolated HOME and downloads disabled: %v\n%s", err, out)
+	}
+}
+
+// A go first on PATH is not the toolchain that built the test.
+func TestListDeps_IgnoresGoOnPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	deps := ListDeps(t, ".")
+	if !slices.Contains(deps, "github.com/akopichin/afm/contracts/gitcmd") {
+		t.Fatalf("deps of testenv = %v, want contracts/gitcmd among them", deps)
+	}
+}
+
+// The helper must not trust the process environment: a hook's GIT_DIR would redirect it to another repository.
+func TestGit_IgnoresAmbientGitVariables(t *testing.T) {
+	other := t.TempDir()
+	Git(t, other, "init", "-q")
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	t.Setenv("GIT_WORK_TREE", other)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(other, ".git", "index"))
+
+	repo := t.TempDir()
+	Git(t, repo, "init", "-q")
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	Git(t, repo, "add", ".")
+	Git(t, repo, "commit", "-q", "-m", "a")
+
+	if got := Git(t, repo, "log", "--format=%s"); got != "a" {
+		t.Fatalf("log of the test repository = %q, want the commit made in it", got)
+	}
+	if out, err := GitCommand(other, "rev-parse", "--verify", "HEAD").CombinedOutput(); err == nil {
+		t.Fatalf("the ambient repository got a commit: %s", out)
+	}
+}
+
+// The packages whose tests start processes: git, go, the test binary as a fake afm, agent or anchor.
+var processStartingPackages = []string{
+	"cmd/afm", "pkg/server", "pkg/server/workspace", "pkg/serve", "pkg/pipeline", "pkg/mcpserver",
+}
+
+func TestProcessStartingPackagesAreIsolated(t *testing.T) {
+	for _, pkg := range processStartingPackages {
+		files, err := filepath.Glob(filepath.Join("..", "..", pkg, "*_test.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s: no test files (%v)", pkg, err)
+		}
+		isolated := false
+		for _, file := range files {
+			src, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			isolated = isolated || strings.Contains(string(src), "func TestMain(") && strings.Contains(string(src), "testenv.Isolate()")
+		}
+		if !isolated {
+			t.Errorf("%s: its TestMain must call testenv.Isolate", pkg)
+		}
+	}
+}
+
+// A temp root inside a repository (TMPDIR in a checkout) must not make a test directory part of that repository.
+func TestGitCommand_StopsAtTempRoot(t *testing.T) {
+	repo := t.TempDir()
+	Git(t, repo, "init", "-q")
+	tmp := filepath.Join(repo, "tmp")
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	dir, err := os.MkdirTemp("", "inside-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := GitCommand(dir, "rev-parse", "--show-toplevel").Output(); err == nil {
+		t.Fatalf("git found the enclosing repository %s from %s", out, dir)
+	}
+}

@@ -7,38 +7,24 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/akopichin/afm/internal/testenv"
 )
 
-// gitInit runs `git init` + identity config in dir, failing the test on error.
+// gitInit creates a repository in dir, failing the test on error.
 func gitInit(t *testing.T, dir string) {
 	t.Helper()
-	for _, args := range [][]string{
-		{"init", "-q"},
-		{"config", "user.email", "t@t"},
-		{"config", "user.name", "t"},
-	} {
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
-	}
+	testenv.Git(t, dir, "init", "-q")
 }
 
 // gitCommitAll stages and commits everything in dir.
 func gitCommitAll(t *testing.T, dir, msg string) {
 	t.Helper()
-	for _, args := range [][]string{{"add", "."}, {"commit", "-qm", msg}} {
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
-	}
+	testenv.Git(t, dir, "add", ".")
+	testenv.Git(t, dir, "commit", "-qm", msg)
 }
 
 // newFS builds a single-root FS and skips the test if openat2 is unavailable on
@@ -59,21 +45,11 @@ func newFS(t *testing.T, root Root) FS {
 
 func TestDiff_TrackedModifiedAndUntracked(t *testing.T) {
 	dir := t.TempDir()
-	run := func(args ...string) {
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
-	}
-	run("init", "-q")
-	run("config", "user.email", "t@t")
-	run("config", "user.name", "t")
+	gitInit(t, dir)
 	if err := os.WriteFile(filepath.Join(dir, "f.go"), []byte("package a\nold\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run("add", ".")
-	run("commit", "-qm", "init")
+	gitCommitAll(t, dir, "init")
 	if err := os.WriteFile(filepath.Join(dir, "f.go"), []byte("package a\nnew\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

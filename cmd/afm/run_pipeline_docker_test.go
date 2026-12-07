@@ -271,9 +271,10 @@ func indexOf(list []string, want string) int {
 
 func (h *dockerHarness) lastCall() dockerCall { return h.calls[len(h.calls)-1] }
 
-// artifact stores evidence for the live run when AFM_IT_ARTIFACTS names a directory.
+// artifact stores evidence for the live run when PIPELINE_IT_ARTIFACTS names a directory (not AFM_*: the
+// test environment clears those).
 func (h *dockerHarness) artifact(name, content string) {
-	dir := os.Getenv("AFM_IT_ARTIFACTS")
+	dir := os.Getenv("PIPELINE_IT_ARTIFACTS")
 	if dir == "" {
 		return
 	}

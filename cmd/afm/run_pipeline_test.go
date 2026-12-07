@@ -12,6 +12,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
@@ -459,14 +460,8 @@ func (pf *pipelineFixture) assertBindingUntouched(runID, worktreeName string) {
 
 func (pf *pipelineFixture) initProjectRepo() {
 	pf.t.Helper()
-	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = pf.root
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			pf.t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	testenv.Git(pf.t, pf.root, "init", "-q")
+	testenv.Git(pf.t, pf.root, "commit", "-q", "--allow-empty", "-m", "init")
 }
 
 func TestRecipeRecordsCoverUsedCommandsOnly(t *testing.T) {
@@ -523,14 +518,7 @@ func (pf *pipelineFixture) newGitPackageRepo(flowName string) *gitPackageRepo {
 
 func (r *gitPackageRepo) git(dir string, args ...string) string {
 	r.t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		r.t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
+	return testenv.Git(r.t, dir, append([]string{"-c", "protocol.file.allow=always"}, args...)...)
 }
 
 // commitPackage writes the package files into pipelines/<name> of the work tree and commits them.

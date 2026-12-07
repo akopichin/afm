@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 const gitTestManifest = "schema_version: 2\nname: demo\nversion: \"1.0.0\"\nentrypoint: flow.yaml\n"
@@ -17,27 +19,12 @@ const gitTestManifest = "schema_version: 2\nname: demo\nversion: \"1.0.0\"\nentr
 // gitFixture is a bare repository with a package in pipelines/demo: branch main, tag v1 on the first commit
 // and a second commit on main.
 type gitFixture struct {
-	url        string
-	bareDir    string
-	first      string
-	second     string
-	cacheRoot  string
-	workDir    string
-	gitEnvBase []string
-}
-
-func (f *gitFixture) git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(f.gitEnvBase,
-		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
-		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
+	url       string
+	bareDir   string
+	first     string
+	second    string
+	cacheRoot string
+	workDir   string
 }
 
 func writeTestFile(t *testing.T, path, content string) {
@@ -57,23 +44,22 @@ func newGitFixture(t *testing.T) *gitFixture {
 	}
 	root := t.TempDir()
 	f := &gitFixture{
-		cacheRoot:  filepath.Join(root, "cache"),
-		workDir:    filepath.Join(root, "work"),
-		bareDir:    filepath.Join(root, "repo.git"),
-		gitEnvBase: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + root, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"},
+		cacheRoot: filepath.Join(root, "cache"),
+		workDir:   filepath.Join(root, "work"),
+		bareDir:   filepath.Join(root, "repo.git"),
 	}
-	f.git(t, root, "init", "--quiet", "-b", "main", f.workDir)
+	testenv.Git(t, root, "init", "--quiet", "-b", "main", f.workDir)
 	pkg := filepath.Join(f.workDir, "pipelines", "demo")
 	writeTestFile(t, filepath.Join(pkg, "pipeline.yaml"), gitTestManifest)
 	writeTestFile(t, filepath.Join(pkg, "flow.yaml"), "name: first\n")
-	f.git(t, f.workDir, "add", ".")
-	f.git(t, f.workDir, "commit", "--quiet", "-m", "first")
-	f.first = f.git(t, f.workDir, "rev-parse", "HEAD")
-	f.git(t, f.workDir, "tag", "-a", "-m", "v1", "v1")
+	testenv.Git(t, f.workDir, "add", ".")
+	testenv.Git(t, f.workDir, "commit", "--quiet", "-m", "first")
+	f.first = testenv.Git(t, f.workDir, "rev-parse", "HEAD")
+	testenv.Git(t, f.workDir, "tag", "-a", "-m", "v1", "v1")
 	writeTestFile(t, filepath.Join(pkg, "flow.yaml"), "name: second\n")
-	f.git(t, f.workDir, "commit", "--quiet", "-am", "second")
-	f.second = f.git(t, f.workDir, "rev-parse", "HEAD")
-	f.git(t, root, "clone", "--quiet", "--bare", f.workDir, f.bareDir)
+	testenv.Git(t, f.workDir, "commit", "--quiet", "-am", "second")
+	f.second = testenv.Git(t, f.workDir, "rev-parse", "HEAD")
+	testenv.Git(t, root, "clone", "--quiet", "--bare", f.workDir, f.bareDir)
 	f.url = "file://" + f.bareDir
 	// The code under test sanitizes GIT_* itself; HOME keeps it away from the developer's git config.
 	t.Setenv("HOME", root)
@@ -261,8 +247,8 @@ func TestResolveGitSeparateProcesses(t *testing.T) {
 	cmds := make([]*exec.Cmd, procs)
 	for i := range procs {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestResolveGitHelperProcess$") //nolint:gosec // G702: os.Args[0] here is the test binary itself
-		cmd.Env = append(os.Environ(), "AFM_PIPELINE_GIT_HELPER=1",
-			"AFM_PIPELINE_GIT_URL="+f.url, "AFM_PIPELINE_GIT_CACHE="+f.cacheRoot)
+		cmd.Env = append(os.Environ(), "PIPELINE_GIT_HELPER=1",
+			"PIPELINE_GIT_URL="+f.url, "PIPELINE_GIT_CACHE="+f.cacheRoot)
 		cmd.Stdout = &outs[i]
 		cmd.Stderr = &outs[i]
 		if err := cmd.Start(); err != nil {
@@ -293,11 +279,11 @@ func TestResolveGitSeparateProcesses(t *testing.T) {
 }
 
 func TestResolveGitHelperProcess(t *testing.T) {
-	if os.Getenv("AFM_PIPELINE_GIT_HELPER") != "1" {
+	if os.Getenv("PIPELINE_GIT_HELPER") != "1" {
 		t.Skip("helper for TestResolveGitSeparateProcesses")
 	}
-	src := Source{Kind: SourceGit, Location: os.Getenv("AFM_PIPELINE_GIT_URL"), Subdir: "pipelines/demo", Ref: "main"}
-	got, err := ResolveGit(context.Background(), src, os.Getenv("AFM_PIPELINE_GIT_CACHE"), "")
+	src := Source{Kind: SourceGit, Location: os.Getenv("PIPELINE_GIT_URL"), Subdir: "pipelines/demo", Ref: "main"}
+	got, err := ResolveGit(context.Background(), src, os.Getenv("PIPELINE_GIT_CACHE"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,9 +317,9 @@ func TestResolveGitSkipsSymlinksButReportsThem(t *testing.T) {
 	if err := os.Symlink("/etc/passwd", filepath.Join(pkg, "extra.txt")); err != nil {
 		t.Fatal(err)
 	}
-	f.git(t, f.workDir, "add", ".")
-	f.git(t, f.workDir, "commit", "--quiet", "-m", "symlink")
-	f.git(t, f.workDir, "push", "--quiet", f.bareDir, "main")
+	testenv.Git(t, f.workDir, "add", ".")
+	testenv.Git(t, f.workDir, "commit", "--quiet", "-m", "symlink")
+	testenv.Git(t, f.workDir, "push", "--quiet", f.bareDir, "main")
 
 	got, err := f.resolve(t, "main", "")
 	if err != nil {
@@ -353,9 +339,9 @@ func TestResolveGitRejectsSymlinkInDeclaredResource(t *testing.T) {
 	if err := os.Symlink("real.sh", filepath.Join(pkg, "scripts", "link.sh")); err != nil {
 		t.Fatal(err)
 	}
-	f.git(t, f.workDir, "add", ".")
-	f.git(t, f.workDir, "commit", "--quiet", "-m", "declared symlink")
-	f.git(t, f.workDir, "push", "--quiet", f.bareDir, "main")
+	testenv.Git(t, f.workDir, "add", ".")
+	testenv.Git(t, f.workDir, "commit", "--quiet", "-m", "declared symlink")
+	testenv.Git(t, f.workDir, "push", "--quiet", f.bareDir, "main")
 
 	_, err := f.resolve(t, "main", "")
 	if err == nil || !strings.Contains(err.Error(), "scripts/link.sh") {

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // commitOn stages+commits everything in the given worktree dir on its current branch.
@@ -190,9 +192,9 @@ func TestDiff_WorktreeNoMergeBaseFallsBackToHead(t *testing.T) {
 
 	// An orphan worktree: unrelated history, no merge-base with main.
 	wt := filepath.Join(root, ".worktrees", "orphan")
-	gitRun(t, root, "worktree", "add", "--detach", filepath.FromSlash(".worktrees/orphan"))
-	gitRun(t, wt, "checkout", "--orphan", "orphanbranch")
-	gitRun(t, wt, "rm", "-rf", ".")
+	testenv.Git(t, root, "worktree", "add", "--detach", filepath.FromSlash(".worktrees/orphan"))
+	testenv.Git(t, wt, "checkout", "--orphan", "orphanbranch")
+	testenv.Git(t, wt, "rm", "-rf", ".")
 	writeFile(t, root, ".worktrees/orphan/b.go", "package b\n")
 	commitOn(t, wt, "orphan root")
 	// Uncommitted edit so a HEAD baseline yields a visible diff.
@@ -252,9 +254,9 @@ func TestEnumerateLinkedWorktrees(t *testing.T) {
 
 	// An in-root attached worktree, an in-root detached worktree, and an OUTSIDE one.
 	addWorktree(t, root, ".worktrees/attached", "attached")
-	gitRun(t, root, "worktree", "add", "--detach", filepath.FromSlash(".worktrees/detached"))
+	testenv.Git(t, root, "worktree", "add", "--detach", filepath.FromSlash(".worktrees/detached"))
 	outside := filepath.Join(t.TempDir(), "outside")
-	gitRun(t, root, "worktree", "add", "--detach", outside)
+	testenv.Git(t, root, "worktree", "add", "--detach", outside)
 
 	got, _, err := enumerateLinkedWorktrees(context.Background(), gitDir, root, root)
 	if err != nil {
@@ -354,9 +356,9 @@ func TestChanges_BaseModeOrphanNoMergeBase(t *testing.T) {
 	gitCommitAll(t, root, "init")
 
 	wt := filepath.Join(root, ".worktrees", "orphan")
-	gitRun(t, root, "worktree", "add", "--detach", filepath.FromSlash(".worktrees/orphan"))
-	gitRun(t, wt, "checkout", "--orphan", "orphanbranch")
-	gitRun(t, wt, "rm", "-rf", ".")
+	testenv.Git(t, root, "worktree", "add", "--detach", filepath.FromSlash(".worktrees/orphan"))
+	testenv.Git(t, wt, "checkout", "--orphan", "orphanbranch")
+	testenv.Git(t, wt, "rm", "-rf", ".")
 	writeFile(t, root, ".worktrees/orphan/b.go", "package b\n")
 	commitOn(t, wt, "orphan root")
 

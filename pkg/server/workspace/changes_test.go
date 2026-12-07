@@ -7,32 +7,13 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
-	"strings"
 	"testing"
+
+	"github.com/akopichin/afm/internal/testenv"
 )
-
-// gitOut runs a git command in dir and returns its trimmed stdout, failing the
-// test on error.
-func gitOut(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	c := exec.Command("git", args...)
-	c.Dir = dir
-	out, err := c.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %s", args, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
-// gitRun runs a git command in dir, failing the test on error.
-func gitRun(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	_ = gitOut(t, dir, args...)
-}
 
 func TestMapStatus(t *testing.T) {
 	cases := map[byte]struct {
@@ -255,7 +236,7 @@ func TestHeadState_CorruptHeadIsError(t *testing.T) {
 
 	// Delete the loose commit object HEAD points at — the branch ref still
 	// resolves, but the object can no longer be peeled to a commit.
-	sha := gitOut(t, dir, "rev-parse", "HEAD")
+	sha := testenv.Git(t, dir, "rev-parse", "HEAD")
 	obj := filepath.Join(gitDir, "objects", sha[:2], sha[2:])
 	if err := os.Remove(obj); err != nil {
 		t.Skipf("commit object not loose (packed?), can't corrupt: %v", err)
@@ -282,7 +263,7 @@ func TestChanges_StagedDiffersBetweenModes(t *testing.T) {
 	gitCommitAll(t, dir, "init")
 
 	writeFile(t, dir, "s.go", "package a\n// staged edit\n")
-	gitRun(t, dir, "add", "s.go") // now worktree == index, but differs from HEAD
+	testenv.Git(t, dir, "add", "s.go") // now worktree == index, but differs from HEAD
 
 	fs := newFS(t, Root{ID: "r", Label: "root", Path: dir})
 	defer fs.Close()
@@ -323,7 +304,7 @@ func TestChanges_IgnoresAmbientGitEnv(t *testing.T) {
 	other := t.TempDir()
 	gitInit(t, other)
 	writeFile(t, other, "phantom.go", "package b\n")
-	gitRun(t, other, "add", "phantom.go")
+	testenv.Git(t, other, "add", "phantom.go")
 
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(other, ".git", "index"))
 
@@ -423,13 +404,7 @@ func TestChanges_UnbornRepoExcludesCachedDeleted(t *testing.T) {
 	gitInit(t, dir) // no commit → unborn HEAD
 	writeFile(t, dir, "staged-then-gone.go", "package a\n")
 	// stage it, then remove it from the worktree before any commit
-	for _, args := range [][]string{{"add", "staged-then-gone.go"}} {
-		c := exec.Command("git", args...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
-	}
+	testenv.Git(t, dir, "add", "staged-then-gone.go")
 	if err := os.Remove(filepath.Join(dir, "staged-then-gone.go")); err != nil {
 		t.Fatal(err)
 	}
