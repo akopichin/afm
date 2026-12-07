@@ -20,9 +20,8 @@ func serveOn(srv *server.Server, ln *net.TCPListener) (string, error) {
 	return srv.StartOn(&cycleListener{TCPListener: ln})
 }
 
-// cycleListener is the process's socket as one cycle's server sees it: closing it ends only that server's Accept and
-// keeps the port bound, so no other process can take it between cycles. Connections arriving in between wait in the
-// socket's backlog for the next server.
+// cycleListener is the process socket for one cycle's server: Close ends only its Accept and keeps the port bound
+// between cycles, so connections arriving meanwhile wait in the backlog for the next server.
 type cycleListener struct {
 	*net.TCPListener
 	closed atomic.Bool

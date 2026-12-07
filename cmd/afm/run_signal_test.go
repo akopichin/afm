@@ -71,6 +71,23 @@ func requireNoRegistryRecord(t *testing.T, home string) {
 	}
 }
 
+// blockingGit puts a git first in PATH that hangs on the command matching the shell pattern and runs the real git
+// otherwise; the returned PATH entry and the hung git's pid file are for the child's environment.
+func blockingGit(t *testing.T, pattern string) (pathEnv, pidFile string) {
+	t.Helper()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	pidFile = filepath.Join(t.TempDir(), "git.pid")
+	fakeGit := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n%s) echo $$ > %s; exec sleep 600 ;;\nesac\nexec %s \"$@\"\n", pattern, pidFile, realGit)
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fakeGit), 0o755); err != nil { //nolint:gosec // test fixture: an executable fake git
+		t.Fatal(err)
+	}
+	return "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), pidFile
+}
+
 func requireStoppedBeforeTheRun(t *testing.T, fx *coreFixture, child *afmChild) {
 	t.Helper()
 	if !strings.Contains(child.out.String(), "afm: interrupted before the run started\n") {
@@ -143,19 +160,10 @@ func TestRunChild_StopDuringWorktreeCreationEndsGit(t *testing.T) {
 	testenv.Git(t, fx.root, "init", "-q")
 	testenv.Git(t, fx.root, "add", "flow.yaml")
 	testenv.Git(t, fx.root, "commit", "-q", "-m", "init")
-	realGit, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	pidFile := filepath.Join(t.TempDir(), "git.pid")
-	fakeGit := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n*\"worktree add\"*) echo $$ > %s; exec sleep 600 ;;\nesac\nexec %s \"$@\"\n", pidFile, realGit)
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fakeGit), 0o755); err != nil { //nolint:gosec // test fixture: an executable fake git
-		t.Fatal(err)
-	}
+	pathEnv, pidFile := blockingGit(t, `*"worktree add"*`)
 
 	home := t.TempDir()
-	child := fx.startCore(t, []string{"HOME=" + home, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "AFM_WORKTREES=1"})
+	child := fx.startCore(t, []string{"HOME=" + home, pathEnv, "AFM_WORKTREES=1"})
 	git := watchAgentPID(t, pidFile)
 	if err := child.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -165,6 +173,33 @@ func TestRunChild_StopDuringWorktreeCreationEndsGit(t *testing.T) {
 		t.Fatalf("exit code = %d, want %d; output:\n%s", code, interruptedExitCode, child.out.String())
 	}
 	requireProcessGone(t, git, "git worktree add")
+	requireNoRegistryRecord(t, home)
+	requireStoppedBeforeTheRun(t, fx, child)
+}
+
+// Сигнал во время загрузки пакета --pipeline сразу прерывает `git fetch`, а не ждёт его срока: git завершён, запись
+// реестра удалена, ран не создан, код 130.
+func TestRunChild_StopDuringPipelinePreparationEndsTheFetch(t *testing.T) {
+	fx := newCoreFixture(t)
+	pathEnv, pidFile := blockingGit(t, "*fetch*")
+	source := "file://" + filepath.Join(t.TempDir(), "repo.git") + "//pipelines/tpkg@main"
+	home := t.TempDir()
+	args := []string{"run", "--pipeline", source, "--dir", fx.root, "--mode", "core", "--port", strconv.Itoa(fx.port)}
+
+	child := startAfmChild(t, fx.root, []string{"HOME=" + home, pathEnv}, args...)
+	git := watchAgentPID(t, pidFile)
+	signalled := time.Now()
+	if err := child.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := child.exitCode(t); code != interruptedExitCode {
+		t.Fatalf("exit code = %d, want %d; output:\n%s", code, interruptedExitCode, child.out.String())
+	}
+	if took := time.Since(signalled); took > 10*time.Second {
+		t.Errorf("afm exited %s after the signal: the stop did not interrupt the fetch", took)
+	}
+	requireProcessGone(t, git, "git fetch")
 	requireNoRegistryRecord(t, home)
 	requireStoppedBeforeTheRun(t, fx, child)
 }

@@ -12,10 +12,8 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// How long one Shutdown attempt may wait. Without a stop request the Assistant works through its accepted queue,
-// and a turn takes minutes; once the owner pressed Ctrl+C, the process should be gone soon. After a drain the server
-// gives its requests in flight serverStopPeriod: a client that stalls a request or stops reading must not keep the
-// process alive.
+// A Shutdown attempt may take minutes while the Assistant works through its queue, but little after Ctrl+C. After a
+// drain the server waits serverStopPeriod for its requests: a stalled client must not keep the process alive.
 const (
 	drainPeriod          = 5 * time.Minute
 	requestedDrainPeriod = 30 * time.Second
@@ -83,10 +81,8 @@ func stopServer(srv stoppableServer, period time.Duration) error {
 	return errors.Join(err, srv.Close())
 }
 
-// drainRun gives the run one drain period and, if work still runs then, exactly one more, with the server up: a worker
-// may need it. A Ctrl+C ends the period it comes in at once, and the retry after it waits the short period; a Ctrl+C
-// that came before the stop ends the first period before it begins. err names the work still running when the retry
-// ended; late delivers a Shutdown call still waiting then (see drainUntil).
+// drainRun drains the run in one period and, if work still runs, one retry with the server up; a Ctrl+C ends the current
+// period at once, the first one too if it came earlier. err names the work left, late a Shutdown still waiting.
 func drainRun(signal context.Context, run stoppableRun, periods stopPeriods, out io.Writer) (late <-chan shutdownAnswer, err error) {
 	first, cancel := context.WithTimeout(signal, periods.unrequested)
 	err = drainWithin(first, run)
