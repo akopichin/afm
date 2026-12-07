@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akopichin/afm/contracts/mcp"
+	"github.com/akopichin/afm/contracts/flow"
 
 	"github.com/akopichin/afm/contracts/agentcomm"
 	orchestrator "github.com/akopichin/afm/contracts/control"
@@ -244,7 +244,7 @@ func DecodeLoopBody(w http.ResponseWriter, r *http.Request) (requestID string, c
 	switch {
 	case body.RequestID == "":
 		return reject("request_id_required")
-	case body.UntilStage != "" && !mcp.ValidQuestionID(body.UntilStage), body.OriginStage != "" && !mcp.ValidQuestionID(body.OriginStage):
+	case body.UntilStage != "" && !flow.StageIDSafe(body.UntilStage), body.OriginStage != "" && !flow.StageIDSafe(body.OriginStage):
 		return reject("invalid_stage_id")
 	}
 	cmd = MeshLoopCommand{

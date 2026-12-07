@@ -232,7 +232,7 @@ func scanUnansweredQuestions(stageDir string, beforeRepair func()) ([]QuestionFi
 	}
 	var out []QuestionFile
 	for _, ent := range entries {
-		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".question.json") {
+		if !ent.Type().IsRegular() || !strings.HasSuffix(ent.Name(), ".question.json") {
 			continue
 		}
 		qPath := filepath.Join(stageDir, ent.Name())
@@ -252,7 +252,7 @@ func scanUnansweredQuestions(stageDir string, beforeRepair func()) ([]QuestionFi
 			continue // already answered
 		}
 
-		raw, readErr := os.ReadFile(qPath)
+		raw, readErr := readQuestionFile(qPath)
 		if readErr != nil {
 			continue
 		}
