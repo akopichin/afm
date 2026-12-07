@@ -52,16 +52,23 @@ type feedEvent struct {
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	stage := r.URL.Query().Get("stage")
-	events := s.reconstructEventHistory(stage)
+	events, err := s.reconstructEventHistory(stage)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(events)
 }
 
 // reconstructEventHistory reconstructs the feed.
-func (s *Server) reconstructEventHistory(stageID string) []feedEvent {
+func (s *Server) reconstructEventHistory(stageID string) ([]feedEvent, error) {
 	var out []feedEvent
 
-	history, _ := s.store.History()
+	history, err := s.store.History()
+	if err != nil {
+		return nil, err
+	}
 	for _, t := range history {
 		out = append(out, transitionToFeedEvents(t)...)
 	}
@@ -82,11 +89,12 @@ func (s *Server) reconstructEventHistory(stageID string) []feedEvent {
 		limit = maxStageReplayEvents
 	}
 
-	slices.SortFunc(out, func(a, b feedEvent) int { return a.Timestamp.Compare(b.Timestamp) })
+	// Stable: one transition emits several events with one timestamp, and the journal order among them is the story.
+	slices.SortStableFunc(out, func(a, b feedEvent) int { return a.Timestamp.Compare(b.Timestamp) })
 	if len(out) > limit {
 		out = out[len(out)-limit:]
 	}
-	return out
+	return out, nil
 }
 
 // transitionToFeedEvents восстанавливает stage_status_changed и дополнительные ask/answer/retry-события,

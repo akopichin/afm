@@ -23,16 +23,16 @@ func (s *Server) handleAssistantActivity(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("Cache-Control", "no-store")
 	query, errCode := parseActivityQuery(r.URL.Query())
 	if errCode != "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, errCode)
+		writeErrorCode(w, http.StatusBadRequest, errCode)
 		return
 	}
 	page, err := s.assistantsReader.TaskActivity(taskID, query)
 	if errors.Is(err, implstagefiles.ErrInvalidCursor) {
-		writeAssistantErrCode(w, http.StatusBadRequest, errCodeInvalidCursor)
+		writeErrorCode(w, http.StatusBadRequest, errCodeInvalidCursor)
 		return
 	}
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

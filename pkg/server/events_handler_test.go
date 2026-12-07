@@ -530,7 +530,10 @@ func TestReconstructEventHistory_PerStageReaches2000NotBottleneckedByMaxLines(t 
 	}
 
 	srv := newTestServerForRunDir(t, runDir, []string{stageID})
-	got := srv.reconstructEventHistory(stageID)
+	got, err := srv.reconstructEventHistory(stageID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != 2000 {
 		t.Fatalf("per-stage reconstruction: want exactly 2000 (cap), got %d — maxLinesPerLog must not bottleneck below the per-stage cap", len(got))
 	}
@@ -560,7 +563,10 @@ func TestReconstructEventHistory_QAOnCompletedStageVisibleWithinCap(t *testing.T
 		t.Fatal(err)
 	}
 
-	got := srv.reconstructEventHistory(stageID)
+	got, err := srv.reconstructEventHistory(stageID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var sawQuestion, sawAnswer bool
 	for _, e := range got {
 		switch e.Type {

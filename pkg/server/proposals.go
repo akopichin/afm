@@ -32,8 +32,7 @@ type ProposalActions interface {
 	Proposals(stageID string) ([]ProposalView, error)
 	// Accept durably accepts a pending proposal and starts its delivery — requestID is the idempotency key
 	// (T6.6): the SAME requestID repeated resolves to the SAME outcome; a DIFFERENT requestID racing an
-	// already-accepted/no-longer-pending proposal is rejected (maps to 409 via writeAssistantError's
-	// stale_revision handling).
+	// already-accepted/no-longer-pending proposal is rejected (409 stale_revision through writeError).
 	Accept(ctx context.Context, proposalID, requestID string) error
 	// Dismiss durably marks a pending proposal dismissed. Never touches the main agent.
 	Dismiss(ctx context.Context, proposalID, requestID, reason string) error
@@ -48,16 +47,16 @@ func (s *Server) routeStageProposals(w http.ResponseWriter, r *http.Request, sta
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeAssistantErrCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeErrorCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
 	if !isValidStageID(stageID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
 	}
 	proposals, err := s.proposalActions.Proposals(stageID)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -85,7 +84,7 @@ func (s *Server) routeProposals(w http.ResponseWriter, r *http.Request) {
 	}
 	proposalID, action := segs[0], segs[1]
 	if !isValidStageID(proposalID) { // same safe-path-component charset as a stage/task id
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_proposal_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_proposal_id")
 		return
 	}
 	if r.Method != http.MethodPost || (action != proposalActionAccept && action != proposalActionDismiss) {
@@ -103,14 +102,14 @@ func (s *Server) handleProposalAction(w http.ResponseWriter, r *http.Request, pr
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProposalActionBodyBytes)).Decode(&body); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			writeAssistantErrCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
+			writeErrorCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
 			return
 		}
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_request_body")
+		writeErrorCode(w, http.StatusBadRequest, codeInvalidRequestBody)
 		return
 	}
 	if body.RequestID == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_required")
 		return
 	}
 
@@ -125,7 +124,7 @@ func (s *Server) handleProposalAction(w http.ResponseWriter, r *http.Request, pr
 		return
 	}
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

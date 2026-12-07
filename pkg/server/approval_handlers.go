@@ -36,12 +36,12 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		snap, err := s.approval.ApprovalSnapshot(r.Context(), stageID)
 		if err != nil {
-			writeCommandError(w, err)
+			s.writeError(w, err)
 			return
 		}
 		// JSON would replace invalid bytes, so the client would approve a revision of text it never saw.
 		if !utf8.ValidString(snap.PlanMarkdown) {
-			writeCommandError(w, planapproval.Conflict(control.CodeApprovalUnavailable, "plan is not valid UTF-8"))
+			s.writeError(w, planapproval.Conflict(control.CodeApprovalUnavailable, "plan is not valid UTF-8"))
 			return
 		}
 		writeJSON(w, snap)
@@ -53,17 +53,17 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	// Another run's state is meaningless here, so this rejection reads nothing from the engine.
 	if runID := s.runID(); runID != "" && req.RunID != runID {
-		writeCommandError(w, planapproval.Conflict(control.CodeApprovalRunChanged, "run_id does not match the run served here"))
+		s.writeError(w, planapproval.Conflict(control.CodeApprovalRunChanged, "run_id does not match the run served here"))
 		return
 	}
 	approve := control.ApproveExpectedRequest{RunID: req.RunID, StageID: stageID, ExpectedRevision: req.ExpectedRevision}
 	if _, err := planapproval.Preflight(r.Context(), s.approval, approve); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	res, err := s.approval.ApproveExpected(r.Context(), approve)
 	if err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, res)
@@ -85,7 +85,7 @@ func decodeApprovalRequest(w http.ResponseWriter, r *http.Request) (approvalRequ
 		err = errors.New("trailing data")
 	}
 	if err != nil || req.RunID == "" || req.ExpectedRevision == "" {
-		http.Error(w, "run_id and expected_revision are required", http.StatusBadRequest)
+		writeErrorMessage(w, http.StatusBadRequest, codeInvalidRequestBody, "run_id and expected_revision are required")
 		return approvalRequest{}, false
 	}
 	return req, true

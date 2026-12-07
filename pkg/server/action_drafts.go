@@ -106,10 +106,10 @@ func (s *Server) handleConfirmActionDraft(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			writeAssistantErrCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
+			writeErrorCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
 			return
 		}
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_request_body")
+		writeErrorCode(w, http.StatusBadRequest, codeInvalidRequestBody)
 		return
 	}
 	var body struct {
@@ -117,11 +117,11 @@ func (s *Server) handleConfirmActionDraft(w http.ResponseWriter, r *http.Request
 		Index  int    `json:"index"`
 	}
 	if err := jsonstrict.DecodeDisallowUnknown(raw, &body); err != nil {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_request_body")
+		writeErrorCode(w, http.StatusBadRequest, codeInvalidRequestBody)
 		return
 	}
 	if body.TurnID == "" || body.Index < 0 {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_request_body")
+		writeErrorCode(w, http.StatusBadRequest, codeInvalidRequestBody)
 		return
 	}
 
@@ -131,7 +131,7 @@ func (s *Server) handleConfirmActionDraft(w http.ResponseWriter, r *http.Request
 	// turn_completed) to begin with, so a stale/cancelled/stopped turn simply has nothing here to find.
 	draft, ok := findActionDraft(s.sideAgent.History(), body.TurnID, body.Index)
 	if !ok {
-		writeAssistantErrCode(w, http.StatusNotFound, "draft_not_found")
+		writeErrorCode(w, http.StatusNotFound, "draft_not_found")
 		return
 	}
 
@@ -142,7 +142,7 @@ func (s *Server) handleConfirmActionDraft(w http.ResponseWriter, r *http.Request
 	case string(assistants.ActionAddStage):
 		s.confirmAddStageDraft(w, r, draft, requestID)
 	default:
-		writeAssistantErrCode(w, http.StatusUnprocessableEntity, "unknown_action_type")
+		writeErrorCode(w, http.StatusUnprocessableEntity, "unknown_action_type")
 	}
 }
 
@@ -162,12 +162,12 @@ func (s *Server) confirmAttachAssistantDraft(w http.ResponseWriter, r *http.Requ
 	}
 	var target attachAssistantTarget
 	if err := jsonstrict.DecodeDisallowUnknown(draft.Target, &target); err != nil {
-		writeAssistantErrCode(w, http.StatusUnprocessableEntity, "invalid_draft_target")
+		writeErrorCode(w, http.StatusUnprocessableEntity, "invalid_draft_target")
 		return
 	}
 	var payload attachAssistantPayload
 	if err := jsonstrict.DecodeDisallowUnknown(draft.Payload, &payload); err != nil {
-		writeAssistantErrCode(w, http.StatusUnprocessableEntity, "invalid_draft_payload")
+		writeErrorCode(w, http.StatusUnprocessableEntity, "invalid_draft_payload")
 		return
 	}
 
@@ -194,7 +194,7 @@ func (s *Server) confirmAttachAssistantDraft(w http.ResponseWriter, r *http.Requ
 		Instruction: payload.Instruction,
 	})
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -206,7 +206,7 @@ func (s *Server) confirmAttachAssistantDraft(w http.ResponseWriter, r *http.Requ
 // /api/run/graph/commit, and CommitAddStage is the EXACT SAME function that route calls
 // (TestAction_AddStageDraftValidatedLikeManual) — no second copy of the DAG/insertion rules here. A stale
 // graph revision surfaces as the SAME stale_revision code CommitAddStage already returns for the manual path
-// (writeGraphError's own 409 mapping, reused via writeAssistantError's *graph.ValidationError branch); like
+// (the same 409 writeError gives the manual route); like
 // the manual dialog, re-obtaining a fresh preview after that is the CLIENT's job
 // (POST /api/run/graph/preview with the same draft), not something this endpoint does on the caller's behalf.
 func (s *Server) confirmAddStageDraft(w http.ResponseWriter, r *http.Request, draft sideagent.ActionDraft, requestID string) {
@@ -216,13 +216,13 @@ func (s *Server) confirmAddStageDraft(w http.ResponseWriter, r *http.Request, dr
 	}
 	addDraft, err := decodeAddStageDraft(draft)
 	if err != nil {
-		writeAssistantErrCode(w, http.StatusUnprocessableEntity, "invalid_draft_payload")
+		writeErrorCode(w, http.StatusUnprocessableEntity, "invalid_draft_payload")
 		return
 	}
 	addDraft.RequestID = requestID
 	res, err := s.graphActions.CommitAddStage(r.Context(), addDraft)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

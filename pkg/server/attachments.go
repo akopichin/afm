@@ -27,20 +27,20 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 
 	ext, ok := allowedAttachmentTypes[r.Header.Get("Content-Type")]
 	if !ok {
-		http.Error(w, "unsupported image type", http.StatusUnsupportedMediaType)
+		writeErrorMessage(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "unsupported image type")
 		return
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, engine.MaxAttachmentBytes)
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
-		http.Error(w, "attachment too large", http.StatusRequestEntityTooLarge)
+		writeErrorMessage(w, http.StatusRequestEntityTooLarge, codeBodyTooLarge, "attachment too large")
 		return
 	}
 
 	path, err := s.actions.SaveAttachment(stageID, ext, data)
 	if err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

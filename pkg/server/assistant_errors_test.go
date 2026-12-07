@@ -18,7 +18,7 @@ import (
 
 // A typed rejection reaches the client as a 4xx with its reason, so an agent (or the dashboard) can tell
 // what to fix instead of seeing a bare "500 internal".
-func TestWriteAssistantError_RejectionCarriesStatusAndReason(t *testing.T) {
+func TestWriteError_RejectionCarriesStatusAndReason(t *testing.T) {
 	cases := []struct {
 		code assistants.ErrorCode
 		want int
@@ -29,7 +29,7 @@ func TestWriteAssistantError_RejectionCarriesStatusAndReason(t *testing.T) {
 	}
 	for _, tc := range cases {
 		w := httptest.NewRecorder()
-		(&Server{}).writeAssistantError(w, &state.OperationRejectedError{Code: tc.code, Reason: "unknown thread mt-x"})
+		(&Server{}).writeError(w, &state.OperationRejectedError{Code: tc.code, Reason: "unknown thread mt-x"})
 		if w.Code != tc.want {
 			t.Fatalf("%s: HTTP %d, want %d", tc.code, w.Code, tc.want)
 		}
@@ -42,18 +42,18 @@ func TestWriteAssistantError_RejectionCarriesStatusAndReason(t *testing.T) {
 }
 
 // A rejection wrapped by the storage layer ("reject control record: %w") is still recognized.
-func TestWriteAssistantError_WrappedRejection(t *testing.T) {
+func TestWriteError_WrappedRejection(t *testing.T) {
 	w := httptest.NewRecorder()
-	(&Server{}).writeAssistantError(w, errors.Join(errors.New("reject control record"), &state.OperationRejectedError{Code: assistants.CodeNotFound, Reason: "x"}))
+	(&Server{}).writeError(w, errors.Join(errors.New("reject control record"), &state.OperationRejectedError{Code: assistants.CodeNotFound, Reason: "x"}))
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("HTTP %d, want 404", w.Code)
 	}
 }
 
 // Anything unexpected is still a 500, but with a message pointing at the log (where the error is written).
-func TestWriteAssistantError_UnexpectedIsInternalWithMessage(t *testing.T) {
+func TestWriteError_UnexpectedIsInternalWithMessage(t *testing.T) {
 	w := httptest.NewRecorder()
-	(&Server{}).writeAssistantError(w, errors.New("disk on fire"))
+	(&Server{}).writeError(w, errors.New("disk on fire"))
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("HTTP %d, want 500", w.Code)
 	}
@@ -66,13 +66,13 @@ func TestWriteAssistantError_UnexpectedIsInternalWithMessage(t *testing.T) {
 
 // The logged error goes through the run's own redaction (secrets.env values, live mesh tokens), not only
 // the secrets in afm's environment.
-func TestWriteAssistantError_LogUsesTheRunRedaction(t *testing.T) {
+func TestWriteError_LogUsesTheRunRedaction(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
 	s := New(Config{RedactSecrets: func(text string) string { return strings.ReplaceAll(text, "from-secrets-env", "[redacted]") }})
-	s.writeAssistantError(httptest.NewRecorder(), errors.New("failed with from-secrets-env"))
+	s.writeError(httptest.NewRecorder(), errors.New("failed with from-secrets-env"))
 	if strings.Contains(logged.String(), "from-secrets-env") || !strings.Contains(logged.String(), "[redacted]") {
 		t.Fatalf("log = %q, want the run's redaction applied", logged.String())
 	}

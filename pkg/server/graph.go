@@ -1,10 +1,6 @@
 package server
 
 import (
-	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
-	"github.com/akopichin/afm/contracts/agentapi"
-	"github.com/akopichin/afm/contracts/state"
-
 	orchestrator "github.com/akopichin/afm/contracts/control"
 
 	"context"
@@ -86,7 +82,7 @@ func (s *Server) routeRunGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeGraphErrCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeErrorCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
 	switch r.URL.Path {
@@ -104,10 +100,10 @@ func decodeAddStageRequest(w http.ResponseWriter, r *http.Request) (addStageRequ
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAddStageBodyBytes)).Decode(&req); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			writeGraphErrCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
+			writeErrorCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
 			return addStageRequest{}, false
 		}
-		writeGraphErrCode(w, http.StatusBadRequest, "invalid_request_body")
+		writeErrorCode(w, http.StatusBadRequest, codeInvalidRequestBody)
 		return addStageRequest{}, false
 	}
 	return req, true
@@ -120,7 +116,7 @@ func (s *Server) handleGraphPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	preview, err := s.graphActions.PreviewAddStage(req.toDraft())
 	if err != nil {
-		writeGraphError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -137,7 +133,7 @@ func (s *Server) handleGraphCommit(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.graphActions.CommitAddStage(r.Context(), req.toDraft())
 	if err != nil {
-		writeGraphError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -148,41 +144,4 @@ func (s *Server) handleGraphCommit(w http.ResponseWriter, r *http.Request) {
 		},
 		"graph_revision": res.GraphRevision,
 	})
-}
-
-// writeGraphError renders an error from GraphActions as {"error":<code>}: 409 for stale_revision/
-// invalid_status/flow_paused, 503 for run_finalizing, 400 for every other draft-validation rejection, 500
-// otherwise.
-func writeGraphError(w http.ResponseWriter, err error) {
-	if errors.Is(err, implorchestrator.ErrFlowPaused) {
-		writeGraphErrCode(w, http.StatusConflict, "flow_paused")
-		return
-	}
-	if errors.Is(err, implorchestrator.ErrRequestIDRequired) {
-		writeGraphErrCode(w, http.StatusBadRequest, "request_id_required")
-		return
-	}
-	if errors.Is(err, implorchestrator.ErrUnknownInsertionKind) {
-		writeGraphErrCode(w, http.StatusBadRequest, "invalid_kind")
-		return
-	}
-	var rej *state.OperationRejectedError
-	if errors.As(err, &rej) {
-		writeGraphErrCode(w, graphRejectedStatus(string(rej.Code)), string(rej.Code))
-		return
-	}
-	var ve *graph.ValidationError
-	if errors.As(err, &ve) {
-		writeGraphErrCode(w, graphRejectedStatus(ve.Code), ve.Code)
-		return
-	}
-	writeGraphErrCode(w, http.StatusInternalServerError, errCodeInternal)
-}
-
-func graphRejectedStatus(code string) int { return agentapi.GraphErrorStatus(code) }
-
-func writeGraphErrCode(w http.ResponseWriter, status int, code string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }

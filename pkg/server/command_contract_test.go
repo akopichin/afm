@@ -29,13 +29,9 @@ import (
 // Контракт HTTP-команд стадий: статус, заголовок, тело и побочные эффекты каждой ветки. Тесты идут через
 // настоящий маршрутизатор с реальными Store, runDir и UIBus; фейкам оставлены только нижние действия.
 
-const (
-	contentTypeText = "text/plain; charset=utf-8"
-	contentTypeJSON = "application/json"
-	contentTypeFlow = "application/json; charset=utf-8"
+const contentTypeJSON = "application/json"
 
-	flowPausedBody = `{"error":"flow_paused"}` + "\n"
-)
+var flowPausedBody = codeBody("flow_paused", implorchestrator.ErrFlowPaused.Error())
 
 // contractOpts задаёт стадию и фейки; нулевое значение — стадия в pending с успешными фейковыми действиями.
 type contractOpts struct {
@@ -134,7 +130,39 @@ func okBody(status string) string {
 	return `{"stage_id":"` + testStageID + `","status":"` + status + `"}` + "\n"
 }
 
-func textBody(msg string) string { return msg + "\n" }
+// codeBody is the JSON body of every refusal: {"error": code, "message": msg}.
+func codeBody(code, msg string) string {
+	raw, _ := json.Marshal(map[string]string{"error": code, "message": msg})
+	return string(raw) + "\n"
+}
+
+// internalMessage is the message of a 500 with the code internal, or "" for any other body.
+func internalMessage(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body struct{ Error, Message string }
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Error != errCodeInternal {
+		return ""
+	}
+	return body.Message
+}
+
+// errorBody is codeBody of a refusal without a dedicated code: the handler's own refusals have one, an engine
+// error without a code is named by its kind.
+func errorBody(status int, msg string) string {
+	switch {
+	case msg == "invalid stage id":
+		return codeBody("invalid_stage_id", msg)
+	case msg == "invalid request body":
+		return codeBody(codeInvalidRequestBody, msg)
+	case strings.HasSuffix(msg, " not supported"):
+		return codeBody("not_supported", msg)
+	}
+	kinds := map[int]string{
+		http.StatusBadRequest: "invalid", http.StatusNotFound: "not_found", http.StatusConflict: "conflict",
+		http.StatusInternalServerError: "internal",
+	}
+	return codeBody(kinds[status], msg)
+}
 
 // drainEvents собирает события UIBus заданного типа, уже лежащие в канале.
 func drainEvents(events <-chan bus.Event, typ bus.EventType) []bus.Event {
@@ -196,10 +224,10 @@ func actionErrorCases(failPrefix string) []struct {
 		wantCT   string
 		wantBody string
 	}{
-		{"flow_paused", implorchestrator.ErrFlowPaused, http.StatusConflict, contentTypeFlow, flowPausedBody},
-		{"wrapped_flow_paused", errors.Join(errBoom, implorchestrator.ErrFlowPaused), http.StatusConflict, contentTypeFlow, flowPausedBody},
-		{"not_applied", implorchestrator.ErrNotApplied, http.StatusConflict, contentTypeText, textBody(implorchestrator.ErrNotApplied.Error())},
-		{"internal", errBoom, http.StatusInternalServerError, contentTypeText, textBody(failPrefix + ": boom")},
+		{"flow_paused", implorchestrator.ErrFlowPaused, http.StatusConflict, contentTypeJSON, flowPausedBody},
+		{"wrapped_flow_paused", errors.Join(errBoom, implorchestrator.ErrFlowPaused), http.StatusConflict, contentTypeJSON, flowPausedBody},
+		{"not_applied", implorchestrator.ErrNotApplied, http.StatusConflict, contentTypeJSON, errorBody(http.StatusConflict, implorchestrator.ErrNotApplied.Error())},
+		{"internal", errBoom, http.StatusInternalServerError, contentTypeJSON, errorBody(http.StatusInternalServerError, failPrefix+": boom")},
 	}
 }
 
@@ -273,7 +301,7 @@ func TestCommandContract_StageCommands(t *testing.T) {
 			cmd.install(&o, func(call string, err error) error { calls = append(calls, call); return err })
 			env := newContractEnv(t, o)
 
-			wantResponse(t, env.postStage(t, cmd.action, ""), http.StatusBadRequest, contentTypeText, textBody(cmd.badMsg))
+			wantResponse(t, env.postStage(t, cmd.action, ""), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, cmd.badMsg))
 			if len(calls) != 0 {
 				t.Fatalf("action must not run on a wrong status, calls = %v", calls)
 			}
@@ -282,13 +310,13 @@ func TestCommandContract_StageCommands(t *testing.T) {
 		t.Run(cmd.action+"/unknown_stage", func(t *testing.T) {
 			env := newContractEnv(t, contractOpts{status: cmd.okStatus})
 			w := env.post(t, "/api/stages/ghost/"+cmd.action, "", "")
-			wantResponse(t, w, http.StatusNotFound, contentTypeText, textBody("stage not found"))
+			wantResponse(t, w, http.StatusNotFound, contentTypeJSON, errorBody(http.StatusNotFound, "stage not found"))
 		})
 
 		t.Run(cmd.action+"/invalid_stage_id", func(t *testing.T) {
 			env := newContractEnv(t, contractOpts{status: cmd.okStatus})
 			w := env.post(t, "/api/stages/a$b/"+cmd.action, "", "")
-			wantResponse(t, w, http.StatusBadRequest, contentTypeText, textBody("invalid stage id"))
+			wantResponse(t, w, http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "invalid stage id"))
 		})
 
 		t.Run(cmd.action+"/wrong_method_is_404", func(t *testing.T) {
@@ -329,7 +357,7 @@ func TestCommandContract_Pause(t *testing.T) {
 			status: state.StatusRunning, stage: StageConfig{IsScript: true},
 			actions: fakeStageActions{pause: func(context.Context, string) error { paused = true; return nil }},
 		})
-		wantResponse(t, env.postStage(t, "pause", ""), http.StatusConflict, contentTypeText, textBody("pause is not supported mid-script execution"))
+		wantResponse(t, env.postStage(t, "pause", ""), http.StatusConflict, contentTypeJSON, errorBody(http.StatusConflict, "pause is not supported mid-script execution"))
 		if paused {
 			t.Fatal("Pause must not run for a script stage in running")
 		}
@@ -396,44 +424,44 @@ func TestCommandContract_Revise(t *testing.T) {
 
 	t.Run("wrong_status", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusPending})
-		wantResponse(t, env.postStage(t, "revise", `{"feedback":"x"}`), http.StatusBadRequest, contentTypeText,
-			textBody("stage is pending, not running, awaiting_approval, awaiting_assistants or awaiting_pre_completion"))
+		wantResponse(t, env.postStage(t, "revise", `{"feedback":"x"}`), http.StatusBadRequest, contentTypeJSON,
+			errorBody(http.StatusBadRequest, "stage is pending, not running, awaiting_approval, awaiting_assistants or awaiting_pre_completion"))
 	})
 
 	t.Run("unknown_stage", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusRunning})
 		w := env.post(t, "/api/stages/ghost/revise", "application/json", `{"feedback":"x"}`)
-		wantResponse(t, w, http.StatusNotFound, contentTypeText, textBody("stage not found"))
+		wantResponse(t, w, http.StatusNotFound, contentTypeJSON, errorBody(http.StatusNotFound, "stage not found"))
 	})
 
 	t.Run("invalid_stage_id", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusRunning})
 		w := env.post(t, "/api/stages/a$b/revise", "application/json", `{"feedback":"x"}`)
-		wantResponse(t, w, http.StatusBadRequest, contentTypeText, textBody("invalid stage id"))
+		wantResponse(t, w, http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "invalid stage id"))
 	})
 
 	t.Run("script_stage", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusRunning, stage: StageConfig{IsScript: true}})
-		wantResponse(t, env.postStage(t, "revise", `{"feedback":"x"}`), http.StatusBadRequest, contentTypeText,
-			textBody("script stage has no agent to note"))
+		wantResponse(t, env.postStage(t, "revise", `{"feedback":"x"}`), http.StatusBadRequest, contentTypeJSON,
+			errorBody(http.StatusBadRequest, "script stage has no agent to note"))
 	})
 
 	t.Run("invalid_body", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusRunning})
-		wantResponse(t, env.postStage(t, "revise", `{`), http.StatusBadRequest, contentTypeText, textBody("invalid request body"))
+		wantResponse(t, env.postStage(t, "revise", `{`), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "invalid request body"))
 	})
 
 	t.Run("empty_feedback", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusRunning})
-		wantResponse(t, env.postStage(t, "revise", `{"feedback":""}`), http.StatusBadRequest, contentTypeText, textBody("feedback is required"))
+		wantResponse(t, env.postStage(t, "revise", `{"feedback":""}`), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "feedback is required"))
 	})
 
 	t.Run("not_applied_is_conflict_without_notice", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusRunning, actions: fakeStageActions{
 			revise: func(context.Context, string, string) (bool, uint64, error) { return false, 0, nil },
 		}})
-		wantResponse(t, env.postStage(t, "revise", `{"feedback":"x"}`), http.StatusConflict, contentTypeText,
-			textBody("stage no longer accepts a note"))
+		wantResponse(t, env.postStage(t, "revise", `{"feedback":"x"}`), http.StatusConflict, contentTypeJSON,
+			errorBody(http.StatusConflict, "stage no longer accepts a note"))
 		if got := drainEvents(env.events, bus.EventAgentNote); len(got) != 0 {
 			t.Fatalf("no agent_note event expected, got %+v", got)
 		}
@@ -496,29 +524,29 @@ func TestCommandContract_PreNote(t *testing.T) {
 
 	t.Run("not_pending", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusRunning})
-		wantResponse(t, env.postStage(t, "note", `{"note":"x"}`), http.StatusBadRequest, contentTypeText, textBody("stage is running, not pending"))
+		wantResponse(t, env.postStage(t, "note", `{"note":"x"}`), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "stage is running, not pending"))
 		wantNoFile(t, notePath(env))
 	})
 
 	t.Run("unknown_stage", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{})
-		wantResponse(t, env.post(t, "/api/stages/ghost/note", "application/json", `{"note":"x"}`), http.StatusNotFound, contentTypeText, textBody("stage not found"))
+		wantResponse(t, env.post(t, "/api/stages/ghost/note", "application/json", `{"note":"x"}`), http.StatusNotFound, contentTypeJSON, errorBody(http.StatusNotFound, "stage not found"))
 	})
 
 	t.Run("invalid_stage_id", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{})
-		wantResponse(t, env.post(t, "/api/stages/a$b/note", "application/json", `{"note":"x"}`), http.StatusBadRequest, contentTypeText, textBody("invalid stage id"))
+		wantResponse(t, env.post(t, "/api/stages/a$b/note", "application/json", `{"note":"x"}`), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "invalid stage id"))
 	})
 
 	t.Run("script_stage", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{stage: StageConfig{IsScript: true}})
-		wantResponse(t, env.postStage(t, "note", `{"note":"x"}`), http.StatusBadRequest, contentTypeText, textBody("script stage has no agent to note"))
+		wantResponse(t, env.postStage(t, "note", `{"note":"x"}`), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "script stage has no agent to note"))
 		wantNoFile(t, notePath(env))
 	})
 
 	t.Run("invalid_body", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{})
-		wantResponse(t, env.postStage(t, "note", `not json`), http.StatusBadRequest, contentTypeText, textBody("invalid request body"))
+		wantResponse(t, env.postStage(t, "note", `not json`), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "invalid request body"))
 	})
 
 	t.Run("save_failure_is_500", func(t *testing.T) {
@@ -528,7 +556,7 @@ func TestCommandContract_PreNote(t *testing.T) {
 			t.Fatal(err)
 		}
 		w := env.postStage(t, "note", `{"note":"x"}`)
-		if w.Code != http.StatusInternalServerError || !strings.HasPrefix(w.Body.String(), "save note failed: mkdir stage dir: ") {
+		if w.Code != http.StatusInternalServerError || !strings.HasPrefix(internalMessage(t, w), "save note failed: mkdir stage dir: ") {
 			t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
 		}
 	})
@@ -575,7 +603,7 @@ func TestCommandContract_Button(t *testing.T) {
 			var calls []string
 			env := newContractEnv(t, contractOpts{status: tc.status, stage: tc.stage, actions: buttonOK(&calls)})
 			w := env.post(t, "/api/stages/"+tc.path+"/button", "application/json", tc.body)
-			wantResponse(t, w, tc.wantCode, contentTypeText, textBody(tc.wantMsg))
+			wantResponse(t, w, tc.wantCode, contentTypeJSON, errorBody(tc.wantCode, tc.wantMsg))
 			if len(calls) != 0 {
 				t.Fatalf("Button must not run, calls = %v", calls)
 			}
@@ -617,27 +645,27 @@ func TestCommandContract_HookCommands(t *testing.T) {
 
 		t.Run(h.action+"/not_configured", func(t *testing.T) {
 			env := newContractEnv(t, contractOpts{})
-			wantResponse(t, env.postStage(t, h.action, ""), http.StatusNotImplemented, contentTypeText, textBody(h.label+" not supported"))
+			wantResponse(t, env.postStage(t, h.action, ""), http.StatusNotImplemented, contentTypeJSON, errorBody(http.StatusNotImplemented, h.label+" not supported"))
 		})
 
 		t.Run(h.action+"/invalid_stage_id", func(t *testing.T) {
 			env := newContractEnv(t, contractOpts{secondary: fakeSecondaryActions{}})
-			wantResponse(t, env.post(t, "/api/stages/a$b/"+h.action, "", ""), http.StatusBadRequest, contentTypeText, textBody("invalid stage id"))
+			wantResponse(t, env.post(t, "/api/stages/a$b/"+h.action, "", ""), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "invalid stage id"))
 		})
 
 		t.Run(h.action+"/error_is_bad_request", func(t *testing.T) {
 			env := newContractEnv(t, contractOpts{secondary: h.install(func(string) error { return errBoom })})
-			wantResponse(t, env.postStage(t, h.action, ""), http.StatusBadRequest, contentTypeText, textBody(h.label+" failed: boom"))
+			wantResponse(t, env.postStage(t, h.action, ""), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, h.label+" failed: boom"))
 		})
 
 		t.Run(h.action+"/flow_paused", func(t *testing.T) {
 			env := newContractEnv(t, contractOpts{secondary: h.install(func(string) error { return implorchestrator.ErrFlowPaused })})
-			wantResponse(t, env.postStage(t, h.action, ""), http.StatusConflict, contentTypeFlow, flowPausedBody)
+			wantResponse(t, env.postStage(t, h.action, ""), http.StatusConflict, contentTypeJSON, flowPausedBody)
 		})
 
 		t.Run(h.action+"/not_applied", func(t *testing.T) {
 			env := newContractEnv(t, contractOpts{secondary: h.install(func(string) error { return implorchestrator.ErrNotApplied })})
-			wantResponse(t, env.postStage(t, h.action, ""), http.StatusConflict, contentTypeText, textBody(implorchestrator.ErrNotApplied.Error()))
+			wantResponse(t, env.postStage(t, h.action, ""), http.StatusConflict, contentTypeJSON, errorBody(http.StatusConflict, implorchestrator.ErrNotApplied.Error()))
 		})
 	}
 }
@@ -740,20 +768,20 @@ func TestCommandContract_DialogAnswer_Rejections(t *testing.T) {
 		wantBody string
 	}
 	cases := []tc{
-		{name: "invalid_stage_id", path: "a$b", body: `{"id":"q1","phase":"planning","answer":"x"}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("invalid stage id")},
-		{name: "invalid_json", question: openQuestion, body: `{`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("invalid body")},
-		{name: "missing_id", question: openQuestion, body: `{"phase":"planning","answer":"x"}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("id, phase, answer required")},
-		{name: "missing_phase", question: openQuestion, body: `{"id":"q1","answer":"x"}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("id, phase, answer required")},
-		{name: "missing_answer", question: openQuestion, body: `{"id":"q1","phase":"planning"}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("id, phase, answer required")},
-		{name: "invalid_phase", question: openQuestion, body: `{"id":"q1","phase":"bogus","answer":"x"}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("invalid phase")},
-		{name: "traversal_id", question: openQuestion, body: `{"id":"../q1","phase":"planning","answer":"x"}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("invalid question id")},
-		{name: "review_paused", question: openQuestion, review: reviewStatePaused, body: `{"id":"q1","phase":"planning","answer":"x"}`, wantCode: 409, wantCT: contentTypeFlow, wantBody: flowPausedBody},
-		{name: "review_resuming", question: openQuestion, review: "resuming", body: `{"id":"q1","phase":"planning","answer":"x"}`, wantCode: 409, wantCT: contentTypeFlow, wantBody: flowPausedBody},
-		{name: "question_not_found", body: `{"id":"q9","phase":"planning","answer":"x"}`, wantCode: 404, wantCT: contentTypeText, wantBody: textBody("question not found")},
-		{name: "unknown_option_allow_custom_true", question: `{"id":"q1","question":"?","options":["A"],"allow_custom":true}`, body: `{"id":"q1","phase":"planning","answer":"C","from_options":true}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("answer not in allowed options")},
-		{name: "option_claim_without_options_allow_custom_true", question: `{"id":"q1","question":"?","allow_custom":true}`, body: `{"id":"q1","phase":"planning","answer":"x","from_options":true}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("answer not in allowed options")},
-		{name: "unknown_option_allow_custom_false", question: `{"id":"q1","question":"?","options":["A"],"allow_custom":false}`, body: `{"id":"q1","phase":"planning","answer":"C","from_options":true}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("answer not in allowed options")},
-		{name: "option_claim_without_options_allow_custom_false", question: `{"id":"q1","question":"?","allow_custom":false}`, body: `{"id":"q1","phase":"planning","answer":"x","from_options":true}`, wantCode: 400, wantCT: contentTypeText, wantBody: textBody("answer not in allowed options")},
+		{name: "invalid_stage_id", path: "a$b", body: `{"id":"q1","phase":"planning","answer":"x"}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "invalid stage id")},
+		{name: "invalid_json", question: openQuestion, body: `{`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "invalid request body")},
+		{name: "missing_id", question: openQuestion, body: `{"phase":"planning","answer":"x"}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "id, phase, answer required")},
+		{name: "missing_phase", question: openQuestion, body: `{"id":"q1","answer":"x"}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "id, phase, answer required")},
+		{name: "missing_answer", question: openQuestion, body: `{"id":"q1","phase":"planning"}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "id, phase, answer required")},
+		{name: "invalid_phase", question: openQuestion, body: `{"id":"q1","phase":"bogus","answer":"x"}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "invalid phase")},
+		{name: "traversal_id", question: openQuestion, body: `{"id":"../q1","phase":"planning","answer":"x"}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "invalid question id")},
+		{name: "review_paused", question: openQuestion, review: reviewStatePaused, body: `{"id":"q1","phase":"planning","answer":"x"}`, wantCode: 409, wantCT: contentTypeJSON, wantBody: flowPausedBody},
+		{name: "review_resuming", question: openQuestion, review: "resuming", body: `{"id":"q1","phase":"planning","answer":"x"}`, wantCode: 409, wantCT: contentTypeJSON, wantBody: flowPausedBody},
+		{name: "question_not_found", body: `{"id":"q9","phase":"planning","answer":"x"}`, wantCode: 404, wantCT: contentTypeJSON, wantBody: errorBody(404, "question not found")},
+		{name: "unknown_option_allow_custom_true", question: `{"id":"q1","question":"?","options":["A"],"allow_custom":true}`, body: `{"id":"q1","phase":"planning","answer":"C","from_options":true}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "answer not in allowed options")},
+		{name: "option_claim_without_options_allow_custom_true", question: `{"id":"q1","question":"?","allow_custom":true}`, body: `{"id":"q1","phase":"planning","answer":"x","from_options":true}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "answer not in allowed options")},
+		{name: "unknown_option_allow_custom_false", question: `{"id":"q1","question":"?","options":["A"],"allow_custom":false}`, body: `{"id":"q1","phase":"planning","answer":"C","from_options":true}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "answer not in allowed options")},
+		{name: "option_claim_without_options_allow_custom_false", question: `{"id":"q1","question":"?","allow_custom":false}`, body: `{"id":"q1","phase":"planning","answer":"x","from_options":true}`, wantCode: 400, wantCT: contentTypeJSON, wantBody: errorBody(400, "answer not in allowed options")},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -839,7 +867,7 @@ func TestCommandContract_DialogAnswer_MalformedQuestionFile(t *testing.T) {
 	env := newContractEnv(t, contractOpts{status: state.StatusAwaitingUserInput})
 	writeQuestion(t, env.stageDir(), "planning", "q1", `{not json`)
 	w := env.postStage(t, "dialog/answer", `{"id":"q1","phase":"planning","answer":"x"}`)
-	if w.Code != http.StatusInternalServerError || !strings.HasPrefix(w.Body.String(), "parse question: ") {
+	if w.Code != http.StatusInternalServerError || !strings.HasPrefix(internalMessage(t, w), "parse question: ") {
 		t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
 	}
 	wantNoFile(t, answerPath(env, "planning", "q1"))
@@ -853,7 +881,7 @@ func TestCommandContract_DialogAnswer_Duplicate(t *testing.T) {
 
 	wantResponse(t, env.postStage(t, "dialog/answer", body), http.StatusOK, contentTypeJSON, `{"status":"ok"}`+"\n")
 	wantResponse(t, env.postStage(t, "dialog/answer", `{"id":"q1","phase":"planning","answer":"second"}`),
-		http.StatusConflict, contentTypeText, textBody("question already answered"))
+		http.StatusConflict, contentTypeJSON, errorBody(http.StatusConflict, "question already answered"))
 
 	// Победил первый ответ; второй не уведомил оркестратор и не дописал историю.
 	if raw, _ := os.ReadFile(answerPath(env, "planning", "q1")); !strings.Contains(string(raw), `"answer":"first"`) {
@@ -876,7 +904,7 @@ func TestCommandContract_DialogAnswer_NotifyFailures(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusAwaitingUserInput, secondary: recordingSecondary(&calls, implorchestrator.ErrFlowPaused)})
 		writeQuestion(t, env.stageDir(), "planning", "q1", openQuestion)
 		wantResponse(t, env.postStage(t, "dialog/answer", `{"id":"q1","phase":"planning","answer":"x"}`),
-			http.StatusConflict, contentTypeFlow, flowPausedBody)
+			http.StatusConflict, contentTypeJSON, flowPausedBody)
 		if len(calls) != 1 {
 			t.Fatalf("NotifyAnswer calls = %d, want 1", len(calls))
 		}
@@ -896,7 +924,7 @@ func TestCommandContract_DialogAnswer_NotifyFailures(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusAwaitingUserInput, secondary: recordingSecondary(&calls, errBoom)})
 		writeQuestion(t, env.stageDir(), "planning", "q1", openQuestion)
 		wantResponse(t, env.postStage(t, "dialog/answer", `{"id":"q1","phase":"planning","answer":"x"}`),
-			http.StatusInternalServerError, contentTypeText, textBody("notify: boom"))
+			http.StatusInternalServerError, contentTypeJSON, errorBody(http.StatusInternalServerError, "notify: boom"))
 		if _, err := os.Stat(answerPath(env, "planning", "q1")); err != nil {
 			t.Fatalf("answer.json must stay after a generic notify error: %v", err)
 		}
@@ -917,7 +945,7 @@ func TestCommandContract_DialogAnswer_InteractiveOrdering(t *testing.T) {
 		writeQuestion(t, env.stageDir(), "planning", "q1", older)
 		writeQuestion(t, env.stageDir(), "planning", "q2", newer)
 		wantResponse(t, env.postStage(t, "dialog/answer", `{"id":"q2","phase":"planning","answer":"x"}`),
-			http.StatusConflict, contentTypeFlow, `{"error":"answer_out_of_order"}`+"\n")
+			http.StatusConflict, contentTypeJSON, codeBody("answer_out_of_order", "answer_out_of_order"))
 		wantNoFile(t, answerPath(env, "planning", "q2"))
 		if len(calls) != 0 {
 			t.Errorf("NotifyAnswer must not run, calls = %+v", calls)
@@ -947,7 +975,7 @@ func TestCommandContract_DialogAnswer_InteractiveOrdering(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantResponse(t, env.postStage(t, "dialog/answer", `{"id":"q1","phase":"planning","answer":"x"}`),
-			http.StatusInternalServerError, contentTypeFlow, `{"error":"current_question_lookup_failed"}`+"\n")
+			http.StatusInternalServerError, contentTypeJSON, codeBody("current_question_lookup_failed", "current_question_lookup_failed"))
 	})
 }
 
@@ -973,7 +1001,7 @@ func TestCommandContract_DialogCancel(t *testing.T) {
 	t.Run("not_awaiting_user_input", func(t *testing.T) {
 		var calls []string
 		env := newContractEnv(t, contractOpts{status: state.StatusRunning, secondary: cancelOK(&calls)})
-		wantResponse(t, env.postStage(t, "dialog/cancel", ""), http.StatusBadRequest, contentTypeText, textBody("stage is not awaiting user input"))
+		wantResponse(t, env.postStage(t, "dialog/cancel", ""), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "stage is not awaiting user input"))
 		if len(calls) != 0 {
 			t.Fatalf("CancelDialog must not run, calls = %v", calls)
 		}
@@ -981,12 +1009,12 @@ func TestCommandContract_DialogCancel(t *testing.T) {
 
 	t.Run("unknown_stage_has_the_same_message", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusAwaitingUserInput})
-		wantResponse(t, env.post(t, "/api/stages/ghost/dialog/cancel", "", ""), http.StatusBadRequest, contentTypeText, textBody("stage is not awaiting user input"))
+		wantResponse(t, env.post(t, "/api/stages/ghost/dialog/cancel", "", ""), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "stage is not awaiting user input"))
 	})
 
 	t.Run("invalid_stage_id", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{status: state.StatusAwaitingUserInput})
-		wantResponse(t, env.post(t, "/api/stages/a$b/dialog/cancel", "", ""), http.StatusBadRequest, contentTypeText, textBody("invalid stage id"))
+		wantResponse(t, env.post(t, "/api/stages/a$b/dialog/cancel", "", ""), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "invalid stage id"))
 	})
 
 	for _, ec := range actionErrorCases("cancel") {
@@ -1053,27 +1081,27 @@ func TestCommandContract_Attachment(t *testing.T) {
 
 	t.Run("invalid_stage_id", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{})
-		wantResponse(t, env.post(t, "/api/stages/a$b/attachments", "image/png", "a"), http.StatusBadRequest, contentTypeText, textBody("invalid stage id"))
+		wantResponse(t, env.post(t, "/api/stages/a$b/attachments", "image/png", "a"), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "invalid stage id"))
 	})
 
 	t.Run("unsupported_type", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{})
 		for _, ct := range []string{"", "text/plain", "image/svg+xml", "image/png; charset=binary"} {
-			wantResponse(t, env.post(t, "/api/stages/"+testStageID+"/attachments", ct, "a"), http.StatusUnsupportedMediaType, contentTypeText, textBody("unsupported image type"))
+			wantResponse(t, env.post(t, "/api/stages/"+testStageID+"/attachments", ct, "a"), http.StatusUnsupportedMediaType, contentTypeJSON, codeBody("unsupported_media_type", "unsupported image type"))
 		}
 		wantNoFile(t, filepath.Join(env.stageDir(), "attachments"))
 	})
 
 	t.Run("empty", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{})
-		wantResponse(t, env.post(t, "/api/stages/"+testStageID+"/attachments", "image/png", ""), http.StatusBadRequest, contentTypeText, textBody("empty attachment"))
+		wantResponse(t, env.post(t, "/api/stages/"+testStageID+"/attachments", "image/png", ""), http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, "empty attachment"))
 		wantNoFile(t, filepath.Join(env.stageDir(), "attachments"))
 	})
 
 	t.Run("too_large", func(t *testing.T) {
 		env := newContractEnv(t, contractOpts{})
 		body := bytes.Repeat([]byte{1}, engine.MaxAttachmentBytes+1)
-		wantResponse(t, env.post(t, "/api/stages/"+testStageID+"/attachments", "image/png", string(body)), http.StatusRequestEntityTooLarge, contentTypeText, textBody("attachment too large"))
+		wantResponse(t, env.post(t, "/api/stages/"+testStageID+"/attachments", "image/png", string(body)), http.StatusRequestEntityTooLarge, contentTypeJSON, codeBody(codeBodyTooLarge, "attachment too large"))
 		wantNoFile(t, filepath.Join(env.stageDir(), "attachments"))
 	})
 
@@ -1091,7 +1119,7 @@ func TestCommandContract_Attachment(t *testing.T) {
 			t.Fatal(err)
 		}
 		w := env.post(t, "/api/stages/"+testStageID+"/attachments", "image/png", "a")
-		if w.Code != http.StatusInternalServerError || !strings.HasPrefix(w.Body.String(), "mkdir attachments: ") {
+		if w.Code != http.StatusInternalServerError || !strings.HasPrefix(internalMessage(t, w), "mkdir attachments: ") {
 			t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
 		}
 	})
@@ -1108,7 +1136,7 @@ func TestCommandContract_FailureBranches(t *testing.T) {
 			t.Fatal(err)
 		}
 		w := env.postStage(t, "dialog/answer", body)
-		if w.Code != 500 || !strings.HasPrefix(w.Body.String(), "read question: ") {
+		if w.Code != 500 || !strings.HasPrefix(internalMessage(t, w), "read question: ") {
 			t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
 		}
 		if len(calls) != 0 {
@@ -1125,7 +1153,7 @@ func TestCommandContract_FailureBranches(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(env.stageDir(), 0755) })
 		w := env.postStage(t, "dialog/answer", body)
-		if w.Code != 500 || !strings.HasPrefix(w.Body.String(), "write answer: ") {
+		if w.Code != 500 || !strings.HasPrefix(internalMessage(t, w), "write answer: ") {
 			t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
 		}
 		if len(calls) != 0 {
@@ -1144,11 +1172,11 @@ func TestCommandContract_FailureBranches(t *testing.T) {
 			t.Fatal(err)
 		}
 		w := env.postStage(t, "dialog/answer", body)
-		if w.Code != 500 || !strings.HasPrefix(w.Body.String(), "read question: ") || !strings.Contains(w.Body.String(), "expected a regular file") {
+		if w.Code != 500 || !strings.HasPrefix(internalMessage(t, w), "read question: ") || !strings.Contains(internalMessage(t, w), "expected a regular file") {
 			t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
 		}
-		if got := w.Header().Get("Content-Type"); got != contentTypeText {
-			t.Errorf("Content-Type = %q, want %q", got, contentTypeText)
+		if got := w.Header().Get("Content-Type"); got != contentTypeJSON {
+			t.Errorf("Content-Type = %q, want %q", got, contentTypeJSON)
 		}
 		wantNoFile(t, answerPath(env, "planning", "q1"))
 		wantNoFile(t, dialogPath(env, "planning"))
@@ -1173,7 +1201,7 @@ func TestCommandContract_FailureBranches(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(d, 0755) })
 		w := env.post(t, "/api/stages/"+testStageID+"/attachments", "image/png", "a")
-		if w.Code != 500 || !strings.HasPrefix(w.Body.String(), "write attachment: ") {
+		if w.Code != 500 || !strings.HasPrefix(internalMessage(t, w), "write attachment: ") {
 			t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
 		}
 	})

@@ -17,7 +17,7 @@ const maxBodyBytes = 1 << 20
 func browserGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if (mutates(r.Method) || websocket.IsWebSocketUpgrade(r)) && !originAllowed(r.Header.Get("Origin"), r.Host) {
-			writeFlowError(w, http.StatusForbidden, "forbidden_origin")
+			writeErrorCode(w, http.StatusForbidden, "forbidden_origin")
 			return
 		}
 		// The upload caps its own body with the larger engine.MaxAttachmentBytes.
@@ -44,15 +44,15 @@ func LocalGuard(next http.Handler) http.Handler {
 		case http.MethodGet, http.MethodPost, http.MethodDelete:
 		default:
 			w.Header().Set("Allow", "GET, POST, DELETE")
-			writeFlowError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+			writeErrorCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
 			return
 		}
 		if !isLoopbackHost(r.Host) {
-			writeFlowError(w, http.StatusForbidden, "forbidden_host")
+			writeErrorCode(w, http.StatusForbidden, "forbidden_host")
 			return
 		}
 		if !originAllowed(r.Header.Get("Origin"), r.Host) {
-			writeFlowError(w, http.StatusForbidden, "forbidden_origin")
+			writeErrorCode(w, http.StatusForbidden, "forbidden_origin")
 			return
 		}
 		if !limitBody(w, r, maxBodyBytes) {
@@ -65,7 +65,7 @@ func LocalGuard(next http.Handler) http.Handler {
 // limitBody refuses a declared body above limit and cuts an undeclared one there; false means the refusal is written.
 func limitBody(w http.ResponseWriter, r *http.Request, limit int64) bool {
 	if r.ContentLength > limit {
-		writeFlowError(w, http.StatusRequestEntityTooLarge, "body_too_large")
+		writeErrorCode(w, http.StatusRequestEntityTooLarge, codeBodyTooLarge)
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)

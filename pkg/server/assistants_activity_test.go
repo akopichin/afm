@@ -115,7 +115,6 @@ func TestAssistantActivity_MapsReaderErrors(t *testing.T) {
 	}{
 		{"unknown task", &state.OperationRejectedError{Code: assistants.CodeNotFound}, http.StatusNotFound, "not_found"},
 		{"bad cursor", fmt.Errorf("read: %w", implstagefiles.ErrInvalidCursor), http.StatusBadRequest, "invalid_cursor"},
-		{"unavailable", ErrAssistantsUnavailable, http.StatusServiceUnavailable, "service_unavailable"},
 		{"unexpected", errors.New("disk exploded"), http.StatusInternalServerError, errCodeInternal},
 	}
 	for _, c := range cases {

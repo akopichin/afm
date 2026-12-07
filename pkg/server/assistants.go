@@ -2,32 +2,17 @@ package server
 
 import (
 	stagefiles "github.com/akopichin/afm/contracts/activity"
-	"github.com/akopichin/afm/contracts/agentapi"
-	"github.com/akopichin/afm/contracts/state"
-
-	"github.com/akopichin/afm/contracts/graph"
 
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
 
 	implexecutor "github.com/akopichin/afm-engine/engine/inspection/executor"
-	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/redact"
 )
 
-// ErrAssistantsUnavailable is returned by an AssistantActions/AssistantsReader implementation when the
-// underlying service cannot currently accept the request at all (e.g. the run store is shutting down) —
-// distinct from a validation rejection; maps to 503.
-var ErrAssistantsUnavailable = errors.New("assistants: service unavailable")
-
-// errCodeInternal — the error code of every unexpected server-side failure.
-const errCodeInternal = "internal"
-
-// AssistantTaskView is one task's dashboard-facing projection — GET /api/stages/{id}/assistants.
 type AssistantTaskView struct {
 	ID           string `json:"id"`
 	ParentTaskID string `json:"parent_task_id,omitempty"`
@@ -120,7 +105,7 @@ func (s *Server) routeStageAssistants(w http.ResponseWriter, r *http.Request, st
 	case http.MethodPost:
 		s.handleAttachAssistant(w, r, stageID)
 	default:
-		writeAssistantErrCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeErrorCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
 	}
 }
 
@@ -130,12 +115,12 @@ func (s *Server) handleListAssistants(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 	if !isValidStageID(stageID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
 	}
 	tree, err := s.assistantsReader.TaskTree(stageID)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -148,7 +133,7 @@ func (s *Server) handleAttachAssistant(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	if !isValidStageID(stageID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
 	}
 
@@ -166,14 +151,14 @@ func (s *Server) handleAttachAssistant(w http.ResponseWriter, r *http.Request, s
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAttachBodyBytes)).Decode(&body); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			writeAssistantErrCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
+			writeErrorCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
 			return
 		}
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_request_body")
+		writeErrorCode(w, http.StatusBadRequest, codeInvalidRequestBody)
 		return
 	}
 	if body.RequestID == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_required")
 		return
 	}
 
@@ -182,7 +167,7 @@ func (s *Server) handleAttachAssistant(w http.ResponseWriter, r *http.Request, s
 		Instruction: body.Instruction, Mode: body.Mode, Trigger: body.Trigger,
 	})
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -210,7 +195,7 @@ func (s *Server) routeAssistants(w http.ResponseWriter, r *http.Request) {
 	}
 	taskID, action := segs[0], segs[1]
 	if !isValidStageID(taskID) { // same safe-path-component charset as a stage id
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_task_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_task_id")
 		return
 	}
 
@@ -252,18 +237,18 @@ func (s *Server) handleWaiveTask(w http.ResponseWriter, r *http.Request, taskID 
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAttachBodyBytes)).Decode(&body); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			writeAssistantErrCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
+			writeErrorCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
 			return
 		}
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_request_body")
+		writeErrorCode(w, http.StatusBadRequest, codeInvalidRequestBody)
 		return
 	}
 	if strings.TrimSpace(body.Reason) == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "reason_required")
+		writeErrorCode(w, http.StatusBadRequest, "reason_required")
 		return
 	}
 	if err := s.assistantActions.WaiveTask(r.Context(), taskID, body.Reason); err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -291,7 +276,7 @@ func (s *Server) handleAssistantTaskAction(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -305,7 +290,7 @@ func (s *Server) handleAssistantEvents(w http.ResponseWriter, r *http.Request, t
 	}
 	cursor, ok := parseUintQuery(r, "cursor")
 	if !ok {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_cursor")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_cursor")
 		return
 	}
 	limit := defaultAssistantEventsLimit
@@ -316,42 +301,13 @@ func (s *Server) handleAssistantEvents(w http.ResponseWriter, r *http.Request, t
 	}
 	events, nextCursor, hasMore, err := s.assistantsReader.TaskEvents(taskID, cursor, limit)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"events": events, "next_cursor": nextCursor, "has_more": hasMore,
 	})
-}
-
-// writeAssistantError renders an error from an AssistantActions/AssistantsReader call as
-// {"error":<code>} with the appropriate status: 409 for stale_revision/invalid_status/flow_paused, 422 for
-// every other admission/validation rejection (capability_unavailable, delegation_depth_exceeded,
-// invalid_parent, ancestor_inactive), 404 for feature_disabled, 503 when the service reports itself
-// unavailable outright.
-func (s *Server) writeAssistantError(w http.ResponseWriter, err error) {
-	if errors.Is(err, ErrAssistantsUnavailable) {
-		writeAssistantErrCode(w, http.StatusServiceUnavailable, "service_unavailable")
-		return
-	}
-	var rej *state.OperationRejectedError
-	if errors.As(err, &rej) {
-		writeAssistantErrMessage(w, assistantErrStatus(rej.Code), string(rej.Code), rej.Reason)
-		return
-	}
-	// Этап 10 (T10.1): a delivered add_stage proposal can ALSO fail with a *graph.ValidationError — the exact
-	// same error shape /api/run/graph/commit already renders via graphRejectedStatus (graph.go). Proposal
-	// delivery deliberately reuses orchestrator.CommitAddStage verbatim (not a hand-rolled copy), so its
-	// errors must be rendered with the SAME fidelity here, not fall through to a bare 500.
-	var ve *graph.ValidationError
-	if errors.As(err, &ve) {
-		writeAssistantErrCode(w, graphRejectedStatus(ve.Code), ve.Code)
-		return
-	}
-	// Unexpected: never a silent 500 — the error goes to the afm log, the client is pointed there.
-	log.Printf("ERROR: assistants/mesh request failed: %q", s.redactSecrets(err.Error())) //nolint:gosec // G706: secrets redacted, %q escapes newlines so a value cannot forge log lines
-	writeAssistantErrMessage(w, http.StatusInternalServerError, errCodeInternal, "internal error — see the afm log for details")
 }
 
 // redactSecrets removes known secret values from text the server logs: the run's full secret set when the
@@ -361,21 +317,4 @@ func (s *Server) redactSecrets(text string) string {
 		return s.redact(text)
 	}
 	return redact.String(text, implexecutor.SecretValuesForRedaction())
-}
-
-func assistantErrStatus(code assistants.ErrorCode) int { return agentapi.OperationErrorStatus(code) }
-
-func writeAssistantErrCode(w http.ResponseWriter, status int, code string) {
-	writeAssistantErrMessage(w, status, code, "")
-}
-
-// writeAssistantErrMessage writes {"error": code, "message": reason}; message is omitted when empty.
-func writeAssistantErrMessage(w http.ResponseWriter, status int, code, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	body := map[string]string{"error": code}
-	if message != "" {
-		body["message"] = message
-	}
-	_ = json.NewEncoder(w).Encode(body)
 }

@@ -496,7 +496,6 @@ func TestStatusCodes(t *testing.T) {
 		{"invalid_status", &state.OperationRejectedError{Code: assistants.CodeInvalidStatus}, http.StatusConflict},
 		{"capability_unavailable", &state.OperationRejectedError{Code: assistants.CodeCapabilityUnavailable}, http.StatusUnprocessableEntity},
 		{"delegation_depth_exceeded", &state.OperationRejectedError{Code: assistants.CodeDelegationDepthExceeded}, http.StatusUnprocessableEntity},
-		{"unavailable_service", ErrAssistantsUnavailable, http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

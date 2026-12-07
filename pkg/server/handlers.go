@@ -27,51 +27,6 @@ const (
 	keyStatus  = "status"
 )
 
-// EngineErrorInfo is the transport-neutral form of a failed engine command, shared by REST and MCP so both
-// report the same status, kind and code for the same failure.
-type EngineErrorInfo struct {
-	Status  int
-	Kind    string
-	Code    string
-	Message string
-}
-
-// ClassifyEngineError maps a command error to its HTTP status, kind, stable code and message. An error that
-// is not an *engine.Error is internal.
-func ClassifyEngineError(err error) EngineErrorInfo {
-	var ce *engine.Error
-	if !errors.As(err, &ce) {
-		return EngineErrorInfo{Status: http.StatusInternalServerError, Kind: string(engine.KindInternal), Message: err.Error()}
-	}
-	return EngineErrorInfo{Status: commandErrorStatus(ce.Kind), Kind: string(ce.Kind), Code: ce.Code, Message: ce.Message}
-}
-
-// writeCommandError renders a failed engine command: a machine-readable Code as the JSON error body,
-// anything else as the plain message, with the HTTP status of the error kind.
-func writeCommandError(w http.ResponseWriter, err error) {
-	info := ClassifyEngineError(err)
-	if info.Code != "" {
-		writeFlowError(w, info.Status, info.Code)
-		return
-	}
-	http.Error(w, info.Message, info.Status)
-}
-
-func commandErrorStatus(kind engine.Kind) int {
-	switch kind {
-	case engine.KindInvalid:
-		return http.StatusBadRequest
-	case engine.KindNotFound:
-		return http.StatusNotFound
-	case engine.KindConflict:
-		return http.StatusConflict
-	case engine.KindClosed:
-		return http.StatusServiceUnavailable
-	default:
-		return http.StatusInternalServerError
-	}
-}
-
 // writeStageStatus answers a successful stage command with {"status": status, "stage_id": id}.
 func writeStageStatus(w http.ResponseWriter, status, stageID string) {
 	w.Header().Set("Content-Type", "application/json")
@@ -264,7 +219,7 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 func stageCommandID(w http.ResponseWriter, r *http.Request, suffix string) (string, bool) {
 	stageID := extractStageID(r.URL.Path, "/api/stages/", suffix)
 	if !isValidStageID(stageID) {
-		http.Error(w, "invalid stage id", http.StatusBadRequest)
+		writeErrorMessage(w, http.StatusBadRequest, "invalid_stage_id", "invalid stage id")
 		return "", false
 	}
 	return stageID, true
@@ -276,7 +231,7 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.actions.Approve(r.Context(), stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeStageStatus(w, "approved", stageID)
@@ -292,16 +247,16 @@ func (s *Server) handleRevise(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.actions.CheckRevise(stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	var req reviseRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		writeErrorMessage(w, http.StatusBadRequest, codeInvalidRequestBody, "invalid request body")
 		return
 	}
 	if err := s.actions.Revise(r.Context(), stageID, req.Feedback); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeStageStatus(w, "revised", stageID)
@@ -319,16 +274,16 @@ func (s *Server) handleStageNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.actions.CheckPreNote(stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	var req stageNoteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		writeErrorMessage(w, http.StatusBadRequest, codeInvalidRequestBody, "invalid request body")
 		return
 	}
 	if err := s.actions.SetPreNote(stageID, req.Note); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeStageStatus(w, "noted", stageID)
@@ -345,16 +300,16 @@ func (s *Server) handleStageButton(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.actions.CheckButton(stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	var req stageButtonRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		writeErrorMessage(w, http.StatusBadRequest, codeInvalidRequestBody, "invalid request body")
 		return
 	}
 	if err := s.actions.Button(r.Context(), stageID, req.Name); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeStageStatus(w, "button", stageID)
@@ -366,7 +321,7 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.actions.Retry(r.Context(), stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeStageStatus(w, "retried", stageID)
@@ -378,7 +333,7 @@ func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.actions.Pause(r.Context(), stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeStageStatus(w, reviewStatePaused, stageID)
@@ -390,7 +345,7 @@ func (s *Server) handleContinue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.actions.Continue(r.Context(), stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeStageStatus(w, "continued", stageID)
@@ -403,11 +358,11 @@ func (s *Server) handleRetryHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.secondary == nil {
-		http.Error(w, "retry-hook not supported", http.StatusNotImplemented)
+		writeErrorMessage(w, http.StatusNotImplemented, "not_supported", "retry-hook not supported")
 		return
 	}
 	if err := s.secondary.RetryHook(stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeStageStatus(w, "retried", stageID)
@@ -421,11 +376,11 @@ func (s *Server) handleSkipHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.secondary == nil {
-		http.Error(w, "skip-hook not supported", http.StatusNotImplemented)
+		writeErrorMessage(w, http.StatusNotImplemented, "not_supported", "skip-hook not supported")
 		return
 	}
 	if err := s.secondary.SkipHook(stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeStageStatus(w, "skipped", stageID)
@@ -594,11 +549,11 @@ func (s *Server) handleDialogAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	var req dialogAnswerRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid body", http.StatusBadRequest)
+		writeErrorMessage(w, http.StatusBadRequest, codeInvalidRequestBody, "invalid request body")
 		return
 	}
 	if err := s.actions.Answer(stageID, req.Phase, req.ID, req.Answer, req.FromOptions); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -611,7 +566,7 @@ func (s *Server) handleDialogCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.actions.CancelDialog(stageID); err != nil {
-		writeCommandError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

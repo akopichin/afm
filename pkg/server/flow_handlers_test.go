@@ -146,7 +146,7 @@ func TestFlowInject_InvalidBody(t *testing.T) {
 }
 
 func TestFlowNotes_AddRequiresPaused(t *testing.T) {
-	fa := &fakeFlowActions{reviewState: "none"}
+	fa := &fakeFlowActions{reviewState: "none", addNoteErr: implorchestrator.ErrNoReviewPause}
 	srv := newTestServer(t, Config{FlowActions: fa, ReviewState: fa.review})
 	rr := httptest.NewRecorder()
 	body := strings.NewReader(`{"root":"project","path":"a.go","line":42,"text":"fix","content_sha":"sha256:x","expected_rev":0}`)
@@ -262,5 +262,23 @@ func TestFlowNotes_UpdateAndDelete(t *testing.T) {
 	}
 	if got["rev"] != 3 {
 		t.Fatalf("delete rev=%v", got)
+	}
+}
+
+// The engine decides atomically whether the review pause is open; a status read just before it can be stale and
+// must not refuse a note change the engine accepts.
+func TestFlowNotes_TheEngineDecidesWhetherTheReviewIsPaused(t *testing.T) {
+	fa := &fakeFlowActions{reviewState: "none", addNoteRev: 1, updateNoteRev: 2, deleteNoteRev: 3}
+	srv := newTestServer(t, Config{FlowActions: fa, ReviewState: fa.review})
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, "/api/flow/notes", strings.NewReader(`{"root":"project","path":"a.go","text":"fix","expected_rev":0}`)),
+		httptest.NewRequest(http.MethodPut, "/api/flow/notes/n1", strings.NewReader(`{"text":"updated","expected_rev":1}`)),
+		httptest.NewRequest(http.MethodDelete, "/api/flow/notes/n1?expected_rev=2", nil),
+	} {
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Errorf("%s %s: code=%d body=%s, want the engine's answer 200", req.Method, req.URL, rr.Code, rr.Body)
+		}
 	}
 }

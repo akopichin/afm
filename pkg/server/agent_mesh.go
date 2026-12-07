@@ -43,5 +43,5 @@ var parseCursorLimit = agentapi.ParseCursorLimit
 var writeJSON = agentapi.WriteJSON
 
 func (s *Server) routeAgentMesh(w http.ResponseWriter, r *http.Request) {
-	agentapi.New(s.agentMesh, s.writeAssistantError).ServeHTTP(w, r)
+	agentapi.New(s.agentMesh, s.writeError).ServeHTTP(w, r)
 }

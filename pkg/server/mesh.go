@@ -239,7 +239,7 @@ func (s *Server) authenticateOwner(w http.ResponseWriter, r *http.Request) bool 
 		}
 	}
 	w.Header().Set("WWW-Authenticate", "Bearer")
-	writeAssistantErrCode(w, http.StatusUnauthorized, "unauthorized")
+	writeErrorCode(w, http.StatusUnauthorized, "unauthorized")
 	return false
 }
 
@@ -257,12 +257,12 @@ func (s *Server) handleOwnerListWaits(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 	if !isValidStageID(stageID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
 	}
 	waits, err := s.ownerWaits.StageWaits(r.Context(), stageID)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, ownerWaitsResponse(stageID, waits))
@@ -275,7 +275,7 @@ func (s *Server) handleOwnerCancelWaits(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if !isValidStageID(stageID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
 	}
 	var body struct {
@@ -286,12 +286,12 @@ func (s *Server) handleOwnerCancelWaits(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if body.RequestID == "" || len(body.WaitIDs) == 0 {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_and_wait_ids_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_and_wait_ids_required")
 		return
 	}
 	waits, err := s.ownerWaits.CancelStageWaits(r.Context(), body.RequestID, stageID, body.OwnerCancelWaitsRequest)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, ownerWaitsResponse(stageID, waits))
@@ -300,7 +300,7 @@ func (s *Server) handleOwnerCancelWaits(w http.ResponseWriter, r *http.Request, 
 func (s *Server) handleMeshParticipants(w http.ResponseWriter, r *http.Request) {
 	participants, err := s.mesh.ListParticipants(r.Context())
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	views := make([]meshParticipantView, 0, len(participants))
@@ -317,7 +317,7 @@ func (s *Server) handleMeshParticipants(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleMeshThreads(w http.ResponseWriter, r *http.Request) {
 	page, err := s.mesh.Threads(r.Context())
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	if page.Threads == nil {
@@ -334,14 +334,14 @@ func (s *Server) handleMeshThreads(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMeshBoard(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.mesh.Board(r.Context(), r.URL.Query().Get("key"))
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	resp := map[string]any{"entries": entries, "typed_tasks": false}
 	if s.mesh.BoardTasksEnabled() {
 		tasks, err := s.mesh.BoardTasks(r.Context(), "")
 		if err != nil {
-			s.writeAssistantError(w, err)
+			s.writeError(w, err)
 			return
 		}
 		resp["typed_tasks"] = true
@@ -359,7 +359,7 @@ func (s *Server) handleMeshBoardTask(w http.ResponseWriter, r *http.Request) {
 	}
 	receipt, err := s.mesh.BoardTask(r.Context(), requestID, req)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, receipt)
@@ -369,7 +369,7 @@ func (s *Server) handleMeshBoardTask(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMeshLoops(w http.ResponseWriter, r *http.Request) {
 	page, err := s.mesh.Loops(r.Context())
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, loopsForClient(page))
@@ -384,7 +384,7 @@ func (s *Server) handleMeshLoop(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := s.mesh.Loop(r.Context(), requestID, cmd)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, view)
@@ -394,7 +394,7 @@ func (s *Server) handleMeshInbox(w http.ResponseWriter, r *http.Request) {
 	cursor, limit := parseCursorLimit(r)
 	page, err := s.mesh.Inbox(r.Context(), cursor, limit)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, page)
@@ -402,13 +402,13 @@ func (s *Server) handleMeshInbox(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMeshReadThread(w http.ResponseWriter, r *http.Request, threadID string) {
 	if !isValidStageID(threadID) { // same safe-path-component charset as a stage id
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_thread_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_thread_id")
 		return
 	}
 	cursor, limit := parseCursorLimit(r)
 	page, err := s.mesh.Thread(r.Context(), threadID, cursor, limit)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, map[string]any{"messages": meshMessagesForClient(page.Messages, page.SideAgentFailedIDs), "next_cursor": page.NextCursor})
@@ -418,13 +418,13 @@ func (s *Server) handleMeshReadThread(w http.ResponseWriter, r *http.Request, th
 // feed shows, paged forward by cursor (the seq of the last message read).
 func (s *Server) handleMeshStageMessages(w http.ResponseWriter, r *http.Request, stageID string) {
 	if !isValidStageID(stageID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
 	}
 	cursor, limit := parseCursorLimit(r)
 	page, err := s.mesh.StageMessages(r.Context(), stageID, cursor, limit)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, map[string]any{"messages": meshMessagesForClient(page.Messages, page.SideAgentFailedIDs), "threads": page.Threads, "next_cursor": page.NextCursor, "has_more": page.HasMore})
@@ -458,12 +458,12 @@ func (s *Server) handleMeshOpenThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.RequestID == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_required")
 		return
 	}
 	thread, err := s.mesh.OpenThread(r.Context(), body.RequestID, body.MeshOpenThreadRequest)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, thread)
@@ -475,7 +475,7 @@ func (s *Server) handleMeshOpenThread(w http.ResponseWriter, r *http.Request) {
 // thread, or leave it to the Service to pick or open the recipients' conversation.
 func (s *Server) handleMeshSend(w http.ResponseWriter, r *http.Request, pathThreadID string) {
 	if pathThreadID != "" && !isValidStageID(pathThreadID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_thread_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_thread_id")
 		return
 	}
 	var body struct {
@@ -486,23 +486,23 @@ func (s *Server) handleMeshSend(w http.ResponseWriter, r *http.Request, pathThre
 		return
 	}
 	if body.RequestID == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_required")
 		return
 	}
 	if pathThreadID != "" {
 		body.ThreadID = pathThreadID
 	}
 	if body.ThreadID != "" && !isValidStageID(body.ThreadID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_thread_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_thread_id")
 		return
 	}
 	if body.OriginStage != "" && !isValidStageID(body.OriginStage) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
 	}
 	receipt, err := s.mesh.Send(r.Context(), body.RequestID, body.MeshUserSendRequest)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, receipt)
@@ -510,7 +510,7 @@ func (s *Server) handleMeshSend(w http.ResponseWriter, r *http.Request, pathThre
 
 func (s *Server) handleMeshCloseThread(w http.ResponseWriter, r *http.Request, threadID string) {
 	if !isValidStageID(threadID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_thread_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_thread_id")
 		return
 	}
 	var body struct {
@@ -520,11 +520,11 @@ func (s *Server) handleMeshCloseThread(w http.ResponseWriter, r *http.Request, t
 		return
 	}
 	if body.RequestID == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_required")
 		return
 	}
 	if err := s.mesh.CloseThread(r.Context(), body.RequestID, threadID); err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{keyStatus: "ok"})
@@ -532,7 +532,7 @@ func (s *Server) handleMeshCloseThread(w http.ResponseWriter, r *http.Request, t
 
 func (s *Server) handleMeshUpdateThreadTitle(w http.ResponseWriter, r *http.Request, threadID string) {
 	if !isValidStageID(threadID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_thread_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_thread_id")
 		return
 	}
 	var body struct {
@@ -544,16 +544,16 @@ func (s *Server) handleMeshUpdateThreadTitle(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if body.RequestID == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_required")
 		return
 	}
 	if body.Title == nil || body.ExpectedTitleSeq == nil {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_request_body")
+		writeErrorCode(w, http.StatusBadRequest, codeInvalidRequestBody)
 		return
 	}
 	receipt, err := s.mesh.UpdateThreadTitle(r.Context(), body.RequestID, threadID, MeshTopicRequest{Title: *body.Title, ExpectedTitleSeq: *body.ExpectedTitleSeq})
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, receipt)
@@ -573,12 +573,12 @@ func (s *Server) handleMeshPublishBoard(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if body.RequestID == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_required")
 		return
 	}
 	entry, err := s.mesh.PublishBoard(r.Context(), body.RequestID, body.MeshBoardPublishRequest)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	writeJSON(w, entry)
@@ -593,12 +593,12 @@ func (s *Server) handleMeshAttachAndSend(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if body.RequestID == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_required")
 		return
 	}
 	result, err := s.mesh.AttachAndSend(r.Context(), body.RequestID, body.MeshAttachAndSendRequest)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	// The outer participant field shadows the embedded one in JSON, so the roster entry carries command_name.

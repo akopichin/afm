@@ -74,18 +74,18 @@ func (s *Server) routeStageDiscussion(w http.ResponseWriter, r *http.Request, st
 	case http.MethodPost:
 		s.handleDiscussionPost(w, r, stageID)
 	default:
-		writeAssistantErrCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeErrorCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
 	}
 }
 
 func (s *Server) handleDiscussionGet(w http.ResponseWriter, r *http.Request, stageID string) {
 	if !isValidStageID(stageID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
 	}
 	cursor, ok := parseUintQuery(r, "cursor")
 	if !ok {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_cursor")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_cursor")
 		return
 	}
 	limit := defaultDiscussionLimit
@@ -96,7 +96,7 @@ func (s *Server) handleDiscussionGet(w http.ResponseWriter, r *http.Request, sta
 	}
 	messages, next, hasMore, err := s.discussionService.Messages(stageID, cursor, limit)
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -107,7 +107,7 @@ func (s *Server) handleDiscussionGet(w http.ResponseWriter, r *http.Request, sta
 
 func (s *Server) handleDiscussionPost(w http.ResponseWriter, r *http.Request, stageID string) {
 	if !isValidStageID(stageID) {
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_stage_id")
+		writeErrorCode(w, http.StatusBadRequest, "invalid_stage_id")
 		return
 	}
 	var body struct {
@@ -119,25 +119,25 @@ func (s *Server) handleDiscussionPost(w http.ResponseWriter, r *http.Request, st
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDiscussionMessageBodyByte)).Decode(&body); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			writeAssistantErrCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
+			writeErrorCode(w, http.StatusRequestEntityTooLarge, "request_too_large")
 			return
 		}
-		writeAssistantErrCode(w, http.StatusBadRequest, "invalid_request_body")
+		writeErrorCode(w, http.StatusBadRequest, codeInvalidRequestBody)
 		return
 	}
 	if body.RequestID == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "request_id_required")
+		writeErrorCode(w, http.StatusBadRequest, "request_id_required")
 		return
 	}
 	if body.Body == "" {
-		writeAssistantErrCode(w, http.StatusBadRequest, "body_required")
+		writeErrorCode(w, http.StatusBadRequest, "body_required")
 		return
 	}
 	id, err := s.discussionService.PostMessage(r.Context(), stageID, DiscussionPost{
 		RequestID: body.RequestID, Body: body.Body, Mentions: body.Mentions, Interrupt: body.Interrupt,
 	})
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

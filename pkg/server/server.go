@@ -484,7 +484,7 @@ func (s *Server) StartOn(ln net.Listener) (string, error) {
 // routeMCP serves /mcp under the local guard, or 404 mcp_disabled when MCP is off.
 func (s *Server) routeMCP(w http.ResponseWriter, r *http.Request) {
 	if s.mcp == nil {
-		writeFlowError(w, http.StatusNotFound, "mcp_disabled")
+		writeErrorCode(w, http.StatusNotFound, "mcp_disabled")
 		return
 	}
 	LocalGuard(s.mcp).ServeHTTP(w, r)

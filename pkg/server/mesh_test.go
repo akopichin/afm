@@ -20,7 +20,7 @@ import (
 
 // errUnknownThreadForTest stands in for the bare error ReadThread returns for an unknown/foreign thread id
 // (pkg/orchestrator/agentcomm_messages.go) — the fake does not need the real error type, only something
-// writeAssistantError turns into a non-200 status.
+// writeError turns into a non-200 status.
 var errUnknownThreadForTest = errors.New("agentcomm: unknown thread")
 
 // fakeMeshActions is an in-memory MeshActions good enough to exercise the /api/mesh/* HTTP handlers without

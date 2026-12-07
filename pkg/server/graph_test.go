@@ -214,7 +214,7 @@ func TestGraph_UnknownSubPath404s(t *testing.T) {
 	}
 }
 
-// TestGraph_ErrorCodeMapping covers every error -> status mapping writeGraphError/graphRejectedStatus define.
+// TestGraph_ErrorCodeMapping covers every error -> status mapping writeError gives the graph routes.
 func TestGraph_ErrorCodeMapping(t *testing.T) {
 	cases := []struct {
 		name       string

@@ -50,7 +50,7 @@ func (s *Server) handleAssistantProfiles(w http.ResponseWriter, r *http.Request)
 	}
 	views, err := s.assistantProfiles.Profiles(r.URL.Query().Get("stage_id"))
 	if err != nil {
-		s.writeAssistantError(w, err)
+		s.writeError(w, err)
 		return
 	}
 	resp := assistantProfilesResponse{Profiles: make([]assistantProfileView, 0, len(views))}

@@ -43,7 +43,7 @@ func TestStageCommandBrokenBodyReportsStageErrorFirst(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newContractEnv(t, contractOpts{status: tc.status, stage: tc.stage})
 			w := env.post(t, "/api/stages/"+tc.id+"/"+tc.action, "application/json", "{broken")
-			wantResponse(t, w, tc.code, contentTypeText, textBody(tc.body))
+			wantResponse(t, w, tc.code, contentTypeJSON, errorBody(tc.code, tc.body))
 		})
 	}
 }
@@ -83,7 +83,7 @@ func TestStageCommandChecksStageBeforeReadingBody(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/stages/"+testStageID+"/"+tc.action, body)
 			w := httptest.NewRecorder()
 			env.srv.Handler().ServeHTTP(w, req)
-			wantResponse(t, w, http.StatusBadRequest, contentTypeText, textBody(tc.wantResponse))
+			wantResponse(t, w, http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, tc.wantResponse))
 		})
 	}
 }
