@@ -205,8 +205,10 @@ type Config struct {
 	Secondary   SecondaryActions
 	FlowActions FlowActions
 	ReviewState func() (string, []string)
-	Workspace   workspace.FS     // Docker project file browser backend; nil = capability off
-	SideAgent   SideAgentService // «боковой» разговор; nil = capability off
+	// Workspace is the Docker project file browser backend; nil = capability off. The caller closes it: the run
+	// reads files through it until the run is closed, after the server stopped.
+	Workspace workspace.FS
+	SideAgent SideAgentService // «боковой» разговор; nil = capability off
 	// AssistantProfiles — реестр помощников (collaboration); nil = capability off.
 	AssistantProfiles AssistantProfilesService
 	// CollaborationMode — режим collaboration (раскладка dashboard и доступность Board); нулевое значение
@@ -491,11 +493,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s.mcp != nil {
 		mcpErr = s.mcp.Close(ctx)
 	}
-	err := errors.Join(mcpErr, s.httpSrv.Shutdown(ctx))
-	if s.workspace != nil {
-		_ = s.workspace.Close()
-	}
-	return err
+	return errors.Join(mcpErr, s.httpSrv.Shutdown(ctx))
 }
 
 // Close stops the server without waiting: unlike Shutdown, it drops every connection, WebSockets and requests still
@@ -510,8 +508,5 @@ func (s *Server) Close() error {
 	}
 	err := s.httpSrv.Close()
 	s.webSockets.closeAll()
-	if s.workspace != nil {
-		_ = s.workspace.Close()
-	}
 	return err
 }

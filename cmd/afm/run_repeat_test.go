@@ -985,7 +985,7 @@ func TestRepeatLoop_ShortGraceBetweenCyclesFullDrainAtEnd(t *testing.T) {
 	if got := drains.Load(); got != 1 {
 		t.Fatalf("full dashboard drains over 3 cycles = %d, want 1 (only the last)", got)
 	}
-	if got := strings.Count(out, "dashboard: holding 1ms for UI"); got != 2 {
+	if got := strings.Count(out, "dashboard: holding 1ms before the next cycle"); got != 2 {
 		t.Fatalf("short inter-cycle grace printed %d times, want 2\n%s", got, out)
 	}
 }

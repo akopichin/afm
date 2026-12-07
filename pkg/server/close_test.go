@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	bus "github.com/akopichin/afm/contracts/events"
+	"github.com/akopichin/afm/pkg/server/workspace"
 	"github.com/gorilla/websocket"
 )
 
@@ -132,3 +134,37 @@ type pushedEvents struct {
 func (p *pushedEvents) Subscribe(int) (uint64, <-chan bus.Event) { return 1, p.events }
 func (p *pushedEvents) Unsubscribe(uint64)                       { close(p.unsubscribed) }
 func (p *pushedEvents) SubscriberDroppedCount(uint64) uint64     { return 0 }
+
+// countingWorkspace counts Close calls; the server reaches no other method in these tests.
+type countingWorkspace struct {
+	workspace.FS
+	closes int
+}
+
+func (w *countingWorkspace) Close() error {
+	w.closes++
+	return nil
+}
+
+// Workspace принадлежит тому, кто его открыл: остановка сервера — Shutdown, затем Close, как при сроке остановки, —
+// не закрывает его ни разу, поэтому его дескрипторы не закрываются дважды и живут, пока ран ими пользуется.
+func TestServerStopLeavesTheWorkspaceToItsOwner(t *testing.T) {
+	ws := &countingWorkspace{}
+	srv := New(Config{Workspace: ws})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.StartOn(ln); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := srv.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	_ = srv.Close()
+
+	if ws.closes != 0 {
+		t.Fatalf("the server closed the workspace %d times, want 0: it does not own it", ws.closes)
+	}
+}

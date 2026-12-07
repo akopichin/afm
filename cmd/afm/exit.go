@@ -39,6 +39,16 @@ func runExitError(signalCtx context.Context, runErr error, runDir string) error 
 	return fmt.Errorf("run: %w", runErr)
 }
 
+// preparationError is err of a preparation step, or the exit of an interrupted command when a stop request came
+// before the run started: the step then mostly saw only its context end, and nothing has started to resume.
+func preparationError(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() == nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "afm: interrupted before the run started")
+	return &ExitError{Code: interruptedExitCode, Silent: true}
+}
+
 // Keep joined persistence errors visible without repeating the primary failure or cancellation.
 func printAdditionalRunErrors(err error) {
 	if err == nil || err == context.Canceled {

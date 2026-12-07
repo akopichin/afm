@@ -34,7 +34,7 @@ func loadTask(ctx context.Context, value string, stdin io.Reader) (string, error
 	var err error
 	switch {
 	case value == "@-":
-		text, err = readLimited(stdin)
+		text, err = readStdin(ctx, stdin)
 	case strings.HasPrefix(value, "@"):
 		text, err = readTaskFile(strings.TrimPrefix(value, "@"))
 	case strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://"):
@@ -70,6 +70,26 @@ func readLimited(r io.Reader) (string, error) {
 		return "", errTaskTooLarge
 	}
 	return string(data), nil
+}
+
+// readStdin stops waiting on a stop request: afm catches the signal, so a terminal nobody types into would hold it.
+// The read itself cannot be cancelled and is left to end with the process.
+func readStdin(ctx context.Context, stdin io.Reader) (string, error) {
+	type result struct {
+		text string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		text, err := readLimited(stdin)
+		done <- result{text, err}
+	}()
+	select {
+	case r := <-done:
+		return r.text, r.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 }
 
 func readTaskFile(path string) (string, error) {

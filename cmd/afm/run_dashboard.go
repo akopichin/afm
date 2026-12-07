@@ -179,6 +179,20 @@ func newOwnerToken() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
+// processOwnerToken provisions the run owner's token for the whole process: every cycle's server accepts it, since a
+// later cycle has no channel left to hand a new one over. Without an API port nobody could use it.
+func processOwnerToken(cfg config.Config, notice io.Writer) string {
+	pipe := ownerTokenPipe
+	ownerTokenPipe = nil
+	if cfg.Server.GetPort() <= 0 {
+		if pipe != nil {
+			_ = pipe.Close() // nobody will write it; do not hold the operator's pipe open
+		}
+		return ""
+	}
+	return provisionOwnerToken(pipe, notice)
+}
+
 // provisionOwnerToken hands a fresh token over once, through pipe or else the controlling terminal. "" (routes
 // stay closed) when no channel works; notice on stdout says how, never what.
 func provisionOwnerToken(pipe *os.File, notice io.Writer) string {
@@ -224,23 +238,10 @@ var openBrowser = openBrowserTab
 // hostBrowserOpener — seam для тестов: вкладку контейнерного dashboard открывает хост.
 var hostBrowserOpener = launchHostBrowserOpener
 
-// startServer transfers workspace ownership to the server, including on failure. It returns the server URL,
-// which the caller hands to the run as its agent API address. Core mounts no Web UI and opens no tab. announce —
-// вкладку открывают и URL печатают один раз за процесс (первый цикл); следующий цикл поднимает сервер тихо.
-func startServer(cfg config.Config, sc server.Config, run dashboardSurface, launch launchMode, announce bool) (*server.Server, string, error) {
-	return startServerOn(cfg, sc, run, launch, announce, nil)
-}
-
-// startServerOn is startServer serving on ln when the caller opened the socket earlier; nil listens on the port
-// from cfg. The listener belongs to the server from the call on.
-func startServerOn(cfg config.Config, sc server.Config, run dashboardSurface, launch launchMode, announce bool, ln net.Listener) (*server.Server, string, error) {
-	// One delivery per process: a later dashboard of a repeated run reaches the operator through the terminal.
-	tokenPipe := ownerTokenPipe
-	ownerTokenPipe = nil
+// startServerOn returns the server URL, the run's agent API address; core mounts no Web UI. announce — вкладку и URL
+// показывают один раз за процесс (первый цикл). ln — сокет --listen-any-port на весь процесс, nil — порт из cfg.
+func startServerOn(cfg config.Config, sc server.Config, run dashboardSurface, launch launchMode, announce bool, ln *net.TCPListener) (*server.Server, string, error) {
 	if cfg.Server.GetPort() <= 0 {
-		if tokenPipe != nil {
-			_ = tokenPipe.Close() // nobody will write it; do not hold the operator's pipe open
-		}
 		return nil, "", nil
 	}
 	sc.Port = cfg.Server.GetPort()
@@ -261,17 +262,11 @@ func startServerOn(cfg config.Config, sc server.Config, run dashboardSurface, la
 	}
 	sc.AgentMesh = agentMeshServerActions(run)
 	sc.Mesh = meshServerActions(run)
-	if sc.OwnerToken = provisionOwnerToken(tokenPipe, os.Stdout); sc.OwnerToken != "" {
+	if sc.OwnerToken != "" {
 		sc.OwnerWaits = ownerWaitActions{run}
 	}
 	srv := server.New(sc)
-	var addr string
-	var err error
-	if ln != nil {
-		addr, err = srv.StartOn(ln)
-	} else {
-		addr, err = srv.Start()
-	}
+	addr, err := serveOn(srv, ln)
 	if err != nil {
 		_ = srv.Shutdown(context.Background())
 		if launch == launchCore {

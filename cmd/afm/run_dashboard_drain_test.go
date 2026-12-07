@@ -71,3 +71,27 @@ func TestWaitForDashboardDrain_CtxCancel_ReturnsImmediately(t *testing.T) {
 		t.Fatalf("cancelled ctx did not short-circuit wait: %v", elapsed)
 	}
 }
+
+// Между циклами core и dashboard держат сервер одинаково — interCycleDrainGrace; отличается только метка сервера.
+func TestHoldAfterResult_BeforeTheNextCycleHoldsTheGraceInBothModes(t *testing.T) {
+	prev := interCycleDrainGrace
+	interCycleDrainGrace = 20 * time.Millisecond
+	t.Cleanup(func() { interCycleDrainGrace = prev })
+	for _, c := range []struct {
+		launch launchMode
+		want   string
+	}{
+		{launchCore, "  api: holding 20ms before the next cycle\n"},
+		{launchDashboard, "  dashboard: holding 20ms before the next cycle\n"},
+	} {
+		start := time.Now()
+		out, _ := captureOutput(t, func() { holdAfterResult(context.Background(), nil, c.launch, true) })
+
+		if out != c.want {
+			t.Errorf("%s: output = %q, want %q", c.launch, out, c.want)
+		}
+		if took := time.Since(start); took < interCycleDrainGrace {
+			t.Errorf("%s: held %s, want %s", c.launch, took, interCycleDrainGrace)
+		}
+	}
+}

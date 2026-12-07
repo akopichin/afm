@@ -13,6 +13,9 @@ import (
 	"github.com/akopichin/afm/pkg/server/workspace"
 )
 
+// openWorkspace — seam для тестов: workspace рана.
+var openWorkspace = openRunWorkspace
+
 // The workspace is shared by review notes and the dashboard. An absent or
 // unusable Docker manifest disables file browsing without failing the run.
 func openRunWorkspace(dashboardEnabled bool) workspace.FS {

@@ -18,7 +18,7 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// startGraphTestDashboard поднимает настоящий dashboard через startServer и возвращает его базовый URL.
+// startGraphTestDashboard поднимает настоящий dashboard через startServerOn и возвращает его базовый URL.
 // Оркестратор не запускается (Run не вызывается): для проверки capability и маршрутов графа агенты не нужны.
 func startGraphTestDashboard(t *testing.T, cfg config.Config) string {
 	t.Helper()
@@ -54,9 +54,9 @@ func startTestDashboard(t *testing.T, cfg config.Config, extend func(sc *server.
 	if extend != nil {
 		extend(&sc, runDir, store, orch)
 	}
-	srv, _, err := startServer(cfg, sc, runSurface{Mesh: engine.MeshOf(orch), Graph: orch, FlowReview: orch}, launchDashboard, false)
+	srv, _, err := startServerOn(cfg, sc, runSurface{Mesh: engine.MeshOf(orch), Graph: orch, FlowReview: orch}, launchDashboard, false, nil)
 	if err != nil {
-		t.Fatalf("startServer: %v", err)
+		t.Fatalf("startServerOn: %v", err)
 	}
 	// Cleanup идут в обратном порядке: сервер останавливается раньше, чем закроется Store.
 	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })

@@ -104,7 +104,7 @@ func requirePortFree(t *testing.T, port int) {
 }
 
 // backgroundFlow — executeFlow в горутине, которую владелец обязан остановить до восстановления os.Stdout,
-// иначе startServer пишет в уже подменённый файл.
+// иначе startServerOn пишет в уже подменённый файл.
 type backgroundFlow struct {
 	finished chan struct{}
 	err      error // результат executeFlow, виден после закрытия finished

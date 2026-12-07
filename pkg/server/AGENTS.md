@@ -45,6 +45,8 @@ Display-order — стабильный топологический порядо
 - Git metadata и worktree-ссылки проверяются общей политикой workspace; не
   обходи secure resolver ради diff/search. Файловый API остаётся GET-only.
 - Linux-tagged workspace-тесты выполняй на Linux/Docker: macOS их не покрывает.
+- Сервер не закрывает `Config.Workspace`: его закрывает `executeFlow` после `Close` рана, потому что ран читает
+  файлы через него до конца, а сырые дескрипторы корней нельзя закрыть дважды.
 
 ## MCP и условное approval
 

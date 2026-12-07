@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadTask_Sources(t *testing.T) {
@@ -391,5 +395,29 @@ func TestRunTask_RunDirKeepsSuppliedText(t *testing.T) {
 	}
 	if got, err := readRunTask(runDir); err != nil || got != supplied {
 		t.Fatalf("task.md = %q, %v; want %q", got, err, supplied)
+	}
+}
+
+// Сигнал остановки больше не убивает afm, поэтому ожидание задачи на stdin (терминал, в который ничего не вводят)
+// обязано закончиться по нему.
+func TestLoadTask_StopRequestEndsTheWaitForStdin(t *testing.T) {
+	stdin, writer := io.Pipe()
+	t.Cleanup(func() { _ = writer.Close() })
+	ctx, stop := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, err := loadTask(ctx, "@-", stdin)
+		result <- err
+	}()
+
+	stop()
+
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("loadTask = %v, want the stop request", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("loadTask still waits for stdin after the stop request")
 	}
 }

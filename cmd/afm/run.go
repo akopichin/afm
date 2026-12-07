@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -52,8 +53,10 @@ type runOptions struct {
 	// instanceID отличает этот процесс по /api/runtime; registrar — его запись в реестре (nil без неё).
 	instanceID string
 	registrar  *runRegistrar
-	// listener — заранее открытый сокет API для первого цикла (--listen-any-port); остальные циклы слушают порт сами.
-	listener net.Listener
+	// listener — заранее открытый сокет API (--listen-any-port), на котором служит каждый цикл; nil — порт из конфигурации.
+	listener *net.TCPListener
+	// ownerToken выдаёт токен владельца, один на процесс; nil — маршруты владельца закрыты.
+	ownerToken func() string
 }
 
 // runDeps are the steps of `afm run` a test replaces to stop the command at a known point.
@@ -89,6 +92,10 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 		Use:   "run [flow.yaml]",
 		Short: "Run a flow (or resume the latest run)",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// One stop request for the whole command, its preparation and every repeat cycle: SIGTERM (docker stop,
+			// a supervisor, a CI cancel) stops like Ctrl+C, and every cleanup deferred below still runs.
+			ctx, stop := signal.NotifyContext(commandContext(cmd), os.Interrupt, syscall.SIGTERM)
+			defer stop()
 			// Before any config, cache or run is touched: a contradictory command line must leave nothing behind.
 			if err := pf.validate(args); err != nil {
 				return err
@@ -127,9 +134,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			}
 			// Opened once the command line is accepted: the port is known before the run is prepared and
 			// reaches the API server as is.
-			var apiListener net.Listener
+			var apiListener *net.TCPListener
 			if listenAnyPort {
-				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				ln, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 				if err != nil {
 					return fmt.Errorf("--listen-any-port: %w", err)
 				}
@@ -162,8 +169,8 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			// Before the flow, worktree or Docker re-exec: a refused task must create nothing.
 			var task string
 			if cmd.Flags().Changed("task") {
-				if task, err = loadTask(commandContext(cmd), taskFlag, cmd.InOrStdin()); err != nil {
-					return err
+				if task, err = loadTask(ctx, taskFlag, cmd.InOrStdin()); err != nil {
+					return preparationError(ctx, err)
 				}
 			}
 
@@ -184,8 +191,8 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			var plan *pipelinePlan
 			if pf.active() {
 				// The package's flow and agents are assembled in memory; no config file is read for them or written.
-				if plan, err = deps.preparePipeline(commandContext(cmd), pf, cfg, worktreeName, worktreeClear, worktreeClearForce, task != ""); err != nil {
-					return err
+				if plan, err = deps.preparePipeline(ctx, pf, cfg, worktreeName, worktreeClear, worktreeClearForce, task != ""); err != nil {
+					return preparationError(ctx, err)
 				}
 				f, cfg = plan.setup.loaded.Flow, plan.setup.cfg
 				announcePipeline(plan)
@@ -221,9 +228,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wtDir, wtLock, err := resolveWorktree(context.Background(), absRootDir(), f, cfg, mode, worktreeName)
+			wtDir, wtLock, err := resolveWorktree(ctx, absRootDir(), f, cfg, mode, worktreeName)
 			if err != nil {
-				return err // resolveWorktree's own errors already carry a "worktree: " prefix
+				return preparationError(ctx, err) // resolveWorktree's own errors already carry a "worktree: " prefix
 			}
 			registrar.SetProject(runNameFor(worktreeName, f.Name), wtDir)
 			// Held for the entire run so a concurrent --worktree-clear always sees this flow's lock held
@@ -282,6 +289,12 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					launchArgs = append(launchArgs, fmt.Sprintf("--port=%d", port), "--listen-any-port=false")
 					containerStarted = watchContainer(registrar, port)
 				}
+				if err := preparationError(ctx, ctx.Err()); err != nil {
+					return err
+				}
+				// docker.ReExec forwards the stop signals to the container; until docker runs, the default action ends
+				// afm, so a signal is never held back while a container starts anyway.
+				stop()
 				return reexecFlow(absRootDir(), f, cfg, hooks, wtDir, saved, launch, containerStarted, launchArgs...)
 			}
 
@@ -292,9 +305,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
 
-			// Один signal-контекст на все циклы repeat и ожидание dashboard между ними.
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-			defer stop()
+			if err := preparationError(ctx, ctx.Err()); err != nil {
+				return err
+			}
 			loop := cycleLoop{
 				flowPath:        flowPath,
 				cfg:             cfg,
@@ -396,9 +409,11 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		return cycleResult{}, err
 	}
 	humanControl := cfg.Server.GetPort() > 0
-	ws := openRunWorkspace(humanControl)
+	ws := openWorkspace(humanControl)
 	var files engine.FileResolver
 	if ws != nil {
+		// Deferred before the stop below, so it runs after it: the run reads files through ws until it is closed.
+		defer ws.Close() //nolint:errcheck
 		files = engine.FileResolver{Resolve: workspaceResolveFile(ws), CurrentSHA: workspaceCurrentFileSHA(ws)}
 	}
 	// The task joins the prompt of this pass only: the engine reads Prompt after OnRunCreated, and the caller's
@@ -446,9 +461,6 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	}
 	run, err := engine.Open(ctx, engine.Spec{Flow: &passFlow, Config: cfg.Execution(), Hooks: hooks, AssistantLoops: loops}, engineOpts)
 	if err != nil {
-		if ws != nil {
-			_ = ws.Close()
-		}
 		return cycleResult{}, err
 	}
 	var srv *server.Server
@@ -456,9 +468,6 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	// reads the stores until then, and closes the run last.
 	defer func() { result.StopErr = stopRun(ctx, run, serverOf(srv), runStopPeriods, os.Stderr) }()
 	if runCreatedErr != nil {
-		if ws != nil {
-			_ = ws.Close()
-		}
 		return cycleResult{}, runCreatedErr
 	}
 
@@ -495,6 +504,9 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	}
 	if run.Capabilities().ConditionalApproval {
 		serverCfg.Approval = run.Stages()
+	}
+	if opts.ownerToken != nil {
+		serverCfg.OwnerToken = opts.ownerToken()
 	}
 	// Assigned only when enabled: a nil *Service in the interface would look like a mounted MCP endpoint.
 	if opts.mcp.enabled {
@@ -557,12 +569,13 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 // waits a grace for the UI; core has no UI to wait for, so its last hold ends only when the owner interrupts.
 func holdAfterResult(ctx context.Context, srv *server.Server, launch launchMode, moreCycles bool) {
 	switch {
-	case moreCycles && launch == launchCore:
-		fmt.Printf("  api: holding %s before the next cycle\n", interCycleDrainGrace)
-		waitForDashboardGrace(ctx, interCycleDrainGrace)
 	case moreCycles:
-		// The next cycle serves the dashboard on the same port: no need to wait for a tab.
-		fmt.Printf("  dashboard: holding %s for UI to render final state\n", interCycleDrainGrace)
+		// The next cycle serves on the same port: no need to wait for a tab.
+		label := modeDashboard
+		if launch == launchCore {
+			label = "api"
+		}
+		fmt.Printf("  %s: holding %s before the next cycle\n", label, interCycleDrainGrace)
 		waitForDashboardGrace(ctx, interCycleDrainGrace)
 	case launch == launchCore:
 		fmt.Println("  api: holding the final state until interrupted (Ctrl+C)")

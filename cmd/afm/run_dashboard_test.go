@@ -137,7 +137,7 @@ func decodeDashboardJSON(t *testing.T, url string, into any) {
 	}
 }
 
-// TestStartDashboard_HideAttachHelpersInStatus: startServer resolves config and env once and the result reaches
+// TestStartDashboard_HideAttachHelpersInStatus: startServerOn resolves config and env once and the result reaches
 // /api/status; an explicit env overrides the config value in both directions.
 func TestStartDashboard_HideAttachHelpersInStatus(t *testing.T) {
 	hide, show := true, false
@@ -284,9 +284,9 @@ func TestStartServer_CoreStartFailureNamesTheAPI(t *testing.T) {
 	port := busy.Addr().(*net.TCPAddr).Port
 	cfg := config.Config{Server: config.ServerConfig{Port: &port}}
 
-	_, _, err = startServer(cfg, server.Config{}, nil, launchCore, true)
+	_, _, err = startServerOn(cfg, server.Config{}, nil, launchCore, true, nil)
 	if err == nil || !strings.HasPrefix(err.Error(), "start API server:") {
-		t.Fatalf("startServer error = %v, want a %q prefix", err, "start API server:")
+		t.Fatalf("startServerOn error = %v, want a %q prefix", err, "start API server:")
 	}
 }
 

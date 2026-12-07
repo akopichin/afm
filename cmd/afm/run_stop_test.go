@@ -563,40 +563,11 @@ func TestStopRun_OtherShutdownErrorIsNotRetried(t *testing.T) {
 // запроса, получает ошибку, а WebSocket, чья запись застряла на клиенте, который не читает, закрыт вместе с его
 // обработчиком, — пока Close задержан и ни один запрос до рана не доходит.
 func TestStopRun_ForcedStopDropsEveryConnectionBeforeTheRunCloses(t *testing.T) {
-	reading := make(chan struct{})
-	readErr := make(chan error, 1)
 	events := newPushedEvents()
-	srv := server.New(server.Config{
-		UI: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			close(reading)
-			_, err := io.ReadAll(r.Body)
-			readErr <- err
-		}),
+	srv, addr, readErr := serveStalledRequest(t, server.Config{
 		UIBus:       events,
 		WSWriteWait: time.Minute, // the blocked write does not end by itself during the test
 	})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr, err := srv.StartOn(ln)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := net.Dial("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close() }()
-	// The body is announced longer than sent, so the handler keeps reading it.
-	if _, err := fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: %s\r\nContent-Length: 100\r\n\r\npartial", addr); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-reading:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the handler did not start")
-	}
 	ws := blockWebSocketWrite(t, addr, events)
 	defer func() { _ = ws.Close() }()
 
@@ -617,7 +588,7 @@ func TestStopRun_ForcedStopDropsEveryConnectionBeforeTheRunCloses(t *testing.T) 
 	}
 	var out bytes.Buffer
 
-	err = stopRun(context.Background(), run, srv, stopPeriods{unrequested: 10 * time.Millisecond, requested: 10 * time.Millisecond}, &out)
+	err := stopRun(context.Background(), run, srv, stopPeriods{unrequested: 10 * time.Millisecond, requested: 10 * time.Millisecond}, &out)
 
 	if !errors.Is(err, engine.ErrNotDrained) {
 		t.Fatalf("stopRun = %v, want ErrNotDrained", err)
@@ -627,6 +598,79 @@ func TestStopRun_ForcedStopDropsEveryConnectionBeforeTheRunCloses(t *testing.T) 
 	}
 	if !webSocketEnded {
 		t.Error("the WebSocket was still served while the run closed: the forced stop kept its connection")
+	}
+}
+
+// serveStalledRequest starts a real server from sc on a loopback port with a client whose request body never
+// arrives in full; readErr receives the handler's read error once its connection drops.
+func serveStalledRequest(t *testing.T, sc server.Config) (srv *server.Server, addr string, readErr <-chan error) {
+	t.Helper()
+	reading := make(chan struct{})
+	readErrs := make(chan error, 1)
+	sc.UI = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(reading)
+		_, err := io.ReadAll(r.Body)
+		readErrs <- err
+	})
+	srv = server.New(sc)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addr, err = srv.StartOn(ln); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	// The body is announced longer than sent, so the handler keeps reading it.
+	if _, err := fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: %s\r\nContent-Length: 100\r\n\r\npartial", addr); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-reading:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler did not start")
+	}
+	return srv, addr, readErrs
+}
+
+// После дренажа клиент, застрявший в теле запроса, не держит процесс: сервер ждёт запросы ограниченный срок, затем
+// рвёт соединения, ран всё равно закрывается, а остановка сообщает ошибку сервера.
+func TestStopRun_StalledClientCannotHoldTheServerStopAfterADrain(t *testing.T) {
+	srv, _, readErr := serveStalledRequest(t, server.Config{})
+	run := newFakeStoppableRun(func(context.Context, int) error { return nil })
+	var out bytes.Buffer
+	result := make(chan error, 1)
+
+	go func() {
+		result <- stopRun(context.Background(), run, srv, stopPeriods{unrequested: time.Hour, requested: time.Minute, server: 50 * time.Millisecond}, &out)
+	}()
+
+	var err error
+	select {
+	case err = <-result:
+	case <-time.After(10 * time.Second):
+		t.Fatal("stopRun still waits for a client that stalls its request")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("stopRun = %v, want the server's deadline error", err)
+	}
+	if steps, _ := run.recorded(); !slices.Equal(steps, []string{"shutdown", "close"}) {
+		t.Errorf("run steps = %v, want the run closed after the server", steps)
+	}
+	select {
+	case err := <-readErr:
+		if err == nil {
+			t.Error("the stalled request read a whole body")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the stalled request was still being read after the stop: its connection was not dropped")
+	}
+	if !strings.Contains(out.String(), "afm: server shutdown: ") {
+		t.Errorf("output = %q, want the server error reported", out.String())
 	}
 }
 

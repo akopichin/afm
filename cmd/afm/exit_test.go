@@ -192,6 +192,12 @@ type afmChild struct {
 // own process group; a child still alive at cleanup gets SIGINT, then kill.
 func startAfmChild(t *testing.T, dir string, env []string, args ...string) *afmChild {
 	t.Helper()
+	return startAfmChildWithFiles(t, dir, env, nil, args...)
+}
+
+// startAfmChildWithFiles is startAfmChild that also hands the child files as descriptors 3, 4, …
+func startAfmChildWithFiles(t *testing.T, dir string, env []string, files []*os.File, args ...string) *afmChild {
+	t.Helper()
 	raw, err := json.Marshal(args)
 	if err != nil {
 		t.Fatal(err)
@@ -209,6 +215,7 @@ func startAfmChild(t *testing.T, dir string, env []string, args ...string) *afmC
 		"AFM_SIDEAGENT=0",
 		afmRunTestChildArgsEnv + "=" + string(raw),
 	}, env...)
+	cmd.ExtraFiles = files
 	c := &afmChild{cmd: cmd, out: &childOutput{}, done: make(chan struct{})}
 	cmd.Stdout, cmd.Stderr = c.out, c.out
 	if err := cmd.Start(); err != nil {

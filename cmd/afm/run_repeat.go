@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"reflect"
+	"sync"
 
 	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/browser"
@@ -58,10 +59,10 @@ type cycleLoop struct {
 	binder *pipelineBinder
 	mcp    mcpSettings
 	task   string // начальная задача --task; пусто — задачу продолженного рана читает executeFlow
-	// instanceID, registrar и listener живут весь процесс; listener отдаётся только первому циклу.
+	// instanceID, registrar и listener живут весь процесс.
 	instanceID string
 	registrar  *runRegistrar
-	listener   net.Listener
+	listener   *net.TCPListener
 }
 
 // run проходит флоу и, пока включён repeat, повторяет его после каждого успешного рана. Единственный
@@ -89,6 +90,8 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		instanceID:      l.instanceID,
 		registrar:       l.registrar,
 		listener:        l.listener,
+		// Один токен на процесс: у следующего цикла нет канала, чтобы передать новый.
+		ownerToken: sync.OnceValue(func() string { return processOwnerToken(l.cfg, os.Stdout) }),
 	}
 	if config.ReExecedIntoContainer() {
 		var err error
@@ -108,7 +111,6 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		}
 		res, err := executeCycle(ctx, f, cycleConfig(l.cfg, f, l.cliMaxParallel), hooks, opts)
 		stopErr = res.StopErr
-		opts.listener = nil // the first cycle's server owned it; later cycles listen on the pinned port themselves
 		if res.RunID != "" && !res.Resumed {
 			created = append(created, res.RunID)
 		}

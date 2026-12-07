@@ -13,20 +13,24 @@ import (
 )
 
 // How long one Shutdown attempt may wait. Without a stop request the Assistant works through its accepted queue,
-// and a turn takes minutes; once the owner pressed Ctrl+C, the process should be gone soon.
+// and a turn takes minutes; once the owner pressed Ctrl+C, the process should be gone soon. After a drain the server
+// gives its requests in flight serverStopPeriod: a client that stalls a request or stops reading must not keep the
+// process alive.
 const (
 	drainPeriod          = 5 * time.Minute
 	requestedDrainPeriod = 30 * time.Second
+	serverStopPeriod     = 15 * time.Second
 )
 
-// stopPeriods are the two periods of a stop.
+// stopPeriods are the periods of a stop.
 type stopPeriods struct {
 	unrequested time.Duration // no Ctrl+C yet
 	requested   time.Duration // Ctrl+C came before or during the stop
+	server      time.Duration // the server's requests in flight after a drain
 }
 
 // runStopPeriods are the periods of `afm run`; tests shorten them.
-var runStopPeriods = stopPeriods{unrequested: drainPeriod, requested: requestedDrainPeriod}
+var runStopPeriods = stopPeriods{unrequested: drainPeriod, requested: requestedDrainPeriod, server: serverStopPeriod}
 
 // stoppableRun is the part of engine.Run that a stop drives.
 type stoppableRun interface {
@@ -46,7 +50,7 @@ type stoppableServer interface {
 func stopRun(signal context.Context, run stoppableRun, srv stoppableServer, periods stopPeriods, out io.Writer) error {
 	late, drainErr := drainRun(signal, run, periods, out)
 	if drainErr == nil {
-		serverErr := srv.Shutdown(context.Background())
+		serverErr := stopServer(srv, periods.server)
 		reportStopError(out, "server shutdown", serverErr)
 		closeErr := run.Close()
 		reportStopError(out, "close", closeErr)
@@ -65,15 +69,26 @@ func stopRun(signal context.Context, run stoppableRun, srv stoppableServer, peri
 	return errors.Join(drainErr, closeErr)
 }
 
-// drainRun gives the run one drain period and, if work still runs then, exactly one more, with the server up: a worker
-// may need it. A Ctrl+C ends the period it comes in at once, and the retry after it waits the short period. err names
-// the work still running when the retry ended; late delivers a Shutdown call still waiting then (see drainUntil).
-func drainRun(signal context.Context, run stoppableRun, periods stopPeriods, out io.Writer) (late <-chan shutdownAnswer, err error) {
-	period := periods.unrequested
-	if signal.Err() != nil {
-		period = periods.requested
+// stopServer waits up to period for the server's requests in flight, then drops the connections still open.
+func stopServer(srv stoppableServer, period time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), period)
+	defer cancel()
+	err := srv.Shutdown(ctx)
+	if err == nil {
+		return nil
 	}
-	first, cancel := context.WithTimeout(signal, period)
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("requests still open after %s, their connections dropped: %w", period, err)
+	}
+	return errors.Join(err, srv.Close())
+}
+
+// drainRun gives the run one drain period and, if work still runs then, exactly one more, with the server up: a worker
+// may need it. A Ctrl+C ends the period it comes in at once, and the retry after it waits the short period; a Ctrl+C
+// that came before the stop ends the first period before it begins. err names the work still running when the retry
+// ended; late delivers a Shutdown call still waiting then (see drainUntil).
+func drainRun(signal context.Context, run stoppableRun, periods stopPeriods, out io.Writer) (late <-chan shutdownAnswer, err error) {
+	first, cancel := context.WithTimeout(signal, periods.unrequested)
 	err = drainWithin(first, run)
 	cancel()
 	if !errors.Is(err, engine.ErrNotDrained) {

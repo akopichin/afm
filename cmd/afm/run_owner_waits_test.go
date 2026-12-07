@@ -302,7 +302,7 @@ func TestReleaseOwnerTokenForDocker_ClosesTheDescriptorAndSaysItIsNotSupported(t
 }
 
 // A run without a dashboard (port <= 0) has nobody to give the token to: the operator's pipe is closed, not held.
-func TestStartDashboard_WithoutAPortClosesTheTokenPipe(t *testing.T) {
+func TestProcessOwnerToken_WithoutAPortClosesTheTokenPipe(t *testing.T) {
 	_, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -312,10 +312,10 @@ func TestStartDashboard_WithoutAPortClosesTheTokenPipe(t *testing.T) {
 	t.Cleanup(func() { ownerTokenPipe = old })
 	port := 0
 
-	srv, _, err := startServer(config.Config{Server: config.ServerConfig{Port: &port}}, server.Config{}, nil, launchDashboard, true)
+	var notice bytes.Buffer
 
-	if srv != nil || err != nil {
-		t.Fatalf("startServer = %v, %v; want no dashboard and no error", srv, err)
+	if token := processOwnerToken(config.Config{Server: config.ServerConfig{Port: &port}}, &notice); token != "" || notice.Len() != 0 {
+		t.Fatalf("processOwnerToken = %q, notice %q; want no token and nothing to say", token, notice.String())
 	}
 	if err := w.Close(); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("closing the descriptor again = %v, want os.ErrClosed: it must have been closed already", err)
@@ -467,7 +467,7 @@ func TestOwnerWaitActions_ARequestIdUsedByAnotherOperationDoesNotConflict(t *tes
 	}
 }
 
-// startOwnerTestDashboard starts the real dashboard via startServer with the owner token delivered into a pipe.
+// startOwnerTestDashboard starts the real dashboard via startServerOn with the owner token delivered into a pipe.
 func startOwnerTestDashboard(t *testing.T) (baseURL, token string, orch *implorchestrator.Orchestrator) {
 	t.Helper()
 	a, store, orch := newMeshAdapterTestRun(t, "impl")
@@ -489,9 +489,10 @@ func startOwnerTestDashboard(t *testing.T) (baseURL, token string, orch *implorc
 	ownerTokenPipe = w
 	t.Cleanup(func() { ownerTokenPipe = old })
 
-	srv, _, err := startServer(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}}, runSurface{Mesh: a.orch, Graph: orch, FlowReview: orch}, launchDashboard, false)
+	provisioned := processOwnerToken(cfg, io.Discard)
+	srv, _, err := startServerOn(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: provisioned}, runSurface{Mesh: a.orch, Graph: orch, FlowReview: orch}, launchDashboard, false, nil)
 	if err != nil {
-		t.Fatalf("startServer: %v", err)
+		t.Fatalf("startServerOn: %v", err)
 	}
 	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
 	raw, err := io.ReadAll(r)
@@ -499,7 +500,7 @@ func startOwnerTestDashboard(t *testing.T) (baseURL, token string, orch *implorc
 		t.Fatal(err)
 	}
 	if ownerTokenPipe != nil {
-		t.Error("the descriptor must be spent after the first dashboard")
+		t.Error("the descriptor must be spent once the token is provisioned")
 	}
 	return fmt.Sprintf("http://127.0.0.1:%d", port), strings.TrimSpace(string(raw)), orch
 }
@@ -575,7 +576,8 @@ func TestStartDashboard_WithoutADeliveryChannelTheOwnerRoutesStayClosed(t *testi
 	ownerTokenPipe = nil
 	t.Cleanup(func() { ownerTokenPipe = old })
 
-	srv, _, err := startServer(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}}, runSurface{Mesh: a.orch, Graph: orch, FlowReview: orch}, launchDashboard, false)
+	token := processOwnerToken(cfg, io.Discard)
+	srv, _, err := startServerOn(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: token}, runSurface{Mesh: a.orch, Graph: orch, FlowReview: orch}, launchDashboard, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,5 +586,39 @@ func TestStartDashboard_WithoutADeliveryChannelTheOwnerRoutesStayClosed(t *testi
 	code, _ := ownerRequest(t, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/api/mesh/stages/impl/waits", port), "anything", nil)
 	if code != http.StatusNotFound {
 		t.Fatalf("HTTP %d, want 404 while no token exists", code)
+	}
+}
+
+// Повторяемый флоу без терминала получает токен владельца один раз, через дескриптор, и этот же токен открывает
+// маршруты владельца в каждом цикле: второй цикл не может доставить новый токен.
+func TestCoreChild_RepeatedRunKeepsTheOwnerTokenInEveryCycle(t *testing.T) {
+	fx := newCoreFixture(t)
+	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 2}"}))
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	args := []string{"run", fx.flowPath, "--dir", fx.root, "--mode", "core", "--port", strconv.Itoa(fx.port)}
+	// ExtraFiles[0] is descriptor 3 in the child.
+	child := startAfmChildWithFiles(t, fx.root, []string{ownerTokenFDEnv + "=3"}, []*os.File{w}, args...)
+	_ = w.Close() // the child holds its own copy; the reader sees EOF once the child delivered and closed it
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.TrimSpace(string(raw))
+	if len(token) != 64 {
+		t.Fatalf("delivered token %q; output:\n%s", token, child.out.String())
+	}
+
+	child.waitOutput(t, holdingFinalState)
+
+	code, body := ownerRequest(t, http.MethodGet, fx.base()+"/api/mesh/stages/tick/waits", token, nil)
+	if code != http.StatusOK {
+		t.Fatalf("owner GET in the second cycle: HTTP %d %s, want 200", code, body)
+	}
+	if strings.Count(child.out.String(), "owner token delivered once") != 1 {
+		t.Errorf("the token was announced other than once:\n%s", child.out.String())
 	}
 }
