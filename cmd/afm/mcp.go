@@ -35,8 +35,9 @@ const (
 	// A cancelled call may never be answered, so only the latest ones keep their IDs. MCP forbids reusing an ID
 	// within a session, so only a client that breaks this rule can reuse an ID that a late answer may still carry.
 	mcpCancelledCallsKept = 256
-	// mcpKeepAliveIDPrefix prefixes the IDs of the bridge's own pings, whose answers the client never sees.
-	mcpKeepAliveIDPrefix = "afm-bridge-keepalive-"
+	// mcpBridgeIDPrefix starts the IDs of the bridge's own pings, whose answers the client never sees. A client ID
+	// with this prefix gets it once more on the endpoint side, so a client call never takes a ping's ID.
+	mcpBridgeIDPrefix = "afm-bridge-"
 )
 
 // mcpKeepAliveEvery spaces the bridge's pings well inside the endpoint's 30-minute idle timeout; tests shorten it.
@@ -167,8 +168,8 @@ type mcpBridge struct {
 	rejected string // last non-2xx answer of the endpoint, for the exit message
 	// initialized starts the session's notification stream and keepalive once the client initialized it.
 	initialized sync.Once
-	// calls are the calls sent on and not answered yet, by JSON-RPC ID. A cancelled call stays here too: its late
-	// answer carries only the ID, so the ID cannot go to another call before that answer.
+	// calls are the calls sent on and not answered yet, the bridge's pings among them, by their endpoint-side ID. A
+	// cancelled call stays here too: its late answer carries only the ID, which no other call may take before it.
 	calls map[jsonrpc.ID]*bridgeCall
 	// cancelled lists cancelled calls, oldest first and at most mcpCancelledCallsKept; the oldest gives up its ID first.
 	cancelled []*bridgeCall
@@ -177,12 +178,10 @@ type mcpBridge struct {
 // bridgeCall owns the HTTP exchange of one call: cancelling its context stops the call from being sent, or stops
 // reading an SSE answer, without touching other calls.
 type bridgeCall struct {
-	id        jsonrpc.ID
+	id        jsonrpc.ID // on the endpoint side, see endpointID
 	ctx       context.Context
 	cancel    context.CancelFunc
 	cancelled bool // guarded by mcpBridge.mu
-	// keepAlive marks the bridge's own ping: its answer is not the client's.
-	keepAlive bool
 }
 
 // awaitForwards lets a refusal being written to stdio finish before the bridge closes it: the SDK connection
@@ -226,14 +225,17 @@ func (b *mcpBridge) toServer(ctx context.Context) error {
 		var call *bridgeCall
 		switch {
 		case isRequest && req.IsCall():
-			if call = b.register(ctx, req, false); call == nil {
+			sent := *req
+			sent.ID = endpointID(req.ID)
+			if call = b.register(ctx, &sent); call == nil {
 				b.forwards.Go(func() {
 					b.answerLocally(ctx, req.ID, jsonrpc.CodeInvalidRequest, "the request id is in use by an earlier call that has not been answered yet")
 				})
 				continue
 			}
+			msg = &sent
 		case isRequest && req.Method == mcpMethodCancelled:
-			b.cancelCall(req.Params)
+			msg = b.cancelCall(req)
 		default:
 			// Other notifications and the client's responses are forwarded as they are.
 		}
@@ -243,14 +245,14 @@ func (b *mcpBridge) toServer(ctx context.Context) error {
 
 // register makes req the owner of its ID until its answer or failed send; nil means an earlier call, pending or
 // cancelled, still owns the ID. MCP forbids reusing an ID within a session, so a compliant client loses nothing.
-func (b *mcpBridge) register(ctx context.Context, req *jsonrpc.Request, keepAlive bool) *bridgeCall {
+func (b *mcpBridge) register(ctx context.Context, req *jsonrpc.Request) *bridgeCall {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, taken := b.calls[req.ID]; taken {
 		return nil
 	}
 	callCtx, cancel := context.WithCancel(ctx) //nolint:gosec // retire and cancelCall call cancel
-	call := &bridgeCall{id: req.ID, ctx: callCtx, cancel: cancel, keepAlive: keepAlive}
+	call := &bridgeCall{id: req.ID, ctx: callCtx, cancel: cancel}
 	if b.calls == nil {
 		b.calls = map[jsonrpc.ID]*bridgeCall{}
 	}
@@ -277,20 +279,32 @@ func (b *mcpBridge) callFor(id jsonrpc.ID) *bridgeCall {
 	return b.calls[id]
 }
 
-// cancelCall stops the exchange of a call the client cancelled, so a queued call is never sent; the notification is
-// forwarded for a call the server already runs. The call keeps its ID, as the SDK may still deliver an answer it read.
-func (b *mcpBridge) cancelCall(params json.RawMessage) {
+// cancelCall stops the exchange of a call the client cancelled, so a queued call is never sent, and returns the
+// notification for a call the server already runs, under the call's endpoint-side ID. The call keeps its ID.
+func (b *mcpBridge) cancelCall(req *jsonrpc.Request) *jsonrpc.Request {
 	var p sdkmcp.CancelledParams
-	if json.Unmarshal(params, &p) != nil {
-		return
+	if json.Unmarshal(req.Params, &p) != nil {
+		return req
 	}
 	id, err := jsonrpc.MakeID(p.RequestID)
 	if err != nil {
-		return
+		return req
 	}
-	if call := b.markCancelled(id); call != nil {
+	sentID := endpointID(id)
+	if call := b.markCancelled(sentID); call != nil {
 		call.cancel()
 	}
+	if sentID == id {
+		return req
+	}
+	p.RequestID = sentID.Raw()
+	params, err := json.Marshal(p)
+	if err != nil {
+		return req
+	}
+	sent := *req
+	sent.Params = params
+	return &sent
 }
 
 // markCancelled returns the call with id and counts its first cancellation; past mcpCancelledCallsKept cancelled
@@ -344,7 +358,8 @@ func (b *mcpBridge) forward(ctx context.Context, msg jsonrpc.Message, call *brid
 		b.fail(err)
 		return
 	}
-	b.answerLocally(ctx, call.id, jsonrpc.CodeInternalError, b.describe(err).Error())
+	id, _ := clientID(call.id)
+	b.answerLocally(ctx, id, jsonrpc.CodeInternalError, b.describe(err).Error())
 }
 
 // answerLocally answers a call on stdio that the endpoint will not answer, so the client does not wait forever.
@@ -366,9 +381,15 @@ func (b *mcpBridge) fromServer(ctx context.Context) error {
 			b.noteInitializeResult(resp)
 			if call := b.callFor(resp.ID); call != nil {
 				b.retire(call)
-				if call.keepAlive {
-					continue
-				}
+			}
+			id, forClient := clientID(resp.ID)
+			if !forClient {
+				continue
+			}
+			if id != resp.ID {
+				answer := *resp
+				answer.ID = id
+				msg = &answer
 			}
 		}
 		if err := b.stdio.Write(ctx, msg); err != nil {
@@ -416,12 +437,8 @@ func (b *mcpBridge) keepAlive(ctx context.Context) {
 // ping sends the n-th keepalive ping and returns its registration, or nil when it was not sent. A failed send
 // that broke the connection ends the bridge through fromServer.
 func (b *mcpBridge) ping(ctx context.Context, n int) *bridgeCall {
-	id, err := jsonrpc.MakeID(mcpKeepAliveIDPrefix + strconv.Itoa(n))
-	if err != nil {
-		return nil
-	}
-	req := &jsonrpc.Request{ID: id, Method: "ping"}
-	call := b.register(ctx, req, true)
+	req := &jsonrpc.Request{ID: stringID(mcpBridgeIDPrefix + "keepalive-" + strconv.Itoa(n)), Method: "ping"}
+	call := b.register(ctx, req)
 	if call == nil {
 		return nil
 	}
@@ -430,6 +447,33 @@ func (b *mcpBridge) ping(ctx context.Context, n int) *bridgeCall {
 		return nil
 	}
 	return call
+}
+
+// endpointID is the ID a client call carries to the endpoint: its own, unless it lies in the bridge's namespace.
+func endpointID(id jsonrpc.ID) jsonrpc.ID {
+	if s, ok := id.Raw().(string); ok && strings.HasPrefix(s, mcpBridgeIDPrefix) {
+		return stringID(mcpBridgeIDPrefix + s)
+	}
+	return id
+}
+
+// clientID undoes endpointID; false means the ID is the bridge's own ping.
+func clientID(id jsonrpc.ID) (jsonrpc.ID, bool) {
+	s, _ := id.Raw().(string)
+	rest, inBridgeNamespace := strings.CutPrefix(s, mcpBridgeIDPrefix)
+	switch {
+	case !inBridgeNamespace:
+		return id, true
+	case strings.HasPrefix(rest, mcpBridgeIDPrefix):
+		return stringID(rest), true
+	default:
+		return id, false
+	}
+}
+
+func stringID(s string) jsonrpc.ID {
+	id, _ := jsonrpc.MakeID(s) // a string is always a valid ID
+	return id
 }
 
 // listen opens the session's standalone GET stream, the only path for server notifications such as

@@ -966,12 +966,12 @@ func TestMCPBridgeBoundsCancelledCalls(t *testing.T) {
 	for i := range ids {
 		ids[i] = mustID(t, float64(i))
 		req := callMsg(ids[i])
-		call := b.register(ctx, req, false)
+		call := b.register(ctx, req)
 		b.forward(ctx, req, call)
 		if b.pending(ids[i]) != call || call.ctx.Err() != nil {
 			t.Fatalf("call %d did not get its answer headers", i)
 		}
-		b.cancelCall(cancelMsg(t, i).Params)
+		b.cancelCall(cancelMsg(t, i))
 		within(t, "the cancelled exchange to end", exchangeEnded)
 	}
 
@@ -986,10 +986,10 @@ func TestMCPBridgeBoundsCancelledCalls(t *testing.T) {
 			t.Fatalf("cancelled call %d gave up its ID = %v, want %v", i, gaveUp, oldest)
 		}
 	}
-	if b.register(ctx, callMsg(ids[0]), false) == nil {
+	if b.register(ctx, callMsg(ids[0])) == nil {
 		t.Error("the ID given up by the oldest cancelled call is still refused")
 	}
-	if b.register(ctx, callMsg(ids[len(ids)-1]), false) != nil {
+	if b.register(ctx, callMsg(ids[len(ids)-1])) != nil {
 		t.Error("the latest cancelled call lost its ID to a new call")
 	}
 }
@@ -1058,10 +1058,75 @@ func TestMCPServeKeepsAQuietSessionAlive(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("call after a quiet period: %v %+v\nstderr: %s", err, res, bridge.stderr.String())
 	}
-	if out := bridge.stdout.text(); strings.Contains(out, mcpKeepAliveIDPrefix) {
+	if out := bridge.stdout.text(); strings.Contains(out, mcpBridgeIDPrefix) {
 		t.Errorf("a keepalive answer reached the client: %s", out)
 	}
 	if versions, _ := backend.recorded(); len(versions) < 4 {
 		t.Errorf("POSTs after initialize = %d, want the keepalive pings among them", len(versions))
+	}
+}
+
+// The bridge's own ping and the client's calls never share an ID on the endpoint side: a client call that takes
+// the ID of a pending ping is sent under another one, and its answer and cancellation keep the client's ID.
+func TestMCPBridgeClientCallMayTakeThePingID(t *testing.T) {
+	b, local, remote := scriptBridge(t)
+	if b.ping(t.Context(), 1) == nil {
+		t.Fatal("the ping was not sent")
+	}
+	pingID := remote.sent()[0].(*jsonrpc.Request).ID
+	local.script(callMsg(pingID))
+	pump(t.Context(), t, b)
+
+	if out := local.sent(); len(out) != 0 {
+		t.Fatalf("the client call was answered locally: %+v", out)
+	}
+	sent := remote.sent()
+	if len(sent) != 2 {
+		t.Fatalf("endpoint got %d messages, want the ping and the client call", len(sent))
+	}
+	clientCall := sent[1].(*jsonrpc.Request)
+	if clientCall.Method != "tools/call" || clientCall.ID == pingID {
+		t.Fatalf("the client call went out as %+v, under the ping's ID %v", clientCall, pingID.Raw())
+	}
+
+	local.script(cancelMsg(t, pingID.Raw()))
+	pump(t.Context(), t, b)
+	var cancelled sdkmcp.CancelledParams
+	if err := json.Unmarshal(remote.sent()[2].(*jsonrpc.Request).Params, &cancelled); err != nil {
+		t.Fatal(err)
+	}
+	if cancelled.RequestID != clientCall.ID.Raw() || remote.ctxOf(pingID).Err() != nil {
+		t.Fatalf("the cancellation named %v and the ping is live = %v, want the client call cancelled", cancelled.RequestID, remote.ctxOf(pingID).Err() == nil)
+	}
+
+	remote.script(
+		&jsonrpc.Response{ID: pingID, Result: json.RawMessage(`{}`)},
+		&jsonrpc.Response{ID: clientCall.ID, Result: json.RawMessage(`{"client":true}`)},
+	)
+	if err := b.fromServer(t.Context()); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+	out := local.sent()
+	if len(out) != 1 {
+		t.Fatalf("stdio got %d answers, want only the client's: %+v", len(out), out)
+	}
+	if resp := out[0].(*jsonrpc.Response); resp.ID != pingID || string(resp.Result) != `{"client":true}` {
+		t.Fatalf("stdio got %+v, want the client call's answer under its own ID", resp)
+	}
+}
+
+// A call in the bridge's ID namespace that could not be sent is refused under the client's own ID.
+func TestMCPBridgeRefusesABridgeLikeIDUnderTheClientID(t *testing.T) {
+	b, local, remote := scriptBridge(t)
+	remote.write = func(context.Context, jsonrpc.Message) error { return errors.New("refused") }
+	id := mustID(t, mcpBridgeIDPrefix+"keepalive-1")
+	local.script(callMsg(id))
+	pump(t.Context(), t, b)
+	out := local.sent()
+	if len(out) != 1 {
+		t.Fatalf("stdio = %+v, want the call's refusal", out)
+	}
+	if resp := out[0].(*jsonrpc.Response); resp.ID != id || resp.Error == nil {
+		t.Fatalf("stdio got %+v, want a refusal under %v", resp, id.Raw())
 	}
 }

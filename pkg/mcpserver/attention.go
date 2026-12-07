@@ -196,9 +196,8 @@ func (s *Service) questionActions(id string) []pendingAction {
 	return []pendingAction{action}
 }
 
-// approvalAction fills the approval action from the engine's plan snapshot. Without a consistent snapshot
-// approve is not offered: there is no fallback to the legacy approve that takes no revision. A closed engine
-// fails the whole model instead of reading as a plan that cannot be approved.
+// approvalAction fills the approval action from the engine's plan snapshot; without one approve is not offered (no
+// fallback to the revisionless approve). A closed engine fails the whole model, not just this action.
 func (s *Service) approvalAction(ctx context.Context, action *pendingAction) error {
 	s.allow(action, GroupStages, toolActionRevise)
 	if s.cfg.Approval == nil {
