@@ -52,6 +52,8 @@ body:has(#dashboard-host:not([hidden])) #screen {flex:none}
 .icon:hover,.links button:hover,.segments button:hover,.suggestions button:hover {background:var(--surface-hover);color:var(--text-primary)}
 .heading-actions,.links,.suggestions,.segments,.run-tabs {display:flex;align-items:center;gap:8px}
 .run-tabs {min-width:0;overflow:auto;flex-shrink:1}.tabs>.action,.tabs>a {flex-shrink:0}
+.closable-tab {display:inline-flex;align-items:center;flex:none}
+.close-run-tab {border-radius:4px;padding:3px 6px;color:var(--text-secondary)}
 .run-tabs [data-run-state] {display:flex;align-items:center;gap:7px}
 .run-tabs [data-run-state="running"] .dot {--tone:var(--success)}
 .run-tabs [data-run-state="waiting"] .dot {--tone:var(--attention)}

@@ -96,7 +96,7 @@ for (const platform of PLATFORMS) {
     assert.equal(key('Digit1', '1', primary).defaultPrevented, false, 'Home has no run tabs');
     d.querySelector('#screen .tile').click();
     await tick();
-    const tabs = [...d.querySelectorAll('.run-tabs button:not([data-view])')];
+    const tabs = [...d.querySelectorAll('.run-tabs button[data-run-state]')];
     assert.deepEqual(tabs.map(tab => tab.getAttribute('aria-keyshortcuts')),
       [1, 2, 3].map(number => `${platform.startsWith('Mac') ? 'Meta' : 'Control'}+${number}`));
     const selected = () => d.querySelector('.run-tabs .active').textContent;
@@ -106,12 +106,12 @@ for (const platform of PLATFORMS) {
     assert.equal(key('Digit1', '1', primary).defaultPrevented, true);
     assert.equal(focusRequests, 1, 'the current tab keeps its native focus');
 
-    native.emitDashboard(first.key, { navigate: 2 });
+    native.emitDashboard(first.key, { navigate: 3 });
     await tick();
     assert.equal(selected(), 'flow-second');
     assert.match(get('content').textContent, /Elapsed2s/);
     assert.equal(focusRequests, 2, 'leaving a native dashboard asks the shell to take focus');
-    native.emitDashboard(first.key, { navigate: 3 });
+    native.emitDashboard(first.key, { navigate: 2 });
     await tick();
     assert.equal(selected(), 'flow-second', 'hidden dashboards cannot switch tabs');
     assert.equal(focusRequests, 2);
@@ -119,12 +119,12 @@ for (const platform of PLATFORMS) {
     assert.equal(key('Digit1', '1', primary).defaultPrevented, true);
     await tick();
     assert.equal(selected(), 'flow-first', 'shortcuts continue from the finished report');
-    native.emitDashboard(first.key, { navigate: 3 });
+    native.emitDashboard(first.key, { navigate: 2 });
     await tick();
     assert.equal(selected(), 'flow-third');
     d.querySelector('.run-tabs [data-view="live"]').click();
     await tick();
-    native.emitLiveShortcut(3);
+    native.emitLiveShortcut(2);
     await tick();
     assert.equal(selected(), 'flow-third');
     assert.equal(key('Digit9', '9', primary).defaultPrevented, false);

@@ -476,7 +476,7 @@ function drawSettings(){
     <div class="setting-row"><span>Settings</span><kbd>${modKey} ,</kbd></div>
     <div class="setting-row"><span>All projects</span><kbd>${modKey} H</kbd></div>
     <div class="setting-row"><span>Next / previous notification</span><kbd>${modKey} J / K</kbd></div>
-    <div class="setting-row"><span>Switch project</span><kbd>${modKey} Shift K</kbd></div>
+    <div class="setting-row"><span>Switch active run</span><kbd>${modKey} Shift K</kbd></div>
     <div class="setting-row"><span>Switch run tab</span><kbd>${modKey} 1–9</kbd></div>
     <div class="setting-row"><span>Stage focus</span><kbd>F · Esc</kbd></div>
     <div class="setting-row"><span>Open / close assistant</span><kbd>Alt A</kbd></div>

@@ -67,10 +67,23 @@ HTMLDialogElement.prototype.showModal = function(){
   },{once:true});
   return showDialog.call(this);
 };
+const closedTabs = new Set(Array.isArray(state.closedRunTabs) ? state.closedRunTabs : []);
+function saveClosedTabs() {
+  state.closedRunTabs = [...closedTabs];
+  save();
+}
+function visibleRuns(project) {
+  return [...project.runs.filter(active), ...project.runs.filter(run => !active(run) && !closedTabs.has(run.id))];
+}
+function defaultRun(project, runs) {
+  const last = remembered.get(project.id);
+  return runs.find(run => run.id === last?.id) || runs.findLast(active) || runs.at(-1);
+}
 function selection(){
   const [id,runId,tab] = location.hash.slice(1).split('/');
   const p=projects.find(item=>item.id===id);
-  const r=p?.runs.find(run=>run.id===runId)||p?.runs.at(-1);
+  const runs=p?visibleRuns(p):[];
+  const r=runs.find(run=>run.id===runId)||(p && defaultRun(p,runs));
   return {p,r,tab:tab||'run'};
 }
 let focusDashboard=false;
@@ -79,7 +92,8 @@ const deletingRuns=new Set();
 function openProject(p,r,tab){
   focusDashboard=true;
   const last=remembered.get(p.id);
-  const run=r||p.runs.find(item=>item.id===last?.id)||p.runs.at(-1);
+  if(r && closedTabs.delete(r.id))saveClosedTabs();
+  const run=r||defaultRun(p,visibleRuns(p));
   const view=tab||(run?.id===last?.id?last?.tab:'run');
   location.hash=[p.id, run?.id, view==='changes'?'changes':run?.live&&view==='live'?'live':'run'].filter(Boolean).join('/');
 }
@@ -124,9 +138,9 @@ function renderHome(){
   const folders=projects.filter(p=>p.path);
   const pinned=folders.map((project,index)=>({project,index})).filter(({project})=>pinnedProjectIds.has(project.id));
   $('screen').innerHTML=`<div class="home"><div class="heading"><div><h1>Projects</h1><p class="summary">${folders.length} recent projects · ${runs.length} active runs</p></div><div class="heading-actions"><button class="action" data-folder>Open folder…</button><button class="action primary" data-start>＋ New run</button></div></div>
+  <section><div class="section-title"><h2>Active runs</h2><span class="total">${runs.length}</span><div class="spacer"></div>${isDemo?'':`<button type="button" class="action" data-connect-run aria-keyshortcuts="${ariaModKey}+Shift+C">Connect run <kbd aria-hidden="true">${modKey} Shift C</kbd></button>`}</div><div class="active-list">${runs.map(({p,r})=>`<button class="row" data-project="${p.id}" data-run="${r.id}" style="--tone:${p.tone}"><span class="r-icon">${r.source==='Terminal'?'›_':'▷'}</span><span class="r-name"><strong>${esc(r.flow)}</strong><small>${esc(p.name)}${stageLabel(r)}</small></span><span class="origin">${r.source}</span><span class="mini-state"><i class="dot"></i>${label(r)}</span><small class="row-cost" data-cost-run-key="${esc(r.key||'')}"></small><span class="chev">→</span></button>`).join('')||'<p class="empty">No active runs</p>'}</div></section>
   ${pinned.length?`<section aria-labelledby="pinned-projects-title"><div class="section-title"><h2 id="pinned-projects-title">Pinned projects</h2></div><div class="tiles pinned-tiles">${pinned.map(({project,index})=>projectTile(project,index,true)).join('')}</div></section>`:''}
-  <section aria-labelledby="recent-projects-title"><div class="section-title"><h2 id="recent-projects-title">Recent projects</h2></div><div class="tiles">${folders.map((p,i)=>projectTile(p,i)).join('')}</div></section>
-  <section><div class="section-title"><h2>Active runs</h2><span class="total">${runs.length}</span><div class="spacer"></div>${isDemo?'':`<button type="button" class="action" data-connect-run aria-keyshortcuts="${ariaModKey}+Shift+C">Connect run <kbd aria-hidden="true">${modKey} Shift C</kbd></button>`}</div><div class="active-list">${runs.map(({p,r})=>`<button class="row" data-project="${p.id}" data-run="${r.id}" style="--tone:${p.tone}"><span class="r-icon">${r.source==='Terminal'?'›_':'▷'}</span><span class="r-name"><strong>${esc(r.flow)}</strong><small>${esc(p.name)}${stageLabel(r)}</small></span><span class="origin">${r.source}</span><span class="mini-state"><i class="dot"></i>${label(r)}</span><small class="row-cost" data-cost-run-key="${esc(r.key||'')}"></small><span class="chev">→</span></button>`).join('')||'<p class="empty">No active runs</p>'}</div></section></div>`;
+  <section aria-labelledby="recent-projects-title"><div class="section-title"><h2 id="recent-projects-title">Recent projects</h2></div><div class="tiles">${folders.map((p,i)=>projectTile(p,i)).join('')}</div></section></div>`;
   wireProjectPaths($('screen'));
   if(typeof paintHomeCosts==='function')paintHomeCosts();
 }
@@ -161,12 +175,16 @@ function render(){
   if(!p){renderHome();return}
   const liveTab=r?.live&&tab==='live';
   if(r)remembered.set(p.id,{id:r.id,tab:liveTab?'live':tab==='changes'?'changes':'run'});
-  const tabs=p.runs.map((run,index)=>{
+  const visible=visibleRuns(p);
+  const tabs=visible.map((run,index)=>{
     const [status,statusLabel]=runTabStatus(run);
-    const title=p.runs.length>1&&index<9?`${statusLabel} · ${modKey} ${index+1}`:statusLabel;
-    const shortcut=p.runs.length>1&&index<9
+    const title=visible.length>1&&index<9?`${statusLabel} · ${modKey} ${index+1}`:statusLabel;
+    const shortcut=visible.length>1&&index<9
       ?` aria-keyshortcuts="${ariaModKey}+${index+1}"`:'';
-    return `<button class="tab ${r===run&&!liveTab?'active':''}" data-project="${p.id}" data-run="${run.id}" data-run-state="${status}" aria-label="${esc(run.flow)} · ${statusLabel}" title="${title}"${shortcut}><i class="dot" aria-hidden="true"></i>${esc(run.flow)}</button>${run.live?`<button class="tab ${r===run&&liveTab?'active':''}" data-project="${p.id}" data-run="${run.id}" data-view="live">◉ Live · ${esc(run.liveStage?.stageId||'live-run')}</button>`:''}`;
+    const button=`<button class="tab ${r===run&&!liveTab?'active':''}" data-project="${p.id}" data-run="${run.id}" data-run-state="${status}" aria-label="${esc(run.flow)} · ${statusLabel}" title="${title}"${shortcut}><i class="dot" aria-hidden="true"></i>${esc(run.flow)}</button>`;
+    const closeLabel=esc(`Close tab for ${run.flow}`);
+    const tab=active(run)?button:`<span class="closable-tab">${button}<button type="button" class="close-run-tab" data-close-tab="${esc(run.id)}" aria-label="${closeLabel}" title="${closeLabel}">×</button></span>`;
+    return `${tab}${run.live?`<button class="tab ${r===run&&liveTab?'active':''}" data-project="${p.id}" data-run="${run.id}" data-view="live">◉ Live · ${esc(run.liveStage?.stageId||'live-run')}</button>`:''}`;
   }).join('');
   const continuing=resumingRuns.has(r?.key);
   const deleting=deletingRuns.has(r?.key);
@@ -177,7 +195,7 @@ function render(){
   const changesButton=r&&p.path&&!isDemo?`<button type="button" class="action" data-run-changes aria-pressed="${tab==='changes'}" aria-keyshortcuts="${ariaModKey}+D" title="Changes (${modKey} D)">${changesLabel(r)}</button>`:'';
   $('screen').innerHTML=`<div class="workspace"><nav class="tabs" aria-label="Project tabs"><div class="run-tabs">${tabs||'<span class="tab">Overview</span>'}</div><div class="spacer"></div>${changesButton}${r&&(isDemo||r.can.open)?`<a class="shell-link" target="_blank" rel="noopener" href="${isDemo?esc(runURL(p,r)):'#'}">Open in browser ↗</a>`:''}${r&&active(r)&&(isDemo?r.source==='Desktop':r.can.cancel)?'<button class="action" data-stop>Stop run</button>':''}${resumeButton}${deleteButton}${r&&p.path?'<button class="action primary" data-start>＋ New run</button>':''}</nav><section id="content" class="view"></section></div>`;
   const area=$('content');
-  if(!r){area.innerHTML=`<div class="project-idle"><h1>${esc(p.name)}</h1><p class="path">${esc(p.path)}</p><h2>No runs yet</h2><p class="muted">Choose a flow or pipeline to start in this folder.</p><button class="action primary" data-start>＋ New run</button></div>`;return}
+  if(!r){area.innerHTML=`<div class="project-idle"><h1>${esc(p.name)}</h1><p class="path">${esc(p.path)}</p><h2>${p.runs.length?'No open run tabs':'No runs yet'}</h2>${p.path?'<p class="muted">Choose a flow or pipeline to start in this folder.</p><button class="action primary" data-start>＋ New run</button>':'<button class="action" data-connect-run>Connect run</button>'}</div>`;return}
   if(!isDemo&&p.path&&tab==='changes'){mountRunChanges(r,area);return}
   if(liveTab){
     const stage=r.liveStage;
@@ -224,23 +242,31 @@ function render(){
   // Keyboard commands such as F go to the page the user just opened.
   if(wantFocus){frame.focus();frame.contentWindow?.focus()}
 }
-function showPicker(){
+let pickingProjects=false;
+function showPicker(projectMode=false){
   if(document.querySelector('dialog[open]'))return;
+  pickingProjects=projectMode;
+  const prompt=pickingProjects?'Find a project…':'Find an active run…';
+  $('query').placeholder=prompt;
+  $('query').setAttribute('aria-label',prompt);
+  $('picker').setAttribute('aria-label',pickingProjects?'Switch project':'Switch active run');
+  cursor=0;
   $('query').value='';$('picker').showModal();refreshResults();$('query').focus();
 }
 let cursor=0;
 function refreshResults(){
   const q=$('query').value.toLowerCase();
-  const options=projects.filter(p=>[p.name,p.path,...p.runs.map(r=>r.flow)].some(s=>s?.toLowerCase().includes(q)));
+  const options=(pickingProjects?projects.map(p=>({p})):activeRuns()).filter(({p,r})=>
+    [p.name,p.path,...(r?[r.flow,r.rawId??r.id]:p.runs.map(run=>run.flow))].some(value=>value?.toLowerCase().includes(q)));
   cursor=Math.max(0,Math.min(cursor,options.length-1));
-  $('results').innerHTML=options.map((p,i)=>`<button class="result ${i===cursor?'current':''}" data-project="${p.id}"><strong>${esc(p.name)}</strong><small>${esc(p.path)}</small></button>`).join('')||'<p class="empty">No matching projects</p>';
+  $('results').innerHTML=options.map(({p,r},i)=>`<button class="result ${i===cursor?'current':''}" data-project="${esc(p.id)}" ${r?`data-run="${esc(r.id)}"`:''}><strong>${esc(r?r.flow:p.name)}</strong><small>${esc(r?`${p.name} · ${r.rawId||r.id}`:p.path)}</small></button>`).join('')||`<p class="empty">No matching ${pickingProjects?'projects':'active runs'}</p>`;
 }
 $('query').oninput=()=>{cursor=0;refreshResults()};
 $('query').onkeydown=e=>{
   if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();cursor+=(e.key==='ArrowUp'?-1:1);refreshResults();$('results').querySelector('.current')?.scrollIntoView({block:'nearest'})}
   if(e.key==='Enter')$('results').querySelector('.current')?.click();
 };
-$('quick').onclick=showPicker;
+$('quick').onclick=()=>showPicker();
 $('home').onclick=()=>{location.hash=''};
 $('quick').querySelector('kbd').textContent=`${modKey} Shift K`;
 $('quick').setAttribute('aria-keyshortcuts',`${ariaModKey}+Shift+K`);
@@ -317,7 +343,18 @@ document.addEventListener('click',e=>{
     else nativeAFM.removeProject(id).then(()=>{forgetPin();return refreshNative()}).catch(showNativeError);
     return;
   }
-  if(el.hasAttribute('data-switch'))showPicker();
+  if(el.hasAttribute('data-switch'))showPicker(true);
+  if(el.dataset.closeTab && p){
+    const run=p.runs.find(item=>item.id===el.dataset.closeTab);
+    if(!run || active(run))return;
+    closedTabs.add(run.id);
+    saveClosedTabs();
+    dashboards.drop(run.id);
+    if(r===run)openProject(p);
+    render();
+    document.querySelector('.run-tabs .tab.active')?.focus();
+    return;
+  }
   if(el.dataset.project){
     if($('picker').open)$('picker').close();
     const project=projects.find(item=>item.id===el.dataset.project);

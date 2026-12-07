@@ -44,7 +44,7 @@ function reconcileInventory(projects,snapshot){
     else if(p.name!==source.name||p.path!==source.path){p.name=source.name;p.path=source.path;changed.add(p.id)}
     const previous=new Map(p.runs.map(r=>[r.key,r]));
     const valid=source.runs.filter(run=>run.runId&&run.instanceId);
-    const runs=valid.filter((run,i)=>i>=valid.length-MAX_RUNS_PER_PROJECT||run.key===pinnedRunKey).map(run=>{
+    const runs=valid.filter((run,i)=>i>=valid.length-MAX_RUNS_PER_PROJECT||uiRunState(run)!=='stopped'||run.key===pinnedRunKey).map(run=>{
       const state=uiRunState(run,kinds.get(run.key)),live=browsers.get(run.key),signature=runSignature(run,state,live),old=previous.get(run.key);
       return old?.signature===signature?old:toRun(run,state,signature,live);
     });

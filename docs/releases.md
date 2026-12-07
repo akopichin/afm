@@ -84,6 +84,8 @@ all four builds pass it publishes a GitHub Release named **AFM Desktop** with th
 version from the tag. Download the `afm-desktop-<version>-darwin-<arch>.zip` for
 Mac or `afm-desktop-<version>-linux-<arch>.tar.gz` for Linux and verify it with
 the accompanying `SHA256SUMS`. Extract the archive and open **AFM Desktop**.
+Home lists active runs first. Command+Shift+K (Ctrl+Shift+K on Linux) opens a searchable list of active runs across projects. Project and connected-run tabs show active runs first. Select × beside an inactive tab to close it locally and keep its run history.
+
 On Home, hover or focus a project tile and choose **×** to remove it from recent
 projects. Its files and running processes stay on disk and on the host. Use the
 pin icon to keep a compact copy above Recent projects. Hover or

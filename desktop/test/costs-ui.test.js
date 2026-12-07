@@ -210,7 +210,7 @@ test('every live time figure advances on the clock, and a stale run stays frozen
 });
 
 test('a run beyond the project tab limit opens from Costs', async t => {
-  const runs = Array.from({ length: 21 }, (_, i) => runRow('r' + String(i).padStart(2, '0')));
+  const runs = Array.from({ length: 21 }, (_, i) => runRow('r' + String(i).padStart(2, '0'), i===0?{state:'finished'}:{}));
   const native = fakeNative(snapshotOf([projectRow('a', runs)]));
   native.costsView = view(runs.map(run => entry(run.runId)));
   const shell = await loadShell(t, { demo: false, native });
@@ -514,11 +514,11 @@ test('active run rows on Home carry the since-start figure with its label', asyn
   assert.match(cell('i-rb:rb'), /Stage work 30m · since start/);
 });
 
-test('Home counts every run Costs observes, beyond the project tab limit', async t => {
+test('Home lists every active run even beyond the recent history limit', async t => {
   const rows = Array.from({ length: 21 }, (_, i) => runRow('r' + String(i).padStart(2, '0')));
   const runs = rows.map(row => entry(row.runId, { money: { usd: 1, coverage: 'full', unpriced: 0, unmetered: 0 } }));
   const shell = await openHome(t, runs, snapshotOf([projectRow('a', rows)]));
-  assert.equal(shell.w.shell.projects[0].runs.length, 20, 'the tab list keeps its limit');
+  assert.equal(shell.d.querySelectorAll('.active-list [data-run]').length, 21);
   const tile = tileOf(shell, 'a');
   assert.match(tile.textContent, /\$21\.00/);
   assert.equal(tile.querySelectorAll('.project-cost-legend span').length, 21);

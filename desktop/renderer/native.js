@@ -28,6 +28,7 @@ function applyWorkspace(snapshot){
   const {p}=selection();
   // Home lists every project; a project page only depends on its own runs.
   const stale=p?changed.has(p.id):changed.size>0||reordered;
+  if($('picker').open && (changed.size || reordered))refreshResults();
   if(stale){const saved=rememberFocus();render();restoreFocus(saved)}
   else if(noticesChanged)paintQueue();
   openPendingNotice();

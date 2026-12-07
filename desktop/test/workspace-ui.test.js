@@ -22,7 +22,8 @@ test('Connect run retries a failed URL and opens an attached run without a proje
     attach: async url => {
       calls.push(url);
       if (calls.length === 1) throw Error('Error invoking remote method \'runs:attach\': Error: No AFM run at this address.');
-      return snapshotOf([], [], { unassigned: [run] });
+      const finished = runRow('old', { projectRoot: undefined, ownership: 'attached', state: 'finished' });
+      return snapshotOf([], [], { unassigned: [finished, run] });
     },
   });
   const opener = d.querySelector('[data-connect-run]');
@@ -56,6 +57,9 @@ test('Connect run retries a failed URL and opens an attached run without a proje
   assert.equal(native.calls.dashboard, 1);
   assert.equal(d.querySelector('[data-run-changes]'), null);
 
+  assert.deepEqual([...d.querySelectorAll('[data-run-state]')].map(tab => tab.dataset.runState), ['running', 'inactive']);
+  d.querySelector('[data-close-tab]').click();
+  assert.equal(d.querySelectorAll('[data-run-state]').length, 1);
   native.emitDashboard(run.key, { navigate: 'connect-run' });
   assert.equal(dialog.open, true, 'the embedded dashboard forwards the shortcut');
   dialog.close();
@@ -106,7 +110,7 @@ test('run Changes opens by shortcut, filters the tree, and remembers the diff la
 
 test('run tabs show status dots and update when a run starts waiting', async t => {
   const finished = runRow('finished', { state: 'finished', status: 'finished', can: { open: false, report: false } });
-  const rows = [ra, rb, finished];
+  const rows = [finished, ra, rb];
   const workspace = runs => snapshotOf([projectRow('a', runs)]);
   const { d, native } = await openShell(t, workspace(rows));
   d.querySelector('[data-project="a"]').click();
@@ -119,6 +123,30 @@ test('run tabs show status dots and update when a run starts waiting', async t =
   assert.deepEqual(statuses(), ['running', 'waiting', 'inactive']);
   assert.equal(tabs()[1].getAttribute('aria-label'), 'flow-rb · Needs attention');
   assert.equal(tabs()[2].getAttribute('aria-label'), 'flow-finished · Finished');
+});
+
+test('the active run picker opens an exact run and closed history tabs stay dismissed', async t => {
+  const old = runRow('old', { state: 'finished', can: { open: false, report: false } });
+  const snapshot = snapshotOf([projectRow('a', [old, ra, rb])]);
+  const { d, get, key, w, native } = await openShell(t, snapshot);
+  assert.equal(d.querySelector('.home section h2').textContent, 'Active runs');
+  key('KeyK', 'k', { metaKey: true, shiftKey: true });
+  assert.equal(get('results').querySelectorAll('[data-run]').length, 2);
+  get('query').value = 'rb';
+  get('query').dispatchEvent(new w.Event('input'));
+  get('query').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter' }));
+  await tick();
+  assert.match(w.location.hash, /i-rb%3Arb/);
+  const oldTab = d.querySelector('[data-run-state="inactive"]');
+  oldTab.click();
+  await tick();
+  d.querySelector('[data-close-tab]').click();
+  await tick();
+  native.publish(snapshot);
+  assert.equal(d.querySelector('[data-close-tab]'), null);
+  assert.equal(d.querySelector('.tab.active').dataset.runState, 'running');
+  assert.deepEqual(JSON.parse(w.localStorage.getItem('afm.desktop.workspace')).closedRunTabs, [oldTab.dataset.run]);
+  assert.equal(w.shell.projects[0].runs.length, 3);
 });
 
 test('a stopped process keeps its host outcome when the run report still says running', async t => {
@@ -324,7 +352,9 @@ test('Delete run stays on a cancelled confirmation and moves to the remaining ta
     native.snapshot = snapshotOf([projectRow('a',[ra])]);
     return {deleted:true};
   }});
-  d.querySelector('[data-project="a"]').click();
+  d.querySelector('.open-tile[data-project="a"]').click();
+  await tick();
+  d.querySelector('.tab[data-run-state="inactive"]').click();
   await tick();
   d.querySelector('[data-delete-run]').click();
   await tick();

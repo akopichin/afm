@@ -4,6 +4,7 @@
 
 ### Improvement:
 
+- Show active runs first on Home and in project tabs. Switch between them with Command/Control+Shift+K and close inactive tabs to tidy the workspace.
 - Bundle AFM 3.2.0 and speed up seven-day cost history charts for projects with many runs.
 
 ## 2026-11-27

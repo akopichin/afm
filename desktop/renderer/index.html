@@ -28,7 +28,7 @@
   <div id="crumb"></div><button class="switch" id="runtime-notice" hidden>Runtime needs attention</button>
   <div class="spacer"></div>
   <button class="switch" id="costs-nav" aria-label="Costs" aria-current="false"><span aria-hidden="true">$</span> Costs</button>
-  <button class="switch" id="quick"><span aria-hidden="true">⌕</span> <span class="switch-label">Switch project</span><kbd></kbd></button>
+  <button class="switch" id="quick"><span aria-hidden="true">⌕</span> <span class="switch-label">Switch active run</span><kbd></kbd></button>
   <button class="switch assistant-toggle" id="assistant-toggle" aria-keyshortcuts="Alt+A" aria-label="AFM Assistant" aria-controls="assistant" aria-expanded="false"><span aria-hidden="true">✧</span> Assistant</button>
   <button class="icon" id="settings-toggle" title="Settings" aria-label="Settings">⚙</button>
   <span id="desktop-version" title="AFM Desktop version" hidden></span>
@@ -58,7 +58,7 @@
 <div id="assistant-agents" class="assistant-command-panel" aria-label="Conversation agents" hidden></div>
   <button type="button" id="assistant-agent-bar" aria-controls="assistant-agents" aria-expanded="false">Main · 0 delegated <kbd>⇧ ↓</kbd></button>
   </aside></div>
-<dialog id="picker" aria-label="Switch project"><input id="query" type="search" placeholder="Find a project or run…" aria-label="Find a project or run"><div id="results"></div><footer>↑ ↓ to navigate <span>↵ to open</span><span>esc to close</span></footer></dialog>
+<dialog id="picker" aria-label="Switch active run"><input id="query" type="search" placeholder="Find an active run…" aria-label="Find an active run"><div id="results"></div><footer>↑ ↓ to navigate <span>↵ to open</span><span>esc to close</span></footer></dialog>
 <dialog id="launch" aria-labelledby="launch-title">
   <div class="pane-head"><h2 id="launch-title">New run</h2><button class="icon" data-close aria-label="Close launcher">×</button></div>
   <label>Project<select id="launch-project"></select></label>
