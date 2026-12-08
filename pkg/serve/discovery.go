@@ -125,7 +125,7 @@ func (d *Discovery) reprobe(ctx context.Context, obs Observation) Observation {
 
 // Reap removes the record of an exited process after re-reading and re-judging it: a process that replaced the old
 // one rewrites the same file. keep saves what the recheck observed, live or not, before the record may go; a record
-// that changed since obs, or that keep could not save, stays.
+// that changed since obs, that keep could not save, or whose recheck ctx ended, stays.
 func (d *Discovery) Reap(ctx context.Context, obs Observation, keep func(Observation) error) (bool, error) {
 	if obs.Liveness != LiveExited {
 		return false, nil
@@ -142,6 +142,10 @@ func (d *Discovery) Reap(ctx context.Context, obs Observation, keep func(Observa
 			return false, nil
 		}
 		again := d.Classify(ctx, rec)
+		// A probe cut short by the caller looks like a gone endpoint, so it proves no exit.
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		if err := keep(again); err != nil {
 			return false, err
 		}

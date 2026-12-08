@@ -338,3 +338,35 @@ func TestResolveProbesOnlyTheProcessesOfTheRun(t *testing.T) {
 		t.Errorf("probed %v, want only the endpoint of run-1", probed)
 	}
 }
+
+// A call given up while its probe is in flight proves nothing about the process: the record of an orphaned
+// container that still runs stays, and the next call sees the container again.
+func TestGivenUpCallKeepsTheRecordOfARunningContainer(t *testing.T) {
+	w := &fakeWorld{}
+	inv, _, regDir := newInventory(t, w)
+	rec := publish(t, regDir, func(r *runregistry.Record) { r.Docker = true })
+	w.runtimes = answering(rec)
+	probe := inv.Discovery.Probe
+	inv.Discovery.Probe = func(ctx context.Context, endpoint string) (Runtime, error) {
+		if err := ctx.Err(); err != nil {
+			return Runtime{}, err
+		}
+		return probe(ctx, endpoint)
+	}
+	given, giveUp := context.WithCancel(context.Background())
+	giveUp()
+
+	for name, call := range map[string]func(context.Context) error{
+		"List":    func(ctx context.Context) error { _, err := inv.List(ctx); return err },
+		"Resolve": func(ctx context.Context) error { _, err := inv.Resolve(ctx, "run-1"); return err },
+	} {
+		_ = call(given)
+		if records, err := runregistry.List(regDir); err != nil || len(records) != 1 {
+			t.Fatalf("registry after a given-up %s = %+v, %v; want the container's record", name, records, err)
+		}
+		v, err := inv.Resolve(context.Background(), "run-1")
+		if err != nil || v.Liveness != LiveActiveOrphaned {
+			t.Errorf("Resolve after a given-up %s = %+v, %v; want the orphaned container", name, v, err)
+		}
+	}
+}
