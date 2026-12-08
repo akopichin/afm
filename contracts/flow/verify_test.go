@@ -640,3 +640,52 @@ func TestVerifySpec_UnnamedStepMarshalOmitsName(t *testing.T) {
 		t.Errorf("marshalled yaml = %q, want no name key for an unnamed step", out)
 	}
 }
+
+// An alias must read as the node it names: the YAML library hands the nested nodes of a verify value over
+// unresolved, so a hand-written reader sees the anchor's name otherwise.
+func TestVerifyAliasesResolveAtEveryLevel(t *testing.T) {
+	cases := map[string]struct {
+		src  string
+		want []VerifyStep
+	}{
+		"alias as a steps item": {
+			src:  "defs:\n  - &check\n    run: go vet ./...\nverify:\n  steps:\n    - *check\n    - run: go test ./...\n",
+			want: []VerifyStep{{Kind: VerifyShell, Run: "go vet ./..."}, {Kind: VerifyShell, Run: "go test ./..."}},
+		},
+		"alias as a list item": {
+			src:  "defs:\n  - &check\n    run: go vet ./...\nverify:\n  - *check\n",
+			want: []VerifyStep{{Kind: VerifyShell, Run: "go vet ./..."}},
+		},
+		"scalar alias in run": {
+			src:  "defs:\n  - &check go vet ./...\nverify:\n  run: *check\n",
+			want: []VerifyStep{{Kind: VerifyShell, Run: "go vet ./..."}},
+		},
+		"scalar aliases in command, prompt and timeout": {
+			src:  "defs:\n  - &who claude\n  - &ask Review the diff\n  - &limit 90s\nverify:\n  command: *who\n  prompt: *ask\n  timeout: *limit\n",
+			want: []VerifyStep{{Kind: VerifyAgent, Command: "claude", Prompt: "Review the diff", Timeout: 90 * time.Second}},
+		},
+		"scalar alias in a step name": {
+			src:  "defs:\n  - &label lint\nverify:\n  name: *label\n  run: make lint\n",
+			want: []VerifyStep{{Kind: VerifyShell, Name: "lint", Run: "make lint"}},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var h struct {
+				Defs   []any      `yaml:"defs"`
+				Verify VerifySpec `yaml:"verify"`
+			}
+			if err := yaml.Unmarshal([]byte(tc.src), &h); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if len(h.Verify.Steps) != len(tc.want) {
+				t.Fatalf("steps = %+v, want %+v", h.Verify.Steps, tc.want)
+			}
+			for i, want := range tc.want {
+				if h.Verify.Steps[i] != want {
+					t.Errorf("step %d = %+v, want %+v", i, h.Verify.Steps[i], want)
+				}
+			}
+		})
+	}
+}

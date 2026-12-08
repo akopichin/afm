@@ -3,21 +3,33 @@ package memory
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/akopichin/afm/contracts/gitcmd"
+	"github.com/akopichin/afm/contracts/transportenv"
 )
+
+// gitIn prepares git for the repository around dir, without GIT_* (a git hook that starts afm would redirect it)
+// and without the transport secrets, which the repository's hooks would inherit.
+func gitIn(dir string, args ...string) *exec.Cmd {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = transportenv.Strip(gitcmd.SanitizeEnv(os.Environ()))
+	return cmd
+}
 
 // Commit stages and commits only changes under dir, leaving staged files elsewhere untouched.
 func Commit(dir, message string) (committed bool, err error) {
 	// Step 1: Add all changes in the directory
-	addCmd := exec.Command("git", "-C", dir, "add", ".")
+	addCmd := gitIn(dir, "add", ".")
 	if err := addCmd.Run(); err != nil {
 		return false, err
 	}
 
 	// Check staged changes only under dir: git diff --quiet returns 0 for no changes, 1 for a diff.
-	diffCmd := exec.Command("git", "-C", dir, "diff", "--cached", "--quiet", "--", ".")
+	diffCmd := gitIn(dir, "diff", "--cached", "--quiet", "--", ".")
 	err = diffCmd.Run()
 
 	// If exit code is 0, there are no staged changes
@@ -34,7 +46,7 @@ func Commit(dir, message string) (committed bool, err error) {
 
 	// Step 3: Commit the changes under dir only
 	// The "-- ." pathspec ensures we only commit changes under this directory
-	commitCmd := exec.Command("git", "-C", dir, "commit", "-m", message, "--", ".")
+	commitCmd := gitIn(dir, "commit", "-m", message, "--", ".")
 	if err := commitCmd.Run(); err != nil {
 		return false, err
 	}
@@ -50,13 +62,13 @@ func CommitPaths(dir, message string, paths []string) (committed bool, sha strin
 		return false, "", nil
 	}
 
-	addArgs := append([]string{"-C", dir, "add", "--"}, paths...)
-	if out, err := exec.Command("git", addArgs...).CombinedOutput(); err != nil {
+	addArgs := append([]string{"add", "--"}, paths...)
+	if out, err := gitIn(dir, addArgs...).CombinedOutput(); err != nil {
 		return false, "", fmt.Errorf("git add: %w: %s", err, out)
 	}
 
-	diffArgs := append([]string{"-C", dir, "diff", "--cached", "--quiet", "--"}, paths...)
-	diffErr := exec.Command("git", diffArgs...).Run()
+	diffArgs := append([]string{"diff", "--cached", "--quiet", "--"}, paths...)
+	diffErr := gitIn(dir, diffArgs...).Run()
 	if diffErr == nil {
 		return false, "", nil // exit 0 -> nothing staged changed
 	}
@@ -67,12 +79,12 @@ func CommitPaths(dir, message string, paths []string) (committed bool, sha strin
 		return false, "", fmt.Errorf("git diff: %w", diffErr)
 	}
 
-	commitArgs := append([]string{"-C", dir, "commit", "-m", message, "--"}, paths...)
-	if out, err := exec.Command("git", commitArgs...).CombinedOutput(); err != nil {
+	commitArgs := append([]string{"commit", "-m", message, "--"}, paths...)
+	if out, err := gitIn(dir, commitArgs...).CombinedOutput(); err != nil {
 		return false, "", fmt.Errorf("git commit: %w: %s", err, out)
 	}
 
-	shaOut, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+	shaOut, err := gitIn(dir, "rev-parse", "HEAD").Output()
 	if err != nil {
 		return true, "", fmt.Errorf("commit created but rev-parse HEAD failed: %w", err)
 	}

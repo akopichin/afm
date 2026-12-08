@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/akopichin/afm/contracts/secrets"
+	"github.com/akopichin/afm/contracts/transportenv"
 )
 
 // ResolveHookEnv резолвит env-ссылки хука в конкретные значения через pkg/secrets. Пустой env → nil.
@@ -27,7 +28,7 @@ func ResolveHookEnv(h Hook, loaded map[string]string) (map[string]string, error)
 
 // HookSecretTransportPrefix — префикс transient env-переменных, которыми хост докер-режима передаёт УЖЕ
 // РЕЗОЛВНУТЫЕ секреты хуков в контейнер.
-const HookSecretTransportPrefix = "AFM_HOOK_SECRET_" //nolint:gosec // env-var name prefix, not a credential
+const HookSecretTransportPrefix = transportenv.HookSecretPrefix
 
 // TransportName использует индекс combined-хука и индекс отсортированного Env-ключа; хост и контейнер
 // должны делить один combined.

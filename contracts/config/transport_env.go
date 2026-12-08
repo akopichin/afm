@@ -1,12 +1,16 @@
 package config
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/akopichin/afm/contracts/transportenv"
+)
 
 // Префиксы транспортных переменных, через которые pkg/docker передаёт секрет и system prompt recipe-команды
 // в контейнер, а executor — в процесс агента.
 const (
-	SecretEnvPrefix    = "AFM_SECRET_"    //nolint:gosec // это имя переменной окружения, а не сам секрет
-	SyspromptEnvPrefix = "AFM_SYSPROMPT_" //nolint:gosec // аналогично
+	SecretEnvPrefix    = transportenv.SecretPrefix
+	SyspromptEnvPrefix = transportenv.SyspromptPrefix
 )
 
 // CommandEnvName превращает имя команды в суффикс имени переменной: только [A-Z0-9_], остальное → '_'.

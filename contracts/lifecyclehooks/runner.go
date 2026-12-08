@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/akopichin/afm/contracts/browser"
 	"github.com/akopichin/afm/contracts/redact"
+	"github.com/akopichin/afm/contracts/transportenv"
 )
 
 // DefaultHookTimeout применяется, когда h.Timeout == 0. 30s: уведомлящие
@@ -108,7 +108,7 @@ func minimalBaseEnv() []string {
 func stripTransportVars(env []string) []string {
 	out := env[:0]
 	for _, kv := range env {
-		if strings.HasPrefix(kv, HookSecretTransportPrefix) || strings.HasPrefix(kv, "AFM_SECRET_") || strings.HasPrefix(kv, "AFM_SYSPROMPT_") || strings.HasPrefix(kv, "AFM_FLOW_CYCLE=") || browser.IsTransportEnv(kv) {
+		if transportenv.Is(kv) || strings.HasPrefix(kv, "AFM_FLOW_CYCLE=") {
 			continue
 		}
 		out = append(out, kv)

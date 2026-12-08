@@ -70,6 +70,7 @@ func (s VerifySpec) IsZero() bool { return s.IsEmpty() }
 // UnmarshalYAML принимает shell-скаляр, объект run/command или список шагов; скаляр всегда shell.
 // Бизнес-правила проверяет validate.
 func (s *VerifySpec) UnmarshalYAML(value *yaml.Node) error {
+	value = resolveAlias(value)
 	switch value.Kind {
 	case yaml.ScalarNode:
 		if value.Value == "" {
@@ -101,6 +102,7 @@ func (s *VerifySpec) UnmarshalYAML(value *yaml.Node) error {
 		}
 		steps := make([]VerifyStep, 0, len(value.Content))
 		for _, item := range value.Content {
+			item = resolveAlias(item)
 			if item.Kind != yaml.MappingNode {
 				return errors.New("verify: each list item must be an object ({run: ...} or {command: ...})")
 			}
@@ -137,8 +139,8 @@ func verifyStepFromMapping(node *yaml.Node) (VerifyStep, error) {
 	var step VerifyStep
 	var timeoutRaw string
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		key := node.Content[i].Value
-		val := node.Content[i+1]
+		key := resolveAlias(node.Content[i]).Value
+		val := resolveAlias(node.Content[i+1])
 		switch key {
 		case verifyKeyName:
 			name, err := verifyStepName(val)
@@ -191,7 +193,7 @@ func verifyStepName(node *yaml.Node) (string, error) {
 // mappingHasKey сообщает, есть ли у mapping-узла ключ key.
 func mappingHasKey(node *yaml.Node, key string) bool {
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Value == key {
+		if resolveAlias(node.Content[i]).Value == key {
 			return true
 		}
 	}
@@ -206,8 +208,8 @@ func (s *VerifySpec) unmarshalContainer(node *yaml.Node) error {
 	var reviewPatience *int
 	var freshCorrection *bool
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		key := node.Content[i].Value
-		val := node.Content[i+1]
+		key := resolveAlias(node.Content[i]).Value
+		val := resolveAlias(node.Content[i+1])
 		switch key {
 		case verifyKeySteps:
 			stepsNode = val
@@ -243,6 +245,7 @@ func (s *VerifySpec) unmarshalContainer(node *yaml.Node) error {
 	}
 	steps := make([]VerifyStep, 0, len(stepsNode.Content))
 	for _, item := range stepsNode.Content {
+		item = resolveAlias(item)
 		if item.Kind != yaml.MappingNode {
 			return errors.New("verify: each steps item must be an object ({run: ...} or {command: ...})")
 		}

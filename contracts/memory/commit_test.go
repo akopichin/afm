@@ -196,3 +196,79 @@ func TestCommitPaths_DiffLaunchErrorPropagates(t *testing.T) {
 		t.Fatalf("launch/128 error must not be mistaken for exit-1 diff: %v", err)
 	}
 }
+
+func writeMemoryFile(t *testing.T, repo string) string {
+	t.Helper()
+	memDir := filepath.Join(repo, "m")
+	if err := os.MkdirAll(memDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(memDir, "memory.md"), []byte("# Project rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return memDir
+}
+
+// commitFuncs are the two ways to commit memory; both must behave the same toward the environment.
+var commitFuncs = map[string]func(dir string) (bool, error){
+	"Commit": func(dir string) (bool, error) { return Commit(dir, "memory") },
+	"CommitPaths": func(dir string) (bool, error) {
+		committed, _, err := CommitPaths(dir, "memory", []string{"memory.md"})
+		return committed, err
+	},
+}
+
+// A git hook or `rebase --exec` that starts afm exports GIT_DIR and GIT_INDEX_FILE of the caller's repository.
+func TestCommit_IgnoresTheCallersGitEnvironment(t *testing.T) {
+	for name, commit := range commitFuncs {
+		t.Run(name, func(t *testing.T) {
+			caller := initTestRepo(t)
+			repo := initTestRepo(t)
+			memDir := writeMemoryFile(t, repo)
+			t.Setenv("GIT_DIR", filepath.Join(caller, ".git"))
+			t.Setenv("GIT_INDEX_FILE", filepath.Join(caller, ".git", "index"))
+			t.Setenv("GIT_WORK_TREE", caller)
+
+			committed, err := commit(memDir)
+			if err != nil || !committed {
+				t.Fatalf("commit: committed=%v err=%v", committed, err)
+			}
+
+			if log := testenv.Git(t, repo, "log", "--format=%s"); log != "memory" {
+				t.Errorf("the memory commit is not in its own repository: %q", log)
+			}
+			if out, err := testenv.GitCommand(caller, "rev-parse", "--verify", "-q", "HEAD").CombinedOutput(); err == nil {
+				t.Errorf("the caller's repository got a commit: %s", out)
+			}
+		})
+	}
+}
+
+// Inside afm's Docker re-exec the repository's hooks would otherwise run with the transport secrets.
+func TestCommit_HooksDoNotSeeTransportSecrets(t *testing.T) {
+	for name, commit := range commitFuncs {
+		t.Run(name, func(t *testing.T) {
+			repo := initTestRepo(t)
+			memDir := writeMemoryFile(t, repo)
+			seen := filepath.Join(t.TempDir(), "env.txt")
+			hook := "#!/bin/sh\nenv > " + seen + "\n"
+			if err := os.WriteFile(filepath.Join(repo, ".git", "hooks", "pre-commit"), []byte(hook), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("AFM_SECRET_CLAUDE", "token")
+			t.Setenv("AFM_SYSPROMPT_CLAUDE", "prompt")
+
+			if committed, err := commit(memDir); err != nil || !committed {
+				t.Fatalf("commit: committed=%v err=%v", committed, err)
+			}
+
+			env, err := os.ReadFile(seen)
+			if err != nil {
+				t.Fatalf("the pre-commit hook did not run: %v", err)
+			}
+			if strings.Contains(string(env), "AFM_SECRET_") || strings.Contains(string(env), "AFM_SYSPROMPT_") {
+				t.Errorf("the hook saw the transport variables:\n%s", env)
+			}
+		})
+	}
+}
