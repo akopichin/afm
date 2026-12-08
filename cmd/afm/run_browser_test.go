@@ -15,8 +15,11 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
+// stubBrowserPreflight also moves TMPDIR into t.TempDir(): the browser manager creates and sweeps profile
+// directories under os.TempDir(), which a test must not share with real runs.
 func stubBrowserPreflight(t *testing.T, st config.BrowserStatus, err error) {
 	t.Helper()
+	t.Setenv("TMPDIR", t.TempDir())
 	prev := browserPreflightFn
 	t.Cleanup(func() { browserPreflightFn = prev })
 	browserPreflightFn = func(config.Config, browser.BrowserMode) (config.BrowserStatus, error) {
@@ -173,6 +176,7 @@ func TestStartBrowser_DockerFreshAndResumedGetFreshEpoch(t *testing.T) {
 }
 
 func TestStartBrowser_ChromeExecutableEnvOverridesConfig(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
 	var seen string
 	prev := browserPreflightFn
 	t.Cleanup(func() { browserPreflightFn = prev })
