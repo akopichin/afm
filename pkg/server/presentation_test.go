@@ -46,7 +46,7 @@ func newRunServer(t *testing.T, runDir string, stageIDs []string, cfg Config) *S
 	if cfg.UIBus == nil {
 		cfg.UIBus = implbus.NewUIBus()
 	}
-	srv := New(cfg)
+	srv := newServer(cfg)
 	srv.useFakes(fakeStageActions{}, nil)
 	return srv
 }

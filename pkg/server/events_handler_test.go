@@ -442,7 +442,7 @@ func newTestServerForRunDir(t *testing.T, runDir string, stageIDs []string) *Ser
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { store.Close() })
-	srv := New(Config{
+	srv := newServer(Config{
 		Port:   0,
 		RunDir: runDir,
 		Store:  store,

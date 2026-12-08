@@ -86,7 +86,7 @@ func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
 		t.Fatalf("reopen store: %v", err)
 	}
 	t.Cleanup(func() { store2.Close() })
-	srv := New(Config{
+	srv := newServer(Config{
 		Port:   0,
 		RunDir: runDir,
 		Store:  store2,

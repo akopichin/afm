@@ -84,40 +84,28 @@ type (
 )
 
 const (
-	UsageStoreOK          = usageview.StoreOK
-	UsageStoreUnavailable = usageview.StoreUnavailable
-	UsageStoreAbsent      = usageview.StoreAbsent
-	UsageStoreDisabled    = usageview.StoreDisabled
+	UsageStoreOK     = usageview.StoreOK
+	UsageStoreAbsent = usageview.StoreAbsent
 
-	UsageCoverageFull    = usageview.CoverageFull
 	UsageCoveragePartial = usageview.CoveragePartial
 	UsageCoverageUnknown = usageview.CoverageUnknown
 
-	UsageAgentStage       = usageview.AgentStage
-	UsageAgentHelper      = usageview.AgentHelper
-	UsageAgentRunAgent    = usageview.AgentRunAgent
-	UsageAgentVerify      = usageview.AgentVerify
-	UsageAgentAssistant   = usageview.AgentAssistant
-	UsageAgentRunOverhead = usageview.AgentRunOverhead
-	UsageAgentUnknown     = usageview.AgentUnknown
+	UsageAgentStage     = usageview.AgentStage
+	UsageAgentHelper    = usageview.AgentHelper
+	UsageAgentVerify    = usageview.AgentVerify
+	UsageAgentAssistant = usageview.AgentAssistant
+	UsageAgentUnknown   = usageview.AgentUnknown
 
 	UsageSourceObserved = usageview.SourceObserved
 	UsageSourceHint     = usageview.SourceHint
 	UsageSourceLegacy   = usageview.SourceLegacy
-	UsageSourceMixed    = usageview.SourceMixed
 
 	UsageModelSingle  = usageview.ModelSingle
-	UsageModelMixed   = usageview.ModelMixed
 	UsageModelUnknown = usageview.ModelUnknown
 
 	UsageJobRunning     = usageview.JobRunning
 	UsageJobOK          = usageview.JobOK
-	UsageJobError       = usageview.JobError
 	UsageJobInterrupted = usageview.JobInterrupted
-	UsageJobIdleTimeout = usageview.JobIdleTimeout
-	UsageJobUsageLimit  = usageview.JobUsageLimit
-	UsageJobCancelled   = usageview.JobCancelled
-	UsageJobYielded     = usageview.JobYielded
 )
 
 // UsageAnalyticsStatus is the analytics part of /api/status: enough to open the details, to notice changes

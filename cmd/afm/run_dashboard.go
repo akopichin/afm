@@ -114,18 +114,19 @@ func (p registryStageProvider) StageConfigs() map[string]server.StageConfig {
 	return dashboardStageConfig(p.reader.StageConfigs(), profileTitles(p.profiles))
 }
 
-// dashboardSurface is the part of the run the dashboard commands and the agent API reach through.
-type dashboardSurface interface {
-	engine.Mesh
-	engine.Graph
-	engine.FlowReview
-}
-
-// runSurface composes the engine groups into a dashboardSurface.
-type runSurface struct {
-	engine.Mesh
-	engine.Graph
-	engine.FlowReview
+// wireRunActions fills the server config with the run's mesh, graph and review commands. OwnerToken must already
+// be set: the owner-wait routes exist only for a run that has an owner.
+func wireRunActions(sc *server.Config, cfg config.Config, mesh engine.Mesh, graph engine.Graph, review engine.FlowReview) {
+	sc.FlowActions = review
+	// Выключенный add_stage: GraphActions остаётся nil-интерфейсом (capability=false, маршруты графа 404).
+	if cfg.AddStage.IsEnabled() {
+		sc.GraphActions = graph
+	}
+	sc.AgentMesh = agentMeshServerActions(mesh)
+	sc.Mesh = meshServerActions(mesh)
+	if sc.OwnerToken != "" {
+		sc.OwnerWaits = ownerWaitActions{mesh}
+	}
 }
 
 // ownerTokenFDEnv names an output descriptor (the write end of a private pipe whose reader is the operator) that
@@ -240,7 +241,7 @@ var hostBrowserOpener = launchHostBrowserOpener
 
 // startServerOn returns the server URL, the run's agent API address; core mounts no Web UI. announce — вкладку и URL
 // показывают один раз за процесс (первый цикл). ln — сокет --listen-any-port на весь процесс, nil — порт из cfg.
-func startServerOn(cfg config.Config, sc server.Config, run dashboardSurface, launch launchMode, announce bool, ln *net.TCPListener) (*server.Server, string, error) {
+func startServerOn(cfg config.Config, sc server.Config, launch launchMode, announce bool, ln *net.TCPListener) (*server.Server, string, error) {
 	if cfg.Server.GetPort() <= 0 {
 		return nil, "", nil
 	}
@@ -255,16 +256,6 @@ func startServerOn(cfg config.Config, sc server.Config, run dashboardSurface, la
 	sc.HideAttachHelpers = cfg.Collaboration.ShouldHideAttachHelpers()
 	// The analytics provider does not depend on the cost display gate: with accounting hidden it still serves time.
 	sc.UsageMode = server.UsageModeFor(cfg.Accounting.IsEnabled(), cfg.Accounting.ShowMoneyEnabled())
-	sc.FlowActions = run
-	// Выключенный add_stage: GraphActions остаётся nil-интерфейсом (capability=false, маршруты графа 404).
-	if cfg.AddStage.IsEnabled() {
-		sc.GraphActions = run
-	}
-	sc.AgentMesh = agentMeshServerActions(run)
-	sc.Mesh = meshServerActions(run)
-	if sc.OwnerToken != "" {
-		sc.OwnerWaits = ownerWaitActions{run}
-	}
 	srv := server.New(sc)
 	addr, err := serveOn(srv, ln)
 	if err != nil {

@@ -47,17 +47,17 @@ const chromeExecutableEnv = "AFM_CHROME_EXECUTABLE"
 
 // startBrowser builds and owns the managed browser Manager for a run. It generates its own random epoch
 // (never a run id).
-func startBrowser(cfg config.Config, mode browser.BrowserMode) (*browser.Manager, *browser.Descriptor, func(), error) {
+func startBrowser(cfg config.Config, mode browser.BrowserMode) (*browser.Descriptor, func(), error) {
 	noop := func() {}
 	if path := os.Getenv(chromeExecutableEnv); path != "" {
 		cfg.Browser.ExecutablePath = path
 	}
 	st, err := browserPreflightFn(cfg, mode)
 	if err != nil {
-		return nil, nil, noop, err // EnableOn hard failure
+		return nil, noop, err // EnableOn hard failure
 	}
 	if !st.Available {
-		return nil, nil, noop, nil // off or auto-degraded
+		return nil, noop, nil // off or auto-degraded
 	}
 
 	enable := cfg.Browser.EffectiveEnable()
@@ -66,16 +66,16 @@ func startBrowser(cfg config.Config, mode browser.BrowserMode) (*browser.Manager
 	if mode == browser.BrowserModeDocker {
 		if perr := checkImageProtocol(cfg); perr != nil {
 			if enable == config.EnableOn {
-				return nil, nil, noop, perr
+				return nil, noop, perr
 			}
 			fmt.Fprintf(os.Stderr, "warning: browser disabled: %v\n", perr)
-			return nil, nil, noop, nil
+			return nil, noop, nil
 		}
 	}
 
 	epoch, err := browser.NewEpoch()
 	if err != nil {
-		return nil, nil, noop, err
+		return nil, noop, err
 	}
 	mgr, err := browser.New(browser.Options{
 		ChromePath: cfg.Browser.ChromePath(),
@@ -83,12 +83,12 @@ func startBrowser(cfg config.Config, mode browser.BrowserMode) (*browser.Manager
 		Epoch:      epoch,
 	})
 	if err != nil {
-		return nil, nil, noop, degradeOrError(enable, err)
+		return nil, noop, degradeOrError(enable, err)
 	}
 	endpoint, appURL, err := browserEndpointAndAppURL(cfg, mode, mgr)
 	if err != nil {
 		_ = mgr.Close()
-		return nil, nil, noop, degradeOrError(enable, err)
+		return nil, noop, degradeOrError(enable, err)
 	}
 	desc := &browser.Descriptor{
 		Version:  browser.TransportProtocolVersion,
@@ -98,7 +98,7 @@ func startBrowser(cfg config.Config, mode browser.BrowserMode) (*browser.Manager
 		Epoch:    epoch,
 		Docker:   mode == browser.BrowserModeDocker,
 	}
-	return mgr, desc, func() { _ = mgr.Close() }, nil
+	return desc, func() { _ = mgr.Close() }, nil
 }
 
 // degradeOrError returns err when the capability is explicitly on, else nil (auto
@@ -175,10 +175,7 @@ func pickFreeLoopbackPort() (int, error) {
 
 // descriptorFromEnv rebuilds the runtime descriptor from the AFM_BROWSER_* env the host forwarded into the
 // container.
-func descriptorFromEnv(inContainer bool) *browser.Descriptor {
-	if !inContainer {
-		return nil
-	}
+func descriptorFromEnv() *browser.Descriptor {
 	endpoint := os.Getenv("AFM_BROWSER_ENDPOINT")
 	token := os.Getenv("AFM_BROWSER_TRANSPORT_TOKEN")
 	epoch := os.Getenv("AFM_BROWSER_EPOCH")
@@ -191,7 +188,7 @@ func descriptorFromEnv(inContainer bool) *browser.Descriptor {
 		Token:    token,
 		AppURL:   os.Getenv("AFM_BROWSER_APP_URL"),
 		Epoch:    epoch,
-		Docker:   true, // descriptorFromEnv only runs in-container (ReExecedIntoContainer)
+		Docker:   true, // the caller runs only inside afm's own container re-exec
 	}
 }
 

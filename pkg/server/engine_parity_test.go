@@ -78,7 +78,7 @@ func newParityEnv(t *testing.T, stages ...flow.Stage) *parityEnv {
 	for _, s := range stages {
 		configs[s.ID] = StageConfig{Name: s.Name, Interactive: s.Interactive, IsScript: s.IsScript(), Buttons: s.Buttons.Labels()}
 	}
-	srv := New(Config{
+	srv := newServer(Config{
 		RunDir: read.RunDir(), Stages: configs, Store: read, UIBus: read.Events(),
 		Actions: run.Stages(), Secondary: run.Stages(),
 	})
@@ -136,7 +136,7 @@ func wantSameRefusal(t *testing.T, what string, got *httptest.ResponseRecorder, 
 		t.Fatalf("%s: the engine accepted a command the test expects it to refuse", what)
 	}
 	want := httptest.NewRecorder()
-	(&Server{}).writeError(want, engineErr)
+	newServer(Config{}).writeError(want, engineErr)
 	if got.Code != want.Code || got.Body.String() != want.Body.String() || got.Header().Get("Content-Type") != want.Header().Get("Content-Type") {
 		t.Errorf("%s: HTTP answered %d %q (%s); the engine error %q renders as %d %q (%s)",
 			what, got.Code, got.Body.String(), got.Header().Get("Content-Type"), engineErr, want.Code, want.Body.String(), want.Header().Get("Content-Type"))

@@ -612,7 +612,7 @@ func serveStalledRequest(t *testing.T, sc server.Config) (srv *server.Server, ad
 		_, err := io.ReadAll(r.Body)
 		readErrs <- err
 	})
-	srv = server.New(sc)
+	srv = newTestAPIServer(sc)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

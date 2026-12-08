@@ -102,7 +102,7 @@ func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyc
 	port := cfg.Server.GetPort()
 	// Managed browser capability: start the host-side manager NOW (it must be
 	// serving while `docker run` blocks) and forward the transport to the container.
-	_, browserDesc, browserCleanup, berr := startBrowser(cfg, browser.BrowserModeDocker)
+	browserDesc, browserCleanup, berr := startBrowser(cfg, browser.BrowserModeDocker)
 	if berr != nil {
 		return berr
 	}

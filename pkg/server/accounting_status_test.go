@@ -36,7 +36,7 @@ func newTestServerWithAccounting(t *testing.T, provider accounting.CostProvider)
 	}
 	t.Cleanup(func() { store.Close() })
 
-	srv := New(Config{
+	srv := newServer(Config{
 		RunDir:     runDir,
 		Store:      store,
 		UIBus:      implbus.NewUIBus(),
@@ -129,7 +129,7 @@ func TestHandleStatus_ShowMoney(t *testing.T) {
 			t.Fatalf("open store: %v", err)
 		}
 		t.Cleanup(func() { store.Close() })
-		srv := New(Config{
+		srv := newServer(Config{
 			RunDir:     runDir,
 			Store:      store,
 			UIBus:      implbus.NewUIBus(),

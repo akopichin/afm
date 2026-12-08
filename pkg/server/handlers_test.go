@@ -58,7 +58,7 @@ func setupTestServerWithWS(t *testing.T, pongWait, pingPeriod time.Duration) (*S
 	}
 
 	uiBus := implbus.NewUIBus()
-	srv := New(Config{
+	srv := newServer(Config{
 		Port:         0,
 		RunDir:       runDir,
 		Store:        store,
@@ -562,7 +562,7 @@ func setupPendingServer(t *testing.T, isScript bool) (*Server, string) {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { store.Close() })
-	srv := New(Config{
+	srv := newServer(Config{
 		Port:   0,
 		RunDir: runDir,
 		Store:  store,
@@ -1078,7 +1078,7 @@ func TestDialogGet(t *testing.T) {
 	}
 	t.Cleanup(func() { store.Close() })
 
-	srv := New(Config{
+	srv := newServer(Config{
 		RunDir: runDir,
 		Store:  store,
 		UIBus:  implbus.NewUIBus(),
@@ -1116,7 +1116,7 @@ func TestDialogGet_SkipsMalformedPendingQuestion(t *testing.T) {
 	}
 	t.Cleanup(func() { store.Close() })
 
-	srv := New(Config{
+	srv := newServer(Config{
 		RunDir: runDir,
 		Store:  store,
 		UIBus:  implbus.NewUIBus(),
@@ -1301,7 +1301,7 @@ func TestDialogAnswer(t *testing.T) {
 		stage, phase, id, answer string
 		fromOptions              bool
 	}{}
-	srv := New(Config{
+	srv := newServer(Config{
 		RunDir: runDir,
 		Store:  store,
 		UIBus:  implbus.NewUIBus(),
@@ -1375,7 +1375,7 @@ func TestDialogCancelAwaiting(t *testing.T) {
 	}
 
 	cancelled := ""
-	srv := New(Config{
+	srv := newServer(Config{
 		RunDir: runDir,
 		Store:  store,
 		UIBus:  implbus.NewUIBus(),
@@ -1405,7 +1405,7 @@ func TestDialogCancelRejectsNonAwaiting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := New(Config{
+	srv := newServer(Config{
 		RunDir: runDir,
 		Store:  store,
 		UIBus:  implbus.NewUIBus(),
@@ -1489,7 +1489,7 @@ func TestHandleDialogAnswer_AppendAnswerFailureStillNotifies(t *testing.T) {
 	t.Cleanup(func() { store.Close() })
 
 	notifyCalled := false
-	srv := New(Config{
+	srv := newServer(Config{
 		RunDir: runDir,
 		Store:  store,
 		UIBus:  implbus.NewUIBus(),
@@ -1603,7 +1603,7 @@ func TestHandleRevise_RunningAllowed(t *testing.T) {
 	}
 
 	var reviseCalled bool
-	srv := New(Config{
+	srv := newServer(Config{
 		RunDir: runDir,
 		Store:  store,
 		UIBus:  implbus.NewUIBus(),

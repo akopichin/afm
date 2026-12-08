@@ -72,7 +72,6 @@ type Server struct {
 	assistantActions   AssistantActions             // write-команды задач помощников; nil = capability off (POST/pause/continue/cancel 404)
 	assistantsReader   AssistantsReader             // read-сторона: дерево задач/история событий; nil = capability off (GET 404)
 	discussionService  DiscussionService            // обсуждение стадии (T6.7); nil = capability off (GET|POST .../discussion 404)
-	proposalActions    ProposalActions              // предложения (T6.7); nil = capability off (GET .../proposals, /api/proposals/* 404)
 	graphActions       GraphActions                 // динамические стадии (Этап 9); nil = capability off (/api/run/graph/* 404)
 	agentMesh          AgentMeshActions             // Agent Mesh Phase 3 (T3.1); nil = capability off (/api/agent-mesh/* 404)
 	mesh               MeshActions                  // Agent Mesh Phase 7 (T7.1); nil = capability off (/api/mesh/* 404)
@@ -82,7 +81,7 @@ type Server struct {
 	budgetExport       BudgetExportCheck            // проверка «Save to flow.yaml»; nil = save_to_yaml недоступен
 	ownerWaits         OwnerWaitActions             // owner wait recovery; nil, or without ownerTokenDigest = its two routes 404
 	ownerTokenDigest   *[sha256.Size]byte           // SHA-256 of the run owner's bearer token; the token itself is not kept
-	redact             func(string) string          // removes the run's secret values from logged text; nil = environment secrets only
+	redact             func(string) string          // removes the run's secret values from logged text; never nil
 	commandNames       map[string]string            // config command_names; read by commandName
 	unknownCommandName string                       // dashboard fallback label prefix, never empty (New defaults it)
 	runtime            RuntimeInfo                  // режим и готовность для /api/runtime
@@ -220,9 +219,8 @@ type Config struct {
 	// AssistantActions/AssistantsReader — write/read стороны задач помощников; nil = capability off.
 	AssistantActions AssistantActions
 	AssistantsReader AssistantsReader
-	// DiscussionService/ProposalActions — обсуждения и предложения (T6.7); nil = capability off.
+	// DiscussionService — обсуждение стадии; nil = capability off.
 	DiscussionService DiscussionService
-	ProposalActions   ProposalActions
 	// GraphActions — Этап 9's dynamic-stage API; nil = capability off.
 	GraphActions GraphActions
 	// AgentMesh — Agent Mesh Phase 3 (T3.1) agent-facing adapter; nil = capability off (/api/agent-mesh/* 404).
@@ -242,7 +240,7 @@ type Config struct {
 	OwnerWaits OwnerWaitActions
 	OwnerToken string
 	// RedactSecrets removes the run's secret values (environment, secrets.env, live mesh tokens) from text
-	// the server logs; nil redacts only afm's environment secrets.
+	// the server logs. Required: New panics without it.
 	RedactSecrets func(string) string
 	// CommandNames are the configured dashboard names of agent commands (config command_names).
 	CommandNames map[string]string
@@ -262,6 +260,9 @@ type Config struct {
 
 // New creates a Server.
 func New(cfg Config) *Server {
+	if cfg.RedactSecrets == nil {
+		panic("server: Config.RedactSecrets is required")
+	}
 	pongWait := cfg.WSPongWait
 	if pongWait == 0 {
 		pongWait = defaultWSPongWait
@@ -307,7 +308,6 @@ func New(cfg Config) *Server {
 		assistantActions:   cfg.AssistantActions,
 		assistantsReader:   cfg.AssistantsReader,
 		discussionService:  cfg.DiscussionService,
-		proposalActions:    cfg.ProposalActions,
 		graphActions:       cfg.GraphActions,
 		agentMesh:          cfg.AgentMesh,
 		mesh:               cfg.Mesh,
@@ -359,12 +359,6 @@ func New(cfg Config) *Server {
 	// actions/events) gets its own mux entry, same conditional-registration convention as side-agent above.
 	if s.assistantActions != nil || s.assistantsReader != nil {
 		mux.HandleFunc("/api/assistants/", s.routeAssistants)
-	}
-	// /api/stages/{id}/discussion and /api/stages/{id}/proposals are handled inside routeStages (always
-	// registered) — capability-off is checked per-handler, same as /assistants above. /api/proposals/{id}/
-	// {accept|dismiss} gets its own mux entry, same conditional-registration convention as side-agent/assistants.
-	if s.proposalActions != nil {
-		mux.HandleFunc("/api/proposals/", s.routeProposals)
 	}
 	// /api/run/graph/{preview|commit} (Этап 9) — same conditional-registration convention as above.
 	if s.graphActions != nil {
@@ -449,8 +443,6 @@ func (s *Server) routeStages(w http.ResponseWriter, r *http.Request) {
 		s.routeStageAssistants(w, r, extractStageID(path, "/api/stages/", "/assistants"))
 	case strings.HasSuffix(path, "/discussion") && (r.Method == http.MethodGet || r.Method == http.MethodPost):
 		s.routeStageDiscussion(w, r, extractStageID(path, "/api/stages/", "/discussion"))
-	case strings.HasSuffix(path, "/proposals") && r.Method == http.MethodGet:
-		s.routeStageProposals(w, r, extractStageID(path, "/api/stages/", "/proposals"))
 	default:
 		http.NotFound(w, r)
 	}

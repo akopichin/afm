@@ -364,7 +364,7 @@ func identified(mapping *yaml.Node, idKey, reason string) (declarationNode, stri
 	if reason != "" {
 		return declarationNode{}, reason
 	}
-	_, key, value := lookupKey(mapping, idKey)
+	key, value := lookupKey(mapping, idKey)
 	if key == nil || value.Kind != yaml.ScalarNode || value.Line != key.Line || value.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
 		return declarationNode{}, reasonBlockShape
 	}
@@ -391,22 +391,20 @@ func plainMapping(n *yaml.Node) string {
 	return ""
 }
 
-// lookupKey returns the value of key in a mapping and how many times it occurs.
-func lookupKey(m *yaml.Node, name string) (int, *yaml.Node, *yaml.Node) {
-	count := 0
+// lookupKey returns the key node and the value node of the last occurrence of name in a mapping.
+func lookupKey(m *yaml.Node, name string) (*yaml.Node, *yaml.Node) {
 	var key, value *yaml.Node
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == name {
-			count++
 			key, value = m.Content[i], m.Content[i+1]
 		}
 	}
-	return count, key, value
+	return key, value
 }
 
 // findByKey finds the one item of the list under listKey whose idKey scalar equals id.
 func findByKey(root *yaml.Node, listKey, idKey, id string) (*yaml.Node, string) {
-	_, _, list := lookupKey(root, listKey)
+	_, list := lookupKey(root, listKey)
 	if list == nil {
 		return nil, reasonNotFound
 	}
@@ -424,7 +422,7 @@ func findByKey(root *yaml.Node, listKey, idKey, id string) (*yaml.Node, string) 
 		if item.Kind != yaml.MappingNode {
 			continue
 		}
-		if _, _, v := lookupKey(item, idKey); v != nil && v.Value == id {
+		if _, v := lookupKey(item, idKey); v != nil && v.Value == id {
 			if found != nil {
 				return nil, reasonAmbiguous
 			}
@@ -443,7 +441,7 @@ func findByKey(root *yaml.Node, listKey, idKey, id string) (*yaml.Node, string) 
 // findAssistant finds the one helper mapping of the stage with the profile; a name-only helper has no place
 // for a budget.
 func findAssistant(stage *yaml.Node, profile string) (*yaml.Node, string) {
-	_, _, node := lookupKey(stage, "assistants")
+	_, node := lookupKey(stage, "assistants")
 	if node == nil {
 		return nil, reasonNotFound
 	}
@@ -465,7 +463,7 @@ func findAssistant(stage *yaml.Node, profile string) (*yaml.Node, string) {
 				return nil, reasonNameOnly
 			}
 		case yaml.MappingNode:
-			if _, _, v := lookupKey(item, "profile"); v != nil && v.Value == profile {
+			if _, v := lookupKey(item, "profile"); v != nil && v.Value == profile {
 				matches++
 				found = item
 			}
@@ -530,7 +528,7 @@ func lineEnding(lines []fileLine) string {
 func rewriteBudgetBlock(data []byte, target declarationNode, block []string) ([]byte, string) {
 	lines := splitFileLines(data)
 	eol := lineEnding(lines)
-	_, key, value := lookupKey(target.mapping, "budget")
+	key, value := lookupKey(target.mapping, "budget")
 	switch {
 	case key == nil && target.idKey == nil:
 		return joinFileLines(insertLines(lines, len(lines), newBudgetBlock(block, 0), eol)), ""

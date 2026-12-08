@@ -55,7 +55,7 @@ func TestMeshActions_ThreadsCarriesSnapshotSummariesReadOnly(t *testing.T) {
 		t.Fatalf("operator cannot see summary for non-member thread %s", other.ID)
 	}
 	w := httptest.NewRecorder()
-	server.New(server.Config{Mesh: a}).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/mesh/threads", nil))
+	newTestAPIServer(server.Config{Mesh: a}).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/mesh/threads", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("HTTP %d, want 200 (body=%s)", w.Code, w.Body.String())
 	}

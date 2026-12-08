@@ -332,7 +332,7 @@ func takeContainerTransport(hooks []lifecyclehooks.RegisteredHook) (*browser.Des
 	if err := engine.ResolveLifecycleEnv(absRootDir(), hooks); err != nil {
 		return nil, err
 	}
-	desc := descriptorFromEnv(true)
+	desc := descriptorFromEnv()
 	// Strip consumed AFM_BROWSER_* transport from afm's env so even direct child processes cannot inherit
 	// the token.
 	browser.UnsetTransportVars()

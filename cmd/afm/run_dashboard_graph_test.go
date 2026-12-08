@@ -50,11 +50,12 @@ func startTestDashboard(t *testing.T, cfg config.Config, extend func(sc *server.
 	}
 	cfg.Server.Port = &port
 
-	sc := server.Config{RunDir: runDir, Store: store, Stages: registryStageProvider{reader: orchStages{orch}}}
+	sc := server.Config{RunDir: runDir, Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, RedactSecrets: keepText}
 	if extend != nil {
 		extend(&sc, runDir, store, orch)
 	}
-	srv, _, err := startServerOn(cfg, sc, runSurface{Mesh: engine.MeshOf(orch), Graph: orch, FlowReview: orch}, launchDashboard, false, nil)
+	wireRunActions(&sc, cfg, engine.MeshOf(orch), orch, orch)
+	srv, _, err := startServerOn(cfg, sc, launchDashboard, false, nil)
 	if err != nil {
 		t.Fatalf("startServerOn: %v", err)
 	}

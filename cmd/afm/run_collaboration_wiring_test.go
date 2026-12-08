@@ -60,7 +60,7 @@ func TestWireCollaboration_KeepsExistingHelpersReachableWhenSwitchedOff(t *testi
 	api := &switchedOffCollaboration{}
 	cfg := server.Config{Store: store}
 	wireCollaboration(&cfg, engine.Capabilities{}, api)
-	handler := server.New(cfg).Handler()
+	handler := newTestAPIServer(cfg).Handler()
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
@@ -85,7 +85,7 @@ func TestWireCollaboration_KeepsExistingHelpersReachableWhenSwitchedOff(t *testi
 	if w := do(http.MethodPost, "/api/stages/s1/assistants", `{"request_id":"r1","profile_id":"reviewer"}`); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "feature_disabled") {
 		t.Errorf("attach: %d %s, want the engine's 404 feature_disabled", w.Code, w.Body.String())
 	}
-	for _, path := range []string{"/api/assistant-profiles", "/api/stages/s1/discussion", "/api/stages/s1/proposals"} {
+	for _, path := range []string{"/api/assistant-profiles", "/api/stages/s1/discussion"} {
 		if w := do(http.MethodGet, path, ""); w.Code != http.StatusNotFound {
 			t.Errorf("GET %s: %d, want 404 with the capability off", path, w.Code)
 		}

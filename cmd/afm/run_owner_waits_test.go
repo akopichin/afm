@@ -490,7 +490,9 @@ func startOwnerTestDashboard(t *testing.T) (baseURL, token string, orch *implorc
 	t.Cleanup(func() { ownerTokenPipe = old })
 
 	provisioned := processOwnerToken(cfg, io.Discard)
-	srv, _, err := startServerOn(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: provisioned}, runSurface{Mesh: a.orch, Graph: orch, FlowReview: orch}, launchDashboard, false, nil)
+	sc := server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, RedactSecrets: keepText, OwnerToken: provisioned}
+	wireRunActions(&sc, cfg, a.orch, orch, orch)
+	srv, _, err := startServerOn(cfg, sc, launchDashboard, false, nil)
 	if err != nil {
 		t.Fatalf("startServerOn: %v", err)
 	}
@@ -577,7 +579,9 @@ func TestStartDashboard_WithoutADeliveryChannelTheOwnerRoutesStayClosed(t *testi
 	t.Cleanup(func() { ownerTokenPipe = old })
 
 	token := processOwnerToken(cfg, io.Discard)
-	srv, _, err := startServerOn(cfg, server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: token}, runSurface{Mesh: a.orch, Graph: orch, FlowReview: orch}, launchDashboard, false, nil)
+	sc := server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, RedactSecrets: keepText, OwnerToken: token}
+	wireRunActions(&sc, cfg, a.orch, orch, orch)
+	srv, _, err := startServerOn(cfg, sc, launchDashboard, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

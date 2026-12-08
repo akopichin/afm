@@ -23,7 +23,6 @@ func wireCollaboration(cfg *server.Config, caps engine.Capabilities, api engine.
 	}
 	cfg.AssistantProfiles = collaborationService{caps: caps, orch: api}
 	cfg.DiscussionService = collaborationDiscussion{api}
-	cfg.ProposalActions = collaborationProposals{api}
 }
 
 // collaborationService adapts engine.CollaborationAPI to server.AssistantProfilesService.
@@ -56,10 +55,6 @@ func (a collaborationActions) Attach(ctx context.Context, stageID string, req se
 		Actor:       state.Actor{Kind: "user"},
 	})
 	return string(taskID), err
-}
-
-func (a collaborationActions) PolicyRevision() (string, int) {
-	return a.orch.AssistantsPolicyRevision()
 }
 
 func (a collaborationActions) PauseTask(ctx context.Context, taskID string) error {
@@ -189,35 +184,4 @@ func (d collaborationDiscussion) PostMessage(ctx context.Context, stageID string
 		Round: assistants.RoundFreeform, Body: post.Body, Actor: state.Actor{Kind: "user"},
 		Mentions: mentions, Interrupt: post.Interrupt,
 	})
-}
-
-// collaborationProposals adapts engine.CollaborationAPI to server.ProposalActions.
-type collaborationProposals struct{ orch engine.CollaborationAPI }
-
-func (p collaborationProposals) Proposals(stageID string) ([]server.ProposalView, error) {
-	props := p.orch.Proposals(stageID)
-	out := make([]server.ProposalView, 0, len(props))
-	for _, pr := range props {
-		authors := make([]string, 0, len(pr.Authors))
-		for _, a := range pr.Authors {
-			if a.ID != "" {
-				authors = append(authors, a.ID)
-			}
-		}
-		out = append(out, server.ProposalView{
-			ID: pr.ID, StageID: pr.StageID, TaskID: pr.TaskID, Type: string(pr.Type), Title: pr.Title,
-			Rationale: pr.Rationale, Authors: authors, SourceMessageIDs: pr.SourceMessageIDs,
-			SourceFindingIDs: pr.SourceFindingIDs, ExpectedStageGeneration: pr.ExpectedStageGeneration,
-			Status: string(pr.Status), CreatedAt: pr.CreatedAt,
-		})
-	}
-	return out, nil
-}
-
-func (p collaborationProposals) Accept(ctx context.Context, proposalID, requestID string) error {
-	return p.orch.AcceptProposal(ctx, proposalID, requestID, state.Actor{Kind: "user"})
-}
-
-func (p collaborationProposals) Dismiss(ctx context.Context, proposalID, requestID, reason string) error {
-	return p.orch.DismissProposal(ctx, proposalID, requestID, reason, state.Actor{Kind: "user"})
 }

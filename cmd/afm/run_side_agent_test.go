@@ -64,7 +64,7 @@ func TestStartSideAgent_RosterNamesAssistantAndItsExecutor(t *testing.T) {
 				t.Fatal("Open did not create the Assistant")
 			}
 			read := run.Read()
-			dashboard := httptest.NewServer(server.New(server.Config{
+			dashboard := httptest.NewServer(newTestAPIServer(server.Config{
 				RunDir: runDir, Store: read, Stages: registryStageProvider{reader: read}, Mesh: meshServerActions(run.Mesh()),
 			}).Handler())
 			t.Cleanup(dashboard.Close)

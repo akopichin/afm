@@ -86,7 +86,7 @@ func TestSideAgentMesh_RealSubprocessCLIUsesAndRevokesDescriptor(t *testing.T) {
 	orch, store := newSideMeshOrch(t)
 	mesh := implorchestrator.DomainsOf(orch).Mesh
 	meshGroup := engine.MeshOf(orch)
-	httpServer := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}}).Handler())
+	httpServer := httptest.NewServer(newTestAPIServer(server.Config{AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}}).Handler())
 	t.Cleanup(httpServer.Close)
 	orch.SetAgentAPIURL(httpServer.URL)
 	sideStore, err := implsideagent.Open(t.TempDir(), "side-test")

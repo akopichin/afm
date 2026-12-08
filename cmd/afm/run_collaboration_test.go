@@ -315,7 +315,7 @@ func TestAssistantProfilesAPI_ResolvesWhereAttached(t *testing.T) {
 		RunDir: t.TempDir(), Stages: stages, Store: store, Config: cfg, Prompts: implorchestrator.DefaultPrompts(),
 		AssistantsEnabled: collab.Policy.Enabled, AssistantsRegistry: collab.Registry,
 	})
-	handler := server.New(server.Config{Store: store, AssistantProfiles: collaborationService{caps: capabilitiesOf(collab), orch: engine.CollaborationOf(orch)}}).Handler()
+	handler := newTestAPIServer(server.Config{Store: store, AssistantProfiles: collaborationService{caps: capabilitiesOf(collab), orch: engine.CollaborationOf(orch)}}).Handler()
 	get := func(query string) (int, map[string]string) {
 		t.Helper()
 		w := httptest.NewRecorder()

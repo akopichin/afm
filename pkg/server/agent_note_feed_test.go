@@ -94,7 +94,7 @@ func runningNoteServer(t *testing.T, isScript bool, revise func(context.Context,
 	if isScript {
 		cfg.Stages = StaticStageConfigs{testStageID: {IsScript: true}}
 	}
-	srv := New(cfg)
+	srv := newServer(cfg)
 	srv.useFakes(fakeStageActions{revise: revise}, nil)
 	subID, events := uiBus.Subscribe(64)
 	t.Cleanup(func() { uiBus.Unsubscribe(subID) })

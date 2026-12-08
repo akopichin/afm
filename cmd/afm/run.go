@@ -381,7 +381,7 @@ func (o runOptions) runBrowser(cfg config.Config) (*browser.Descriptor, func(), 
 	if config.ReExecedIntoContainer() {
 		return o.containerBrowser, func() {}, nil
 	}
-	_, desc, cleanup, err := startBrowser(cfg, browser.BrowserModeNative)
+	desc, cleanup, err := startBrowser(cfg, browser.BrowserModeNative)
 	return desc, cleanup, err
 }
 
@@ -524,7 +524,8 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		}
 		serverCfg.MCP = svc
 	}
-	srv, agentAPIURL, err := startServerOn(cfg, serverCfg, runSurface{run.Mesh(), run.Graph(), run.Flow()}, opts.launch, opts.cycle <= 1, opts.listener)
+	wireRunActions(&serverCfg, cfg, run.Mesh(), run.Graph(), run.Flow())
+	srv, agentAPIURL, err := startServerOn(cfg, serverCfg, opts.launch, opts.cycle <= 1, opts.listener)
 	if err != nil {
 		return cycleResult{}, err
 	}

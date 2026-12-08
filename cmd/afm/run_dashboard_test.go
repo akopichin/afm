@@ -284,7 +284,7 @@ func TestStartServer_CoreStartFailureNamesTheAPI(t *testing.T) {
 	port := busy.Addr().(*net.TCPAddr).Port
 	cfg := config.Config{Server: config.ServerConfig{Port: &port}}
 
-	_, _, err = startServerOn(cfg, server.Config{}, nil, launchCore, true, nil)
+	_, _, err = startServerOn(cfg, server.Config{RedactSecrets: keepText}, launchCore, true, nil)
 	if err == nil || !strings.HasPrefix(err.Error(), "start API server:") {
 		t.Fatalf("startServerOn error = %v, want a %q prefix", err, "start API server:")
 	}
@@ -299,4 +299,15 @@ func stageEventsSoFar(runDir string) []string {
 		}
 	}
 	return out
+}
+
+// keepText is the redactor of tests that never log a secret.
+func keepText(text string) string { return text }
+
+// newTestAPIServer is server.New for tests that do not care about secret redaction.
+func newTestAPIServer(cfg server.Config) *server.Server {
+	if cfg.RedactSecrets == nil {
+		cfg.RedactSecrets = keepText
+	}
+	return server.New(cfg)
 }

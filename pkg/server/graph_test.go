@@ -18,7 +18,7 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// Этап 9 — pkg/server/graph.go shipped with zero tests. Mirrors proposals_test.go/assistants_test.go's
+// Этап 9 — pkg/server/graph.go shipped with zero tests. Mirrors assistants_test.go's
 // conventions: a fake GraphActions, newTestServer(t, Config{...}), table-driven status-code checks.
 
 // fakeGraphActions backs the dynamic-stage HTTP layer for tests.

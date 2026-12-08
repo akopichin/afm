@@ -696,7 +696,7 @@ func TestMesh_SideFailureReadableAfterEventHistoryCap(t *testing.T) {
 	fake.threadPage = MeshMessagePage{Messages: messages, SideAgentFailedIDs: failures}
 	fake.stagePage = MeshStageMessagePage{Messages: messages, SideAgentFailedIDs: failures}
 	// New registers capability routes when the server is constructed.
-	srv = New(Config{RunDir: srv.runDir, Store: srv.store, UIBus: srv.uiBus, Mesh: fake})
+	srv = newServer(Config{RunDir: srv.runDir, Store: srv.store, UIBus: srv.uiBus, Mesh: fake})
 	srv.useFakes(fakeStageActions{}, nil)
 	eventsReq := httptest.NewRequest(http.MethodGet, "/api/events", nil)
 	events := httptest.NewRecorder()

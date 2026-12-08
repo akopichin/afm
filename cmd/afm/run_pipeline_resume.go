@@ -165,10 +165,10 @@ func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (pipeline.Loaded
 	if fetchErr != nil {
 		return pipeline.Loaded{}, fmt.Errorf("restore snapshot from commit %s: %w", b.Commit, fetchErr)
 	}
-	if fetched.snapshot.SHA256 != b.ContentSHA256 {
-		return pipeline.Loaded{}, fmt.Errorf("commit %s now yields content %s, recorded %s", b.Commit, fetched.snapshot.SHA256, b.ContentSHA256)
+	if fetched.Snapshot.SHA256 != b.ContentSHA256 {
+		return pipeline.Loaded{}, fmt.Errorf("commit %s now yields content %s, recorded %s", b.Commit, fetched.Snapshot.SHA256, b.ContentSHA256)
 	}
-	return pipeline.LoadSnapshot(fetched.snapshot.Dir)
+	return pipeline.LoadSnapshot(fetched.Snapshot.Dir)
 }
 
 // resumePlan builds the continuation of a chosen run: its recorded snapshot with the options of THIS command.
@@ -224,11 +224,11 @@ func localSourceChange(ctx context.Context, b pipeline.Binding) string {
 		return ""
 	}
 	fetched, err := fetchPipeline(ctx, b.Source, cacheRoot, "")
-	if err != nil || fetched.snapshot.SHA256 == b.ContentSHA256 {
+	if err != nil || fetched.Snapshot.SHA256 == b.ContentSHA256 {
 		return ""
 	}
 	return fmt.Sprintf("the package source %s changed since the run started (content sha256:%.12s, now sha256:%.12s); continuing on the recorded snapshot",
-		b.Source.Location, b.ContentSHA256, fetched.snapshot.SHA256)
+		b.Source.Location, b.ContentSHA256, fetched.Snapshot.SHA256)
 }
 
 // optionsNotices warns when a run that used an options file is continued without it or with another file. The same

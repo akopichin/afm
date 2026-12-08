@@ -45,7 +45,7 @@ func TestServer_UIHandlerServesRoot(t *testing.T) {
 	ui := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("stub ui"))
 	})
-	handler := New(Config{UI: ui}).Handler()
+	handler := newServer(Config{UI: ui}).Handler()
 
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))

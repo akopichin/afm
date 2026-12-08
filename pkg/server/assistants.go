@@ -8,9 +8,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-
-	implexecutor "github.com/akopichin/afm-engine/engine/inspection/executor"
-	"github.com/akopichin/afm/contracts/redact"
 )
 
 type AssistantTaskView struct {
@@ -308,13 +305,4 @@ func (s *Server) handleAssistantEvents(w http.ResponseWriter, r *http.Request, t
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"events": events, "next_cursor": nextCursor, "has_more": hasMore,
 	})
-}
-
-// redactSecrets removes known secret values from text the server logs: the run's full secret set when the
-// composition root wired it (Config.RedactSecrets), else the secrets in afm's own environment.
-func (s *Server) redactSecrets(text string) string {
-	if s.redact != nil {
-		return s.redact(text)
-	}
-	return redact.String(text, implexecutor.SecretValuesForRedaction())
 }

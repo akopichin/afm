@@ -104,8 +104,6 @@ func (s *Server) routeSideAgent(w http.ResponseWriter, r *http.Request) {
 		s.handleSideAgentInterrupt(w, r)
 	case r.URL.Path == "/api/side-agent/stream" && r.Method == http.MethodGet:
 		s.handleSideAgentStream(w, r)
-	case r.URL.Path == "/api/side-agent/drafts/confirm" && r.Method == http.MethodPost:
-		s.handleConfirmActionDraft(w, r)
 	default:
 		http.NotFound(w, r)
 	}

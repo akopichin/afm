@@ -12,7 +12,7 @@ import (
 )
 
 // GraphActions is the write/read service for Этап 9's dynamic-stage API — a SEPARATE, narrow interface, same
-// convention as ProposalActions/AssistantActions: nil = capability off, every route 404s.
+// convention as AssistantActions: nil = capability off, every route 404s.
 type GraphActions interface {
 	// PreviewAddStage validates req against the CURRENT registry and returns the resolved dependency diff
 	// WITHOUT mutating anything.

@@ -71,23 +71,16 @@ generate:
 generate-check: generate
 	git diff --exit-code -- pkg/web/dashboard/src/types/stage-status.generated.ts schema/
 
-SETSTATUSLINTER_BIN=$(LOCAL_BIN)/setstatuslinter
-
-$(SETSTATUSLINTER_BIN): $(LOCAL_BIN)
-	$(GOENV) go build -o $(SETSTATUSLINTER_BIN) ./tools/setstatuslinter
-
 # Lint host and Linux code so build-tagged files are checked on macOS too.
-lint: $(GOLANGCI_BIN) $(SETSTATUSLINTER_BIN)
+lint: $(GOLANGCI_BIN)
 	$(GOENV) $(GOLANGCI_BIN) run --fix ./...
 	GOOS=linux $(GOENV) $(GOLANGCI_BIN) run --fix ./...
-	$(SETSTATUSLINTER_BIN) ./pkg/...
 
 # lint-ci — то же самое, но без --fix: CI должен падать явно на проблемах,
 # а не молча их чинить и зеленеть.
 .PHONY: lint-ci
-lint-ci: $(GOLANGCI_BIN) $(SETSTATUSLINTER_BIN) generate-check
+lint-ci: $(GOLANGCI_BIN) generate-check
 	$(GOENV) $(GOLANGCI_BIN) run ./...
-	$(SETSTATUSLINTER_BIN) ./pkg/...
 
 clean:
 	rm -rf $(LOCAL_BIN)/

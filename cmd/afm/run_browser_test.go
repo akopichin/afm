@@ -31,8 +31,8 @@ func withDockerExecSeam(t *testing.T, fn func(argv []string) (string, int)) {
 	dockerProtocolProbe = func(_ context.Context, argv []string) (string, int) { return fn(argv) }
 }
 
-func managerStillListening(m *browser.Manager) bool {
-	c, err := net.Dial("tcp", m.Addr())
+func endpointStillListening(endpoint string) bool {
+	c, err := net.Dial("tcp", endpoint)
 	if err != nil {
 		return false
 	}
@@ -51,8 +51,8 @@ func argvAfterImage(argv []string, image string) []string {
 
 func TestStartBrowser_NativeOwnsAndCleansUp(t *testing.T) {
 	stubBrowserPreflight(t, config.BrowserStatus{Available: true}, nil)
-	m, d, cleanup, err := startBrowser(config.Config{}, browser.BrowserModeNative)
-	if err != nil || m == nil {
+	d, cleanup, err := startBrowser(config.Config{}, browser.BrowserModeNative)
+	if err != nil || d == nil {
 		t.Fatalf("want live manager, err=%v", err)
 	}
 	if !strings.HasPrefix(d.Endpoint, "127.0.0.1:") {
@@ -64,20 +64,20 @@ func TestStartBrowser_NativeOwnsAndCleansUp(t *testing.T) {
 	if d.AppURL != "http://127.0.0.1:18080" { // native: app on host port directly, no publish
 		t.Fatalf("native app URL wrong: %q", d.AppURL)
 	}
-	if !managerStillListening(m) {
+	if !endpointStillListening(d.Endpoint) {
 		t.Fatal("manager must be serving before cleanup")
 	}
 	cleanup()
-	if managerStillListening(m) {
+	if endpointStillListening(d.Endpoint) {
 		t.Fatal("cleanup must close the manager")
 	}
 }
 
 func TestStartBrowser_OffWhenDisabled(t *testing.T) {
 	fa := false
-	m, _, cleanup, err := startBrowser(config.Config{Browser: config.BrowserConfig{Enabled: &fa}}, browser.BrowserModeNative)
-	if err != nil || m != nil {
-		t.Fatalf("disabled must be nil manager, got m=%v err=%v", m, err)
+	d, cleanup, err := startBrowser(config.Config{Browser: config.BrowserConfig{Enabled: &fa}}, browser.BrowserModeNative)
+	if err != nil || d != nil {
+		t.Fatalf("disabled must be nil descriptor, got d=%v err=%v", d, err)
 	}
 	cleanup() // must be a safe no-op
 }
@@ -94,15 +94,12 @@ func TestPickFreeLoopbackPort_IsBindable(t *testing.T) {
 	_ = l.Close()
 }
 
-func TestDescriptorFromEnv_OnlyInContainer(t *testing.T) {
+func TestDescriptorFromEnv_RebuildsTransport(t *testing.T) {
 	t.Setenv("AFM_BROWSER_ENDPOINT", "host.docker.internal:5001")
 	t.Setenv("AFM_BROWSER_TRANSPORT_TOKEN", "tok")
 	t.Setenv("AFM_BROWSER_APP_URL", "http://127.0.0.1:54321")
 	t.Setenv("AFM_BROWSER_EPOCH", "ep1")
-	if d := descriptorFromEnv(false); d != nil {
-		t.Fatal("host must not build a transport descriptor from env")
-	}
-	d := descriptorFromEnv(true)
+	d := descriptorFromEnv()
 	if d == nil || d.StageEndpoint("build") != "ws://host.docker.internal:5001/session/ep1/build" {
 		t.Fatalf("in-container descriptor wrong: %+v", d)
 	}
@@ -135,16 +132,16 @@ func TestProbeImageBrowserProtocol_IncompatibleSeverity(t *testing.T) {
 	withDockerExecSeam(t, func([]string) (string, int) { return "0\n", 0 })
 	tr := true
 	onCfg := config.Config{Browser: config.BrowserConfig{Enabled: &tr}, Docker: config.DockerConfig{Image: "img"}}
-	if _, _, _, err := startBrowser(onCfg, browser.BrowserModeDocker); err == nil || !strings.Contains(err.Error(), "protocol") {
+	if _, _, err := startBrowser(onCfg, browser.BrowserModeDocker); err == nil || !strings.Contains(err.Error(), "protocol") {
 		t.Fatalf("version mismatch under EnableOn must be a clear hard error, got %v", err)
 	}
 
 	// Older image with no subcommand → non-zero exit; EnableAuto degrades.
 	withDockerExecSeam(t, func([]string) (string, int) { return "unknown command \"protocol-version\"\n", 1 })
 	autoCfg := config.Config{Docker: config.DockerConfig{Image: "img"}} // nil enabled → auto
-	m, _, _, err := startBrowser(autoCfg, browser.BrowserModeDocker)
-	if err != nil || m != nil {
-		t.Fatalf("auto + incompatible image must degrade silently, got m=%v err=%v", m, err)
+	d, _, err := startBrowser(autoCfg, browser.BrowserModeDocker)
+	if err != nil || d != nil {
+		t.Fatalf("auto + incompatible image must degrade silently, got d=%v err=%v", d, err)
 	}
 }
 
@@ -154,13 +151,13 @@ func TestStartBrowser_DockerFreshAndResumedGetFreshEpoch(t *testing.T) {
 		return fmt.Sprintf("%d\n", browser.TransportProtocolVersion), 0
 	})
 	cfg := config.Config{Docker: config.DockerConfig{Image: "img"}}
-	m1, d1, cl1, err := startBrowser(cfg, browser.BrowserModeDocker)
-	if err != nil || m1 == nil {
+	d1, cl1, err := startBrowser(cfg, browser.BrowserModeDocker)
+	if err != nil || d1 == nil {
 		t.Fatalf("docker start: %v", err)
 	}
 	defer cl1()
-	m2, d2, cl2, err := startBrowser(cfg, browser.BrowserModeDocker)
-	if err != nil || m2 == nil {
+	d2, cl2, err := startBrowser(cfg, browser.BrowserModeDocker)
+	if err != nil || d2 == nil {
 		t.Fatalf("docker start 2: %v", err)
 	}
 	defer cl2()
@@ -184,11 +181,11 @@ func TestStartBrowser_ChromeExecutableEnvOverridesConfig(t *testing.T) {
 		return config.BrowserStatus{}, nil
 	}
 	cfg := config.Config{Browser: config.BrowserConfig{ExecutablePath: "/configured/chrome"}}
-	if _, _, _, err := startBrowser(cfg, browser.BrowserModeNative); err != nil || seen != "/configured/chrome" {
+	if _, _, err := startBrowser(cfg, browser.BrowserModeNative); err != nil || seen != "/configured/chrome" {
 		t.Fatalf("without the env the configured path must win: seen=%q err=%v", seen, err)
 	}
 	t.Setenv(chromeExecutableEnv, "/desktop/stage-chrome")
-	if _, _, _, err := startBrowser(cfg, browser.BrowserModeNative); err != nil || seen != "/desktop/stage-chrome" {
+	if _, _, err := startBrowser(cfg, browser.BrowserModeNative); err != nil || seen != "/desktop/stage-chrome" {
 		t.Fatalf("the env override must reach preflight and launch: seen=%q err=%v", seen, err)
 	}
 }

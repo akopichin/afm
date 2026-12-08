@@ -33,14 +33,6 @@ type fakeAssistantActions struct {
 	waived          []string
 	lastWaiveReason string
 	actionErr       error
-	policyRevision  string
-	maxDepth        int
-}
-
-func (f *fakeAssistantActions) PolicyRevision() (string, int) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.policyRevision, f.maxDepth
 }
 
 func (f *fakeAssistantActions) Attach(ctx context.Context, stageID string, req AttachRequest) (string, error) {

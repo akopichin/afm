@@ -115,26 +115,21 @@ func pipelinesCacheRoot() (string, error) {
 	return filepath.Join(home, config.AfmDir, "cache", "pipelines"), nil
 }
 
-// fetchedPackage is a package source turned into a snapshot; commit is set for Git sources.
-type fetchedPackage struct {
-	snapshot pipeline.Snapshot
-	commit   string
-}
-
-// fetchPipeline snapshots a package. offlineCommit, when set, restores a Git package from the cache without network.
-func fetchPipeline(ctx context.Context, src pipeline.Source, cacheRoot, offlineCommit string) (fetchedPackage, error) {
+// fetchPipeline snapshots a package; Commit is set for Git sources. offlineCommit, when set, restores a Git package
+// from the cache without network.
+func fetchPipeline(ctx context.Context, src pipeline.Source, cacheRoot, offlineCommit string) (pipeline.Resolved, error) {
 	if src.Kind == pipeline.SourceGit {
-		return resolveGitSource(ctx, src, cacheRoot, offlineCommit)
+		return pipeline.ResolveGit(ctx, src, cacheRoot, offlineCommit)
 	}
 	m, err := pipeline.LoadManifest(src.Location)
 	if err != nil {
-		return fetchedPackage{}, err
+		return pipeline.Resolved{}, err
 	}
 	snap, err := pipeline.BuildSnapshot(src.Location, m, cacheRoot)
 	if err != nil {
-		return fetchedPackage{}, err
+		return pipeline.Resolved{}, err
 	}
-	return fetchedPackage{snapshot: snap}, nil
+	return pipeline.Resolved{Snapshot: snap}, nil
 }
 
 // loadFreshPipeline fetches the source as it is now and loads the snapshot.
@@ -147,8 +142,8 @@ func loadFreshPipeline(ctx context.Context, src pipeline.Source) (pipeline.Loade
 	if err != nil {
 		return pipeline.Loaded{}, "", err
 	}
-	loaded, err := pipeline.LoadSnapshot(fetched.snapshot.Dir)
-	return loaded, fetched.commit, err
+	loaded, err := pipeline.LoadSnapshot(fetched.Snapshot.Dir)
+	return loaded, fetched.Commit, err
 }
 
 // printBanner tells the user which package version, content and effective roles this run uses.
@@ -274,8 +269,6 @@ func (b *pipelineBinder) runCreated(runID string, cycle int) error {
 	predictedResume := cycle <= 1 && b.resume != nil
 	if predictedResume && b.resume.RunID == runID {
 		binding.CreatedAt = b.resume.CreatedAt
-		// A resumed run stays on the recorded version, whatever the command line named this time.
-		binding.Source, binding.Commit, binding.Package = b.resume.Source, b.resume.Commit, b.resume.Package
 	}
 	ownResume := predictedResume && b.resume.RunID == runID
 	existing, hasBinding, readErr := pipeline.ReadBinding(b.dir, runID)
