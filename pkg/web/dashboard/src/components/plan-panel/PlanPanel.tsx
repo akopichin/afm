@@ -67,6 +67,8 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
   const planLoaded = loadedStageId === stageId
   // approval — ревизия показанного плана; null, пока план не загружен или загрузка по ревизии не удалась.
   const [approval, setApproval] = useState<Pick<ApprovalSnapshot, 'runId' | 'revision'> | null>(null)
+  // planFetched — план стадии успешно прочитан; без него Approve недоступен на любом маршруте.
+  const [planFetched, setPlanFetched] = useState(false)
   // reloadCount увеличивается, когда сервер отверг устаревшую ревизию: эффект загрузки читает план заново.
   const [reloadCount, setReloadCount] = useState(0)
   const sectionRef = useRef<HTMLDivElement>(null)
@@ -81,8 +83,8 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
   // commentable — построчные комментарии + Approve/Send revision. Только когда
   // план реально ждёт ручного одобрения (не auto-approve).
   const commentable = isReview && stage !== null && !stage.autoApprove
-  // Без ревизии показанного плана условно одобрять нечего: Approve ждёт успешной загрузки.
-  const approveBlocked = conditionalApproval && approval === null
+  // Одобрять можно только план, который пользователь увидел: Approve ждёт успешной загрузки.
+  const approveBlocked = !planFetched
   const showAutoApprovedBadge = stage !== null && stage.autoApprove && planMarkdown.trim() !== ''
   const showRetry = stage?.status === 'failed'
   const showHookFailed = stage?.status === 'hook_failed'
@@ -124,6 +126,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
     setPlanMarkdown('')
     setLoadedStageId(null)
     setApproval(null)
+    setPlanFetched(false)
 
     // Ревизия одобряемого плана приходит вместе с его текстом: другой запрос мог бы вернуть уже новую версию.
     async function loadApprovalSnapshot(stageId: string) {
@@ -132,6 +135,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
         if (cancelled) return
         setPlanMarkdown(snapshot.planMarkdown)
         setApproval({ runId: snapshot.runId, revision: snapshot.revision })
+        setPlanFetched(true)
       } catch {
         if (cancelled) return
       }
@@ -160,6 +164,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
 
       const finalText = stageDone ? text.replace(/- \[ \]/g, '- [x]') : text
       setPlanMarkdown(finalText)
+      setPlanFetched(true)
       setLoadedStageId(stageId)
     }
 
@@ -257,7 +262,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
             {approveError.message}
           </p>
         )}
-        {approveBlocked && (
+        {planLoaded && approveBlocked && (
           <div className="actions-row">
             <p className="comment-error" role="alert">
               The plan could not be loaded, so it cannot be approved.

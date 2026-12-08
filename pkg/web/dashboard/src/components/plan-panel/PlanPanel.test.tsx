@@ -170,24 +170,30 @@ describe('PlanPanel', () => {
     await waitFor(() => expect(approveBtn).not.toBeDisabled())
   })
 
-  test('keeps Approve available when the plan fails to load (empty/non-OK)', async () => {
-    // Регресс (codex F2): fallback-панель действий должна остаться, даже если
-    // /plan вернул не-OK/пусто — иначе awaiting_approval-стадию нельзя одобрить.
+  test('Approve stays disabled when the plan fails to load, and Reload plan reads it again', async () => {
+    let planReads = 0
     const calls: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
       calls.push(url)
       if (url.endsWith('/approve')) return { ok: true } as Response
-      if (url.endsWith('/plan')) return { ok: false, status: 404, text: async () => '' } as unknown as Response
+      if (url.endsWith('/plan')) {
+        return planReads++ === 0
+          ? ({ ok: false, status: 404, text: async () => '' } as unknown as Response)
+          : textResponse('# Plan')
+      }
       return textResponse('')
     })
 
     renderPlanPanel(<PlanPanel stage={makeStage({ status: 'awaiting_approval' })} />)
 
-    // Approve появляется после оседания неудачного fetch плана.
-    const approveBtn = await screen.findByRole('button', { name: 'Approve plan' })
-    expect(approveBtn).not.toBeDisabled()
-    fireEvent.click(approveBtn)
+    expect(await screen.findByText(/cannot be approved/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve plan' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload plan' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve plan' })).not.toBeDisabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Approve plan' }))
     await waitFor(() => expect(calls.some((c) => c.endsWith('/approve'))).toBe(true))
   })
 
@@ -667,7 +673,7 @@ describe('PlanPanel', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
       expect(screen.queryByText(/unsent comment/)).toBeNull()
-      expect(screen.getByRole('button', { name: 'Approve plan' })).not.toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Approve plan' })).toBeDisabled()
     })
 
     test('a network error on the plan fetch also uses the unsent label', async () => {
