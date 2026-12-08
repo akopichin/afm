@@ -193,7 +193,7 @@ func TestWebSocket_DropsAClientThatSendsAnOversizedFrame(t *testing.T) {
 // waiting for the client's pong deadline, so the dashboard hold at exit does not count it.
 func TestWebSocket_WriterExitEndsTheConnection(t *testing.T) {
 	events := &pushedEvents{events: make(chan bus.Event), unsubscribed: make(chan struct{}), dropped: 11}
-	srv := newServer(Config{UIBus: events})
+	srv := New(Config{UIBus: events})
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 	conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+"/ws", nil)

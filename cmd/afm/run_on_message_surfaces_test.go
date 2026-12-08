@@ -65,7 +65,7 @@ func TestOnMessage_AttachAndSpawnSurfacesOverTheRealStack(t *testing.T) {
 	})
 	control := engine.StageControlFor(orch, runDir, store)
 	collabAPI := engine.CollaborationOf(orch)
-	srv := newTestAPIServer(server.Config{
+	srv := server.New(server.Config{
 		RunDir: runDir, Store: store, UIBus: orch.UIBus(), Actions: control, Secondary: control, FlowActions: orch,
 		Stages: registryStageProvider{reader: orchStages{orch}}, AssistantActions: collaborationActions{collabAPI}, AssistantsReader: collaborationReader{collabAPI},
 	})

@@ -86,7 +86,7 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 	// the configured port; the test needs an ephemeral one.
 	control := engine.StageControlFor(orch, runDir, store)
 	collabAPI := engine.CollaborationOf(orch)
-	srv := newTestAPIServer(server.Config{
+	srv := server.New(server.Config{
 		Port:             0,
 		RunDir:           runDir,
 		Store:            store,

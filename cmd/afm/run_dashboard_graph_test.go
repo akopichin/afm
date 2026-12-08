@@ -50,7 +50,7 @@ func startTestDashboard(t *testing.T, cfg config.Config, extend func(sc *server.
 	}
 	cfg.Server.Port = &port
 
-	sc := server.Config{RunDir: runDir, Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, RedactSecrets: keepText}
+	sc := server.Config{RunDir: runDir, Store: store, Stages: registryStageProvider{reader: orchStages{orch}}}
 	if extend != nil {
 		extend(&sc, runDir, store, orch)
 	}

@@ -87,7 +87,7 @@ func newContractEnv(t *testing.T, o contractOpts) *contractEnv {
 	if o.secondary != nil {
 		cfg.Secondary = control
 	}
-	srv := newServer(cfg)
+	srv := New(cfg)
 	subID, events := uiBus.Subscribe(64)
 	t.Cleanup(func() { uiBus.Unsubscribe(subID) })
 	return &contractEnv{srv: srv, store: store, runDir: runDir, events: events}

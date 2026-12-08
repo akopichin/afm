@@ -54,7 +54,7 @@ func startBoardGateRun(t *testing.T, mode assistants.CollaborationMode) boardGat
 		runOpts = *opts
 	})
 	meshGroup := engine.MeshOf(agent.orch)
-	srv := httptest.NewServer(newTestAPIServer(server.Config{
+	srv := httptest.NewServer(server.New(server.Config{
 		AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}, CollaborationMode: mode,
 	}).Handler())
 	t.Cleanup(srv.Close)

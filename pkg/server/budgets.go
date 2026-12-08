@@ -190,7 +190,7 @@ func (s *Server) budgetFailure(err error) budgetError {
 	var ce *engine.Error
 	if !errors.As(err, &ce) {
 		// An unexpected error may carry absolute paths: the client is pointed at the log instead.
-		log.Printf("ERROR: budgets request failed: %q", s.redact(err.Error())) //nolint:gosec // G706: secrets redacted, %q escapes newlines so a value cannot forge log lines
+		log.Printf("ERROR: budgets request failed: %q", s.redactSecrets(err.Error())) //nolint:gosec // G706: secrets redacted, %q escapes newlines so a value cannot forge log lines
 		return budgetError{Code: errCodeInternal, Message: "internal error — see the afm log for details"}
 	}
 	code := ce.Code

@@ -95,7 +95,7 @@ func TestHandleDialogAnswer_EmitsDialogAnswerOnSuccess(t *testing.T) {
 	}
 
 	uiBus := implbus.NewUIBus()
-	srv := newServer(Config{
+	srv := New(Config{
 		Port: 0, RunDir: runDir, Store: store, UIBus: uiBus,
 		ReviewState: func() (string, []string) { return "none", nil },
 	})
@@ -163,7 +163,7 @@ func TestHandleDialogAnswer_RejectedAnswerDoesNotEmitDialogAnswer(t *testing.T) 
 
 	uiBus := implbus.NewUIBus()
 	notifyCalled := false
-	srv := newServer(Config{
+	srv := New(Config{
 		Port: 0, RunDir: runDir, Store: store, UIBus: uiBus,
 		// Flow is held for review — the up-front guard rejects before any durable mutation, exactly as
 		// TestHandleDialogAnswer_RejectedWhileFlowPaused verifies.
@@ -216,7 +216,7 @@ func TestHandleDialogAnswer_TOCTOURollbackDoesNotEmitDialogAnswer(t *testing.T) 
 	}
 
 	uiBus := implbus.NewUIBus()
-	srv := newServer(Config{
+	srv := New(Config{
 		Port: 0, RunDir: runDir, Store: store, UIBus: uiBus,
 		ReviewState: func() (string, []string) { return "none", nil },
 	})

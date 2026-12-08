@@ -69,7 +69,7 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"stage tex
 	mutate(&opts)
 	orch := implorchestrator.New(opts)
 	meshGroup := engine.MeshOf(orch)
-	httpServer := httptest.NewServer(newTestAPIServer(server.Config{AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}}).Handler())
+	httpServer := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}}).Handler())
 	t.Cleanup(httpServer.Close)
 	orch.SetAgentAPIURL(httpServer.URL) // without a mesh endpoint the agent gets no descriptor
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)

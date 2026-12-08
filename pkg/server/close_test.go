@@ -75,7 +75,7 @@ func TestCloseDropsARequestStillBeingRead(t *testing.T) {
 // писатель не видит сигнала остановки. К возврату Close обработчик уже отписался от событий рана.
 func TestCloseEndsAWebSocketWhoseWriteIsBlocked(t *testing.T) {
 	events := &pushedEvents{events: make(chan bus.Event), unsubscribed: make(chan struct{})}
-	srv := newServer(Config{UIBus: events, WSWriteWait: time.Minute})
+	srv := New(Config{UIBus: events, WSWriteWait: time.Minute})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func (w *countingWorkspace) Close() error {
 // не закрывает его ни разу, поэтому его дескрипторы не закрываются дважды и живут, пока ран ими пользуется.
 func TestServerStopLeavesTheWorkspaceToItsOwner(t *testing.T) {
 	ws := &countingWorkspace{}
-	srv := newServer(Config{Workspace: ws})
+	srv := New(Config{Workspace: ws})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

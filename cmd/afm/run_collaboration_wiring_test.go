@@ -60,7 +60,7 @@ func TestWireCollaboration_KeepsExistingHelpersReachableWhenSwitchedOff(t *testi
 	api := &switchedOffCollaboration{}
 	cfg := server.Config{Store: store}
 	wireCollaboration(&cfg, engine.Capabilities{}, api)
-	handler := newTestAPIServer(cfg).Handler()
+	handler := server.New(cfg).Handler()
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))

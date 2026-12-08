@@ -84,7 +84,7 @@ func newTestServer(t *testing.T, cfg Config) *Server {
 	if cfg.UIBus == nil {
 		cfg.UIBus = implbus.NewUIBus()
 	}
-	srv := newServer(cfg)
+	srv := New(cfg)
 	srv.useFakes(fakeStageActions{}, nil)
 	return srv
 }
@@ -121,20 +121,3 @@ func TestStatus_CapabilityReflectsWorkspace(t *testing.T) {
 func writableStore(s *Server) *implstate.Store { return s.store.(*implstate.Store) }
 
 func writableBus(s *Server) *implbus.UIBus { return s.uiBus.(*implbus.UIBus) }
-
-// newServer is New for tests that do not care about secret redaction.
-func newServer(cfg Config) *Server {
-	if cfg.RedactSecrets == nil {
-		cfg.RedactSecrets = func(text string) string { return text }
-	}
-	return New(cfg)
-}
-
-func TestNew_RequiresSecretRedactor(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("New without RedactSecrets must panic: a server that logs errors needs the run's redactor")
-		}
-	}()
-	New(Config{})
-}

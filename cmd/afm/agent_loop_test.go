@@ -32,7 +32,7 @@ func (m loopRejectingMesh) Loop(ctx context.Context, requestID, actor string, cm
 // input, and returns stdout, stderr and the command's error.
 func execAgentLoop(t *testing.T, mesh server.AgentMeshActions, token, participant, stdin string, args ...string) (string, string, error) {
 	t.Helper()
-	httpSrv := httptest.NewServer(newTestAPIServer(server.Config{AgentMesh: mesh}).Handler())
+	httpSrv := httptest.NewServer(server.New(server.Config{AgentMesh: mesh}).Handler())
 	t.Cleanup(httpSrv.Close)
 	writeTestMeshDescriptor(t, httpSrv, token, participant)
 

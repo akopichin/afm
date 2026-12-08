@@ -119,7 +119,7 @@ func TestStatusRead_NeverMixesTwoGraphVersions(t *testing.T) {
 	}
 	t.Cleanup(func() { store.Close() })
 
-	srv := newServer(Config{
+	srv := New(Config{
 		RunDir: runDir,
 		Store:  store,
 		UIBus:  implbus.NewUIBus(),

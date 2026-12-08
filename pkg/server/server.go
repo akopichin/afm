@@ -81,7 +81,7 @@ type Server struct {
 	budgetExport       BudgetExportCheck            // проверка «Save to flow.yaml»; nil = save_to_yaml недоступен
 	ownerWaits         OwnerWaitActions             // owner wait recovery; nil, or without ownerTokenDigest = its two routes 404
 	ownerTokenDigest   *[sha256.Size]byte           // SHA-256 of the run owner's bearer token; the token itself is not kept
-	redact             func(string) string          // removes the run's secret values from logged text; never nil
+	redact             func(string) string          // removes the run's secret values from logged text; nil = environment secrets only
 	commandNames       map[string]string            // config command_names; read by commandName
 	unknownCommandName string                       // dashboard fallback label prefix, never empty (New defaults it)
 	runtime            RuntimeInfo                  // режим и готовность для /api/runtime
@@ -240,7 +240,7 @@ type Config struct {
 	OwnerWaits OwnerWaitActions
 	OwnerToken string
 	// RedactSecrets removes the run's secret values (environment, secrets.env, live mesh tokens) from text
-	// the server logs. Required: New panics without it.
+	// the server logs; nil redacts only afm's environment secrets.
 	RedactSecrets func(string) string
 	// CommandNames are the configured dashboard names of agent commands (config command_names).
 	CommandNames map[string]string
@@ -260,9 +260,6 @@ type Config struct {
 
 // New creates a Server.
 func New(cfg Config) *Server {
-	if cfg.RedactSecrets == nil {
-		panic("server: Config.RedactSecrets is required")
-	}
 	pongWait := cfg.WSPongWait
 	if pongWait == 0 {
 		pongWait = defaultWSPongWait

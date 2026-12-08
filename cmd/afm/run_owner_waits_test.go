@@ -490,7 +490,7 @@ func startOwnerTestDashboard(t *testing.T) (baseURL, token string, orch *implorc
 	t.Cleanup(func() { ownerTokenPipe = old })
 
 	provisioned := processOwnerToken(cfg, io.Discard)
-	sc := server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, RedactSecrets: keepText, OwnerToken: provisioned}
+	sc := server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: provisioned}
 	wireRunActions(&sc, cfg, a.orch, orch, orch)
 	srv, _, err := startServerOn(cfg, sc, launchDashboard, false, nil)
 	if err != nil {
@@ -579,7 +579,7 @@ func TestStartDashboard_WithoutADeliveryChannelTheOwnerRoutesStayClosed(t *testi
 	t.Cleanup(func() { ownerTokenPipe = old })
 
 	token := processOwnerToken(cfg, io.Discard)
-	sc := server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, RedactSecrets: keepText, OwnerToken: token}
+	sc := server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: token}
 	wireRunActions(&sc, cfg, a.orch, orch, orch)
 	srv, _, err := startServerOn(cfg, sc, launchDashboard, false, nil)
 	if err != nil {

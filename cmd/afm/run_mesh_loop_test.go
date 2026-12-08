@@ -97,7 +97,7 @@ func TestLoopAdapters_StopIsTheCreatorsOrTheHumans(t *testing.T) {
 // committed view; the list is the run's loops.
 func TestLoopAdapters_RetryOverHTTPMakesOneLoop(t *testing.T) {
 	human, _, qa := loopAdapterFixture(t)
-	handler := newTestAPIServer(server.Config{Mesh: human}).Handler()
+	handler := server.New(server.Config{Mesh: human}).Handler()
 	post := func() *httptest.ResponseRecorder {
 		raw, _ := json.Marshal(map[string]any{
 			"request_id": "req-retry", "action": "add", "target": qa, "every": "5m", "prompt": "p", "origin_stage": "impl",

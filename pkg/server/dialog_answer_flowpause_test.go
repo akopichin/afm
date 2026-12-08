@@ -40,7 +40,7 @@ func TestHandleDialogAnswer_RejectedWhileFlowPaused(t *testing.T) {
 	}
 
 	notifyCalled := false
-	srv := newServer(Config{
+	srv := New(Config{
 		Port: 0, RunDir: runDir, Store: store, UIBus: implbus.NewUIBus(),
 		// Flow is held for review.
 		ReviewState: func() (string, []string) { return "paused", []string{"other"} },
@@ -91,7 +91,7 @@ func TestHandleDialogAnswer_TOCTOURollsBackBothDurableWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := newServer(Config{
+	srv := New(Config{
 		Port: 0, RunDir: runDir, Store: store, UIBus: implbus.NewUIBus(),
 		// Guard passes (reviewState "none"), but a pause races in before notify.
 		ReviewState: func() (string, []string) { return "none", nil },
@@ -144,7 +144,7 @@ func TestHandleDialogAnswer_AllowedWhenNotPaused(t *testing.T) {
 	}
 
 	notifyCalled := false
-	srv := newServer(Config{
+	srv := New(Config{
 		Port: 0, RunDir: runDir, Store: store, UIBus: implbus.NewUIBus(),
 		ReviewState: func() (string, []string) { return "none", nil },
 	})
@@ -192,7 +192,7 @@ func TestHandleDialogAnswer_RejectsOutOfOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := newServer(Config{
+	srv := New(Config{
 		Port: 0, RunDir: runDir, Store: store, UIBus: implbus.NewUIBus(),
 		ReviewState: func() (string, []string) { return "none", nil },
 		Stages:      StaticStageConfigs{testStageID: {Interactive: true}},
@@ -250,7 +250,7 @@ func TestHandleDialogAnswer_RegressionBatchOfEight_NoDeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := newServer(Config{
+	srv := New(Config{
 		Port: 0, RunDir: runDir, Store: store, UIBus: implbus.NewUIBus(),
 		ReviewState: func() (string, []string) { return "none", nil },
 		Stages:      StaticStageConfigs{testStageID: {Interactive: true}},
