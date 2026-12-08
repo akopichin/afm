@@ -21,10 +21,12 @@
 ### EXE-R50 Enablement is tri-state and degrades in auto
 `browser.enabled` is auto (unset), on or off; `AFM_BROWSER` overrides it. Off starts nothing. In auto a
 failed preflight, launch or Docker image protocol probe disables the browser with a warning; with on it
-fails the run. Docker mode compares the image's browser protocol version with the host's before starting.
+fails the run. Docker mode compares the image's browser protocol version with the host's before starting: a stderr
+line announces the probe and it ends after 5 minutes (`did not finish`). The host's browser opener (a dashboard tab)
+runs only after the browser start succeeded, so a refused preflight opens no tab.
 Each start mints a fresh random epoch, also for a resumed run.
 
-Evidence: `afm:cmd/afm/run_browser_test.go` `TestStartBrowser_OffWhenDisabled`, `TestProbeImageBrowserProtocol_IncompatibleSeverity`, `TestStartBrowser_DockerFreshAndResumedGetFreshEpoch`, `TestStartBrowser_NativeOwnsAndCleansUp`; `afm:contracts/config/browser.go` `EffectiveEnable`; `afm:cmd/afm/run_browser.go` `startBrowser`
+Evidence: `afm:cmd/afm/run_browser_test.go` `TestStartBrowser_OffWhenDisabled`, `TestProbeImageBrowserProtocol_IncompatibleSeverity`, `TestProbeImageBrowserProtocol_StalledDaemonTimesOut`, `TestProbeImageBrowserProtocol_AnnouncesItself`, `TestReexecFlow_OpensNoTabWhenTheBrowserPreflightFails`, `TestStartBrowser_DockerFreshAndResumedGetFreshEpoch`, `TestStartBrowser_NativeOwnsAndCleansUp`; `afm:contracts/config/browser.go` `EffectiveEnable`; `afm:cmd/afm/run_browser.go` `startBrowser`
 
 #### EXE-S70 Image too old in auto mode
 - GIVEN `browser.enabled` unset and an image whose protocol version differs from the host

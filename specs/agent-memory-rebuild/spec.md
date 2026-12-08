@@ -4,7 +4,8 @@
 
 ## Scope
 - `afm memory rebuild [flow.yaml]`: run selection, preconditions, lock order, capture/finalize
-  over a completed historical run, dry-run, commit decision, attempt manifest, Docker re-exec.
+  over a completed historical run, dry-run, commit decision, attempt manifest; Docker re-exec is in
+  [agent-memory-rebuild-docker](../agent-memory-rebuild-docker/spec.md).
 - The agent-memory domain is split into: configuration and injection (`../agent-memory/spec.md`),
   live run path (`../agent-memory-live/spec.md`), shared pipeline (`../agent-memory-pipeline/spec.md`)
   and offline rebuild (this file). Prefix `MEM` is shared; this file uses numbers 30+.
@@ -118,13 +119,16 @@ With commit enabled, rebuild checks before capture and again under the memory lo
 are already staged under the memory dir (git found from the nearest existing ancestor; a non-git
 ancestor is a no-op). After publication it commits only the changed, published targets via
 `CommitPaths` with message `chore(memory): rebuild from <runID>`, recording `commit_created` and
-the SHA in the manifest; nothing published means no commit.
+the SHA in the manifest; nothing published means no commit. The preflight and the commit run git without any
+`GIT_*` variable (sanitized environment) and without transport secrets, so a repository hook never sees them.
 
 Evidence: afm:cmd/afm/memory_rebuild_test.go `TestCommitPreflight_RejectsPreStagedChangesUnderMemDir`,
 `TestCommitPreflight_WorksWhenMemDirDoesNotExistYet`,
 `TestCommitPreflight_NonGitAncestorIsNoOp`, `TestMaybeCommit_SuccessRecordsCommitCreatedAndSHA`,
 `TestMaybeCommit_NoPublishedChangesIsNoOp`; afm:contracts/memory/commit_test.go
-`TestCommitPaths_CommitsOnlyGivenPaths`, `TestCommitPaths_NothingToCommit`
+`TestCommitPaths_CommitsOnlyGivenPaths`, `TestCommitPaths_NothingToCommit`;
+afm:cmd/afm/memory_rebuild_test.go `TestCommitPreflight_IgnoresTheCallersGitEnvironment` (the commit itself takes effect once the
+pinned contracts version includes the sanitized `CommitPaths`)
 
 ### MEM-R40 Attempt manifest lifecycle
 The CLI writes `manifest.json` as `running` with metadata (run, flow and prompt SHA-256, memory
@@ -157,23 +161,6 @@ commit failed`). Output shows only counts, paths and diffs, never agent stdout o
 Evidence: afm:cmd/afm/memory_rebuild_test.go `TestMaybeCommit_FailureMarksManifestFailed`;
 afm:cmd/afm/memory_rebuild.go `rebuildHandler`, `printReport`; engine:internal/memorypipeline/AGENTS.md
 
-### MEM-R43 Docker re-exec
-If Docker mode is enabled and the process is not already inside a container, rebuild re-execs into
-the container before taking any lock, forwarding its options, an absolute flow path and an absolute
-`--dir`. Before re-exec, flow/run/memory paths must be reachable in the container (project dir or
-`docker.extra_mounts`), and the memory dir must be under the project dir (extra mounts are
-read-only). A claude-type client needs auth for the container.
-
-Evidence: afm:cmd/afm/memory_rebuild_docker_test.go `TestRebuildDockerReExec_SkippedWhenDockerDisabled`,
-`TestRebuildDockerReExec_SkippedWhenInDocker`, `TestRebuildDockerReExec_ClaudeCommandRequiresAuth`,
-`TestRebuildDockerArgs_ReconstructsFromOptions`, `TestRebuildDockerPreflight_RelativePathOutsideRootFails`, `TestRebuildDockerMemoryWritable_ExternalPathFailsEvenIfMounted`, `TestRebuildHandler_DockerEnabled_SkipsReExecInsideContainer`;
-afm:cmd/afm/memory_rebuild_docker.go
-
-#### MEM-S33 External memory dir under Docker
-- GIVEN Docker enabled and `memory.path` resolving outside the project dir but inside an extra mount
-- WHEN `afm memory rebuild` runs on the host
-- THEN it fails with `docker: memory.path resolves to ... outside the project directory` before re-exec
-
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
@@ -185,7 +172,6 @@ afm:cmd/afm/memory_rebuild_docker.go
 | MEM-E35 | pre-staged changes under memory dir, commit on | `memory dir <dir> already has staged changes; ...` | `TestCommitPreflight_RejectsPreStagedChangesUnderMemDir` |
 | MEM-E36 | `--commit` and `--no-commit` both true | `--commit and --no-commit are mutually exclusive` | `TestMemoryRebuildCmd_CommitFlagsMutuallyExclusive` |
 | MEM-E37 | worktree missing | `worktree "<name>" not found at <path>` | `TestRebuildHandler_WorktreeMissingFails` |
-| MEM-E38 | Docker path unreachable / memory outside project | `docker: ...` preflight error, no re-exec | afm:cmd/afm/memory_rebuild_docker_test.go |
 
 ## Coverage gaps and discrepancies
 - **MEM-G30** (code≠doc nuance): with empty `root_dir` and no `--worktree`, rebuild uses

@@ -309,7 +309,7 @@ After creating the next run directory, afm removes older successful runs from
 this process beyond the previous pass's `keep_runs` limit. It also cleans up
 after the final successful pass, including when a reloaded file disables
 repeat, unless that pass [stopped without a drain](stage-lifecycle.md#stopping-afm-run).
-Runs from other processes, resumed runs, failed runs, and interrupted runs are
+Removing a run also removes its `.afm/side-agent/<run-id>` directory. Runs from other processes, resumed runs, failed runs, and interrupted runs are
 left in place. See [Stage lifecycle](stage-lifecycle.md#repeating-a-flow)
 and [Lifecycle hooks](lifecycle-hooks.md#event-catalog).
 

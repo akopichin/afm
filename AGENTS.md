@@ -4,6 +4,12 @@
 подсистем находятся в локальных `AGENTS.md`; читай их и при изменении смежного
 кода, который использует эту подсистему. Точные символы и текущие поля ищи в коде.
 
+Внутренности движка (ресурсы рана, журнал, оркестратор, executor, память) описаны
+в репозитории `afm-engine`, не здесь: его `AGENTS.md`, вложенные `internal/*/AGENTS.md`
+и `specs/`. Исходники читаются (только чтение) в каталоге из
+`go list -m -f '{{.Dir}}' github.com/akopichin/afm-engine`; как получить доступ — в
+[engine](docs/engine.md). Здесь — только то, что относится к стороне afm.
+
 ## Рабочий процесс
 
 - Сборка и требования к PR: [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -46,9 +52,13 @@ Linux-only код и тесты (например, `pkg/server/workspace`) тр�
   владеет `afm-engine/engine`: `Open` → `Start` → `Wait` → `Shutdown` → `Close`. Композиция
   транспортов — `cmd/afm/run.go` (workspace, dashboard, Start, hold, Shutdown, Close);
   соседние `run_*.go` — адаптеры. Закрывай `Run` через defer у вызывающего кода,
-  Store не закрывай сам. Границы и порядок — [engine](docs/engine.md).
+  Store не закрывай сам. Порядок вызовов и владение ресурсами — `AGENTS.md` движка и
+  `internal/engine/AGENTS.md` в нём; со стороны afm — `cmd/afm/run.go`.
 - Сервер прохода останавливается только после ответа `Shutdown`: `nil` — штатно; `ErrNotDrained` — ровно один
-  повтор, то есть ещё один срок той же длины при живом сервере. Срок ограничивает ожидание целиком: движок
+  повтор при живом сервере. Сроки — `internal/runstop`: без сигнала 5 минут и ещё 5 минут; сигнал обрывает
+  текущий срок сразу, в том числе первый, так что после него первый срок не ждёт, а повтор длится 30 с.
+  Хост `afm serve` ждёт перед SIGKILL сумму всех сроков (`runstop.Interrupted`); новый срок меняй там же.
+  Срок ограничивает ожидание целиком: движок
   отвечает «ещё идёт» раньше срока, и внутри срока `Shutdown` зовётся снова. Конец повтора окончателен: дренаж
   засчитывается, только если ответ пришёл до конца срока (его решают часы по `Deadline`: `Err` контекста
   запаздывает); соединения сервера, WebSocket тоже, рвутся сразу,
@@ -125,16 +135,16 @@ Linux-only код и тесты (например, `pkg/server/workspace`) тр�
 
 | Задача | Правила разработки | Поведение и формат |
 |---|---|---|
-| Ресурсы рана, Shutdown/Close, команды стадий | [engine](docs/engine.md) | [Lifecycle](docs/stage-lifecycle.md) |
-| Журнал, replay, таймеры | [state](docs/engine.md) | [Event log](docs/internals/event-log.md), [Collaboration journal](docs/collaboration-journal.md) |
+| Ресурсы рана, Shutdown/Close, команды стадий | движок: `AGENTS.md`, `internal/engine/AGENTS.md`; сборка и доступ — [engine](docs/engine.md) | [Lifecycle](docs/stage-lifecycle.md) |
+| Журнал, replay, таймеры | движок: `internal/state/AGENTS.md`, `specs/persistence` | [Event log](docs/internals/event-log.md), [Collaboration journal](docs/collaboration-journal.md) |
 | Тестируемое время (`clock.Clock` seam) | [clock](contracts/clock/AGENTS.md) | — |
-| Scheduling, Pause/Continue, диалог, verify, helpers | [orchestrator](docs/engine.md) | [Lifecycle](docs/stage-lifecycle.md), [Interactive](docs/interactive-stages.md), [Verify](docs/verify.md), [Collaboration](docs/collaboration.md) |
-| Процессы и изоляция агентов | [executor](docs/engine.md) | [Prompts](docs/internals/prompts.md) |
+| Scheduling, Pause/Continue, диалог, verify, helpers | движок: `internal/orchestrator/AGENTS.md` и `AGENTS.md` доменов (`dialog`, `verify`, `helpers`, `mesh`) | [Lifecycle](docs/stage-lifecycle.md), [Interactive](docs/interactive-stages.md), [Verify](docs/verify.md), [Collaboration](docs/collaboration.md) |
+| Процессы и изоляция агентов | движок: `internal/executor/AGENTS.md` | [Prompts](docs/internals/prompts.md) |
 | HTTP и файловый браузер | [server](pkg/server/AGENTS.md) | [Dashboard](docs/dashboard.md), [Docker](docs/docker.md) |
 | React dashboard | [dashboard](pkg/web/dashboard/AGENTS.md) | [Dashboard](docs/dashboard.md) |
 | Docker re-exec и wrappers | [docker](contracts/docker/AGENTS.md) | [Docker](docs/docker.md), [Configuration](docs/config-reference.md) |
 | Lifecycle-хуки | [lifecyclehooks](contracts/lifecyclehooks/AGENTS.md) | [Lifecycle hooks](docs/lifecycle-hooks.md) |
-| Memory: live и rebuild | [memorypipeline](docs/engine.md) | [Agent memory](docs/agent-memory.md) |
+| Memory: live и rebuild | движок: `internal/memorypipeline/AGENTS.md` | [Agent memory](docs/agent-memory.md) |
 | Managed Chrome | [browser](contracts/browser/AGENTS.md) | [Browser](docs/browser.md) |
 | MCP endpoint и мост | [mcpserver](pkg/mcpserver/AGENTS.md) | [MCP](docs/mcp.md) |
 | Host `afm serve`, реестр процессов, запуск и attach | [serve](pkg/serve/AGENTS.md) | [Serve](docs/serve.md) |

@@ -43,7 +43,12 @@ The host runs `docker run --rm --init` (`-it` only on a TTY), mounts the project
 as CWD plus `~/.claude` and `~/.afm` (not `~/.claude.json`), mounts non-recipe command binaries and extra
 mounts read-only, and `~/.codex` read-only at `/tmp/host-codex` when codex is used and the dir exists. The
 dashboard port is published on `127.0.0.1` only. Non-secret toggles (`AFM_DEBUG`, `AFM_SIDEAGENT`, …) pass
-by value and only when the host set them. `docker` missing from `PATH` is an error.
+by value and only when the host set them. `docker` missing from `PATH` is an error. The flow argument reaches the
+container as an absolute path even when `afm run` started in a subdirectory: the host finds the positional argument
+as cobra does (command names, flag values, `--`) and replaces only that one, so a flag value such as
+`--worktree flow.yaml` or a file named `run` is not touched.
+
+Evidence: `afm:cmd/afm/run_task_test.go` `TestWithAbsoluteFlowArg`
 
 Evidence: `afm:contracts/docker/launcher_test.go` `TestReExec_BuildsDockerArgs`, `TestReExec_DashboardAlwaysLoopback`, `TestReExec_ExtraMountPathResolution`, `TestReExec_CodexStateMount_SkippedWhenDirMissing`, `TestReExec_ForwardsSideAgentEnv`, `TestReExec_DockerNotFound`; `afm:contracts/docker/launcher.go` `ReExec`
 

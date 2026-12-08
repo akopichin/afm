@@ -183,7 +183,11 @@ elsewhere, and checks that the result still validates. It refuses when:
 - the stage or team member is declared inline (a one-line `budget: {…}` value
   is supported and replaced), the lines of the block being replaced contain
   comments (a comment on the `budget:` key line is kept), or the helper is
-  declared by profile name only.
+  declared by profile name only;
+- the flow file has a second YAML document or a `...` marker, an indented root,
+  or was edited by hand during the run so that the rewrite would no longer
+  pass the check. The window shows such a refusal before you press **Save**,
+  the same refusal the save itself would give.
 
 Only a custom limit can be saved; **No limit** and **Use declared limit** are
 runtime-only.
@@ -239,7 +243,7 @@ them the routes answer 404. Types are those of `contracts/budget`.
 A view carries the engine's decision (effective and declared limit, spend,
 level per metric, `hold`, `draining`, parent limits and the `actions` that make
 sense now); clients display it and never recompute admission. POST requests
-must be same-origin.
+must carry no `Origin` or a same-origin one (see [Core mode](core-mode.md#security)).
 
 `update` answers `200` with the new view and, when `save_to_yaml` was asked, an
 `export` result (`saved`, `failed` or `unavailable`). If the limit was saved
@@ -254,7 +258,7 @@ branch on `error`:
 | `budget_revision_conflict` | 409 | `expected_revision` is stale. |
 | `budget_still_limited` | 409 | `resume` of a scope that is still limited. |
 | `budget_closed` | 503 | The run is shutting down. |
-| `forbidden_origin`, `request_too_large` | 403, 413 | Foreign Origin; body above 16 KiB. |
+| `forbidden_origin`, `request_too_large` | 403, 413 | Foreign Origin; body above 16 KiB. A body above 1 MiB gets `body_too_large` from the general limit first. |
 
 A dropped connection does not cancel an update that was already accepted.
 

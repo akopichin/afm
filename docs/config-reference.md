@@ -265,7 +265,7 @@ run, including in Docker mode. There is no `flow.yaml` override.
 
 When disabled, the dashboard hides **+ Stage**, `/api/status` reports
 `capabilities.add_stage: false`, and the graph preview and commit API routes
-return HTTP 404. Agent proposals to add a stage cannot be accepted. Stages
+return HTTP 404. Stages
 already added to a run remain in its graph.
 
 See [Docker mode](docker.md) for the full `docker:` section,

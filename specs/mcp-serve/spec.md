@@ -5,7 +5,8 @@
 ## Scope
 - `/mcp` of a single `afm run` (`afm:pkg/mcpserver`): enabling flags, permission groups, tools,
   resources, waits, subscriptions, artifact reads, shutdown.
-- The stdio bridge `afm mcp serve --connect` (`afm:cmd/afm/mcp.go`).
+- Status, wait and subscriptions: [mcp-serve-attention](../mcp-serve-attention/spec.md).
+- The stdio bridge `afm mcp serve --connect` (`afm:cmd/afm/mcp.go`): moved to [mcp-serve-bridge](../mcp-serve-bridge/spec.md).
 - Out of scope: the host `afm serve`, run registry, launch/attach and `--task`
   (`../mcp-serve-host/spec.md`, `../mcp-serve-run/spec.md`); HTTP guards and REST approval (`../http-api/spec.md`,
   `../http-api-live/spec.md`).
@@ -83,43 +84,15 @@ Evidence: `afm:pkg/mcpserver/control_test.go` `TestControlCancelledRequestDoesNo
 ### MCP-R07 Errors reuse REST codes; MCP-only codes are few
 Failed calls return `isError: true` with `{code, kind, message}` classified by the REST classifier
 (`not_found`, `conflict`, `invalid`, `approval_*`). MCP-only codes: `not_allowed`, `run_changed`, `mcp_closed`,
-`mcp_session_limit`, `question_not_pending`, `wait_capacity`.
+`mcp_session_limit`, `question_not_pending`, `wait_capacity`. `mcp_closed` is also the answer of status and wait while
+the run drains ([mcp-serve-attention](../mcp-serve-attention/spec.md) MCP-R08). A failure without a code is classified by `cmp.Or(Code, Kind, internal)`.
 
 Evidence: `afm:pkg/mcpserver/service_test.go` `TestToolErrorUsesRESTClassifier`; `afm:pkg/mcpserver/control_test.go`
 `TestControlConflictsKeepRESTCodesAndReturnState`; `afm:pkg/mcpserver/errors.go`
 
-### MCP-R08 Status exposes the attention model with a stable cursor
-`afm_run_status` lists one pending action per open question/approval/failure/budget hold with allowed actions
-(none when read-only; no approve without a consistent snapshot) and a cursor that changes only with the model.
-
-Evidence: `afm:pkg/mcpserver/status_test.go` `TestStatusQuestionsInTwoStagesGiveTwoActions`, `TestStatusReadOnlyOffersNoActions`,
-`TestStatusApprovalCarriesSnapshotRevision`, `TestStatusApprovalUnavailableOffersNoApprove`, `TestStatusCursorChangesOnlyWithModel`
-
-### MCP-R09 `afm_run_wait` parks until the model changes, bounded
-A stale cursor returns at once; a foreign/malformed cursor returns `reset: true`. Otherwise it wakes on bus impulses
-(bursts coalesced), dropped events, a file-poll tick or plan revision change, or times out (default 30 s, max 60 s)
-with a fresh status. At most 8 waits park (`wait_capacity`); cancelling a wait ends only the wait; `Close` ends all.
-
-Evidence: `afm:pkg/mcpserver/wait_test.go` `TestWaitImmediateOnStaleCursor`, `TestWaitResetOnForeignOrBrokenCursor`,
-`TestWaitCoalescesBurstIntoOneWake`, `TestWaitWakesOnDroppedEventsWithoutDelay`, `TestWaitWakesOnTickForFileChanges`,
-`TestWaitTimeoutIsCapped`, `TestWaitCapacityLimit`, `TestWaitCancelEndsOnlyTheWait`, `TestWaitEndsOnClose`
-
-#### MCP-S03 question arrives while waiting
-- GIVEN a client parked in `afm_run_wait` with the current cursor
-- WHEN a stage writes a question file
-- THEN the wait returns `changed: true` with the new pending action
-
-### MCP-R10 Subscriptions are best-effort hints
-Only `status` and `cost` resources are subscribable; updates are coalesced and may be skipped. The notifier starts on
-the first subscription or wait. Unknown resources are refused. Closing with open subscriptions does not hang.
-
-Evidence: `afm:pkg/mcpserver/subscribe_test.go` `TestSubscribeStatusSendsCoalescedUpdate`, `TestSubscribeChangeRightAfterAckIsNotified`,
-`TestSubscribeCostResourceUpdates`, `TestSubscribeRejectsUnknownResource`, `TestSubscribeWithoutSubscribersStartsNoNotifier`,
-`TestCloseWithOpenSubscriptionDoesNotHang`
-
 ### MCP-R11 Artifacts are read by opaque id inside the run root
-An id resolves only to a plan, summary, stage image or declared `./` artifact via `os.Root` of the run directory with
-descriptor walks; symlinks in any component, parent swaps, devices, FIFOs, logs, session and dialog files are refused.
+An id resolves only to a plan, summary, stage image or declared `./` artifact through the descriptor walk of
+`internal/runfile` from the run directory (shared with the HTTP reads, [http-api-files](../http-api-files/spec.md) API-R33); symlinks in any component, parent swaps, devices, FIFOs, logs, session and dialog files are refused.
 Text pages are 32 KiB default / 64 KiB max on rune boundaries; files > 4 MiB `too_large`; non-UTF-8 `not_text`;
 secrets masked with `redacted: true`. The plan resource needs the current revision.
 
@@ -129,7 +102,7 @@ Evidence: `afm:pkg/mcpserver/artifacts_test.go` `TestArtifactAllowlistRejectsEve
 `TestArtifactRedactionSetsFlagAndSurvivesPageSplit`, `TestArtifactPlanResourceNeedsCurrentRevision`
 
 ### MCP-R12 Sessions are bounded and `Close` drains everything
-At most 16 sessions (concurrent creations respect it), idle sessions expire after 30 min. `Close` is idempotent,
+At most 16 sessions (concurrent creations respect it), idle sessions expire after 30 min (the stdio bridge pings its own session, MCP-R41). `Close` is idempotent,
 rejects new requests (`mcp_closed`), ends SSE streams, interrupts blocked body reads and writes, and returns only after
 every handler finished.
 
@@ -145,22 +118,6 @@ filter; reasons are redacted.
 Evidence: `afm:pkg/mcpserver/events_test.go` `TestEventsPageBySeq`, `TestEventsLimitDefaultsAndCaps`, `TestEventsStageFilterAndValidation`,
 `TestEventsRedactReason`
 
-### MCP-R14 The stdio bridge forwards without owning the run
-`afm mcp serve --connect URL` accepts only loopback `http` URLs without userinfo (bare host:port → `/mcp`) and
-`--transport stdio`; it refuses redirects. Stdout carries only protocol messages. It forwards tools, protocol
-version and resource updates; stdin EOF deletes the session and exits 0 (also with a parked call); cancelled calls
-are never sent later. A lost session or a run with `--mcp-off` exits 1 with a clear message and empty stdout.
-
-Evidence: `afm:cmd/afm/mcp_test.go` `TestParseMCPConnect`, `TestMCPServeRefusesRedirects`, `TestMCPServeKeepsStdoutProtocolOnly`,
-`TestMCPServeForwardsToolsAndProtocolVersion`, `TestMCPServeDeliversResourceUpdates`, `TestMCPServeStdinEOFDeletesSession`,
-`TestMCPServeStdinEOFWithParkedCallDeletesSession`, `TestMCPServeCancelledCallIsNotSentLater`, `TestMCPServeSessionGoneFailsClearly`,
-`TestMCPServeMCPDisabledFailsClearly`
-
-#### MCP-S04 bridge to a run without MCP
-- GIVEN a run started with `--mcp-off`
-- WHEN `afm mcp serve --connect http://127.0.0.1:P` starts
-- THEN it exits 1 naming `--mcp-off` and writes nothing to stdout
-
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
@@ -170,12 +127,15 @@ Evidence: `afm:cmd/afm/mcp_test.go` `TestParseMCPConnect`, `TestMCPServeRefusesR
 | MCP-E04 | group off | `not_allowed` | `TestControlNotAllowedWithoutGroup` |
 | MCP-E05 | wrong `run_id` | `run_changed` | `TestControlRunMismatchReachesNothing` |
 | MCP-E06 | > 16 sessions / > 8 waits | `mcp_session_limit` / `wait_capacity` | `TestSessionCeiling`, `TestWaitCapacityLimit` |
-| MCP-E07 | after `Close` | `mcp_closed` | `TestCloseRejectsNewRequests` |
-| MCP-E08 | non-loopback `--connect` or redirect | bridge refuses | `TestParseMCPConnect`, `TestMCPServeRefusesRedirects` |
+| MCP-E07 | after `Close`, or status/wait while the run drains | `mcp_closed` | `TestCloseRejectsNewRequests`, `TestStatusReportsTheClosingRunInsteadOfDroppingAttention` |
 
 ## Coverage gaps and discrepancies
 - **MCP-G01** (doc-only): `revise` is not idempotent (repeated feedback sent twice); stated in `docs/mcp.md`, no test.
 - **MCP-G02** (ambiguous): permission groups are not a security boundary; the run's own agents can reach `/mcp` with all
   groups by default (`docs/mcp.md` Local access). Behavior by design, no test asserts agent access.
+- **MCP-G04** (untested): the host's own MCP sessions to runs (`pkg/serve` forward client) send no ping; after 30 idle
+  minutes the host notices the lost session only at the next call (it reconnects on `ErrSessionMissing`).
+- **MCP-G05** (code≠doc): a manual Continue of a budget-held stage that a client calls directly is refused by the engine
+  as kind `internal` (`continue failed: budget hold on …`), REST 500; MCP no longer offers it.
 - **MCP-G03** (untested): image limits (10 MiB, 8192 px, 20 per stage, 50 declared) are doc/code only beyond
   `TestArtifactImageInlineAndLink`/`TestArtifactImageAboveInlineLimitReadsAsResource`.

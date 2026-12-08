@@ -100,3 +100,23 @@ Evidence: `afm:pkg/web/dashboard/src/components/workspace/AttentionBanner.tsx` `
 - GIVEN the script_before hook of stage S failed and its Hook failed view is shown
 - WHEN the user looks at the Hook failed banner
 - THEN the banner shows no View in Feed button
+
+### Requirement: DASH-R04 — Approve sends the plan revision the user saw
+When the server reports `capabilities.conditional_approval`, the plan panel of a stage in `awaiting_approval` MUST
+read the plan with `GET /api/stages/{id}/approval` and approve with `POST /approval` carrying the `run_id` and
+`expected_revision` of that same snapshot; without the capability it keeps the plan read and the `/approve` call.
+On `approval_stale` the panel MUST read the plan again and say that the plan changed while the user was reviewing
+it, and the next Approve MUST send the new revision. Another refusal MUST be shown as `Failed to approve: …` without
+reloading the plan. While no plan is loaded (the read failed or is being repeated) Approve MUST stay disabled on both
+routes, and the panel MUST offer **Reload plan**.
+
+Evidence: `afm:pkg/web/dashboard/src/components/plan-panel/PlanPanel.tsx` `PlanPanel`;
+`afm:pkg/web/dashboard/src/api/run-client.ts` `getApprovalSnapshot`, `approveStageExpected`;
+`afm:pkg/web/dashboard/src/components/plan-panel/PlanPanel.test.tsx` (`reads the plan through /approval and approves the revision it showed`,
+`approval_stale: shows the current plan with a notice and approves its revision on the next click`,
+`another refusal is shown and does not reload the plan`, `Approve stays disabled when the plan fails to load, and Reload plan reads it again`).
+
+#### Scenario: DASH-S14 — The plan changed in another place
+- GIVEN the panel showed revision `rev1` and the plan was revised elsewhere to `rev2`
+- WHEN the user clicks Approve
+- THEN the server answers `approval_stale`, the panel shows the current plan with the change notice and does not approve until the user clicks again

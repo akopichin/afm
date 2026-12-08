@@ -27,8 +27,11 @@ new behavior is introduced only through deltas.
 | Prefix | Domain | File | Responsibility |
 |---|---|---|---|
 | RUN | Run lifecycle | [run-lifecycle](run-lifecycle/spec.md) | Engine ownership `Open → Start → Wait → Shutdown → Close`, readiness, drain, run context |
-| RUN | | [run-lifecycle-resume](run-lifecycle-resume/spec.md) | Run directory selection, resume/new run, frozen graph, offline approve/retry/revise and `--run-id` |
-| RUN | | [run-lifecycle-cli](run-lifecycle-cli/spec.md) | `afm run` composition, modes, hold after result, stop by the drain result with one retry, exit codes, exit-on-fail, `--task` |
+| RUN | | [run-lifecycle-resume](run-lifecycle-resume/spec.md) | Run directory selection, resume/new run, frozen graph, restart semantics, offline budget views |
+| RUN | | [run-lifecycle-offline](run-lifecycle-offline/spec.md) | Offline approve/retry/revise, `--run-id`, active-run refusal, CLI error output |
+| RUN | | [run-lifecycle-offline-lookup](run-lifecycle-offline-lookup/spec.md) | Which run an offline command picks when given only a stage (RUN-R28) |
+| RUN | | [run-lifecycle-cli](run-lifecycle-cli/spec.md) | `afm run` composition, modes, hold after result, exit codes, exit-on-fail, `--task`, process-wide listener and owner token, `keep_runs` |
+| RUN | | [run-lifecycle-stop](run-lifecycle-stop/spec.md) | Stop request (SIGINT/SIGTERM) from the start of the command, drain with one retry, bounded server stop, workspace owner (RUN-R47, RUN-R50–R51) |
 | LOG | Event journal | [event-journal](event-journal/spec.md) | `events.jsonl` source of truth, fsync, lock, read-only replay, corruption, timers, legacy |
 | LOG | | [event-journal-commit](event-journal-commit/spec.md) | CAS transitions, fences, durable intent, storage-fatal, `notices.jsonl`, redaction |
 | STG | Stage lifecycle | [stage-lifecycle](stage-lifecycle/spec.md) | Status FSM, durable CAS, turn ownership, dependencies, command slots, Pause/Continue, cascade |
@@ -36,7 +39,8 @@ new behavior is introduced only through deltas.
 | STG | | [stage-lifecycle-tracks](stage-lifecycle-tracks/spec.md) | Tracks (auto/pre-planned/script), script hooks, artifacts, runtime-added stages |
 | DLG | Dialog and approval | [dialog-approval](dialog-approval/spec.md) | Plan approval, `auto_approve`, conditional approval (revision), Revise, buttons, pre-notes |
 | DLG | | [dialog-approval-questions](dialog-approval-questions/spec.md) | `afm stage ask` / `wait-answer`, answer delivery, auto-answer, question restart |
-| VER | Verify | [verify](verify/spec.md) | When verify runs, YAML forms, steps, verifier isolation, results and feedback |
+| VER | Verify | [verify](verify/spec.md) | When verify runs, YAML forms (aliases resolved), steps, results and feedback |
+| VER | | [verify-isolation](verify-isolation/spec.md) | AI verifier isolation, shell step environment, command lease (VER-R09–R12) |
 | VER | | [verify-verdict](verify-verdict/spec.md) | Verdict JSON contract, repair, inconclusive/timeout/retry/usage-limit outcomes |
 | VER | | [verify-budget](verify-budget/spec.md) | `max_failures`, `review_patience` stalemate, `fresh_correction` |
 | HLP | Helpers (assistants) | [helpers-lifecycle](helpers-lifecycle/spec.md) | Triggers, modes, creation paths, one_shot/checkpoints/on_completion, three kinds of completion |
@@ -64,18 +68,25 @@ new behavior is introduced only through deltas.
 | MEM | Agent memory | [agent-memory](agent-memory/spec.md) | Memory config, `ResolveMemoryDir`, prompt pointers, read scope |
 | MEM | | [agent-memory-live](agent-memory-live/spec.md) | Capture after stages, finalize at run end, failure notices, budget, commits |
 | MEM | | [agent-memory-pipeline](agent-memory-pipeline/spec.md) | Shared processing: inputs, dataset, rule selection, atomic writes, lock |
-| MEM | | [agent-memory-rebuild](agent-memory-rebuild/spec.md) | `afm memory rebuild`: preconditions, locks, publish, dry-run, exit codes |
+| MEM | | [agent-memory-rebuild](agent-memory-rebuild/spec.md) | `afm memory rebuild`: preconditions, locks, publish, dry-run, commit, exit codes |
+| MEM | | [agent-memory-rebuild-docker](agent-memory-rebuild-docker/spec.md) | `afm memory rebuild` Docker re-exec: reachable paths, `--run` forwarded |
 | BUD | Budgets and accounting | [budgets-accounting](budgets-accounting/spec.md) | Usage extraction, pricing, `usage.jsonl`, display toggles, `afm check/report` |
 | BUD | | [budgets-accounting-limits](budgets-accounting-limits/spec.md) | Budget declarations, admission checks, hard/medium/info, holds, notices, replay |
 | BUD | | [budgets-accounting-control](budgets-accounting-control/spec.md) | Budget control API, exporter, offline views, held-run outcome |
 | FLOW | Flow and config contract | [flow-config](flow-config/spec.md) | `flow.yaml` parsing strictness, stage IDs, dependencies, stage kinds, artifacts |
 | FLOW | | [flow-config-settings](flow-config-settings/spec.md) | Config layering, env overrides, helper profiles, `afm validate`, schema drift guard |
 | FLOW | | [flow-config-pipelines](flow-config-pipelines/spec.md) | Pipeline packages, snapshots, pinning, run binding |
-| API | HTTP API | [http-api](http-api/spec.md) | Modes, port checks, hold, `/api/runtime`, guards and tokens, StageConfig/StageView, buttons |
-| API | | [http-api-files](http-api-files/spec.md) | File browser and verify report containment |
+| API | HTTP API | [http-api](http-api/spec.md) | Modes, port checks, hold, `/api/runtime`, StageConfig/StageView, buttons |
+| API | | [http-api-guards](http-api-guards/spec.md) | `LocalGuard`, Origin rule on mutations and `/ws`, body and frame limits, tokens |
+| API | | [http-api-errors](http-api-errors/spec.md) | One JSON error body and its classification, numeric cursors, routes with collaboration off, removed routes |
+| API | | [http-api-files](http-api-files/spec.md) | File browser containment (hidden dirs in any case), agent-written run-file reads (`internal/runfile`) |
 | API | | [http-api-live](http-api-live/spec.md) | Durable answers/commands, CAS → 409, run-scoped work, `/ws`, reconnect, SDK contract |
-| MCP | MCP and serve | [mcp-serve](mcp-serve/spec.md) | `/mcp` endpoint: catalog, run binding, approve, waits, artifacts, sessions, stdio bridge |
-| MCP | | [mcp-serve-host](mcp-serve-host/spec.md) | Host `afm serve`: registry, identity, launch/attach, gateway, allowlist |
+| MCP | MCP and serve | [mcp-serve](mcp-serve/spec.md) | `/mcp` endpoint: catalog, run binding, approve, artifacts, sessions |
+| MCP | | [mcp-serve-attention](mcp-serve-attention/spec.md) | `afm_run_status` attention model (budget holds, paused stages), `afm_run_wait`, subscriptions |
+| MCP | | [mcp-serve-bridge](mcp-serve-bridge/spec.md) | Stdio bridge `afm mcp serve --connect`: forwarding, keep-alive ping, request ID spaces |
+| MCP | | [mcp-serve-host](mcp-serve-host/spec.md) | Host `afm serve`: registry, identity, run lookup, attach, gateway, allowlist |
+| MCP | | [mcp-serve-host-launch](mcp-serve-host-launch/spec.md) | Host launch: receipts, detached children, admission |
+| MCP | | [mcp-serve-host-control](mcp-serve-host-control/spec.md) | Host cancel/release, stop grace, orphaned Docker runs, run outcomes |
 | MCP | | [mcp-serve-run](mcp-serve-run/spec.md) | `active-runs` registry record, `--task` sources |
 | MCP | | [mcp-serve-status](mcp-serve-status/spec.md) | `afm_run_status` stage list reads one stage-configuration snapshot |
 | DASH | Dashboard | [dashboard](dashboard/spec.md) | Stage focus mode: ends only on Exit focus, **F** or **Escape**; views open inside it; **View in Feed** in the Stage failed banner |

@@ -68,11 +68,13 @@ afm's exporter edits only the declaration's `budget` text (inline `budget: {…}
 kept; CRLF, final newline and file mode preserved) and re-validates the result. It refuses symlinks,
 unwritable files, a budget changed on disk since read (per declaration), non-unique declarations, anchors /
 aliases / merge keys, inline stages or members, comments inside the replaced block, and helpers declared by
-profile name only. Errors never contain absolute paths.
+profile name only. Errors never contain absolute paths. The pre-check (`Check`, which decides whether Save is offered)
+shares the stage list with Export, so it also refuses a second YAML document, `...`, an indented root and a manual
+edit of the file during the run before the user presses Save.
 
 Evidence: `afm:cmd/afm/run_budget_export_test.go` `TestBudgetExport_ReplacesInlineValue`, `TestBudgetExport_KeepsCRLFAndMissingFinalNewline`,
 `TestBudgetExport_FileModeIsKept`, `TestBudgetExport_FreshnessIsPerDeclaration`, `TestBudgetExport_Refusals`,
-`TestBudgetExport_FileSystemRefusals`, `TestBudgetExport_ErrorsNeverCarryAbsolutePaths`, `TestBudgetExport_InvalidFlowFileIsNotSaved`;
+`TestBudgetExport_FileSystemRefusals`, `TestBudgetExport_ErrorsNeverCarryAbsolutePaths`, `TestBudgetExport_InvalidFlowFileIsNotSaved`, `TestBudgetExport_CheckRefusesWhatExportRefuses`;
 `afm:cmd/afm/run_budget_export.go`
 
 #### BUD-S41 Anchored stage
@@ -157,3 +159,4 @@ Evidence: `afm:cmd/afm/budget_display_test.go` `TestBudgetDisplay_RowStates`, `T
 - **BUD-G40** (doc-only): Ctrl+C on a held run with dashboard/core exits 130 (afm `docs/budgets.md`); no budget-specific test seen.
 - **BUD-G41** (doc-only): `afm agent spawn` helpers get only the profile default budget (`SpawnHelperRequest` has no budget field); untested.
 - **BUD-G42** (untested here): dashboard budget window behavior (Save and continue, conflict handling, draft retention) lives in frontend tests not reviewed.
+- **BUD-G43** (untested): `Check` does not parse the flow through `flow.ParseFile`; an invalid flow shows up only at Export; merge keys `<<: *base` inside `verify` stay refused as an unknown field.

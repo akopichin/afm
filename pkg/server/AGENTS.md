@@ -64,6 +64,8 @@ Display-order — стабильный топологический порядо
   `forbidden_origin`; запрос без `Origin` (агенты, SDK, Desktop) проходит, loopback-`Host` вне `LocalGuard` не
   требуется. Тело ≤ 1 MiB, кроме загрузки вложения (`isAttachmentUpload`): маршрут с большим телом исключай там,
   своя проверка Origin хендлеру не нужна.
+- WebSocket `/ws`: кадр клиента больше `maxClientFrameBytes` рвёт соединение, выход писателя закрывает его сразу
+  (иначе `ConnectedClients` и удержание dashboard ждут срока pong). Новые данные от клиента по `/ws` не добавляй.
 - `/mcp` и `/api/stages/{id}/approval` идут через `LocalGuard` (экспортирован: его же использует host `afm serve`): loopback `Host`,
   отсутствующий или same-origin `Origin`, лимит тела. Bind-адрес ничего не доказывает —
   контейнер слушает все интерфейсы. Группы разрешений — не аутентификация.

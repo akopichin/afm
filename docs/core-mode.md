@@ -49,11 +49,13 @@ connection dropping.
 
 - After the run reaches its result, core keeps the API up so a client can read
   the final state, and prints `api: holding the final state until interrupted`.
-  It stops only on interrupt (`Ctrl+C` / `SIGINT`) and exits with code `0`.
-- The API stays up until the run is drained. After `SIGINT` afm waits up to 30
-  seconds for work that is still running, and once more if needed; work that
-  outlives both waits is named, the API stops without waiting, and the command
-  exits with code `1`. See [Stopping afm run](stage-lifecycle.md#stopping-afm-run).
+  It stops only on interrupt (`Ctrl+C` / `SIGINT`, or `SIGTERM`) and exits with code `0`.
+- The API stays up until the run is drained. After an interrupt afm gives work
+  that is still running one wait of up to 30 seconds (it does not wait first and
+  then again); work that outlives it is named, the API stops without waiting,
+  and the command exits with code `1`. After a drain that finished, the server
+  waits up to 15 seconds for requests in flight and then drops the connections
+  still open. See [Stopping afm run](stage-lifecycle.md#stopping-afm-run).
 - A run held by a [budget limit](budgets.md) stays open: update the limit and
   continue through `POST /api/budgets/update` with `resume: true`.
 - A failed stage does not stop the process: you can inspect it and use **Retry**
@@ -62,10 +64,15 @@ connection dropping.
 - With [`repeat`](flow-reference.md#repeat-run-successful-flows-again) the API
   stays on the same port between cycles (a short pause, then the next cycle). The
   last cycle is held until interrupt.
-- **Only `SIGINT` is a clean stop.** `SIGTERM` (for example from `docker stop` or
-  a process supervisor) does not drain the run. Configure the supervisor to send
-  `SIGINT`, or accept that the run is stopped abruptly and resumed on the next
-  `afm run`.
+- **`SIGINT` and `SIGTERM` are the same clean stop.** `SIGTERM` (for example from
+  `docker stop`, a process supervisor or a CI cancellation) drains the run, stops
+  the server and closes the run like `Ctrl+C`, and the command exits with code
+  `130` (`0` while core is holding the final state). Inside Docker, `docker stop`
+  sends `SIGTERM` to afm, which drains the run; its default 10 seconds before
+  `SIGKILL` is shorter than the drain, so give the container a longer stop timeout
+  (for example `docker stop -t 60`) if the run must drain. A signal that arrives
+  while afm is still preparing the run ends the command with `130` before any
+  run starts.
 
 Restarting `afm run --mode core` on the same flow resumes the run as usual; see
 [Stage lifecycle](stage-lifecycle.md).
@@ -110,9 +117,44 @@ With `docker.enabled: true` core re-executes into the container like any run, an
 the port is published as `-p 127.0.0.1:<port>:<port>`. The host never opens a
 tab. See [Docker](docker.md).
 
+## Errors and limits of the HTTP API
+
+- **Error body.** A failed stage-command, flow, graph, assistants or mesh route answers
+  JSON `{"error": code, "message": text}` with `Content-Type: application/json`; the
+  Go SDK exposes it in `HTTPError.Body`. An engine error without its own code gets
+  `invalid`, `not_found`, `conflict`, `closed` or `internal` as `error`. A handler's own
+  refusals use `invalid_stage_id`, `invalid_request_body`, `not_supported`,
+  `unsupported_media_type` and `body_too_large`. An unexpected error is
+  `500 {"error":"internal","message":"internal error — see the afm log for details"}`;
+  its text goes only to the afm log, secrets redacted. `run_finalizing` is `503` on flow,
+  graph and assistants routes alike, and `note_too_long` is `400`.
+- **Cursors.** A non-numeric `cursor` (Discussion, assistant events) is `400 invalid_cursor`,
+  a non-numeric `after_seq` (side-agent state and stream) is `400 invalid_after_seq`; an
+  empty value means `0`. A cursor past the last message returns an empty page.
+- **Events.** `GET /api/events` answers `500` when the journal cannot be read (it no longer
+  shows an empty feed), and events with the same time keep the journal order.
+- **Files of a run.** The plan, verify report, raw helper answer, published images and phase
+  logs are opened without following symbolic links (also inside the run directory) and only
+  when they are regular files, so a FIFO or a device is `404` without waiting. `GET
+  /api/stages/{id}/plan` answers `404 plan not found` (no path in the text) and `413 plan too
+  large` above 4 MiB; the feed replay reads at most the last 64 MiB of a phase log. An image
+  is served at the size checked when it was opened.
+- **Collaboration off.** `GET /api/stages/{id}/assistants` and the helper routes
+  `/api/assistants/{id}/{pause,continue,cancel,waive,events,activity,raw}` work even when
+  collaboration is off; attaching a helper answers `404 feature_disabled`. Profiles,
+  Discussion and add-stage still answer `404`, and `capabilities.collaboration` stays `false`.
+- **Removed routes.** `GET /api/stages/{id}/proposals`, `POST /api/proposals/{id}/accept|dismiss`
+  and `POST /api/side-agent/drafts/confirm` no longer exist (`404`): an agent's proposal
+  or draft of an action cannot be accepted or applied over HTTP.
+
 ## Security
 
 Natively the API listens on `127.0.0.1` only. In Docker it listens on `:<port>`
-inside the container, and the port is published only on the host loopback. Mutating browser requests need a matching
-`Origin`, and owner and agent routes require a bearer token. Remote access is not
+inside the container, and the port is published only on the host loopback. A request that is not `GET`,
+`HEAD` or `OPTIONS`, and every WebSocket upgrade on `/ws`, is refused with `403`
+`{"error":"forbidden_origin"}` when it carries an `Origin` that does not match its `Host`
+(`null`, `file://` and another port included); a request without `Origin` (a script, the SDK
+or an agent) passes this check. A request body is limited to 1 MiB (`413` `body_too_large`;
+attachment uploads keep their own 10 MiB limit), and a WebSocket frame sent by a client to 4 KiB.
+Owner and agent routes require a bearer token. Remote access is not
 supported; use an SSH tunnel. See [Dashboard](dashboard.md#assistant-a-free-form-chat-alongside-the-run).

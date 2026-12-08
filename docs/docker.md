@@ -103,6 +103,10 @@ is readable before Docker starts; it rejects the filesystem root, the whole
 home directory, and parents of the project as skill mounts. Symlinks inside a
 library may stay within it, but a link that escapes the library is rejected.
 
+Started from a subdirectory, the container gets the flow file as an absolute path, found like
+the flow argument of the command itself (a value of `--worktree` that looks like a path, or a
+file named `run`, is not mistaken for it).
+
 On resume, afm prepares mounts from the saved stage and team settings before
 starting the container. If a saved library is now unavailable, the run stops
 before an agent starts. A repeated flow reloads its declarations for the next
@@ -259,7 +263,10 @@ change budgets. Use `--mcp-allow read` or `--mcp-off` if they must not; see
 
 The afm process on the host (before the re-exec) registers the run in `~/.afm/active-runs/`, so
 [`afm serve`](serve.md) lists it. The host stops a Docker run gracefully only (`SIGINT`); it never
-kills the container.
+kills the container, and it does not stop a container whose afm process is gone
+(`active_orphaned`): stop it with `docker stop`. Inside the container `docker stop` sends
+`SIGTERM`, which afm treats like `Ctrl+C` and drains the run, but a drain can outlast
+Docker's default 10 seconds before `SIGKILL`; see [Core mode](core-mode.md#lifetime).
 
 ## Project file browser
 
@@ -295,7 +302,7 @@ doesn't have it (`/api/files/*` returns `404` and the button isn't shown).
   **Files / Comments (N)** list keeps comments across file and tab switches; **Send**
   or **Send all (N)** addresses one message to the Assistant or a reachable agent —
   see [Dashboard → File comments](dashboard.md#file-comments-docker-mode).
-- **Strictly read-only.** `.git` and `.afm` are always hidden. No create/edit/rename/
+- **Strictly read-only.** `.git` and `.afm` are always hidden, in any letter case (`.GIT/config` is `404`). No create/edit/rename/
   delete. File content is capped at 2 MiB, diffs at 4 MiB; symlinks are listed but not
   opened.
 - **`extra_mounts` accept an object form with `browse`** (the legacy plain-string list

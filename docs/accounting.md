@@ -343,7 +343,7 @@ are byte-identical for the same run, by construction, not by convention.
 afm report [run] [--format markdown|json] [--stage <id>]
 ```
 
-`run` is a run id or a path; without it the latest run is used. The command
+`run` is a run id or a path; without it the latest run is used: the one whose ID carries the latest start time (within the same second, the greater ID). `afm check` picks the run the same way. Directories under `.afm/runs` that are not run IDs, and runs without a journal, are ignored. The command
 reads the run's files only: it writes nothing and takes no lock, so it is safe
 on a running run, and what it prints is a **snapshot** taken at `as_of`.
 

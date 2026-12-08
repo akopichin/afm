@@ -4,7 +4,9 @@
 
 ## Scope
 - The host `afm serve` (`afm:pkg/serve`, `afm:cmd/afm/serve.go`, `docs/serve.md`): single instance, ownership,
-  liveness, launch, attach, cancel/release, forwarding gateway, `serve.yaml`.
+  liveness, launch, attach, forwarding gateway, `serve.yaml`; cancel/release, stop grace and run outcomes are in
+  [mcp-serve-host-control](../mcp-serve-host-control/spec.md); launch, child processes and admission in
+  [mcp-serve-host-launch](../mcp-serve-host-launch/spec.md).
 - Out of scope: the run registry record and `--task` written/consumed by `afm run`
   (`../mcp-serve-run/spec.md`); the per-run `/mcp` service and stdio bridge
   (`../mcp-serve/spec.md`); HTTP modes (`../http-api/spec.md`). Part of the `MCP` family;
@@ -29,11 +31,15 @@ Evidence: `afm:pkg/serve/app_test.go` `TestOpenRefusesASecondHostAndNamesTheFirs
 ### MCP-R22 Host owns only its state and never stops runs on its own exit
 The host writes only under `~/.afm/serve`; it never deletes projects or run directories. SIGINT/SIGTERM of the host leave
 every run running; a restarted host adopts them. The only foreign deletion is a registry record with proven exit, re-read
-before removal; on startup each observation is saved before the record is removed.
+before removal; each observation is saved before the record is removed, at startup and in every listing or lookup by
+`run_id` (`Discovery.Reap`). A call its client gave up on (context ended) removes nothing: a probe that failed only
+because of it could otherwise take a running Docker container's record for an exited one. Startup also removes the
+`<name>.tmp-*` leftovers of an interrupted receipt rewrite in `launches/`.
 
 Evidence: `afm:pkg/serve/app_test.go` `TestShutdownLeavesRunsRunningAndARestartAdoptsThem`, `TestOpenRemovesRecordsOfExitedProcessesOnly`;
 `afm:pkg/serve/discovery_test.go` `TestReapRemovesOnlyProvenExit`, `TestReapKeepsARecordThatChangedMeanwhile`;
 `afm:pkg/serve/binding_test.go` `TestStartupReapSavesTheExitedRecordsRunsFirst`, `TestStartupReapKeepsARecordItCouldNotSave`;
+`afm:pkg/serve/inventory_test.go` `TestGivenUpCallKeepsTheRecordOfARunningContainer`; `afm:pkg/serve/receipts_test.go` `TestAcquireRemovesTheTempOfAnInterruptedRewrite`;
 `afm:cmd/afm/serve_integration_test.go` `TestServe` ("host shutdown leaves the run", "host SIGKILL and restart reconnects")
 
 #### MCP-S20 host restart
@@ -45,56 +51,13 @@ Evidence: `afm:pkg/serve/app_test.go` `TestShutdownLeavesRunsRunningAndARestartA
 `afm_runs_list` reports ownership, liveness (`active`, `active_orphaned`, `unreachable`, `stale`, `exited`,
 `identity_mismatch`), launch state and actions. A record is accepted only when `/api/runtime` returns the same
 `instance_id` and `run_id`; a forged or reused-port record is `identity_mismatch` and never controlled. A verified
-manual run is `attached` from the listing alone.
+manual run is `attached` from the listing alone. After the listing removes the record of an exited process, a
+managed launch shows only its `launch.state` (`exited`), an attached run `unreachable`, and a run known only from the
+listing disappears.
 
 Evidence: `afm:pkg/serve/discovery_test.go` `TestClassify`, `TestClassifyReprobesBeforeCallingARunStale`, `TestScanClassifiesEveryRecord`;
 `afm:pkg/serve/inventory_test.go` `TestInventoryOwnership`, `TestVerifiedManualRunIsAttached`; `afm:pkg/serve/gateway_test.go`
 `TestRunsListShowsOwnershipLivenessAndActions`; `TestServe` ("lists a verified manual run as attached")
-
-### MCP-R24 Signals only to managed runs after identity re-check
-Cancel (active workflow) and release (finished, held) apply only to managed runs; attached gets `not_managed` and is never
-signalled. Before signalling the host re-checks the start marker (pidfd on Linux) and a fresh `/api/runtime`; a mismatch or
-advanced run is `run_changed` with no signal. Native runs ignoring SIGINT are killed after the grace (re-checked); Docker runs
-get SIGINT only (`stop_pending`). Wrong preconditions signal nothing.
-
-Evidence: `afm:pkg/serve/control_test.go` `TestCancelInterruptsAnActiveRun`, `TestReleaseInterruptsAFinishedHeldRun`, `TestPreconditions`,
-`TestStartMarkerMismatchSendsNoSignal`, `TestEndpointOfAnotherInstanceSendsNoSignal`, `TestRunThatAdvancedSinceTheStatusIsNotSignalled`,
-`TestAttachedRunsAreNeverSignalled`, `TestNativeRunThatIgnoresInterruptIsKilledAfterTheGrace`, `TestDockerRunIsNeverKilled`,
-`TestKillIsRecheckedAgainstTheMarker`; `afm:pkg/serve/gateway_test.go` `TestAttachedRunCannotBeCancelled`
-
-### MCP-R25 Launch is idempotent per `request_id` and never blindly restarted
-`afm_run_start` creates a receipt (tmp+fsync+link) before work; the same `request_id` with the same params returns the same
-launch (answered from the receipt even if inputs changed), different params → `request_conflict`; a failed start spends the id.
-Unknown fate becomes `uncertain`, then `lost` (not if a pid was found); the host never restarts a child.
-
-Evidence: `afm:pkg/serve/receipts_test.go` `TestCreateReceiptIsIdempotent`, `TestCreateReceiptConflictOnDifferentParams`,
-`TestCreateReceiptSurvivesCrashBeforeLink`, `TestConcurrentCreateYieldsOneWinner`; `afm:pkg/serve/launch_test.go`
-`TestStartIsIdempotentPerRequestID`, `TestReplayIsAnsweredFromTheReceiptAfterItsInputsChanged`, `TestRecoverUnknownLaunchIsLostNotRestarted`,
-`TestSpawnFailureIsRecorded`; `afm:pkg/serve/binding_test.go` `TestUncertainExpiryKeepsAProcessFoundMeanwhile`
-
-#### MCP-S21 duplicate request
-- GIVEN a launch accepted for `request_id: r1`
-- WHEN `afm_run_start` is called again with `r1` and identical params
-- THEN the same `launch_id` is returned and no second child starts
-
-### MCP-R26 Child processes are detached and receive no secrets in argv
-The child `afm run` starts without the request context (cancelling the MCP call does not kill it), in its own session, stdin
-`/dev/null`, log 0600, filtered env; the task goes as `--task @file`, removed when ready/ended. The child outlives the launcher.
-Child MCP groups are limited to what the host allows; an empty host set means read-only children.
-
-Evidence: `afm:pkg/serve/launch_test.go` `TestStartSpawnsADetachedChildWithTypedArgv`, `TestStartedChildSurvivesTheLauncher`,
-`TestStartLimitsGroupsToWhatTheHostAllows`, `TestHostWithoutChildGroupsStartsReadOnlyRuns`, `TestRecoverRemovesPromptsWithoutAReceipt`;
-`afm:pkg/serve/gateway_test.go` `TestCancelledStartRequestDoesNotKillTheChild`
-
-### MCP-R27 Admission by checkout identity and limits
-A launch conflicts with a live run of the same resolved checkout and effective run name (worktree, else flow name), using
-the identity stored in the first receipt. `max_running` (default 4) and `max_starting` (default 2) are enforced
-(`limit_running`/`limit_starting`). A launch not ready within `ReadyTimeout` is `failed` and frees its starting slot, but keeps
-its running slot and identity until its process exit is proven; an orphaned Docker container holds its slot.
-
-Evidence: `afm:pkg/serve/launch_test.go` `TestAdmissionComparesCheckoutAndRunName`, `TestAdmissionLimits`, `TestUnreadyEndpointFailsAtTheReadyDeadline`;
-`afm:pkg/serve/admission_test.go` `TestAdmissionKeepsTheIdentityAcceptedAtLaunch`, `TestAdmissionTellsCheckoutsApart`,
-`TestTimedOutLaunchHoldsItsRunningSlotUntilItsProcessExits`, `TestDockerOrphanHoldsItsSlotUntilTheContainerIsGone`
 
 ### MCP-R28 Attach and history survive process exit
 `afm_run_attach` takes a loopback API URL, verifies identity and stores the binding in `attached.json` under one lock.
@@ -147,27 +110,28 @@ empty config (list/attach still work). `retention.release_after` is off by defau
 Evidence: `afm:pkg/serve/config_test.go` `TestParseConfigFull`, `TestParseConfigDefaults`, `TestParseConfigRejects`, `TestLoadConfigMissingFileIsEmpty`;
 `afm:pkg/serve/control_test.go` `TestSweepIsOffByDefault`, `TestSweepReleasesAfterContinuousObservation`
 
-## AFM 3.1.20 delta
+### MCP-R35 A lookup by `run_id` picks the live process and probes only that run's processes
+`Resolve` (forwarded tools, resource reads, subscriptions, cancel, release) classifies only the records that name the
+`run_id` — by the record (`RunID`/`PreviousRunIDs`) or by the saved binding of their receipt/attachment — so a hung
+process of another run adds nothing to the call; an attachment without a registry record is still probed. When a dead
+record and a live process name the same `run_id` (a continued run directory), the live owned process wins;
+`run_unavailable` is answered only when no live candidate exists. `afm_runs_list` and `afm_run_report` still probe all.
 
-### MCP-R34 Run outcomes and cancellation requests survive managed process exit
+Evidence: `afm:pkg/serve/inventory_test.go` `TestResolvePrefersTheLiveProcessOfARun`,
+`TestResolveProbesOnlyTheProcessesOfTheRun`, `TestTheNextAnswerRepairsARunFiledAsEarlier`;
+`afm:pkg/serve/inventory.go` `Resolve`
 
-`afm_runs_list` can return an optional `outcome`. A verified live endpoint can report `finished`, `failed` or `interrupted`. When the host observes that a managed process has exited, it records the outcome in the receipt for the observed run ID. A terminal journal status takes precedence. A journal still at `running` gives `process_exited`. Startup failure can give `launch_failed`, and a lost launch or indeterminate exit can give `unknown`. A receipt from an older host can omit the outcome. A later repeat cycle only receives a saved outcome that matches its run ID.
+### MCP-R36 A hung connection delays only its own run
+Connecting to a run takes a lock per session key, not one for the host, and a waiter gives up with its call's
+context: a run whose MCP `initialize` hangs delays only calls to itself, which fail with `connect to the run: …`.
 
-For a managed cancel, the host persists the target run ID before signalling. The matching row exposes `cancel_requested: true`, including while a Docker stop is pending. A release or an external interrupt alone does not set this flag. Consumers can read the list after a forwarded wait returns `run_unavailable`.
-
-Evidence: `afm:pkg/serve/receipts_test.go` `TestReceiptOutcomeIsBoundToTheObservedRun` and `afm:cmd/afm/serve_integration_test.go` `TestServe` (“cancel, release and report after exit”, “process killed before workflow completion”).
+Evidence: `afm:pkg/serve/gateway_test.go` `TestHungConnectHoldsUpOnlyItsOwnRun`; `afm:pkg/serve/forward.go`
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
 | MCP-E20 | second host | exit 1 naming pid and endpoint | `TestServeRefusesASecondHost` |
-| MCP-E21 | same `request_id`, other params | `request_conflict` | `TestCreateReceiptConflictOnDifferentParams` |
-| MCP-E22 | same checkout + run name live | `conflict` | `TestAdmissionComparesCheckoutAndRunName` |
-| MCP-E23 | over limits | `limit_running` / `limit_starting` | `TestAdmissionLimits` |
-| MCP-E24 | cancel/release attached run | `not_managed` | `TestAttachedRunCannotBeCancelled` |
-| MCP-E25 | cancel finished / release running | `PreconditionError`, no signal | `TestPreconditions` |
 | MCP-E26 | forwarded call with stale `run_id` | `run_changed` | `TestStaleRunIDGetsRunChangedNotTheNextRunsData` |
 
 ## Coverage gaps and discrepancies
-- **MCP-G20** (untested): live Docker cancellation remains a coverage gap. Native macOS cancel, release and forced process exit are covered by `TestServe`. The Docker grace-period behavior is covered by `TestDockerRunIsNeverKilled`.
 - **MCP-G21** (doc-only): "budgets cannot be set at start" is stated in `docs/serve.md`; no test asserts the absence.

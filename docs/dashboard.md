@@ -681,6 +681,16 @@ new run. **Approve** stays disabled while the plan has unsent comments. Comments
 an older plan version can be shown, copied or dismissed; they are not sent with a
 new version. Question answers and free-text drafts are likewise retained until sent.
 
+On a server that reports `capabilities.conditional_approval`, **Approve** approves
+exactly the plan revision the tab shows: it reads the plan through
+`GET /api/stages/{id}/approval` and sends that revision with the approval. If the
+plan changed elsewhere in the meantime, nothing is approved; the tab reads the plan
+again and says *The plan changed while you were reviewing it…*, and you approve the
+new plan after reading it. Another refusal is shown as *Failed to approve: …* with the
+server's reason. While the plan is not loaded (it failed to load or is being reloaded),
+**Approve** is disabled and **Reload plan** reads it again; this applies to servers
+without the capability too, which still use the older `POST /approve`.
+
 The plan renders as markdown (lists, tables, blockquotes and code stay intact),
 while comments anchor to the exact source line, even inside a paragraph, list
 item or table row. A wide table scrolls within the plan on a narrow screen.

@@ -83,6 +83,16 @@ another run (for example after a [repeat](flow-reference.md#repeat-run-successfu
 cycle) fails with `run_changed` and changes nothing. A successful control call
 returns `applied` and the stage state after the call.
 
+A budget hold is one `budget_hold` pending action per scope that caused it: stages
+held through a run limit (`parent_limit_reached`) get no action of their own. Its
+`allowed_actions` come from that scope: `budget_resume` only when the scope itself is
+held, `budget_adjust` when its limit can be changed. A stage that is `paused` because
+a budget holds it reports the hold's reason (`limit_reached`, `parent_limit_reached`, …)
+and the `scope` where the hold is released with `afm_budget_adjust` or
+`afm_budget_resume`; it does not offer `continue`, which the engine would refuse. A
+manual pause keeps `continue`. A paused stage that waits for an answer still lists its
+open question as a `question` pending action, so `afm_interaction_reply` stays available.
+
 Costs are available as the `run cost` resource: tokens and coverage always, money
 only when `accounting.show_money` is on (see [Cost accounting](accounting.md)).
 
@@ -107,7 +117,7 @@ exist only in MCP:
 |---|---|
 | `not_allowed` | The required `--mcp-allow` group is off. |
 | `run_changed` | The `run_id` is not the run served now. |
-| `mcp_closed` | The service is shutting down. |
+| `mcp_closed` | The service or the run is shutting down. `afm_run_status`, the status resource and `afm_run_wait` answer it while the run drains and no longer accepts commands, instead of a status without holds or approvals. |
 | `mcp_session_limit` | Too many open MCP sessions (16). |
 | `question_not_pending` | The question was already answered or is no longer asked. |
 | `wait_capacity` | Too many `afm_run_wait` calls are parked (8). |
@@ -172,6 +182,12 @@ The same bridge connects to an [`afm serve`](serve.md) host (`--connect http://1
   `the process serves no MCP endpoint: the run was started with --mcp-off`; stdout stays empty.
 - When stdin closes, the bridge deletes its session and exits `0`; the run keeps
   going. `Ctrl+C` also stops only the bridge.
+- The bridge pings its own session every 5 minutes after initialization, so an idle
+  bridge does not lose its session to the 30-minute idle limit. The pings carry ids
+  starting with `afm-bridge-keepalive-` and their answers never reach stdout. A client
+  request id that starts with `afm-bridge-` is sent to the run with that prefix once more
+  and answered under the client's own id, so it never collides with a ping.
+- The bridge exits with an error if a forward fails, even when several forwards fail at once.
 - A session ends with the run, with a [repeat](flow-reference.md#repeat-run-successful-flows-again)
   cycle and with an afm restart. The bridge then exits with an error asking you to
   start it again; the new session sees the new `run_id`.
@@ -192,8 +208,13 @@ files are not readable.
   `too_large`; binary files are `not_text`.
 - Secret values of the run are masked in text. `redacted: true` says the text
   differs from the file; the plan `revision` still describes the original bytes.
+- Files are opened without following symbolic links, in any part of the path, and
+  only when they are regular files: a symlink, a FIFO or a device is `not_found`
+  without waiting. On Windows junctions are refused the same way, and reads that
+  always failed there now work.
 - Images: PNG, JPEG and GIF up to 10 MiB and 8192 px per side; small ones come
-  inline, others as a resource link. At most 20 images per stage and 50 declared
+  inline, others as a resource link. An image is served at exactly the size checked
+  when it was opened, so bytes appended afterwards are not sent. At most 20 images per stage and 50 declared
   artifacts are listed.
 
 ## Local access
@@ -229,9 +250,11 @@ advertises `resources.subscribe`.
 - One endpoint serves one run. [`afm serve`](serve.md) forwards these tools for many runs.
 - Only status and cost resources are subscribable; plans and artifacts are read
   on demand.
-- Sessions idle for 30 minutes expire; at most 16 are open at once; at most 8
+- Sessions idle for 30 minutes expire (the [stdio bridge](#stdio-bridge-afm-mcp-serve) keeps its own session
+  alive with a ping); at most 16 are open at once; at most 8
   `afm_run_wait` calls run in parallel.
-- Existing mutating `/api/stages/*` routes keep their current Origin checks.
+- Every mutating route of the HTTP API, `/api/stages/*` included, follows the same
+  [Origin rule](core-mode.md#security): an `Origin` that does not match `Host` is refused.
 
 ## Configure MCP servers in AFM Desktop
 

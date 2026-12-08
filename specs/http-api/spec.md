@@ -4,7 +4,8 @@
 
 ## Scope
 - How `afm run` exposes a run over HTTP: `--mode core|dashboard`, port rules, final hold, `/api/runtime`.
-- Local-access guards of the API (listen address, `LocalGuard`, Origin, bearer tokens).
+- Listen address rules; the guards (`LocalGuard`, Origin, body limits, bearer tokens) are in
+  [http-api-guards](../http-api-guards/spec.md), error bodies in [http-api-errors](../http-api-errors/spec.md).
 - `StageConfig` vs `StageView`, button labels resolved to prompts on the server.
 - Out of scope: durable intent, run-scoped work, live updates and the SDK contract
   (`../http-api-live/spec.md`); file browser and verify-report reads (`../http-api-files/spec.md`); `/mcp` and `afm serve` (`../mcp-serve/spec.md`,
@@ -73,7 +74,7 @@ Evidence: `afm:cmd/afm/core_mode_integration_test.go` `TestCoreMode_BusyPortFail
 - THEN it exits non-zero, no agent ran, and the created run directory is unlocked
 
 ### API-R05 Final hold differs by mode
-After a result, core holds the API until the run context is cancelled (SIGINT) and then exits 0;
+After a result, core holds the API until the run context is cancelled (SIGINT or SIGTERM) and then exits 0;
 connecting/disconnecting WebSocket clients does not end the hold. Dashboard holds at least a minimum
 grace and up to a maximum while UI clients are connected. Between repeat cycles both hold a short fixed
 grace on the same port; the last cycle of core is held until interrupt. `--exit-on-fail` exits 1 without
@@ -88,11 +89,11 @@ Evidence: `afm:cmd/afm/run_core_lifetime_test.go` `TestExecuteFlow_CoreHoldsUnti
 #### API-S05 core holds the final state
 - GIVEN a core run whose workflow finished
 - WHEN a WebSocket client connects and disconnects
-- THEN `GET /api/runtime` still answers 200, stdout contains `api: holding the final state until interrupted`, and only SIGINT ends the process with code 0
+- THEN `GET /api/runtime` still answers 200, stdout contains `api: holding the final state until interrupted`, and only a stop request (SIGINT or SIGTERM) ends the process with code 0
 
 #### API-S06 interrupt drains an active assistant turn
 - GIVEN a core run in its final hold with an active Assistant turn
-- WHEN SIGINT arrives
+- WHEN SIGINT or SIGTERM arrives
 - THEN the turn is drained before the process exits
 
 Evidence for S06: `afm:cmd/afm/run_core_lifetime_test.go` `TestCoreChild_InterruptDrainsActiveAssistantTurn`
@@ -124,22 +125,6 @@ Natively the API binds `127.0.0.1:<port>`; inside a container it binds `:<port>`
 
 Evidence: `afm:pkg/server/side_agent_test.go` `TestDashboard_ListenAddrMatrix`; `afm:cmd/afm/run_core_lifetime_test.go`
 `TestDockerReExec_CarriesModeAndPort`; `afm:pkg/server/server.go` `dashboardListenAddr`
-
-### API-R09 Guarded routes admit only local requests
-`/mcp` and `/api/stages/{id}/approval` go through `LocalGuard`: methods GET/POST/DELETE only, loopback `Host`
-(`127.0.0.1`, `localhost`, `[::1]`), absent or same-origin loopback `Origin`, body ≤ 1 MiB. The bind address
-is not trusted. Collaboration/mesh/budget/graph/side-agent mutations require a present same-host `Origin`;
-owner-wait routes require the owner bearer token and agent-mesh routes the agent bearer; these refusals are
-identical in core and dashboard.
-
-Evidence: `afm:pkg/server/local_guard_test.go` `TestLocalGuardMatrix`, `TestLocalGuardIgnoresBindAddress`,
-`TestLocalGuardLimitsBody`; `afm:pkg/server/approval_test.go` `TestApprovalGuardedByLocalHost`;
-`afm:cmd/afm/core_mode_integration_test.go` `TestCoreMode_TransportRefusals`; `afm:pkg/server/side_agent.go` `sameOriginOK`
-
-#### API-S08 foreign Origin on a mesh mutation
-- GIVEN a core run
-- WHEN `POST /api/mesh/board` carries `Origin: http://evil.example`
-- THEN the answer is 403 `forbidden_origin`
 
 ### API-R10 StageConfig and StageView are separate; display order is a stable topological order
 Status carries `StageView`s built from `StageConfig` plus runtime state. Views are ordered by dependencies with
@@ -177,21 +162,15 @@ Evidence: `afm:pkg/server/command_contract_test.go` `TestCommandContract_PreNote
 | API-E01 | `--mode` other than dashboard/core | error `--mode "x": want dashboard or core`, nothing created | `TestParseLaunchMode` |
 | API-E02 | `--mode core` with port ≤ 0 | startup error, no run | `TestRunMain_RefusedModeCreatesNothing` |
 | API-E03 | port busy | non-zero exit, `start API server` | `TestCoreMode_BusyPortFailsBeforeAgentsStart` |
-| API-E04 | non-loopback Host on guarded route | 403 `forbidden_host` | `TestLocalGuardMatrix` |
-| API-E05 | foreign Origin | 403 `forbidden_origin` | `TestLocalGuardMatrix`, `TestCoreMode_TransportRefusals` |
-| API-E06 | guarded body > 1 MiB / bad method | 413 `body_too_large` / 405 `method_not_allowed` | `TestLocalGuardLimitsBody` |
-| API-E07 | missing/wrong bearer on owner/agent routes | 401 (`WWW-Authenticate: Bearer` for owner) | `TestCoreMode_TransportRefusals` |
 | API-E08 | button: wrong status / script / unknown label | 400 with text reason | `TestCommandContract_Button` |
 | API-E09 | stage command after concurrent Pause won | 409 `stage no longer accepts this action` | `actionErrorCases` |
 | API-E10 | stage command while flow review-paused | 409 `{"error":"flow_paused"}` | `actionErrorCases` |
 | API-E11 | `POST /api/runtime` | 405, `no-store` | `TestRuntime_PostRejected` |
 
 ## Coverage gaps and discrepancies
-- **API-G01** (untested): core stops cleanly only on SIGINT; `afm run` subscribes only to `os.Interrupt`, so
-  SIGTERM kills without drain (`afm:cmd/afm/run.go` `signal.NotifyContext`). Doc-stated, no test.
-- **API-G02** (ambiguous): `/ws` upgrader has `CheckOrigin` returning true and stage routes
-  (`/approve`, `/retry`, `/button`, …) have no Origin check; docs say "mutating browser requests need a
-  matching Origin". Only `LocalGuard`/`sameOriginOK` routes enforce it.
+- **API-G01** (resolved): SIGTERM is a clean stop like SIGINT (`afm:cmd/afm/run.go` `signal.NotifyContext`;
+  `TestCoreChild_SIGTERMStopsTheRunLikeCtrlC`, see [run-lifecycle-stop](../run-lifecycle-stop/spec.md)).
+- **API-G02** (resolved): moved to [http-api-guards](../http-api-guards/spec.md).
 - **API-G03** (code≠doc): `docs/core-mode.md` says a refused port "creates no run"; for a busy port a run
   directory is created (lock released) — `TestCoreMode_BusyPortFailsBeforeAgentsStart`.
 - **API-G04** (doc-only): `docs/core-mode.md` runtime example and `pkg/server/AGENTS.md` omit `instance_id`,

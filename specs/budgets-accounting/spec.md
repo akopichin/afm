@@ -111,12 +111,19 @@ Evidence: `afm:contracts/config/config_test.go` `TestAccounting_EnvOverridesConf
 ### BUD-R09 `afm check` and `afm report` read the same ledger
 `afm check` shows per-stage tokens/cost and a total; `afm report [run] [--format markdown|json] [--stage id]`
 is read-only and lock-free, in modes `full`/`no_money`/`time_only`. Both totals are byte-identical with the
-dashboard Cost tab for the same run.
+dashboard Cost tab for the same run. Without a run argument both take the run with the latest start time in its ID
+(inside one second the greater ID), considering only directory names that are run IDs and directories that hold
+`events.jsonl` or `state.json` (`latestRunDir`). An unreadable `config.yaml` prints `config not loaded…` and the
+defaults are used. `afm check` cuts the LAST ACTION line by runes, reads only the tail of a long log and shows the
+beginning of a last line longer than 64 KiB.
 
 Evidence: `afm:cmd/afm/check_test.go` `TestCheckShowsCostColumnsAndTotal`, `TestCheck_ShowMoneyOffKeepsTokensDropsCost`,
 `TestCheck_AccountingDisabledHidesCost`; `afm:cmd/afm/report_test.go` `TestReportFormatAndStageFlags`,
 `TestReportModesHideTheirData`, `TestReport_AccountingDisabledPrintsTimeOnlyReportExit0`;
-`afm:cmd/afm/report_parity_test.go` `TestReportParityWithDashboardCost`
+`afm:cmd/afm/report_parity_test.go` `TestReportParityWithDashboardCost`; `afm:cmd/afm/run_dirs_test.go`
+`TestLatestRunDirOrdersByStartTimeOfTheRunID`, `TestLatestRunDirWithoutRunsFails`; `afm:cmd/afm/accounting_display_test.go`
+`TestAccountingDisplay_ReportsAConfigThatFailsToLoad`; `afm:cmd/afm/check_test.go` `TestLastLogAction_TruncatesByRunes`,
+`TestLastLogAction_LongLastLineShowsItsBeginning`
 
 #### BUD-S06 Corrupt ledger
 - GIVEN a run whose `usage.jsonl` has a corrupt interior line

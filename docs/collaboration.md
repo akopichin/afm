@@ -254,8 +254,9 @@ task versions, messages and waits stay as they were, and no agent wakes up.
 | Agent API | `GET /api/agent-mesh/board`, `POST /api/agent-mesh/publish`, `GET /api/agent-mesh/tasks`, `POST /api/agent-mesh/task`, `POST /api/agent-mesh/wait` with a `board_key` condition | HTTP 404 |
 | CLI | `afm agent board get` and `publish`, `afm agent task …`, `afm agent wait --condition board_key` | exit code 1, JSON error with `feature_disabled` on stderr |
 
-Authentication and the same-origin check run first, so a request without a valid
-token still gets 401 and one from a foreign origin 403. Messages (`send`,
+The general Origin rule runs first (a request whose `Origin` does not match its
+`Host` gets 403), then authentication, so a request without a valid token still gets
+401. A request without `Origin` is not refused for that reason. Messages (`send`,
 `reply`, `inbox`), the other waits (`reply_to`, `addressed_message`,
 `task_result`, `stage_status`), `team:` run agents, helpers (`spawn`,
 `helper-result`) and the required and `on_completion` helper gates work in both
@@ -635,7 +636,8 @@ to it appear under their own names. Other agents that have finished cannot be
 sent to. The stage's own agent, once the stage has finished, can still be named
 on purpose: the post is recorded in its conversation and reaches the others
 named, but the stage's agent does not read it. The dashboard has no separate Discussion tab and no proposal cards; agent
-proposals are still recorded by the run. In the Assistant, type `@` to choose a
+proposals are still recorded by the run, but the HTTP API has no routes to accept or
+dismiss them or to apply a side-agent action draft, so they cannot be acted on. In the Assistant, type `@` to choose a
 configured helper role from the suggestion menu. Mentions name roles, not
 existing task instances.
 
@@ -1284,9 +1286,9 @@ should message its coordinator instead of dropping the task. On
 `POST /api/agent-mesh/task` with their mesh token; the dashboard reads typed
 tasks from `GET /api/mesh/board` (`typed_tasks: true` and a `tasks` list) and
 changes them as the user with `POST /api/mesh/tasks`. Every POST needs a
-`request_id`. The dashboard's same-origin check is not an authentication
+`request_id`. The dashboard's Origin check is not an authentication
 boundary: an agent on the same host can send the same request with a forged
-`Origin`. The rights above are a convention for cooperating agents, not a
+`Origin`, or none. The rights above are a convention for cooperating agents, not a
 security barrier.
 
 #### Legacy runs
@@ -1614,8 +1616,8 @@ notice payload in the run's `notices.jsonl`, and the owner wait-list API below
 shows the current waits. The notice survives reconnect; completion and verify
 have not run. Answer the requests normally when possible. The run owner can
 inspect and cancel selected waits when they cannot be answered. In the example,
-replace the host and port with the dashboard address, keeping POST `Origin`
-equal to `Host`:
+replace the host and port with the dashboard address; a POST needs no `Origin`,
+but one that is sent must equal `Host`:
 
 ```http
 GET /api/mesh/stages/<stage_id>/waits
@@ -1645,8 +1647,9 @@ a headless native launch, the operator can pass the write end of a private pipe
 as the numeric `AFM_OWNER_TOKEN_FD`; afm writes the token to that descriptor and
 closes it before starting agents. Keep it out of URLs, command arguments, logs,
 and agent input. Without a usable delivery channel the routes are unavailable
-(404); a missing or incorrect token returns 401 when they are enabled. A new
-dashboard start issues a new token, including after restart. On a native host,
+(404); a missing or incorrect token returns 401 when they are enabled. The token is issued once per `afm run` process and every
+[repeat](flow-reference.md#repeat-run-successful-flows-again) cycle accepts the same one (the
+notice about it is printed once); a new process, including a restart, issues a new token. On a native host,
 an agent with unrestricted access under the same OS user is not sandboxed from
 the operator; afm does not pass this token or descriptor through its agent
 transport. Docker mode does not provide this recovery token channel.

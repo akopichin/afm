@@ -196,6 +196,12 @@ afm memory rebuild --no-commit           # force NO commit, overriding memory.co
 
 Key behaviors:
 
+- **Run in Docker.** `afm memory rebuild` in Docker always hands the container the run the
+  host chose (`--run`). With no matching run the error names the flow and worktree:
+  `find a completed run of flow "X" [in worktree "Y"] in <runs>: no matching run found`.
+- **Git environment.** The memory commit, and the preflight check before it, run git without
+  any `GIT_*` variable (author and committer included) and without transport secrets, so
+  repository hooks do not see them.
 - **Effective commit decision:** an explicit `--commit`/`--no-commit` always wins;
   otherwise it falls back to the flow's `memory.commit` (default `false`); `--dry-run`
   always disables committing.

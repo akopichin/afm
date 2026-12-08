@@ -52,6 +52,20 @@ each endpoint's `/api/runtime` and accepts a run only when `instance_id` and `ru
 A run with a forged or reused-port record is shown as `identity_mismatch` and is never
 controlled. Runs of a restarted host are found again from the registry and the host's own state.
 
+- A call that names a `run_id` picks the live process that serves that run. If a dead record
+  and a live process (one that continued the same run directory) both name it, the live one
+  wins; `run_unavailable` comes only when no live candidate is left. Such a call probes only
+  the processes of that run, so a hung unrelated process does not slow it down; `afm_runs_list`
+  still probes them all.
+- The host removes the registry record of a process that is proven gone, in `afm_runs_list` and
+  in any call by `run_id`, not only at startup. Afterwards a managed launch shows only
+  `launch.state: exited`, an explicitly attached run shows `unreachable` instead of `exited`,
+  and a run found only through the registry disappears from the list. A call that the client
+  cancelled while probing never removes a record. At startup the host also removes the
+  temporary files of an interrupted rewrite (`<name>.tmp-*`) from `~/.afm/serve/launches/`.
+- A run whose MCP `initialize` hangs delays only the calls to that run; a second call to it
+  gives up on its own timeout (`connect to the run: the request timed out`).
+
 ### Connect a run in AFM Desktop
 
 On Home, choose **Connect run** next to **Active runs**, or press **Command+Shift+C**
@@ -81,7 +95,7 @@ group the host does not allow is not listed. A forwarded call takes the `run_id`
 made for: when the run served by that process changed (a [repeat](flow-reference.md#repeat-run-successful-flows-again)
 cycle, restart) it fails with `run_changed` and changes nothing.
 
-The list can include an `outcome` for the current run cycle. A recorded workflow result is `finished`, `failed`, or `interrupted`. For a managed launch, `process_exited` means the process ended while the journal still said `running`, `launch_failed` identifies a startup failure, and `unknown` means the host could not establish the result. The host saves its observation when it detects exit. The field can be absent during execution and on older records. Use the list after a live wait returns `run_unavailable`. A failed stage can still be waiting for retry in a running workflow.
+The list can include an `outcome` for the current run cycle. A recorded workflow result is `finished`, `failed`, or `interrupted`. For a launch whose process has exited, `run_status` comes from this saved outcome (`finished`, `failed` and `interrupted` give the same status, `process_exited` gives `running`, `launch_failed` and `unknown` give none), so the row does not change when another process later continues the run directory. For a managed launch, `process_exited` means the process ended while the journal still said `running`, `launch_failed` identifies a startup failure, and `unknown` means the host could not establish the result. The host saves its observation when it detects exit. The field can be absent during execution and on older records. Use the list after a live wait returns `run_unavailable`. A failed stage can still be waiting for retry in a running workflow.
 
 For example, after a forced process exit the list can contain this row fragment:
 
@@ -115,8 +129,14 @@ Here the host observed the process exit before the workflow recorded a final res
 
 ### Cancel and release
 
-- `afm_run_cancel` interrupts a managed run and kills it after a grace period. A Docker run is only
-  interrupted and may report `stop_pending`.
+- `afm_run_cancel` interrupts a managed run and kills it after a grace period of 95 seconds, the
+  longest stop `afm run` allows itself (hook flushes, the drain, the server stop and the run's
+  own close; see [Stopping afm run](stage-lifecycle.md#stopping-afm-run)); the call can wait that
+  long. A Docker run is only interrupted and may report `stop_pending` after the same period.
+- A run with liveness `active_orphaned` (a Docker container whose afm process on the host is gone)
+  offers neither `cancel` nor `release`: both calls fail with `orphaned_container` (kind `conflict`),
+  record no cancel request, and the retention sweep leaves the run alone. Stop the container
+  yourself (`docker ps`, `docker stop`).
 - `afm_run_release` ends a finished run that [core mode](core-mode.md#lifetime) keeps alive. It also
   ends the whole [repeat](flow-reference.md#repeat-run-successful-flows-again) series.
 - Neither works on an attached run: a failed call says `not_managed`.
@@ -156,7 +176,8 @@ projects or run directories.
 - No authentication: the host answers only loopback `Host` and `Origin`, like [MCP](mcp.md#local-access).
   Anyone who can reach the port can use every enabled group, including `runs`. Remote access is a
   later stage; use an SSH tunnel.
-- Docker runs are stopped gracefully only (`SIGINT`), never killed by the host.
+- Docker runs are stopped gracefully only (`SIGINT`), never killed by the host. A Docker run whose
+  container outlived its process (`active_orphaned`) is not stopped by the host at all.
 - Native macOS integration tests also cover cancel, release and forced process exit. The Docker `stop_pending` case has controller-test coverage.
 - Budgets cannot be set at start; use `afm_budget_adjust` afterwards.
 - A run whose process exited keeps its files; read it with `afm_run_report` if it was started by the host or explicitly attached with `afm_run_attach`. A manual run that was only discovered is forgotten when its record disappears, so attach it before it ends.

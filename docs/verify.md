@@ -122,6 +122,10 @@ scalar, single-object, and list forms above use the global `verify.max_failures`
 (`run`/`command`/`prompt`/`timeout`) at the
 container's top level is a parse error (it belongs inside a `steps` item).
 
+YAML aliases work in `verify:` at every level (`- *anchor`, `run: *anchor`, and keys): the
+anchor's value is used. A merge key (`<<: *base`) inside `verify` is still rejected as an
+unknown field.
+
 ### Fields
 
 | Field | Where valid | Rule |

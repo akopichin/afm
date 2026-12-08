@@ -32,6 +32,10 @@ browser:
 
 The env var `AFM_BROWSER=1` / `AFM_BROWSER=0` overrides the config for a one-off run.
 
+In Docker, afm checks that the pinned image speaks the browser protocol before it starts
+the run: it prints a line to stderr first and gives the check 5 minutes (`did not finish`
+after that). If the check refuses the launch, no dashboard tab is opened on the host.
+
 A single stage can opt out with `browser: false` in the flow:
 
 ```yaml

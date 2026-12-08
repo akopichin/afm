@@ -85,10 +85,13 @@ engine:internal/memorypipeline/executor.go
 ### MEM-R18 Git commit of memory changes
 `memory.Commit` stages and commits only changes under the memory dir (`git add .` + pathspec `.`),
 returns `false` without committing when nothing changed, and never sweeps unrelated staged files.
-It never pushes.
+It never pushes. Git runs with a sanitized environment: no `GIT_*` variable (author and committer included) and no
+transport secrets reach it or a repository hook.
 
 Evidence: afm:contracts/memory/commit_test.go `TestCommit_AddsAndCommitsOnlyOnChange`,
-`TestCommit_DoesNotSweepUnrelatedStagedFiles`; afm:contracts/memory/commit.go `Commit`
+`TestCommit_DoesNotSweepUnrelatedStagedFiles`,
+`TestCommit_IgnoresTheCallersGitEnvironment`, `TestCommit_HooksDoNotSeeTransportSecrets`; afm:contracts/memory/commit.go `Commit`
+(the environment rule takes effect in afm once the pinned contracts version includes it)
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |

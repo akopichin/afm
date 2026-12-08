@@ -162,7 +162,8 @@ restarting the `afm run` process starts that count over.
 Between runs, the dashboard shows the completed run for about five seconds,
 then restarts on the same port without waiting for an open tab to disconnect.
 There is no configured pause between cycles. Each cycle [stops](#stopping-afm-run)
-before the next one starts, so the port is free again by then. On final exit, the normal
+before the next one starts, so the port is free again by then (a listening socket handed to afm by
+[`afm serve`](serve.md) stays bound for the whole process and serves every cycle). On final exit, the normal
 dashboard drain applies. An open tab follows the new run automatically; see
 [Web dashboard](dashboard.md#following-a-repeated-flow).
 
@@ -177,13 +178,19 @@ finished. Only then does it stop the server and close the run.
   **5 minutes**. Meanwhile the Assistant works through its accepted queue; a turn
   still running when the time is up is interrupted, and messages that have not
   started stay for the next resume.
-- **After `Ctrl+C`**, given before the stop or during it: the Assistant's turn is
-  interrupted at once and afm waits up to **30 seconds**. `Ctrl+C` during a
-  5-minute wait ends that wait at once.
-- If something is still running when the time is up, afm names it and waits once
-  more, for the same time, with the server still up:
-  `afm: shutdown: assistant still running; waiting up to 30s more`. Work that
-  finishes at any point within that time ends the stop normally.
+- **`Ctrl+C` or `SIGTERM`** (for example from `docker stop`, a process supervisor
+  or a CI cancellation) is the same clean stop. If it comes before the stop or
+  during the 5-minute wait, that wait ends at once: afm does not wait in the first
+  period, and the only pause is the few seconds the engine gives an interrupted
+  Assistant turn before it reports the turn still running. If work is still
+  running then, afm waits **once, for 30 seconds**, with the server still up. So
+  after `Ctrl+C` the wait is about 30 seconds, not two waits of 30 seconds.
+- If something is still running when the first wait ends, afm names it and waits
+  once more with the server still up. After `Ctrl+C` that is the 30 seconds above:
+  `afm: shutdown: assistant still running; waiting up to 30s more`. Without a stop
+  request it is another 5 minutes, and a `Ctrl+C` then ends that wait at once and
+  stops without a drain. Work that finishes at any point within the wait ends the
+  stop normally.
 - The first wait can run a few seconds past its time: the engine gives an
   interrupted Assistant turn a few seconds before it reports the turn still
   running. The second wait ends on time.
@@ -192,10 +199,22 @@ finished. Only then does it stop the server and close the run.
   the engine reported last as still running, which for an interrupted Assistant
   turn can take a few more seconds, and closes the run:
   `afm: shutdown: assistant did not finish; stopping without a drain`. Work that
-  ends only after the second wait still counts as not finished. The command
-  then exits with code `1`, unless the run already set its own code (`130` for an
-  interrupt, also between repeat cycles; `1` for
+  ends only after the second wait still counts as not finished.
+- After a drain that finished, afm stops the server and waits up to **15
+  seconds** for the requests still in flight; a client stuck in the middle of a
+  request cannot hold the process. Past that the remaining connections are
+  dropped, afm prints `afm: server shutdown: requests still open after 15s, their
+  connections dropped: …`, closes the run, and the command does not exit with `0`.
+- The command then exits with code `1`, unless the run already set its own code
+  (`130` for an interrupt, also between repeat cycles; `1` for
   [exit on failure](#exit-on-stage-failure); `75` for a
   [budget hold](#budget-holds)). A repeated flow starts no further cycle and
   removes no old runs. The next `afm run` resumes the run as after an
   interruption.
+- A signal that arrives while afm is still preparing the run (loading `--task`,
+  including waiting for `--task @-` on stdin, preparing a `--pipeline` package,
+  creating the worktree) cancels that step, runs the usual cleanup and exits with
+  code `130` and `afm: interrupted before the run started`. No run or container is
+  started.
+- A host that interrupts `afm run` (the [`afm serve`](serve.md#cancel-and-release) cancel)
+  waits for all these periods, 95 seconds in total, before it kills the process.

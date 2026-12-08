@@ -9,7 +9,7 @@
 - Family (prefix `DLG`, disjoint ranges): this file `R01–R19`; agent questions and user answers —
   [dialog-approval-questions](../dialog-approval-questions/spec.md) (`R20+`).
 - Out of scope: FSM and Pause/Continue ([stage-lifecycle](../stage-lifecycle/spec.md)), offline
-  `afm approve` / `afm revise` ([run-lifecycle-resume](../run-lifecycle-resume/spec.md) RUN-R25), helper
+  `afm approve` / `afm revise` ([run-lifecycle-offline](../run-lifecycle-offline/spec.md) RUN-R25), helper
   generations after Revise ([helpers](../helpers-lifecycle/spec.md)), verify ([verify](../verify/spec.md)), HTTP mapping
   ([http-api](../http-api/spec.md)).
 

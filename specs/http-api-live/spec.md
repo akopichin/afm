@@ -21,7 +21,7 @@
 ### API-R15 Intent is durable before the API answers
 A dialog answer is written as `answer.json` before the engine is notified; the response is sent after.
 If the engine refuses because the flow is review-paused, answer, dialog history and notice are rolled back
-and the API answers 409 `flow_paused`. On any other notify error the answer stays durable and the API answers
+and the API answers 409 `flow_paused` (an error body as in [http-api-errors](../http-api-errors/spec.md)). On any other notify error the answer stays durable and the API answers
 500. Interactive stages accept answers only for the current (oldest open) question.
 
 Evidence: `afm:pkg/server/command_contract_test.go` `TestCommandContract_DialogAnswer_Success`,
@@ -50,7 +50,8 @@ Evidence: `afm:pkg/server/command_contract_test.go` `actionErrorCases`, `TestCom
 `run_id` and non-empty `expected_revision` (unknown fields, trailing data, stage id in body → 400, engine not called)
 and never falls back to legacy `/approve`. Stale revision, other run or unavailable approval → 409 with
 `approval_stale` / `approval_run_changed` / `approval_unavailable`; two approvals of one revision apply once.
-The route is off without stage actions; legacy `/approve` is unchanged.
+The route is off without stage actions; legacy `/approve` is unchanged. The dashboard approves through it when the
+server reports `capabilities.conditional_approval` (`../dashboard/spec.md` DASH-R04).
 
 Evidence: `afm:pkg/server/approval_test.go` `TestApprovalRejectsMalformedBody`, `TestApprovalConflictsReturn409WithCode`,
 `TestApprovalApproveTwiceIsStale`, `TestApprovalApproveNeedsTheShownCurrentPlan`, `TestApprovalApproveKeepsEngineFenceAfterPreflight`,
@@ -79,7 +80,8 @@ Evidence: `engine:internal/orchestrator/runctx_test.go` `TestApprove_SpawnsAgent
 ### API-R19 `/ws` streams live events with keepalive
 `/ws` sends bus events to every connected client, a `{"type":"heartbeat"}` message every 30 s, and closes clients
 silent beyond the 60 s pong wait. The server tracks connected clients (used by the dashboard drain) and closes them on
-`Shutdown`.
+`Shutdown`. A client frame over 4 KiB or a writer exit closes the connection at once
+([http-api-guards](../http-api-guards/spec.md) API-R27), and a cross-origin upgrade is refused (API-R25).
 
 Evidence: `afm:pkg/server/websocket_test.go` `TestWebSocket_ReceivesEvents`; `afm:pkg/server/websocket_keepalive_test.go`
 `TestWebSocket_SendsHeartbeat`, `TestWebSocket_ClosesSilentClient`; `afm:pkg/server/websocket_clients_test.go`
@@ -88,11 +90,14 @@ Evidence: `afm:pkg/server/websocket_test.go` `TestWebSocket_ReceivesEvents`; `af
 ### API-R20 Reconnecting clients rebuild history from durable logs
 `GET /api/events` replays stage transitions from the journal plus notices from `notices.jsonl` (dialog Q&A
 deduplicated by content, quota and verify notices included), with a global cap of 10000 and 2000 per stage filter;
-early-stage Q&A survives the global cap. Live `/ws` delivery is not replayed; the client re-reads history.
+early-stage Q&A survives the global cap. Events with equal time keep the journal order. A journal read failure
+answers 500 JSON instead of a feed without transitions. Phase-log replay reads files as in API-R33. Live `/ws`
+delivery is not replayed; the client re-reads history.
 
 Evidence: `afm:pkg/server/events_handler_test.go` `TestHandleEvents_ReplaysTransitionsAndNotices`,
 `TestReconstructNotices_DedupsDialogQuestionAndAnswerByContent`, `TestHandleEvents_EarlyStageQAndASurviveGlobalLimit`,
-`TestHandleEvents_GlobalCapRaisedTo10000`, `TestHandleEvents_StageFilterCapsAt2000`, `TestHandleEvents_QuotaNoticesReplayFromNoticesLog`
+`TestHandleEvents_GlobalCapRaisedTo10000`, `TestHandleEvents_StageFilterCapsAt2000`, `TestHandleEvents_QuotaNoticesReplayFromNoticesLog`;
+`afm:pkg/server/events_history_test.go` `TestEvents_JournalReadFailureIsAServerError`, `TestEvents_EqualTimestampsKeepTheJournalOrder`
 
 #### API-S16 reconnect after missed notice
 - GIVEN a dialog question notice was published while the client was disconnected

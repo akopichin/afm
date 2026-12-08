@@ -86,7 +86,10 @@ integration stage, or fully custom stage-by-stage — then asks per-stage questi
 (agent mode, plan vs. planning agent, which phases to run, and optional
 artifacts/inputs/verify/interactive/custom-command settings). The result is
 validated before the wizard reports success and written to `.afm/flows/<name>.yaml`
-(the wizard prints the exact path). Or write `flow.yaml` by hand — see the
+(the wizard prints the exact path). If you choose to edit the file by hand, afm only
+re-reads and validates what you saved and never overwrites it; end of input at that
+question is an error. `.gitignore` is updated in the afm directory (`--dir`), not in
+the current directory. Or write `flow.yaml` by hand — see the
 [flow.yaml reference](flow-reference.md).
 
 ```bash
@@ -168,7 +171,10 @@ The command changes nothing when runs of several run names hold the same stage I
 runs that hold it started in the same second, or when a run that may hold the
 stage cannot be read (for example, a newer afm wrote its log). It prints why and
 how to repeat it with `--run-id`; when the stage is in several runs, a ready
-command for each of them:
+command for each of them. Other refusals (a run that is still active, a stage that
+is not in the state the command needs) print only the reason, with exit code 1 and
+no usage text; when the run is active, the message also points to `--run-id` and
+`.afm/runs`:
 
 ```
 Error: stage "backend-auth" is in more than one run, so afm changed nothing: the runs that hold it have different run names (the part of a run ID before its start time: the --worktree name of the run, otherwise its flow name), or the newest two of them started in the same second. Repeat the command with the run you mean:
@@ -204,6 +210,11 @@ backend-auth          done                   15:31:02
 frontend-login        running                15:31:45
 integration-tests     pending                15:31:02
 ```
+
+Without arguments `afm check` shows the latest run: the one whose ID carries the
+latest start time. Directories in `.afm/runs` that are not runs are ignored. If
+`config.yaml` cannot be read, `afm check` and `afm report` print a `config not
+loaded…` warning and use the defaults.
 
 Or in real time via the [web dashboard](dashboard.md) — stages, progress bar,
 event feed, logs.
