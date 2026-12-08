@@ -31,10 +31,8 @@ export type AttachAssistantDialogProps = {
 
 // AttachAssistantDialog — the modal wrapper around ActionCard: previews, then confirms (or cancels), one
 // attach-and-send to a configured profile (dev-plan.md T4.6/T7.5). "Attach and send" calls the T6.2-backed
-// composite (attachAndSendMesh → POST /api/mesh/attach-and-send) directly — NOT confirmActionDraft, which was
-// this dialog's original Side-agent-draft-confirm path (Этап 4a) and has no other live caller today (T7.5's
-// job folds that unmounted flow into the mesh composite rather than keeping two). Uses the shared modal
-// focus lifecycle (useModalDialog) rather than reinventing one.
+// composite (attachAndSendMesh → POST /api/mesh/attach-and-send). Uses the shared modal focus lifecycle
+// (useModalDialog) rather than reinventing one.
 export function AttachAssistantDialog({
   profileId, stageId, title, instruction, mode, profiles, stages, maxDepth, send = attachAndSendMesh, onConfirmed, onCancel,
 }: AttachAssistantDialogProps): ReactElement {

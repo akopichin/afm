@@ -701,15 +701,15 @@ export function App(): ReactElement {
     if (wsState.view === 'attention') {
       detailPanel = contextKind === 'question'
         ? <DialogChannel key="dialog" stage={workspaceStage} attention banner={attentionBanner} scrollTarget={scrollToDialogTarget} onTargetConsumed={handleDialogTargetConsumed} />
-        : <PlanPanel key="plan" stage={workspaceStage} attention={contextKind === 'approval'} banner={attentionBanner} statusAvailable={statusAvailable} onContinue={continueHandler} budgetHeld={budgetContinue !== undefined} />
+        : <PlanPanel key="plan" stage={workspaceStage} attention={contextKind === 'approval'} banner={attentionBanner} statusAvailable={statusAvailable} onContinue={continueHandler} budgetHeld={budgetContinue !== undefined} conditionalApproval={capabilities.conditionalApproval} />
     } else if (wsState.view === 'plan-history') {
       detailPanel = showPlan
-        ? <PlanPanel key="plan" stage={workspaceStage} attention={false} statusAvailable={statusAvailable} onContinue={continueHandler} budgetHeld={budgetContinue !== undefined} />
+        ? <PlanPanel key="plan" stage={workspaceStage} attention={false} statusAvailable={statusAvailable} onContinue={continueHandler} budgetHeld={budgetContinue !== undefined} conditionalApproval={capabilities.conditionalApproval} />
         : showDialog ? <DialogChannel key="dialog" stage={workspaceStage} attention={false} scrollTarget={scrollToDialogTarget} onTargetConsumed={handleDialogTargetConsumed} /> : null
     } else if (wsState.view === 'dialog-history') {
       detailPanel = showDialog
         ? <DialogChannel key="dialog" stage={workspaceStage} attention={false} scrollTarget={scrollToDialogTarget} onTargetConsumed={handleDialogTargetConsumed} />
-        : showPlan ? <PlanPanel key="plan" stage={workspaceStage} attention={false} statusAvailable={statusAvailable} onContinue={continueHandler} budgetHeld={budgetContinue !== undefined} /> : null
+        : showPlan ? <PlanPanel key="plan" stage={workspaceStage} attention={false} statusAvailable={statusAvailable} onContinue={continueHandler} budgetHeld={budgetContinue !== undefined} conditionalApproval={capabilities.conditionalApproval} /> : null
     }
   }
 

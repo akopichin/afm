@@ -27,9 +27,9 @@ function renderDialog(overrides: Partial<Parameters<typeof AttachAssistantDialog
   return { onConfirmed, onCancel }
 }
 
-// dev-plan.md T7.5 — AttachAssistantDialog (+ ActionCard) is the Feed's attach preview: shows the assignment,
-// the Configured executor, the stage binding and the adviser/required mode before a helper is actually
-// created, and confirms via the T6.2-backed composite (attachAndSendMesh), never confirmActionDraft.
+// AttachAssistantDialog (+ ActionCard) is the Feed's attach preview: shows the assignment, the Configured
+// executor, the stage binding and the adviser/required mode before a helper is actually created, and confirms
+// via the attach-and-send composite (attachAndSendMesh).
 describe('AttachAssistantDialog', () => {
   afterEach(() => {
     vi.restoreAllMocks()

@@ -1,5 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type UIEvent } from 'react'
-import { approveStage, continueStage, retryHookStage, retryStage, reviseStage, skipHookStage } from '../../api/run-client'
+import {
+  APPROVAL_STALE_CODE,
+  FlowApiError,
+  approveStage,
+  approveStageExpected,
+  continueStage,
+  getApprovalSnapshot,
+  retryHookStage,
+  retryStage,
+  reviseStage,
+  skipHookStage,
+  type ApprovalSnapshot,
+} from '../../api/run-client'
 import { useStageAction } from '../../hooks/use-stage-retry'
 import { useMessageTimeZone } from '../../lib/message-time-zone'
 import { quotaTitle, type Stage } from '../../types'
@@ -38,10 +50,13 @@ type PlanPanelProps = {
   onContinue?: () => void
   // budgetHeld — паузу держит бюджет: баннер уже объяснил причину, общий текст про ручную паузу не нужен.
   budgetHeld?: boolean
+  // conditionalApproval — сервер умеет одобрять по ревизии: план читается через GET /approval, а Approve уходит
+  // с показанной ревизией. Без capability остаётся безусловный approve.
+  conditionalApproval?: boolean
 }
 
 // Панель плана стадии: загрузка markdown, рендер, действия Approve/Send revision/Retry.
-export function PlanPanel({ stage, attention = false, banner, statusAvailable = true, onContinue, budgetHeld = false }: PlanPanelProps): ReactElement {
+export function PlanPanel({ stage, attention = false, banner, statusAvailable = true, onContinue, budgetHeld = false, conditionalApproval = false }: PlanPanelProps): ReactElement {
   const stageId = stage?.id ?? ''
   const { comments: allComments, acknowledge, scroll } = useComments()
   const hostZone = useMessageTimeZone()
@@ -50,10 +65,15 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
   // не даёт принять план прошлой стадии за текущий в первом рендере после переключения.
   const [loadedStageId, setLoadedStageId] = useState<string | null>(null)
   const planLoaded = loadedStageId === stageId
+  // approval — ревизия показанного плана; null, пока план не загружен или загрузка по ревизии не удалась.
+  const [approval, setApproval] = useState<Pick<ApprovalSnapshot, 'runId' | 'revision'> | null>(null)
+  // reloadCount увеличивается, когда сервер отверг устаревшую ревизию: эффект загрузки читает план заново.
+  const [reloadCount, setReloadCount] = useState(0)
   const sectionRef = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   // stageId — чей отказ: ответ на запрос прошлой стадии может прийти уже после переключения.
   const [reviseError, setReviseError] = useState<{ stageId: string; message: string } | null>(null)
+  const [approveError, setApproveError] = useState<{ stageId: string; message: string } | null>(null)
   const [clicked, setClicked] = useState<'approve' | 'revise' | null>(null)
   const action = useStageAction(stage)
 
@@ -61,6 +81,8 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
   // commentable — построчные комментарии + Approve/Send revision. Только когда
   // план реально ждёт ручного одобрения (не auto-approve).
   const commentable = isReview && stage !== null && !stage.autoApprove
+  // Без ревизии показанного плана условно одобрять нечего: Approve ждёт успешной загрузки.
+  const approveBlocked = conditionalApproval && approval === null
   const showAutoApprovedBadge = stage !== null && stage.autoApprove && planMarkdown.trim() !== ''
   const showRetry = stage?.status === 'failed'
   const showHookFailed = stage?.status === 'hook_failed'
@@ -101,6 +123,20 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
 
     setPlanMarkdown('')
     setLoadedStageId(null)
+    setApproval(null)
+
+    // Ревизия одобряемого плана приходит вместе с его текстом: другой запрос мог бы вернуть уже новую версию.
+    async function loadApprovalSnapshot(stageId: string) {
+      try {
+        const snapshot = await getApprovalSnapshot(stageId)
+        if (cancelled) return
+        setPlanMarkdown(snapshot.planMarkdown)
+        setApproval({ runId: snapshot.runId, revision: snapshot.revision })
+      } catch {
+        if (cancelled) return
+      }
+      setLoadedStageId(stageId)
+    }
 
     async function loadPlan(stageId: string, stageDone: boolean) {
       let response: Response
@@ -129,19 +165,41 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
 
     // Причина отказа относится к прошлой стадии или статусу, после смены она устарела.
     setReviseError(null)
-    void loadPlan(current.id, current.status === 'done')
+    if (conditionalApproval && current.status === 'awaiting_approval' && !current.autoApprove) {
+      void loadApprovalSnapshot(current.id)
+    } else {
+      void loadPlan(current.id, current.status === 'done')
+    }
 
     return () => {
       cancelled = true
     }
+  }, [stage?.id, stage?.status, conditionalApproval, reloadCount])
+
+  // Отказ относится к прошлой стадии или статусу, после смены он устарел.
+  useEffect(() => {
+    setApproveError(null)
   }, [stage?.id, stage?.status])
 
   async function approve() {
     if (stage === null) return
     flashButton('approve')
     setBusy(true)
+    setApproveError(null)
     try {
-      await approveStage(stage.id)
+      if (!conditionalApproval) {
+        await approveStage(stage.id)
+      } else if (approval !== null) {
+        await approveStageExpected(stage.id, approval)
+      }
+    } catch (err) {
+      if (err instanceof FlowApiError && err.code === APPROVAL_STALE_CODE) {
+        // План сменился, пока вкладка его смотрела: показываем актуальный и просим просмотреть его заново.
+        setApproveError({ stageId: stage.id, message: 'The plan changed while you were reviewing it. Review the current version before approving.' })
+        setReloadCount((count) => count + 1)
+      } else {
+        setApproveError({ stageId: stage.id, message: `Failed to approve: ${err instanceof Error ? err.message : String(err)}` })
+      }
     } finally {
       setBusy(false)
     }
@@ -194,6 +252,21 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
             {`Failed to send revision: ${reviseError.message}. Try again.`}
           </p>
         )}
+        {approveError !== null && approveError.stageId === stage?.id && (
+          <p className="comment-error" role="alert">
+            {approveError.message}
+          </p>
+        )}
+        {approveBlocked && (
+          <div className="actions-row">
+            <p className="comment-error" role="alert">
+              The plan could not be loaded, so it cannot be approved.
+            </p>
+            <button id="btn-reload-plan" className="btn btn-retry" type="button" onClick={() => setReloadCount((count) => count + 1)}>
+              <span className="btn-label">Reload plan</span>
+            </button>
+          </div>
+        )}
         <div className="actions-bar">
           <div id="comment-hint" className="comment-hint" data-unsent={doc.commentCount > 0 ? '' : undefined}>
             {doc.comments.length === 0 && doc.commentCount > 0
@@ -218,7 +291,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
               id="btn-approve"
               className={`btn btn-approve${clicked === 'approve' ? ' ok' : ''}`}
               type="button"
-              disabled={busy || doc.commentCount > 0 || doc.activeCommentLine !== null}
+              disabled={busy || approveBlocked || doc.commentCount > 0 || doc.activeCommentLine !== null}
               aria-describedby="comment-hint"
               onClick={approve}
             >

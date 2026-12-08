@@ -72,6 +72,31 @@ export async function approveStage(stageId: string): Promise<void> {
   await postJson(stageUrl(stageId, 'approve'), null)
 }
 
+// ApprovalSnapshot — план, ждущий одобрения, вместе с ревизией: approveStageExpected одобряет именно её.
+export type ApprovalSnapshot = { runId: string; revision: string; planMarkdown: string }
+
+// getApprovalSnapshot читает план через GET /approval (нужна capability conditional_approval). Отказ — FlowApiError.
+export async function getApprovalSnapshot(stageId: string): Promise<ApprovalSnapshot> {
+  const url = stageUrl(stageId, 'approval')
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw await flowApiError(url, response)
+  }
+  const body: unknown = await response.json()
+  if (!isRecord(body) || typeof body.run_id !== 'string' || typeof body.revision !== 'string' || typeof body.plan_markdown !== 'string') {
+    throw new FlowApiError(url, response.status, undefined, 'The server returned an unreadable plan.')
+  }
+  return { runId: body.run_id, revision: body.revision, planMarkdown: body.plan_markdown }
+}
+
+// approveStageExpected одобряет план, только пока его ревизия та, что показана пользователю; иначе
+// FlowApiError с кодом APPROVAL_STALE_CODE.
+export async function approveStageExpected(stageId: string, snapshot: Pick<ApprovalSnapshot, 'runId' | 'revision'>): Promise<void> {
+  await jsonRequest(stageUrl(stageId, 'approval'), 'POST', { run_id: snapshot.runId, expected_revision: snapshot.revision })
+}
+
+export const APPROVAL_STALE_CODE = 'approval_stale'
+
 export async function reviseStage(stageId: string, feedback: string): Promise<void> {
   await postJson(stageUrl(stageId, 'revise'), { feedback })
 }
@@ -320,15 +345,6 @@ export async function listAssistantProfiles(stageId?: string): Promise<{ profile
     maxDepth: body.max_depth ?? 0,
     maxDepthSource: body.max_depth_source ?? 'default',
   }
-}
-
-// confirmActionDraft executes one action draft a side-agent turn proposed (T4.5/T4.6) — POST
-// /api/side-agent/drafts/confirm. The server reads the draft's actual content from durable history by
-// (turnId, index); this call sends nothing else. Repeat calls for the SAME (turnId, index) are idempotent
-// (same operation id server-side) — resolve to the same taskId, never a second task.
-export async function confirmActionDraft(turnId: string, index: number): Promise<{ taskId: string }> {
-  const body = await jsonRequest<{ task_id: string }>('/api/side-agent/drafts/confirm', 'POST', { turn_id: turnId, index })
-  return { taskId: body.task_id }
 }
 
 export type AssistantEventWire = { seq: number; type: string; data?: unknown }

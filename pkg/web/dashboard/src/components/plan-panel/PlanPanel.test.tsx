@@ -1022,6 +1022,103 @@ describe('PlanPanel', () => {
     })
   })
 
+  describe('conditional approval', () => {
+    type Call = { url: string; method: string; body: unknown }
+
+    function snapshotResponse(revision: string, plan: string): Response {
+      return { ok: true, json: async () => ({ run_id: 'run-1', stage_id: 's1', revision, plan_markdown: plan }) } as Response
+    }
+
+    function errorResponse(status: number, error: string): Response {
+      return { ok: false, status, json: async () => ({ error }) } as unknown as Response
+    }
+
+    // serve answers GET /approval from snapshots in order (the last one repeats) and POST /approval with post.
+    function serve(snapshots: Array<() => Response>, post: () => Response): Call[] {
+      const calls: Call[] = []
+      let reads = 0
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const url = typeof input === 'string' ? input : (input as Request).url
+        const method = init?.method ?? 'GET'
+        calls.push({ url, method, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined })
+        if (!url.endsWith('/approval')) return textResponse('')
+        if (method === 'POST') return post()
+        return snapshots[Math.min(reads++, snapshots.length - 1)]!()
+      })
+      return calls
+    }
+
+    const reviewPanel = <PlanPanel stage={makeStage({ status: 'awaiting_approval' })} conditionalApproval />
+
+    test('reads the plan through /approval and approves the revision it showed', async () => {
+      const calls = serve([() => snapshotResponse('rev-1', '# Plan v1')], () => ({ ok: true, json: async () => ({}) }) as Response)
+
+      const { container } = renderPlanPanel(reviewPanel)
+      const approveBtn = await screen.findByRole('button', { name: 'Approve plan' })
+      await waitFor(() => expect(container.querySelector('[data-line="1"]')?.textContent).toContain('Plan v1'))
+      expect(calls.some((c) => c.url.endsWith('/plan'))).toBe(false)
+
+      fireEvent.click(approveBtn)
+
+      await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+      expect(calls.find((c) => c.method === 'POST')).toMatchObject({
+        url: '/api/stages/s1/approval',
+        body: { run_id: 'run-1', expected_revision: 'rev-1' },
+      })
+      expect(calls.some((c) => c.url.endsWith('/approve'))).toBe(false)
+    })
+
+    test('approval_stale: shows the current plan with a notice and approves its revision on the next click', async () => {
+      const calls = serve(
+        [() => snapshotResponse('rev-1', '# Plan v1'), () => snapshotResponse('rev-2', '# Plan v2')],
+        () => errorResponse(409, 'approval_stale'),
+      )
+
+      const { container } = renderPlanPanel(reviewPanel)
+      fireEvent.click(await screen.findByRole('button', { name: 'Approve plan' }))
+
+      await waitFor(() => expect(container.querySelector('[data-line="1"]')?.textContent).toContain('Plan v2'))
+      expect(screen.getByText(/The plan changed while you were reviewing it/)).toBeInTheDocument()
+
+      vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+        const url = typeof input === 'string' ? input : (input as Request).url
+        if (init?.method === 'POST') calls.push({ url, method: 'POST', body: JSON.parse(String(init.body)) })
+        return { ok: true, json: async () => ({}) } as Response
+      })
+      fireEvent.click(await screen.findByRole('button', { name: 'Approve plan' }))
+
+      await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2))
+      expect(calls.filter((c) => c.method === 'POST')[1]?.body).toEqual({ run_id: 'run-1', expected_revision: 'rev-2' })
+    })
+
+    test('another refusal is shown and does not reload the plan', async () => {
+      const calls = serve([() => snapshotResponse('rev-1', '# Plan v1')], () => errorResponse(409, 'approval_run_changed'))
+
+      renderPlanPanel(reviewPanel)
+      fireEvent.click(await screen.findByRole('button', { name: 'Approve plan' }))
+
+      expect(await screen.findByText(/Failed to approve/)).toBeInTheDocument()
+      expect(calls.filter((c) => c.method === 'GET')).toHaveLength(1)
+    })
+
+    test('Approve stays disabled while no plan is loaded, and Reload plan reads it again', async () => {
+      serve(
+        [() => errorResponse(503, 'approval_unavailable'), () => snapshotResponse('rev-1', '# Plan v1')],
+        () => ({ ok: true, json: async () => ({}) }) as Response,
+      )
+
+      renderPlanPanel(reviewPanel)
+
+      expect(await screen.findByText(/cannot be approved/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Approve plan' })).toBeDisabled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reload plan' }))
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Approve plan' })).not.toBeDisabled())
+      expect(screen.queryByText(/cannot be approved/)).toBeNull()
+    })
+  })
+
   test('stage=null: renders the panel shell without fetching or crashing', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
 

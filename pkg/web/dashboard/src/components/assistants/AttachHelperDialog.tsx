@@ -15,9 +15,9 @@ export type AttachHelperDialogProps = {
 }
 
 // AttachHelperDialog — the human entry point for attaching a helper task to a stage (POST
-// /api/stages/{id}/assistants). Distinct from AttachAssistantDialog, which only CONFIRMS an action draft a
-// side-agent turn already proposed (confirmActionDraft); this one creates a fresh top-level task from the
-// operator's own choices. Focus, Escape and Tab-wrap come from the shared useModalDialog.
+// /api/stages/{id}/assistants). Distinct from AttachAssistantDialog, which previews an assignment before it is
+// sent; this one creates a fresh top-level task from the operator's own choices. Focus, Escape and Tab-wrap
+// come from the shared useModalDialog.
 export function AttachHelperDialog({ stageId, stageTitle, profiles, onAttached, onCancel }: AttachHelperDialogProps): ReactElement {
   const unknownPrefix = useUnknownCommandName()
   const available = profiles.filter((p) => p.available)

@@ -30,7 +30,7 @@ export type FlowStatus = {
   backoffOpenSince: string[]
   // capabilities — фичефлаги бэкенда для текущего запуска: включён ли файловый браузер проекта, подключён
   // ли «боковой» агент, и включена ли collaboration (помощники/сабагенты стадии).
-  capabilities: { fileBrowser: boolean; sideAgent: boolean; collaboration: boolean; addStage: boolean; budgets: boolean; budgetExport: boolean }
+  capabilities: { fileBrowser: boolean; sideAgent: boolean; collaboration: boolean; addStage: boolean; budgets: boolean; budgetExport: boolean; conditionalApproval: boolean }
   // graphRevision — текущая ревизия рантайм-реестра стадий (Этап 9); add-stage диалог использует её как
   // стартовую optimistic-concurrency метку. 0, когда add_stage выключен/не сообщён.
   graphRevision: number
@@ -82,7 +82,7 @@ const EMPTY_STATUS: FlowStatus = {
   idleSince: null,
   backoffAccumulatedMs: 0,
   backoffOpenSince: [],
-  capabilities: { fileBrowser: false, sideAgent: false, collaboration: false, addStage: false, budgets: false, budgetExport: false },
+  capabilities: { fileBrowser: false, sideAgent: false, collaboration: false, addStage: false, budgets: false, budgetExport: false, conditionalApproval: false },
   graphRevision: 0,
   runId: '',
   flowPauseState: 'none',
@@ -218,6 +218,7 @@ export function normalizeStatus(raw: unknown): FlowStatus {
     addStage: rawCapabilities.add_stage === true,
     budgets: rawCapabilities.budgets === true,
     budgetExport: rawCapabilities.budget_export === true,
+    conditionalApproval: rawCapabilities.conditional_approval === true,
   }
   const graphRevision = typeof obj.graph_revision === 'number' ? obj.graph_revision : 0
   const runId = typeof obj.run_id === 'string' ? obj.run_id : ''
