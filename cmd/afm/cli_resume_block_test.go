@@ -54,21 +54,15 @@ func TestCli_DisabledFeatureExplainsResumeBlock(t *testing.T) {
 	}
 
 	t.Run("retry", func(t *testing.T) {
-		cmd := newRetryCmd()
-		cmd.SetArgs([]string{"impl"})
-		cmd.SilenceErrors, cmd.SilenceUsage = true, true
-		assertExplains(t, cmd.Execute())
+		_, err := runOffline(t, newRetryCmd(), "impl")
+		assertExplains(t, err)
 	})
 	t.Run("approve", func(t *testing.T) {
-		cmd := newApproveCmd()
-		cmd.SetArgs([]string{"impl"})
-		cmd.SilenceErrors, cmd.SilenceUsage = true, true
-		assertExplains(t, cmd.Execute())
+		_, err := runOffline(t, newApproveCmd(), "impl")
+		assertExplains(t, err)
 	})
 	t.Run("revise", func(t *testing.T) {
-		cmd := newReviseCmd()
-		cmd.SetArgs([]string{"impl", "--feedback", "please fix"})
-		cmd.SilenceErrors, cmd.SilenceUsage = true, true
-		assertExplains(t, cmd.Execute())
+		_, err := runOffline(t, newReviseCmd(), "impl", "--feedback", "please fix")
+		assertExplains(t, err)
 	})
 }
