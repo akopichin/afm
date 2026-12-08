@@ -238,7 +238,7 @@ func TestReexecFlow_OpensNoTabWhenTheBrowserPreflightFails(t *testing.T) {
 	cfg := config.Config{Server: config.ServerConfig{Port: new(8901), OpenBrowser: new(true)}}
 	f := &flow.Flow{Name: "f", Stages: []flow.Stage{{ID: "s", Agents: []flow.AgentType{flow.AgentAuto}}}}
 
-	err := reexecFlow(t.TempDir(), f, cfg, nil, "", nil, launchDashboard, "", func() bool { return false })
+	err := reexecFlow(t.TempDir(), f, cfg, nil, "", nil, launchDashboard, nil, func() bool { return false })
 
 	if err == nil || !strings.Contains(err.Error(), "no chrome") {
 		t.Fatalf("err = %v, want the browser preflight error", err)

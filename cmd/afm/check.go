@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -253,8 +254,8 @@ func preCompletionNote(round *state.PreCompletionRound) string {
 	return fmt.Sprintf("pre-completion %s: %s, %d corrections", round.ID, round.Decision, round.CorrectionCount)
 }
 
-// lastLogTailBytes is how much of the end of a log lastLogAction reads: the last line is all it shows.
-const lastLogTailBytes = 64 << 10
+// lastLogBlockBytes is the size of a block read backwards from the end of a log.
+const lastLogBlockBytes = 64 << 10
 
 // lastLogActionRunes is the width of LAST ACTION before the ellipsis.
 const lastLogActionRunes = 60
@@ -273,26 +274,48 @@ func lastLogAction(stageDir string) string {
 	return ""
 }
 
-// lastLineOf returns the last non-blank line of the file, reading only its tail. A file without one gives "".
+// lastLineOf returns the beginning of the last non-blank line of the file: enough bytes for lastLogActionRunes
+// runes plus one more, so the caller sees whether the line was cut. A file without such a line gives "".
 func lastLineOf(path string) string {
 	f, err := os.Open(path)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
+	start, ok := lastLineStart(f)
+	if !ok {
 		return ""
 	}
-	offset := max(info.Size()-lastLogTailBytes, 0)
-	tail := make([]byte, info.Size()-offset)
-	n, _ := f.ReadAt(tail, offset) // a file that shrank leaves fewer bytes; the tail is cut to them
-	tail = tail[:n]
-	for offset > 0 && len(tail) > 0 && !utf8.RuneStart(tail[0]) {
-		tail = tail[1:] // the window began inside a rune
+	head := make([]byte, (lastLogActionRunes+1)*utf8.UTFMax)
+	n, _ := f.ReadAt(head, start) // the file may end before the buffer does
+	line, _, _ := strings.Cut(string(head[:n]), "\n")
+	return strings.TrimRight(line, "\r")
+}
+
+// lastLineStart is the offset where the last non-blank line of f begins. It reads blocks from the end, so memory
+// stays bounded however long the line is.
+func lastLineStart(f *os.File) (int64, bool) {
+	info, err := f.Stat()
+	if err != nil {
+		return 0, false
 	}
-	lines := strings.Split(strings.TrimSpace(string(tail)), "\n")
-	return lines[len(lines)-1]
+	block := make([]byte, lastLogBlockBytes)
+	seenText := false
+	for end := info.Size(); end > 0; {
+		begin := max(end-lastLogBlockBytes, 0)
+		n, _ := f.ReadAt(block[:end-begin], begin)
+		for i := n - 1; i >= 0; i-- {
+			c := block[i]
+			if c == '\n' && seenText {
+				return begin + int64(i) + 1, true
+			}
+			if !bytes.ContainsRune([]byte(" \t\r\n"), rune(c)) {
+				seenText = true
+			}
+		}
+		end = begin
+	}
+	return 0, seenText
 }
 
 // truncateRunes cuts s to n runes and marks the cut with an ellipsis.

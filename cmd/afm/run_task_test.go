@@ -424,21 +424,30 @@ func TestLoadTask_StopRequestEndsTheWaitForStdin(t *testing.T) {
 }
 
 // The container works in the project root, the host in wherever afm was started: a relative flow path would name
-// another file there.
+// another file there. Only the positional argument is replaced, never a flag value or the command name.
 func TestWithAbsoluteFlowArg(t *testing.T) {
 	cwd := chdirTemp(t)
-	got := withAbsoluteFlowArg(strings.Fields("run --dir .. sub/flow.yaml --port 8080"), "sub/flow.yaml")
-	want := strings.Fields("run --dir .. " + filepath.Join(cwd, "sub", "flow.yaml") + " --port 8080")
-	if !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
-	}
-
-	noFlow := strings.Fields("run --dir ..")
-	if got := withAbsoluteFlowArg(noFlow, ""); !slices.Equal(got, noFlow) {
-		t.Errorf("without a flow argument got %q, want %q", got, noFlow)
-	}
-	absent := strings.Fields("run --dir ..")
-	if got := withAbsoluteFlowArg(absent, "flow.yaml"); !slices.Equal(got, absent) {
-		t.Errorf("an argument that is not there must change nothing, got %q", got)
+	abs := func(p string) string { return filepath.Join(cwd, p) }
+	for name, tc := range map[string]struct{ args, want []string }{
+		"flag before and after":       {strings.Fields("run --dir .. sub/flow.yaml --port 8080"), strings.Fields("run --dir .. " + abs("sub/flow.yaml") + " --port 8080")},
+		"same text as a flag value":   {strings.Fields("--dir .. run --worktree flow.yaml flow.yaml"), strings.Fields("--dir .. run --worktree flow.yaml " + abs("flow.yaml"))},
+		"flow named like the command": {strings.Fields("run run"), strings.Fields("run " + abs("run"))},
+		"attached flag value":         {strings.Fields("run --worktree=flow.yaml flow.yaml"), strings.Fields("run --worktree=flow.yaml " + abs("flow.yaml"))},
+		"after the end of flags":      {strings.Fields("run --debug -- flow.yaml"), strings.Fields("run --debug -- " + abs("flow.yaml"))},
+		"no flow argument":            {strings.Fields("run --dir .. --worktree wt"), strings.Fields("run --dir .. --worktree wt")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newRootCmd()
+			run, _, err := root.Find([]string{"run"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := run.ParseFlags(nil); err != nil { // merges the root's persistent flags
+				t.Fatal(err)
+			}
+			if got := withAbsoluteFlowArg(run, tc.args); !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

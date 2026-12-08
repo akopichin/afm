@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/browser"
@@ -12,6 +13,8 @@ import (
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // opensHostBrowser — core has no page, so a tab would only point at a 404.
@@ -19,20 +22,55 @@ func opensHostBrowser(cfg config.Config, launch launchMode) bool {
 	return launch == launchDashboard && cfg.Server.GetPort() > 0 && cfg.Server.IsOpenBrowser()
 }
 
-// withAbsoluteFlowArg replaces the flow path as the user typed it (flowArg, "" when none) with its absolute path:
-// the container starts in the project root, not in the host's working directory.
-func withAbsoluteFlowArg(args []string, flowArg string) []string {
-	i := slices.Index(args, flowArg)
-	if flowArg == "" || i < 0 {
+// withAbsoluteFlowArg replaces the positional flow path of cmd's arguments with its absolute path: the container
+// starts in the project root, not in the host's working directory.
+func withAbsoluteFlowArg(cmd *cobra.Command, args []string) []string {
+	i := positionalIndex(cmd, args)
+	if i < 0 {
 		return args
 	}
-	return slices.Concat(args[:i:i], []string{absPath(flowArg)}, args[i+1:])
+	return slices.Concat(args[:i:i], []string{absPath(args[i])}, args[i+1:])
+}
+
+// positionalIndex is the index in args of the first positional argument, -1 when there is none. It walks the
+// arguments as cobra does: the command names come first, and a flag that takes a value consumes the next argument.
+func positionalIndex(cmd *cobra.Command, args []string) int {
+	names := len(strings.Fields(cmd.CommandPath())) - 1 // the root's own name is not in args
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--":
+			if i+1 < len(args) {
+				return i + 1
+			}
+			return -1
+		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
+			i += flagValueCount(cmd.Flags().Lookup(arg[2:]))
+		case len(arg) == 2 && arg[0] == '-' && arg[1] != '-':
+			i += flagValueCount(cmd.Flags().ShorthandLookup(arg[1:]))
+		case strings.HasPrefix(arg, "-") && arg != "-":
+			// "--flag=value" or attached short flags carry their value with them.
+		case names > 0:
+			names--
+		default:
+			return i
+		}
+	}
+	return -1
+}
+
+// flagValueCount is how many arguments after the flag name the flag consumes: 0 for an unknown flag or a switch.
+func flagValueCount(f *pflag.Flag) int {
+	if f == nil || f.NoOptDefVal != "" {
+		return 0
+	}
+	return 1
 }
 
 // saved is the run this start would resume (nil for a new run): its frozen skill libraries need mounts too, and its
-// unfinished helper tasks their commands. extraArgs follow the original arguments, so they win over a repeated flag. containerStarted tells whether the
+// unfinished helper tasks their commands. hostArgs are the arguments to forward to the container (the host's command line, flow path made absolute). extraArgs follow them, so they win over a repeated flag. containerStarted tells whether the
 // container already answered: a failed `docker run` is retried only before that.
-func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, launch launchMode, flowArg string, containerStarted func() bool, extraArgs ...string) error {
+func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, launch launchMode, hostArgs []string, containerStarted func() bool, extraArgs ...string) error {
 	absDir, err := filepath.Abs(afmRoot)
 	if err != nil {
 		return fmt.Errorf("resolve project dir: %w", err)
@@ -85,7 +123,7 @@ func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyc
 		DashboardPort: port,
 		ExtraMounts:   slices.Concat(cfg.Docker.ExtraMounts, skillMounts),
 		// The absolute, final --dir wins over a user's relative flag inside Docker.
-		ExtraArgs:          slices.Concat(withAbsoluteFlowArg(withoutTaskArg(os.Args[1:]), flowArg), []string{"--dir=" + absDir}, extraArgs),
+		ExtraArgs:          slices.Concat(withoutTaskArg(hostArgs), []string{"--dir=" + absDir}, extraArgs),
 		ClientCommand:      cfg.Client.Command,
 		Recipes:            proj.Recipes,
 		SecretsFile:        cfg.Docker.SecretsFile,

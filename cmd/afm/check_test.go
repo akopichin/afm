@@ -711,7 +711,7 @@ func TestLastLogAction_TruncatesByRunes(t *testing.T) {
 // A long log is read from its end: the window may begin inside a rune, and the last line is still whole.
 func TestLastLogAction_ReadsOnlyTheTailOfALongLog(t *testing.T) {
 	dir := t.TempDir()
-	filler := strings.Repeat("жж жж жж\n", lastLogTailBytes) // far more than the tail window, odd rune offsets
+	filler := strings.Repeat("жж жж жж\n", lastLogBlockBytes) // far more than the tail window, odd rune offsets
 	if err := os.WriteFile(filepath.Join(dir, "implementation.log"), []byte(filler+"готово"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -730,5 +730,18 @@ func TestLastLogAction_BlankLatestLogFallsBackToTheEarlierOne(t *testing.T) {
 	}
 	if got := lastLogAction(dir); got != "planned" {
 		t.Errorf("got %q, want the earlier log's line", got)
+	}
+}
+
+// A last line longer than the block read from the end still shows its beginning, not a slice of its middle.
+func TestLastLogAction_LongLastLineShowsItsBeginning(t *testing.T) {
+	dir := t.TempDir()
+	body := "earlier\nACTION: " + strings.Repeat("ж", 3*lastLogBlockBytes) + "\n\n"
+	if err := os.WriteFile(filepath.Join(dir, "implementation.log"), []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	got := lastLogAction(dir)
+	if want := "ACTION: " + strings.Repeat("ж", 52) + "..."; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
