@@ -3,11 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/akopichin/afm/pkg/runreport"
@@ -50,11 +48,11 @@ func newReportCmd() *cobra.Command {
 				return err
 			}
 
-			enabled := accountingDisplayEnabled()
+			enabled, showMoney := accountingDisplay()
 			if !enabled {
 				fmt.Fprintln(os.Stderr, "accounting display disabled; set AFM_ACCOUNTING=1 or accounting.enabled: true to view tokens and cost")
 			}
-			mode := usageview.ModeFor(enabled, accountingShowMoney())
+			mode := usageview.ModeFor(enabled, showMoney)
 			report, err := runreport.Build(src, runreport.Options{Mode: mode, StageID: stageID})
 			if err != nil {
 				return err
@@ -101,24 +99,4 @@ func resolveReportRunDir(base, arg string) (string, error) {
 		return candidate, nil
 	}
 	return "", fmt.Errorf("run %q not found (tried as a path and as a run id under %s)", arg, base)
-}
-
-// latestRunDir returns the lexicographically-last run directory under base,
-// mirroring the resolution `afm check` (cmd/afm/check.go) uses.
-func latestRunDir(base string) (string, error) {
-	entries, err := os.ReadDir(base)
-	if err != nil {
-		return "", fmt.Errorf("no runs found in %s", base)
-	}
-	var dirs []string
-	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, filepath.Join(base, e.Name()))
-		}
-	}
-	if len(dirs) == 0 {
-		return "", errors.New("no runs found")
-	}
-	slices.Sort(dirs)
-	return dirs[len(dirs)-1], nil
 }

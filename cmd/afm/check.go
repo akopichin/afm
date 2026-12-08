@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
@@ -50,23 +51,10 @@ func newCheckCmd() *cobra.Command {
 		Use:   "check",
 		Short: "Show status of the latest flow run",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			base := runsDir()
-			entries, err := os.ReadDir(base)
+			latest, err := latestRunDir(runsDir())
 			if err != nil {
-				return fmt.Errorf("no runs found in %s", base)
+				return err
 			}
-
-			var dirs []string
-			for _, e := range entries {
-				if e.IsDir() {
-					dirs = append(dirs, filepath.Join(base, e.Name()))
-				}
-			}
-			if len(dirs) == 0 {
-				return errors.New("no runs found")
-			}
-			slices.Sort(dirs)
-			latest := dirs[len(dirs)-1]
 
 			rs, err := implstate.LoadRunState(latest)
 			if err != nil {
@@ -75,9 +63,9 @@ func newCheckCmd() *cobra.Command {
 
 			// Read-only: a run with no usage.jsonl at all must never fail `check` — Load returns an empty ledger,
 			// nil error for that case. Collection into usage.jsonl is unaffected.
-			display := accountingDisplayEnabled()
+			display, showMoney := accountingDisplay()
 			// showCost — показывать ли колонку EST. COST.
-			showMoney := display && accountingShowMoney()
+			showMoney = display && showMoney
 			var (
 				led        *accounting.Ledger
 				loadErr    error
@@ -265,22 +253,52 @@ func preCompletionNote(round *state.PreCompletionRound) string {
 	return fmt.Sprintf("pre-completion %s: %s, %d corrections", round.ID, round.Decision, round.CorrectionCount)
 }
 
+// lastLogTailBytes is how much of the end of a log lastLogAction reads: the last line is all it shows.
+const lastLogTailBytes = 64 << 10
+
+// lastLogActionRunes is the width of LAST ACTION before the ellipsis.
+const lastLogActionRunes = 60
+
+// lastLogAction is the last line of the latest log of the stage: the later phase wins.
 func lastLogAction(stageDir string) string {
-	var last string
+	var names []string
 	for _, p := range flow.Phases() {
-		for _, name := range flow.PhaseLogFiles(p) {
-			data, err := os.ReadFile(filepath.Join(stageDir, name))
-			if err != nil || len(data) == 0 {
-				continue
-			}
-			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-			if len(lines) > 0 && lines[len(lines)-1] != "" {
-				last = lines[len(lines)-1]
-			}
+		names = append(names, flow.PhaseLogFiles(p)...)
+	}
+	for _, name := range slices.Backward(names) {
+		if line := lastLineOf(filepath.Join(stageDir, name)); line != "" {
+			return truncateRunes(line, lastLogActionRunes)
 		}
 	}
-	if len(last) > 60 {
-		last = last[:60] + "..."
+	return ""
+}
+
+// lastLineOf returns the last non-blank line of the file, reading only its tail. A file without one gives "".
+func lastLineOf(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
 	}
-	return last
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	offset := max(info.Size()-lastLogTailBytes, 0)
+	tail := make([]byte, info.Size()-offset)
+	n, _ := f.ReadAt(tail, offset) // a file that shrank leaves fewer bytes; the tail is cut to them
+	tail = tail[:n]
+	for offset > 0 && len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:] // the window began inside a rune
+	}
+	lines := strings.Split(strings.TrimSpace(string(tail)), "\n")
+	return lines[len(lines)-1]
+}
+
+// truncateRunes cuts s to n runes and marks the cut with an ellipsis.
+func truncateRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n]) + "..."
 }

@@ -44,31 +44,12 @@ func newInitCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			scanner := bufio.NewScanner(os.Stdin)
 			f := runInitWizard(scanner, os.Stdout)
-			outPath := filepath.Join(flowsDir(), f.Name+".yaml")
-
-			for {
-				_, err := generateAndValidateFlow(f, outPath)
-				if err == nil {
-					break
-				}
-				fmt.Printf("\n✗ %s — %v\n", outPath, err)
-				choice := promptChoice(scanner, os.Stdout, "What next?", []string{
-					"Edit the file manually, then re-validate",
-					"Restart the wizard from scratch",
-					"Exit (file stays on disk, but invalid)",
-				}, 0)
-				switch choice {
-				case 0:
-					promptLine(scanner, os.Stdout, "Press Enter once you've fixed the file: ")
-				case 1:
-					f = runInitWizard(scanner, os.Stdout)
-					outPath = filepath.Join(flowsDir(), f.Name+".yaml")
-				default:
-					return fmt.Errorf("flow.yaml left invalid at %s: %w", outPath, err)
-				}
+			f, outPath, err := writeValidFlow(scanner, f, filepath.Join(flowsDir(), f.Name+".yaml"))
+			if err != nil {
+				return err
 			}
 
-			if err := ensureGitignoreEntry(".", ".afm/secrets.env"); err != nil {
+			if err := ensureGitignoreEntry(rootDir, ".afm/secrets.env"); err != nil {
 				fmt.Fprintf(os.Stderr, "warning: could not update .gitignore: %v\n", err)
 			}
 
@@ -77,6 +58,35 @@ func newInitCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// writeValidFlow writes f to outPath and, while the file is invalid, asks what to do. Editing by hand only
+// re-reads the file, so the user's fix is never overwritten by the wizard's flow.
+func writeValidFlow(scanner *bufio.Scanner, f *flow.Flow, outPath string) (*flow.Flow, string, error) {
+	_, err := generateAndValidateFlow(f, outPath)
+	for err != nil {
+		fmt.Printf("\n✗ %s — %v\n", outPath, err)
+		choice := promptChoice(scanner, os.Stdout, "What next?", []string{
+			"Edit the file manually, then re-validate",
+			"Restart the wizard from scratch",
+			"Exit (file stays on disk, but invalid)",
+		}, 0)
+		switch choice {
+		case 0:
+			fmt.Print("Press Enter once you've fixed the file: ")
+			if !scanner.Scan() {
+				return nil, "", fmt.Errorf("flow.yaml left invalid at %s: input ended before the file was fixed: %w", outPath, err)
+			}
+			f, err = flow.ParseFile(outPath)
+		case 1:
+			f = runInitWizard(scanner, os.Stdout)
+			outPath = filepath.Join(flowsDir(), f.Name+".yaml")
+			_, err = generateAndValidateFlow(f, outPath)
+		default:
+			return nil, "", fmt.Errorf("flow.yaml left invalid at %s: %w", outPath, err)
+		}
+	}
+	return f, outPath, nil
 }
 
 func splitComma(s string) []string {

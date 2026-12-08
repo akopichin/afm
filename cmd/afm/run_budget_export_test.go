@@ -445,3 +445,33 @@ func mustRoot(t *testing.T, data []byte) *yaml.Node {
 	}
 	return root
 }
+
+// The dashboard offers "Save to flow.yaml" from Check: it must refuse the files Export refuses in memory, before
+// it writes anything.
+func TestBudgetExport_CheckRefusesWhatExportRefuses(t *testing.T) {
+	withBudget := strings.Replace(exportFlow, "    agents: [auto]\n    command: claude\n", "    agents: [auto]\n    command: claude\n    budget:\n      tokens: 100k\n", 1)
+	for name, tc := range map[string]struct {
+		ref  budget.DeclarationRef
+		from string // the file the run started from
+		body string // the file at the time of the check
+		want string
+	}{
+		"second YAML document":     {ref: flowRef, from: exportFlow, body: exportFlow + "---\nother: 1\n", want: reasonCheckFailed},
+		"hand edit during the run": {ref: stageRef, from: withBudget, body: strings.Replace(withBudget, "100k", "200k", 1), want: reasonChanged},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newExportFixture(t, tc.from)
+			fx.write(tc.body)
+
+			_, reason, _ := fx.exp.Check(tc.ref)
+			res := fx.export(tc.ref, limit)
+
+			if reason != tc.want || res.Error != tc.want {
+				t.Errorf("Check reason = %q, Export error = %q, want both %q", reason, res.Error, tc.want)
+			}
+			if fx.read() != tc.body {
+				t.Error("the file changed")
+			}
+		})
+	}
+}

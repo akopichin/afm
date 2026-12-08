@@ -1,14 +1,18 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akopichin/afm/contracts/browser"
 	"github.com/akopichin/afm/contracts/config"
+	"github.com/akopichin/afm/contracts/flow"
 )
 
 func stubBrowserPreflight(t *testing.T, st config.BrowserStatus, err error) {
@@ -24,7 +28,7 @@ func withDockerExecSeam(t *testing.T, fn func(argv []string) (string, int)) {
 	t.Helper()
 	prev := dockerProtocolProbe
 	t.Cleanup(func() { dockerProtocolProbe = prev })
-	dockerProtocolProbe = fn
+	dockerProtocolProbe = func(_ context.Context, argv []string) (string, int) { return fn(argv) }
 }
 
 func managerStillListening(m *browser.Manager) bool {
@@ -186,5 +190,60 @@ func TestStartBrowser_ChromeExecutableEnvOverridesConfig(t *testing.T) {
 	t.Setenv(chromeExecutableEnv, "/desktop/stage-chrome")
 	if _, _, _, err := startBrowser(cfg, browser.BrowserModeNative); err != nil || seen != "/desktop/stage-chrome" {
 		t.Fatalf("the env override must reach preflight and launch: seen=%q err=%v", seen, err)
+	}
+}
+
+// A stalled Docker daemon ends in an error instead of hanging afm before the run exists.
+func TestProbeImageBrowserProtocol_StalledDaemonTimesOut(t *testing.T) {
+	prevTimeout, prevProbe := imageProbeTimeout, dockerProtocolProbe
+	t.Cleanup(func() { imageProbeTimeout, dockerProtocolProbe = prevTimeout, prevProbe })
+	imageProbeTimeout = 20 * time.Millisecond
+	dockerProtocolProbe = func(ctx context.Context, _ []string) (string, int) {
+		<-ctx.Done()
+		return "", -1
+	}
+
+	_, err := probeImageBrowserProtocol("img")
+
+	if err == nil || !strings.Contains(err.Error(), "did not finish") {
+		t.Fatalf("err = %v, want a timeout error", err)
+	}
+}
+
+// The probe captures docker's output, so it says on stderr what it waits for.
+func TestProbeImageBrowserProtocol_AnnouncesItself(t *testing.T) {
+	withDockerExecSeam(t, func([]string) (string, int) {
+		return fmt.Sprintf("%d\n", browser.TransportProtocolVersion), 0
+	})
+
+	_, stderr := captureOutput(t, func() {
+		if _, err := probeImageBrowserProtocol("img"); err != nil {
+			t.Error(err)
+		}
+	})
+
+	if !strings.Contains(stderr, "image img") {
+		t.Errorf("stderr = %q, want a line naming the image", stderr)
+	}
+}
+
+// A run the browser preflight refuses must not have opened the dashboard tab first.
+func TestReexecFlow_OpensNoTabWhenTheBrowserPreflightFails(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "test")
+	stubBrowserPreflight(t, config.BrowserStatus{}, errors.New("browser: no chrome"))
+	var opened []int
+	prev := hostBrowserOpener
+	hostBrowserOpener = func(port int) { opened = append(opened, port) }
+	t.Cleanup(func() { hostBrowserOpener = prev })
+	cfg := config.Config{Server: config.ServerConfig{Port: new(8901), OpenBrowser: new(true)}}
+	f := &flow.Flow{Name: "f", Stages: []flow.Stage{{ID: "s", Agents: []flow.AgentType{flow.AgentAuto}}}}
+
+	err := reexecFlow(t.TempDir(), f, cfg, nil, "", nil, launchDashboard, "", func() bool { return false })
+
+	if err == nil || !strings.Contains(err.Error(), "no chrome") {
+		t.Fatalf("err = %v, want the browser preflight error", err)
+	}
+	if len(opened) != 0 {
+		t.Errorf("a tab was opened for a run that was refused: %v", opened)
 	}
 }

@@ -150,12 +150,7 @@ func TestReviseRequiresAwaitingApproval(t *testing.T) {
 
 	makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusDone)
 
-	cmd := newReviseCmd()
-	cmd.SilenceErrors = true
-	cmd.SilenceUsage = true
-	cmd.SetArgs([]string{flagFeedback, "fix it", cmdInit})
-
-	err := cmd.Execute()
+	_, err := runOffline(t, newReviseCmd(), flagFeedback, "fix it", cmdInit)
 	if err == nil {
 		t.Fatal("expected error for non-awaiting_approval stage")
 	}

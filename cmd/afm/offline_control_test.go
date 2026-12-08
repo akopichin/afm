@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,13 +18,18 @@ import (
 
 const offlineStage = "impl"
 
-// runOffline выполняет команду и возвращает её stdout и ошибку.
+// runOffline выполняет команду и возвращает её stdout и ошибку. Отказ команды печатается в stderr и выходит
+// молчаливым ExitError: его причина возвращается как текст ошибки.
 func runOffline(t *testing.T, cmd *cobra.Command, args ...string) (string, error) {
 	t.Helper()
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
 	cmd.SetArgs(args)
 	var err error
-	out := captureStdout(t, func() { err = cmd.Execute() })
+	out, stderr := captureOutput(t, func() { err = cmd.Execute() })
+	var exit *ExitError
+	if errors.As(err, &exit) && exit.Silent {
+		err = errors.New(strings.TrimPrefix(strings.TrimSpace(stderr), "Error: "))
+	}
 	return out, err
 }
 
@@ -317,8 +323,8 @@ func TestOfflineActiveRunIsRejectedWithoutTouchingJournal(t *testing.T) {
 			}
 
 			out, err := runOffline(t, c.newCmd(), c.args...)
-			if err == nil || err.Error() != c.wantErr {
-				t.Fatalf("err = %v, want %q", err, c.wantErr)
+			if err == nil || !strings.HasPrefix(err.Error(), c.wantErr+". To change a stopped run instead, name it with --run-id") {
+				t.Fatalf("err = %v, want %q and the --run-id hint", err, c.wantErr)
 			}
 			if out != "" {
 				t.Errorf("stdout = %q, want empty", out)

@@ -321,6 +321,19 @@ stages:
 	}
 }
 
+// --- no completed run: the error names what was searched ---
+
+func TestRebuildHandler_NoRunNamesTheFlowOrWorktree(t *testing.T) {
+	isolateHome(t)
+	dir := chdirTemp(t)
+	flowPath := writeFlowFile(t, dir, "flow.yaml", singleStageFlowYAML)
+
+	err := rebuildHandler(context.Background(), rebuildOptions{FlowArg: flowPath})
+	if err == nil || !strings.Contains(err.Error(), `flow "testflow"`) {
+		t.Fatalf("the error must name the flow, got: %v", err)
+	}
+}
+
 // --- explicit --run on an incomplete run (AllDone check) --------------------
 
 func TestRebuildHandler_ExplicitRunIncomplete(t *testing.T) {
@@ -610,6 +623,27 @@ func TestCommitPreflight_RejectsPreStagedChangesUnderMemDir(t *testing.T) {
 
 	if err := commitPreflight(memDir); err == nil {
 		t.Fatal("expected error for pre-staged changes under memDir")
+	}
+}
+
+// afm started from a git hook inherits the hook's GIT_DIR: the preflight must still look at the memory repository.
+func TestCommitPreflight_IgnoresTheCallersGitEnvironment(t *testing.T) {
+	caller := initGitRepoCLI(t)
+	repo := initGitRepoCLI(t)
+	memDir := filepath.Join(repo, "memory")
+	if err := os.MkdirAll(memDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(memDir, "memory.md"), []byte("# rules\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	testenv.Git(t, repo, "add", "memory")
+	t.Setenv("GIT_DIR", filepath.Join(caller, ".git"))
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(caller, ".git", "index"))
+
+	err := commitPreflight(memDir)
+	if err == nil || !strings.Contains(err.Error(), "already has staged changes") {
+		t.Fatalf("the staged change in the memory repository was missed: %v", err)
 	}
 }
 

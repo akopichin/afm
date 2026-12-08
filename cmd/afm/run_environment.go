@@ -19,10 +19,20 @@ func opensHostBrowser(cfg config.Config, launch launchMode) bool {
 	return launch == launchDashboard && cfg.Server.GetPort() > 0 && cfg.Server.IsOpenBrowser()
 }
 
+// withAbsoluteFlowArg replaces the flow path as the user typed it (flowArg, "" when none) with its absolute path:
+// the container starts in the project root, not in the host's working directory.
+func withAbsoluteFlowArg(args []string, flowArg string) []string {
+	i := slices.Index(args, flowArg)
+	if flowArg == "" || i < 0 {
+		return args
+	}
+	return slices.Concat(args[:i:i], []string{absPath(flowArg)}, args[i+1:])
+}
+
 // saved is the run this start would resume (nil for a new run): its frozen skill libraries need mounts too, and its
 // unfinished helper tasks their commands. extraArgs follow the original arguments, so they win over a repeated flag. containerStarted tells whether the
 // container already answered: a failed `docker run` is retried only before that.
-func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, launch launchMode, containerStarted func() bool, extraArgs ...string) error {
+func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, launch launchMode, flowArg string, containerStarted func() bool, extraArgs ...string) error {
 	absDir, err := filepath.Abs(afmRoot)
 	if err != nil {
 		return fmt.Errorf("resolve project dir: %w", err)
@@ -52,11 +62,6 @@ func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyc
 		}
 	}
 	port := cfg.Server.GetPort()
-	// A separate host process survives re-exec and opens the container dashboard.
-	if opensHostBrowser(cfg, launch) {
-		hostBrowserOpener(port)
-	}
-
 	// Managed browser capability: start the host-side manager NOW (it must be
 	// serving while `docker run` blocks) and forward the transport to the container.
 	_, browserDesc, browserCleanup, berr := startBrowser(cfg, browser.BrowserModeDocker)
@@ -64,6 +69,12 @@ func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyc
 		return berr
 	}
 	defer browserCleanup()
+
+	// A separate host process survives re-exec and opens the container dashboard; started after the last step
+	// that can fail, so a refused run opens no tab.
+	if opensHostBrowser(cfg, launch) {
+		hostBrowserOpener(port)
+	}
 
 	// Helper profile and saved task commands are prepared for Docker alongside the stage commands: a profile
 	// configured after this scan has no mount and stays unavailable until the next run.
@@ -74,7 +85,7 @@ func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyc
 		DashboardPort: port,
 		ExtraMounts:   slices.Concat(cfg.Docker.ExtraMounts, skillMounts),
 		// The absolute, final --dir wins over a user's relative flag inside Docker.
-		ExtraArgs:          slices.Concat(withoutTaskArg(os.Args[1:]), []string{"--dir=" + absDir}, extraArgs),
+		ExtraArgs:          slices.Concat(withAbsoluteFlowArg(withoutTaskArg(os.Args[1:]), flowArg), []string{"--dir=" + absDir}, extraArgs),
 		ClientCommand:      cfg.Client.Command,
 		Recipes:            proj.Recipes,
 		SecretsFile:        cfg.Docker.SecretsFile,

@@ -373,3 +373,27 @@ func TestRepeatLoop_RetentionPrunesWhenReloadStopsRepeat(t *testing.T) {
 		t.Fatalf("run dirs after exit = %v, want only the last run %v", got, ids[1:])
 	}
 }
+
+func TestPruneRuns_RemovesTheAssistantConversationOfARemovedRun(t *testing.T) {
+	root := t.TempDir()
+	base := filepath.Join(root, "runs")
+	ids := seedSuccessful(t, base, 3)
+	for _, id := range ids {
+		if err := os.MkdirAll(filepath.Join(root, "side-agent", id), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := pruneRuns(base, ids, 2); err != nil {
+		t.Fatalf("pruneRuns: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(root, "side-agent", ids[0])); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the Assistant directory of the removed run is still there: %v", err)
+	}
+	for _, id := range ids[1:] {
+		if _, err := os.Stat(filepath.Join(root, "side-agent", id)); err != nil {
+			t.Errorf("the Assistant directory of the kept run %s is gone: %v", id, err)
+		}
+	}
+}

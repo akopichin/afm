@@ -295,7 +295,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				// docker.ReExec forwards the stop signals to the container; until docker runs, the default action ends
 				// afm, so a signal is never held back while a container starts anyway.
 				stop()
-				return reexecFlow(absRootDir(), f, cfg, hooks, wtDir, saved, launch, containerStarted, launchArgs...)
+				return reexecFlow(absRootDir(), f, cfg, hooks, wtDir, saved, launch, flowArgOf(args), containerStarted, launchArgs...)
 			}
 
 			// reasoning is never a hard error — warn on non-canonical/cursor values and proceed. Emitted
@@ -579,6 +579,14 @@ func holdAfterResult(ctx context.Context, srv *server.Server, launch launchMode,
 		fmt.Printf("  dashboard: holding at least %s for UI to render final state\n", dashboardExitGraceMinimum)
 		drainDashboard(ctx, srv.ConnectedClients)
 	}
+}
+
+// flowArgOf is the flow path as typed on the command line, "" when none was given.
+func flowArgOf(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
 }
 
 func resolveFlowPath(args []string) (string, error) {

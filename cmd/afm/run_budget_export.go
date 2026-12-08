@@ -63,24 +63,9 @@ func relativeToRoot(root, path string) string {
 func (e *budgetExporter) Check(ref budget.DeclarationRef) (file, reason string, declared *budget.Spec) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	data, _, reason := e.readFile()
-	if reason != "" {
-		return e.shown, reason, nil
-	}
-	current, root, reason := decodeFlowYAML(data)
-	if reason != "" {
-		return e.shown, reason, nil
-	}
-	declared, reason = declaredBudget(current, ref)
-	if reason != "" {
-		return e.shown, reason, nil
-	}
-	target, reason := locateDeclaration(root, ref)
-	if reason == "" {
-		// A dry run of the edit: the same refusals the export itself would give.
-		_, reason = rewriteBudgetBlock(data, target, []string{"tokens: 1"})
-	}
-	return e.shown, reason, declared
+	// Any valid limit: the refusals do not depend on the number.
+	staged, _, reason := e.stage(ref, budget.Spec{Tokens: 1}.Normalize())
+	return e.shown, reason, staged.declared
 }
 
 // Export writes spec into the declaration. A refusal is a result, not an error.
@@ -97,40 +82,57 @@ func (e *budgetExporter) Export(_ context.Context, ref budget.DeclarationRef, sp
 
 func (e *budgetExporter) save(ref budget.DeclarationRef, spec budget.Spec) (budget.Spec, budget.ExportStatus, string) {
 	spec = spec.Normalize()
-	block, err := renderBudgetSpec(spec)
-	if err != nil {
-		return spec, budget.ExportFailed, reasonBadSpec
-	}
-	data, read, reason := e.readFile()
+	staged, status, reason := e.stage(ref, spec)
 	if reason != "" {
-		return spec, budget.ExportFailed, reason
+		return spec, status, reason
 	}
-	current, root, reason := decodeFlowYAML(data)
-	if reason != "" {
-		return spec, budget.ExportFailed, reason
-	}
-	declared, reason := declaredBudget(current, ref)
-	if reason != "" {
-		return spec, budget.ExportUnavailable, reason
-	}
-	if !sameBudget(declared, e.knownBudget(ref)) {
-		return spec, budget.ExportFailed, reasonChanged
-	}
-	target, reason := locateDeclaration(root, ref)
-	if reason != "" {
-		return spec, budget.ExportUnavailable, reason
-	}
-	rewritten, reason := rewriteBudgetBlock(data, target, block)
-	if reason != "" {
-		return spec, budget.ExportUnavailable, reason
-	}
-	if !rewriteKeepsFlow(data, rewritten, ref, spec) {
-		return spec, budget.ExportFailed, reasonCheckFailed
-	}
-	if reason := e.replaceFile(data, rewritten, read); reason != "" {
+	if reason := e.replaceFile(staged.original, staged.rewritten, staged.read); reason != "" {
 		return spec, budget.ExportFailed, reason
 	}
 	return spec, "", ""
+}
+
+// stagedRewrite is an export worked out in memory: the flow file as read and as it would be written.
+type stagedRewrite struct {
+	original, rewritten []byte
+	read                os.FileInfo
+	declared            *budget.Spec // what the file declares for the reference, once that is known
+}
+
+// stage does everything an export does before it touches the file, so that Check and Export refuse alike. spec is
+// normalized.
+func (e *budgetExporter) stage(ref budget.DeclarationRef, spec budget.Spec) (staged stagedRewrite, status budget.ExportStatus, reason string) {
+	block, err := renderBudgetSpec(spec)
+	if err != nil {
+		return staged, budget.ExportFailed, reasonBadSpec
+	}
+	staged.original, staged.read, reason = e.readFile()
+	if reason != "" {
+		return staged, budget.ExportFailed, reason
+	}
+	current, root, reason := decodeFlowYAML(staged.original)
+	if reason != "" {
+		return staged, budget.ExportFailed, reason
+	}
+	staged.declared, reason = declaredBudget(current, ref)
+	if reason != "" {
+		return staged, budget.ExportUnavailable, reason
+	}
+	if !sameBudget(staged.declared, e.knownBudget(ref)) {
+		return staged, budget.ExportFailed, reasonChanged
+	}
+	target, reason := locateDeclaration(root, ref)
+	if reason != "" {
+		return staged, budget.ExportUnavailable, reason
+	}
+	staged.rewritten, reason = rewriteBudgetBlock(staged.original, target, block)
+	if reason != "" {
+		return staged, budget.ExportUnavailable, reason
+	}
+	if !rewriteKeepsFlow(staged.original, staged.rewritten, ref, spec) {
+		return staged, budget.ExportFailed, reasonCheckFailed
+	}
+	return staged, "", ""
 }
 
 // knownBudget is what this run last knew the file to declare for ref.

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 
+	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
 )
@@ -65,7 +65,7 @@ func rebuildDockerReExec(cfg config.Config, o rebuildOptions, absFlowPath, agent
 		ProjectDir:      absRoot,
 		Commands:        cmds,
 		ExtraMounts:     cfg.Docker.ExtraMounts,
-		ExtraArgs:       rebuildDockerArgs(o, absFlowPath, absRoot),
+		ExtraArgs:       rebuildDockerArgs(o, filepath.Base(runDir), absFlowPath, absRoot),
 		ClientCommand:   cfg.Client.Command,
 		Recipes:         recipes,
 		SecretsFile:     cfg.Docker.SecretsFile,
@@ -76,12 +76,9 @@ func rebuildDockerReExec(cfg config.Config, o rebuildOptions, absFlowPath, agent
 }
 
 // rebuildDockerArgs собирает аргументы из rebuildOptions с абсолютным путём флоу, независимым от CWD
-// контейнера.
-func rebuildDockerArgs(o rebuildOptions, absFlowPath, absRoot string) []string {
-	args := []string{"memory", "rebuild"}
-	if o.RunID != "" {
-		args = append(args, "--run", o.RunID)
-	}
+// контейнера. runID — ран, выбранный хостом: контейнер, выбирая сам, мог бы попасть на другой.
+func rebuildDockerArgs(o rebuildOptions, runID, absFlowPath, absRoot string) []string {
+	args := []string{"memory", "rebuild", "--run", runID}
 	if o.DryRun {
 		args = append(args, "--dry-run")
 	}
@@ -140,7 +137,7 @@ func rebuildDockerMemoryWritable(projectDir, memDir string) error {
 	if err != nil {
 		return fmt.Errorf("docker: resolve memory dir %q: %w", memDir, err)
 	}
-	if isUnderDir(absMemDir, projectDir) {
+	if engine.IsSubPath(projectDir, absMemDir) {
 		return nil
 	}
 	return fmt.Errorf(
@@ -150,20 +147,10 @@ func rebuildDockerMemoryWritable(projectDir, memDir string) error {
 		memDir, projectDir)
 }
 
-// isUnderDir сообщает, лежит ли path внутри root (включая сам root).
-func isUnderDir(path, root string) bool {
-	root = filepath.Clean(root)
-	path = filepath.Clean(path)
-	if path == root {
-		return true
-	}
-	return strings.HasPrefix(path, root+string(filepath.Separator))
-}
-
 // isUnderAnyDir сообщает, лежит ли path внутри хотя бы одного из roots.
 func isUnderAnyDir(path string, roots []string) bool {
 	for _, r := range roots {
-		if isUnderDir(path, r) {
+		if engine.IsSubPath(r, path) {
 			return true
 		}
 	}

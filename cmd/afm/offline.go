@@ -33,11 +33,20 @@ func runIDGiven(cmd *cobra.Command) bool {
 	return cmd.Flags().Changed(runIDFlag)
 }
 
-// offlineCLIError words the errors of an offline command for the CLI. When the stage alone does not tell which run
-// is meant, it prints why and the commands that name the run, and exits without the usage text.
+// offlineCLIError words the errors of an offline command for the CLI. A refusal, and a stage that does not tell
+// which run is meant (with the commands that name it), print why and exit without the usage text.
 func offlineCLIError(cmd *cobra.Command, err error) error {
-	if errors.Is(err, engine.ErrRunActive) {
-		return fmt.Errorf("run is active — %s via the dashboard, or stop `afm run` first", cmd.Name())
+	var status *engine.StatusError
+	switch {
+	case errors.Is(err, engine.ErrRunActive):
+		msg := fmt.Sprintf("run is active — %s via the dashboard, or stop `afm run` first", cmd.Name())
+		if !runIDGiven(cmd) {
+			msg += fmt.Sprintf(". To change a stopped run instead, name it with --%s (the run IDs are the directory "+
+				"names in %s)", runIDFlag, runsDir())
+		}
+		return refuseOffline(cmd, msg)
+	case errors.As(err, &status), errors.Is(err, engine.ErrNoRunForStage), invalidRunIDGiven(cmd):
+		return refuseOffline(cmd, err.Error())
 	}
 	var lookup *engine.RunLookupError
 	if !errors.As(err, &lookup) {
@@ -60,13 +69,25 @@ func offlineCLIError(cmd *cobra.Command, err error) error {
 			lookup.StageID, strings.Join(lookup.RunIDs, ", "), lookup.Err, runsDir()))
 		lines = append(lines, "  "+commandForRun(cmd, "<run-id>", lookup.StageID))
 	default:
-		return err // no run holds the stage: the engine's text reads well
+		return err
 	}
 	if readsFeedbackFromStdin(cmd) {
 		lines = append(lines, "Pass the feedback on stdin again, as before.")
 	}
-	cmd.PrintErrln(cmd.ErrPrefix(), strings.Join(lines, "\n"))
+	return refuseOffline(cmd, strings.Join(lines, "\n"))
+}
+
+// refuseOffline prints the reason the command changed nothing and exits without the usage text.
+func refuseOffline(cmd *cobra.Command, reason string) error {
+	cmd.PrintErrln(cmd.ErrPrefix(), reason)
 	return &ExitError{Code: 1, Silent: true}
+}
+
+// invalidRunIDGiven: --run-id was given and cannot name a run directory, so the engine refused it.
+func invalidRunIDGiven(cmd *cobra.Command) bool {
+	id, _ := cmd.Flags().GetString(runIDFlag)
+	_, ok := runStartTime(id)
+	return runIDGiven(cmd) && !ok
 }
 
 // commandForRun is the command line that repeats cmd for one run: the afm root, the other flags given, --run-id and

@@ -392,7 +392,7 @@ func TestOfflineInRun_ChangesOnlyTheNamedOlderRun(t *testing.T) {
 func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 	const run = "flow-20260101-100000-aaaa"
 	for _, c := range runIDCases() {
-		wantErr := "Error: run is active — " + c.name + " via the dashboard, or stop `afm run` first\n"
+		wantErr := "Error: run is active — " + c.name + " via the dashboard, or stop `afm run` first"
 		t.Run(c.title()+" named", func(t *testing.T) {
 			chdirTemp(t)
 			dir := writeRunIDRun(t, run, c.from)
@@ -525,6 +525,50 @@ func TestOfflineInRun_RunWithoutTheStageKeepsItsJournalAndStageFiles(t *testing.
 					slices.Sorted(maps.Keys(namedBefore)))
 			}
 			requireRunUntouched(t, holderDir, holderBefore)
+		})
+	}
+}
+
+// A refusal states its reason alone: no usage text follows it. Without --run-id the active-run refusal also says how
+// to change a stopped run.
+func TestOffline_RefusalsPrintNoUsageText(t *testing.T) {
+	const run = "flow-20260101-100000-aaaa"
+	c := runIDCases()[0] // approve
+	for name, tc := range map[string]struct {
+		status    state.StageStatus
+		hold      bool
+		extra     []string
+		wantInErr string
+	}{
+		"wrong status":       {status: state.StatusRunning, wantInErr: `stage "impl" is running`},
+		"invalid run ID":     {status: c.from, extra: []string{"--run-id", "nope"}, wantInErr: `invalid run ID "nope"`},
+		"active, no run ID":  {status: c.from, hold: true, wantInErr: "name it with --run-id"},
+		"active, named run":  {status: c.from, hold: true, extra: []string{"--run-id", run}, wantInErr: "stop `afm run` first"},
+		"no run for a stage": {status: c.from, extra: nil, wantInErr: `no active run found for stage "missing"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			chdirTemp(t)
+			dir := writeRunIDRun(t, run, tc.status)
+			if tc.hold {
+				holder, err := implstate.Open(dir, []string{offlineStage})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer holder.Close()
+			}
+			args := c.args(tc.extra...)
+			if name == "no run for a stage" {
+				args[len(args)-1] = "missing"
+			}
+
+			code, _, stderr := runAFMInChild(t, "", args...)
+
+			if code != 1 || !strings.Contains(stderr, tc.wantInErr) || strings.Contains(stderr, "Usage:") {
+				t.Fatalf("code = %d, stderr = %s", code, stderr)
+			}
+			if tc.hold && name == "active, named run" && strings.Contains(stderr, "name it with --run-id") {
+				t.Errorf("--run-id was given, the hint is superfluous: %s", stderr)
+			}
 		})
 	}
 }

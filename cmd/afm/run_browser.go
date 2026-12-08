@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -8,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/akopichin/afm/contracts/browser"
 	"github.com/akopichin/afm/contracts/config"
@@ -18,10 +21,14 @@ var browserPreflightFn = func(cfg config.Config, mode browser.BrowserMode) (conf
 	return cfg.BrowserPreflight(mode)
 }
 
+// imageProbeTimeout bounds the protocol probe, which may first pull the image: a stalled daemon must not hang
+// afm before the run exists.
+var imageProbeTimeout = 5 * time.Minute
+
 // dockerProtocolProbe runs `docker <argv>` capturing combined output + exit code
 // (seam for tests). argv already starts with "run" (no leading "docker").
-var dockerProtocolProbe = func(argv []string) (string, int) {
-	cmd := exec.Command("docker", argv...)
+var dockerProtocolProbe = func(ctx context.Context, argv []string) (string, int) {
+	cmd := exec.CommandContext(ctx, "docker", argv...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if err != nil {
@@ -137,7 +144,14 @@ func checkImageProtocol(cfg config.Config) error {
 // probeImageBrowserProtocol runs `docker run --rm <image> browser protocol-version` — ARGS ONLY, no
 // leading "afm": the image ENTRYPOINT already exec's /usr/local/bin/afm "$@".
 func probeImageBrowserProtocol(image string) (int, error) {
-	out, code := dockerProtocolProbe([]string{"run", "--rm", image, "browser", "protocol-version"})
+	// The output is captured, so nothing else shows that the first run after an image change is pulling it.
+	fmt.Fprintf(os.Stderr, "afm: checking the browser transport of image %s (a new image is pulled first)...\n", image)
+	ctx, cancel := context.WithTimeout(context.Background(), imageProbeTimeout)
+	defer cancel()
+	out, code := dockerProtocolProbe(ctx, []string{"run", "--rm", image, "browser", "protocol-version"})
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return 0, fmt.Errorf("image %q: browser protocol probe did not finish in %s; check that the Docker daemon is responsive", image, imageProbeTimeout)
+	}
 	if code != 0 {
 		return 0, fmt.Errorf("image %q: browser protocol probe failed (exit %d): %s", image, code, strings.TrimSpace(out))
 	}

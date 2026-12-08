@@ -695,3 +695,40 @@ func TestCheck_BudgetReadFailureIsOneNote(t *testing.T) {
 		t.Errorf("the stage table disappeared:\n%s", stdout)
 	}
 }
+
+func TestLastLogAction_TruncatesByRunes(t *testing.T) {
+	dir := t.TempDir()
+	line := strings.Repeat("ж", 100)
+	if err := os.WriteFile(filepath.Join(dir, "planning.log"), []byte("first\n"+line+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	got := lastLogAction(dir)
+	if want := strings.Repeat("ж", 60) + "..."; got != want {
+		t.Errorf("got %q, want 60 whole runes and an ellipsis", got)
+	}
+}
+
+// A long log is read from its end: the window may begin inside a rune, and the last line is still whole.
+func TestLastLogAction_ReadsOnlyTheTailOfALongLog(t *testing.T) {
+	dir := t.TempDir()
+	filler := strings.Repeat("жж жж жж\n", lastLogTailBytes) // far more than the tail window, odd rune offsets
+	if err := os.WriteFile(filepath.Join(dir, "implementation.log"), []byte(filler+"готово"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastLogAction(dir); got != "готово" {
+		t.Errorf("got %q, want the last line", got)
+	}
+}
+
+func TestLastLogAction_BlankLatestLogFallsBackToTheEarlierOne(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "planning.log"), []byte("planned"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "implementation.log"), []byte(" \n\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastLogAction(dir); got != "planned" {
+		t.Errorf("got %q, want the earlier log's line", got)
+	}
+}

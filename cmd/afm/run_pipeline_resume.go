@@ -116,7 +116,8 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 		}
 		loaded, err := loadBoundSnapshot(ctx, b)
 		if err != nil {
-			if runCompleted(filepath.Join(runsDir(), b.RunID)) {
+			// A finished run cannot be continued and needs no snapshot.
+			if done, _ := isSuccessfulRun(runsDir(), b.RunID); done {
 				continue
 			}
 			return nil, fmt.Errorf("run %s of pipeline %s cannot be continued: %w", b.RunID, b.Package.Name, err)
@@ -287,13 +288,6 @@ func latestRunID(base, runName string) string {
 		return ""
 	}
 	return slices.Max(ids)
-}
-
-// runCompleted reports a finished run with every stage done, which can no longer be continued and so needs no
-// snapshot to be found again.
-func runCompleted(runDir string) bool {
-	rs, err := implstate.LoadRunState(runDir)
-	return err == nil && rs.RunStatus == state.RunStatusFinished && rs.AllDone()
 }
 
 // printNotices writes the continuation notices and the other unfinished runs.

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -419,5 +420,25 @@ func TestLoadTask_StopRequestEndsTheWaitForStdin(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("loadTask still waits for stdin after the stop request")
+	}
+}
+
+// The container works in the project root, the host in wherever afm was started: a relative flow path would name
+// another file there.
+func TestWithAbsoluteFlowArg(t *testing.T) {
+	cwd := chdirTemp(t)
+	got := withAbsoluteFlowArg(strings.Fields("run --dir .. sub/flow.yaml --port 8080"), "sub/flow.yaml")
+	want := strings.Fields("run --dir .. " + filepath.Join(cwd, "sub", "flow.yaml") + " --port 8080")
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	noFlow := strings.Fields("run --dir ..")
+	if got := withAbsoluteFlowArg(noFlow, ""); !slices.Equal(got, noFlow) {
+		t.Errorf("without a flow argument got %q, want %q", got, noFlow)
+	}
+	absent := strings.Fields("run --dir ..")
+	if got := withAbsoluteFlowArg(absent, "flow.yaml"); !slices.Equal(got, absent) {
+		t.Errorf("an argument that is not there must change nothing, got %q", got)
 	}
 }

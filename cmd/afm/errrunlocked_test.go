@@ -19,12 +19,7 @@ func TestApproveErrRunLockedMessage(t *testing.T) {
 	}
 	defer store.Close()
 
-	cmd := newApproveCmd()
-	cmd.SilenceErrors = true
-	cmd.SilenceUsage = true
-	cmd.SetArgs([]string{cmdInit})
-
-	err = cmd.Execute()
+	_, err = runOffline(t, newApproveCmd(), []string{cmdInit}...)
 	if err == nil {
 		t.Fatal("expected error while run is locked by another process")
 	}
@@ -46,12 +41,7 @@ func TestRetryErrRunLockedMessage(t *testing.T) {
 	}
 	defer store.Close()
 
-	cmd := newRetryCmd()
-	cmd.SilenceErrors = true
-	cmd.SilenceUsage = true
-	cmd.SetArgs([]string{cmdInit})
-
-	err = cmd.Execute()
+	_, err = runOffline(t, newRetryCmd(), []string{cmdInit}...)
 	if err == nil {
 		t.Fatal("expected error while run is locked by another process")
 	}
@@ -73,12 +63,7 @@ func TestReviseErrRunLockedMessage(t *testing.T) {
 	}
 	defer store.Close()
 
-	cmd := newReviseCmd()
-	cmd.SilenceErrors = true
-	cmd.SilenceUsage = true
-	cmd.SetArgs([]string{flagFeedback, "fix it", cmdInit})
-
-	err = cmd.Execute()
+	_, err = runOffline(t, newReviseCmd(), []string{flagFeedback, "fix it", cmdInit}...)
 	if err == nil {
 		t.Fatal("expected error while run is locked by another process")
 	}

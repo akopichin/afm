@@ -34,6 +34,10 @@ func pruneRuns(base string, created []string, keep int) (removed []string, err e
 			errs = append(errs, fmt.Errorf("run %s: remove: %w", id, rmErr))
 			continue
 		}
+		// The engine keeps the Assistant conversation of a run next to the runs directory.
+		if rmErr := os.RemoveAll(filepath.Join(filepath.Dir(base), "side-agent", id)); rmErr != nil {
+			errs = append(errs, fmt.Errorf("run %s: remove Assistant conversation: %w", id, rmErr))
+		}
 		removed = append(removed, id)
 	}
 	return removed, errors.Join(errs...)

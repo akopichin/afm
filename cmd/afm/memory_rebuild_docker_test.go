@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,7 +156,7 @@ func TestRebuildDockerArgs_ReconstructsFromOptions(t *testing.T) {
 	got := rebuildDockerArgs(rebuildOptions{
 		RunID: "flow-20260101-000000-aaaa", DryRun: true, ForceReflect: true,
 		CommitSet: true, Commit: false,
-	}, "/abs/flow.yaml", "/abs/root")
+	}, "flow-20260101-000000-aaaa", "/abs/flow.yaml", "/abs/root")
 	want := []string{"memory", "rebuild", "--run", "flow-20260101-000000-aaaa", "--dry-run", "--force-reflect", "--no-commit", "/abs/flow.yaml", "--dir=/abs/root"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %v, want %v", got, want)
@@ -163,8 +164,8 @@ func TestRebuildDockerArgs_ReconstructsFromOptions(t *testing.T) {
 }
 
 func TestRebuildDockerArgs_CommitTrue(t *testing.T) {
-	got := rebuildDockerArgs(rebuildOptions{CommitSet: true, Commit: true}, "/abs/flow.yaml", "/abs/root")
-	want := []string{"memory", "rebuild", "--commit", "/abs/flow.yaml", "--dir=/abs/root"}
+	got := rebuildDockerArgs(rebuildOptions{CommitSet: true, Commit: true}, "r1", "/abs/flow.yaml", "/abs/root")
+	want := []string{"memory", "rebuild", "--run", "r1", "--commit", "/abs/flow.yaml", "--dir=/abs/root"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %v, want %v", got, want)
 	}
@@ -173,16 +174,25 @@ func TestRebuildDockerArgs_CommitTrue(t *testing.T) {
 // TestRebuildDockerArgs_ForwardsWorktree proves --worktree reaches the in-container afm invocation — the
 // container otherwise has no way to know which worktree to resolve the run/memory dir under.
 func TestRebuildDockerArgs_ForwardsWorktree(t *testing.T) {
-	got := rebuildDockerArgs(rebuildOptions{Worktree: "feature-x"}, "/abs/flow.yaml", "/abs/root")
-	want := []string{"memory", "rebuild", "--worktree", "feature-x", "/abs/flow.yaml", "--dir=/abs/root"}
+	got := rebuildDockerArgs(rebuildOptions{Worktree: "feature-x"}, "r1", "/abs/flow.yaml", "/abs/root")
+	want := []string{"memory", "rebuild", "--run", "r1", "--worktree", "feature-x", "/abs/flow.yaml", "--dir=/abs/root"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
+// TestRebuildDockerArgs_PassesTheRunTheHostSelected: without --run the container would select a run by itself and
+// could land on another one than the host preflighted the mounts for.
+func TestRebuildDockerArgs_PassesTheRunTheHostSelected(t *testing.T) {
+	got := rebuildDockerArgs(rebuildOptions{}, "flow-20260102-000000-bbbb", "/abs/flow.yaml", "/abs/root")
+	if !slices.Contains(got, "flow-20260102-000000-bbbb") {
+		t.Errorf("the selected run is not forwarded: %v", got)
+	}
+}
+
 func TestRebuildDockerArgs_MinimalOptions(t *testing.T) {
-	got := rebuildDockerArgs(rebuildOptions{}, "/abs/flow.yaml", "/abs/root")
-	want := []string{"memory", "rebuild", "/abs/flow.yaml", "--dir=/abs/root"}
+	got := rebuildDockerArgs(rebuildOptions{}, "r1", "/abs/flow.yaml", "/abs/root")
+	want := []string{"memory", "rebuild", "--run", "r1", "/abs/flow.yaml", "--dir=/abs/root"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %v, want %v", got, want)
 	}
@@ -319,9 +329,9 @@ func TestRebuildHandler_DockerEnabled_SkipsReExecInsideContainer(t *testing.T) {
 	}
 }
 
-// --- isUnderDir ------------------------------------------------------------
+// --- isUnderAnyDir ------------------------------------------------------------
 
-func TestIsUnderDir(t *testing.T) {
+func TestIsUnderAnyDir(t *testing.T) {
 	cases := []struct {
 		path, root string
 		want       bool
@@ -333,8 +343,8 @@ func TestIsUnderDir(t *testing.T) {
 		{"/x/y", "/a", false},
 	}
 	for _, tc := range cases {
-		if got := isUnderDir(tc.path, tc.root); got != tc.want {
-			t.Errorf("isUnderDir(%q, %q) = %v, want %v", tc.path, tc.root, got, tc.want)
+		if got := isUnderAnyDir(tc.path, []string{tc.root}); got != tc.want {
+			t.Errorf("isUnderAnyDir(%q, %q) = %v, want %v", tc.path, tc.root, got, tc.want)
 		}
 	}
 }

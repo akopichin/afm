@@ -28,8 +28,10 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/contracts/gitcmd"
 	"github.com/akopichin/afm/contracts/memory"
 	"github.com/akopichin/afm/contracts/worktree"
+	"github.com/akopichin/afm/pkg/childenv"
 	"github.com/spf13/cobra"
 )
 
@@ -112,6 +114,13 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 		runDir, err = resolveExplicitRunDir(runsDir(), runName, o.RunID)
 	} else {
 		runDir, err = implstate.FindLatestCompletedRunDir(runsDir(), runName, stageIDs)
+		if err != nil {
+			subject := fmt.Sprintf("flow %q", f.Name)
+			if o.Worktree != "" {
+				subject += fmt.Sprintf(" in worktree %q", o.Worktree)
+			}
+			return fmt.Errorf("find a completed run of %s in %s: %w", subject, runsDir(), err)
+		}
 	}
 	if err != nil {
 		return err
@@ -402,10 +411,10 @@ func effectiveCommit(o rebuildOptions, f *flow.Flow) bool {
 // конвейера.
 func commitPreflight(memDir string) error {
 	ancestor := nearestExistingAncestor(memDir)
-	if err := exec.Command("git", "-C", ancestor, "rev-parse", "--show-toplevel").Run(); err != nil {
+	if err := gitInRepo(ancestor, "rev-parse", "--show-toplevel").Run(); err != nil {
 		return nil // не git-репозиторий — коммит позже даст свою явную ошибку
 	}
-	diffCmd := exec.Command("git", "-C", ancestor, "diff", "--cached", "--quiet", "--", memDir)
+	diffCmd := gitInRepo(ancestor, "diff", "--cached", "--quiet", "--", memDir)
 	if err := diffCmd.Run(); err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
@@ -414,6 +423,14 @@ func commitPreflight(memDir string) error {
 		return fmt.Errorf("git diff --cached preflight failed: %w", err)
 	}
 	return nil
+}
+
+// gitInRepo готовит git для репозитория вокруг dir с тем же окружением, что у коммита памяти: без GIT_*
+// (afm, запущенный из git-хука, иначе смотрел бы в чужой репозиторий) и без transport-секретов.
+func gitInRepo(dir string, args ...string) *exec.Cmd {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = childenv.StripTransport(gitcmd.SanitizeEnv(os.Environ()))
+	return cmd
 }
 
 // nearestExistingAncestor walks up from p until it finds a path that exists on disk (p itself, if it
