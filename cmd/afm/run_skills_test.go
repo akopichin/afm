@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	implgraph "github.com/akopichin/afm-engine/testkit/orchestrator/graph"
+	implgraph "github.com/akopichin/afm-engine/engine/inspection/graph"
 	"github.com/akopichin/afm/contracts/skills"
 )
 

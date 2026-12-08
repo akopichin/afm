@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	implstate "github.com/akopichin/afm-engine/testkit/state"
+	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm/contracts/state"
 )
 
@@ -13,11 +13,11 @@ func TestApproveErrRunLockedMessage(t *testing.T) {
 
 	runDir := makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusAwaitingApproval)
 
-	store, err := implstate.Open(runDir, []string{cmdInit})
+	lock, err := implstate.TryLockRun(runDir)
 	if err != nil {
-		t.Fatalf("state.Open: %v", err)
+		t.Fatalf("TryLockRun: %v", err)
 	}
-	defer store.Close()
+	defer lock.Close()
 
 	_, err = runOffline(t, newApproveCmd(), []string{cmdInit}...)
 	if err == nil {
@@ -35,11 +35,11 @@ func TestRetryErrRunLockedMessage(t *testing.T) {
 
 	runDir := makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusFailed)
 
-	store, err := implstate.Open(runDir, []string{cmdInit})
+	lock, err := implstate.TryLockRun(runDir)
 	if err != nil {
-		t.Fatalf("state.Open: %v", err)
+		t.Fatalf("TryLockRun: %v", err)
 	}
-	defer store.Close()
+	defer lock.Close()
 
 	_, err = runOffline(t, newRetryCmd(), []string{cmdInit}...)
 	if err == nil {
@@ -57,11 +57,11 @@ func TestReviseErrRunLockedMessage(t *testing.T) {
 
 	runDir := makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusAwaitingApproval)
 
-	store, err := implstate.Open(runDir, []string{cmdInit})
+	lock, err := implstate.TryLockRun(runDir)
 	if err != nil {
-		t.Fatalf("state.Open: %v", err)
+		t.Fatalf("TryLockRun: %v", err)
 	}
-	defer store.Close()
+	defer lock.Close()
 
 	_, err = runOffline(t, newReviseCmd(), []string{flagFeedback, "fix it", cmdInit}...)
 	if err == nil {

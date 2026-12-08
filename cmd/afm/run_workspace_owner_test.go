@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	implstate "github.com/akopichin/afm-engine/testkit/state"
+	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/pkg/server/workspace"

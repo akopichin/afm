@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	implstate "github.com/akopichin/afm-engine/testkit/state"
+	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm/contracts/state"
 )
 
@@ -396,7 +396,7 @@ func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 		t.Run(c.title()+" named", func(t *testing.T) {
 			chdirTemp(t)
 			dir := writeRunIDRun(t, run, c.from)
-			holder, err := implstate.Open(dir, []string{offlineStage})
+			holder, err := implstate.TryLockRun(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -550,7 +550,7 @@ func TestOffline_RefusalsPrintNoUsageText(t *testing.T) {
 			chdirTemp(t)
 			dir := writeRunIDRun(t, run, tc.status)
 			if tc.hold {
-				holder, err := implstate.Open(dir, []string{offlineStage})
+				holder, err := implstate.TryLockRun(dir)
 				if err != nil {
 					t.Fatal(err)
 				}

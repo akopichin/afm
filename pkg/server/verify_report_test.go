@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	implstagefiles "github.com/akopichin/afm-engine/testkit/orchestrator/stagefiles"
+	implstagefiles "github.com/akopichin/afm-engine/engine/inspection/stagefiles"
 )
 
 // getVerifyReport вызывает handleVerifyReport напрямую (без routeFiles/mux) —

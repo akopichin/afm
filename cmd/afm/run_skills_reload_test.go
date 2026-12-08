@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akopichin/afm-engine/testkit/engine"
+	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/contracts/flow"

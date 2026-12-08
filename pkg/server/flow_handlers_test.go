@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
+	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
 	"github.com/akopichin/afm/contracts/state"
 )
 

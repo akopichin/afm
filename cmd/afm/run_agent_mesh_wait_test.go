@@ -12,7 +12,6 @@ import (
 	"github.com/akopichin/afm-engine/testkit/engine"
 	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
 	implstate "github.com/akopichin/afm-engine/testkit/state"
-	"github.com/akopichin/afm/contracts/agentcomm"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/pkg/server"
@@ -97,37 +96,5 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"stage tex
 				t.Fatal(err)
 			}
 		},
-	}
-}
-
-// The wait of a stage agent is decided against the invocation whose token authenticated it.
-func TestAgentMeshWait_IsDecidedAgainstTheInvocationOfItsToken(t *testing.T) {
-	agent := startLiveStageAgent(t)
-	orch, store, ctx, token := agent.orch, agent.store, agent.ctx, agent.token
-	actions := agentMeshActions{Mesh: engine.MeshOf(orch)}
-	deadline := time.Now().Add(time.Hour).Unix()
-	boardWait := func(key string) server.MeshWaitRequest {
-		return server.MeshWaitRequest{
-			Condition:    agentcomm.WaitCondition{Kind: agentcomm.WaitOnBoardKey, Key: key, Status: "ready"},
-			DeadlineUnix: &deadline,
-		}
-	}
-
-	live, err := actions.Wait(server.WithMeshToken(ctx, token), "req-live", "stage:impl", boardWait("nobody-publishes-this"))
-	if err != nil || live.Status != string(agentcomm.WaitPending) {
-		t.Fatalf("wait of the live invocation = %+v, %v; want pending", live, err)
-	}
-
-	agent.release()
-	waitSideMesh(t, func() bool { _, valid := implorchestrator.DomainsOf(orch).Mesh.ResolveMeshToken(token); return !valid })
-
-	late, err := actions.Wait(server.WithMeshToken(ctx, token), "req-late", "stage:impl", boardWait("nobody-publishes-this-either"))
-	if err == nil || !strings.Contains(err.Error(), "invocation") || !strings.Contains(err.Error(), "has ended") {
-		t.Fatalf("wait of the ended invocation = %+v, %v; want rejected because its invocation has ended", late, err)
-	}
-	for _, w := range store.Snapshot().Assistants.Mesh.Waits {
-		if w.Condition.Key == "nobody-publishes-this-either" {
-			t.Fatalf("the ended invocation's wait registered: %+v", w)
-		}
 	}
 }

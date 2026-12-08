@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
-	implstagefiles "github.com/akopichin/afm-engine/testkit/orchestrator/stagefiles"
+	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
+	implstagefiles "github.com/akopichin/afm-engine/engine/inspection/stagefiles"
 )
 
 // runFileRoute is one GET route that serves a file an agent can write inside the run directory.

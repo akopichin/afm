@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/akopichin/afm-engine/testkit/engine"
+	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"

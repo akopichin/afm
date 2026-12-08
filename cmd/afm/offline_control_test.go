@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	enginestate "github.com/akopichin/afm-engine/engine/inspection/state"
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/spf13/cobra"
@@ -311,8 +312,8 @@ func TestOfflineActiveRunIsRejectedWithoutTouchingJournal(t *testing.T) {
 			runDir := makeRunState(t, "flow-20260101-120000", offlineStage, c.status)
 			stageDir := writePlan(t, runDir, "plan")
 
-			// Активный ран = открытый Store с эксклюзивным lock.
-			holder, err := implstate.Open(runDir, []string{offlineStage})
+			// Активный ран = эксклюзивный lock рана.
+			holder, err := enginestate.TryLockRun(runDir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -414,7 +415,7 @@ func TestOfflineAwaitingAssistantsExplanation(t *testing.T) {
 
 func loadStatusFromLog(t *testing.T, runDir string) state.StageStatus {
 	t.Helper()
-	rs, err := implstate.LoadRunState(runDir)
+	rs, err := enginestate.LoadRunState(runDir)
 	if err != nil {
 		t.Fatal(err)
 	}

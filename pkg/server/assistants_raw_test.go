@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
+	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
 )
 
 func getAssistantRaw(t *testing.T, srv *Server, taskID string) *httptest.ResponseRecorder {

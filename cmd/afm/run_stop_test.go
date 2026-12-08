@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/akopichin/afm-engine/engine"
-	implstate "github.com/akopichin/afm-engine/testkit/state"
+	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm/contracts/config"
 	bus "github.com/akopichin/afm/contracts/events"
 	"github.com/akopichin/afm/contracts/flow"

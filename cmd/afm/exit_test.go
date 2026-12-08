@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	implexecutor "github.com/akopichin/afm-engine/testkit/executor"
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/internal/testenv"
 )
@@ -31,7 +31,7 @@ const afmRunTestChildArgsEnv = "AFM_RUN_TEST_CHILD_ARGS"
 
 func TestMain(m *testing.M) {
 	// Агенты запусков из тестов живут в группе-якоре; без него их потомки переживали бы тест.
-	if implexecutor.ServeProcessGroupAnchor(os.Args) {
+	if host.Bootstrap(os.Args) {
 		return
 	}
 	if raw := os.Getenv(afmRunTestChildArgsEnv); raw != "" {

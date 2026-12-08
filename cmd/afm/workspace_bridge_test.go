@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	implstate "github.com/akopichin/afm-engine/testkit/state"
+	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	orchestrator "github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/pkg/server/workspace"
 )

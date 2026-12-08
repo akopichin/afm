@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/akopichin/afm-engine/testkit/engine"
+	"github.com/akopichin/afm-engine/engine"
 )
 
 func TestHandleUploadAttachment_Success(t *testing.T) {
