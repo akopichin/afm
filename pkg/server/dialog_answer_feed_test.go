@@ -1,7 +1,7 @@
 package server
 
 import (
-	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
+	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
 	bus "github.com/akopichin/afm/contracts/events"
 
 	implstate "github.com/akopichin/afm-engine/testkit/state"

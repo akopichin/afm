@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"testing"
 
-	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
+	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
 )
 
 func TestHandleDialogAnswer_RejectedWhileFlowPaused(t *testing.T) {

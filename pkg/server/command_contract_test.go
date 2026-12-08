@@ -21,8 +21,8 @@ import (
 	"syscall"
 	"testing"
 
+	engineapi "github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm-engine/testkit/engine"
-	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
 	"github.com/akopichin/afm/contracts/mcp"
 )
 
@@ -31,7 +31,7 @@ import (
 
 const contentTypeJSON = "application/json"
 
-var flowPausedBody = codeBody("flow_paused", implorchestrator.ErrFlowPaused.Error())
+var flowPausedBody = codeBody("flow_paused", engineapi.ErrFlowPaused.Error())
 
 // contractOpts задаёт стадию и фейки; нулевое значение — стадия в pending с успешными фейковыми действиями.
 type contractOpts struct {
@@ -224,9 +224,9 @@ func actionErrorCases(failPrefix string) []struct {
 		wantCT   string
 		wantBody string
 	}{
-		{"flow_paused", implorchestrator.ErrFlowPaused, http.StatusConflict, contentTypeJSON, flowPausedBody},
-		{"wrapped_flow_paused", errors.Join(errBoom, implorchestrator.ErrFlowPaused), http.StatusConflict, contentTypeJSON, flowPausedBody},
-		{"not_applied", implorchestrator.ErrNotApplied, http.StatusConflict, contentTypeJSON, errorBody(http.StatusConflict, implorchestrator.ErrNotApplied.Error())},
+		{"flow_paused", engineapi.ErrFlowPaused, http.StatusConflict, contentTypeJSON, flowPausedBody},
+		{"wrapped_flow_paused", errors.Join(errBoom, engineapi.ErrFlowPaused), http.StatusConflict, contentTypeJSON, flowPausedBody},
+		{"not_applied", engineapi.ErrNotApplied, http.StatusConflict, contentTypeJSON, errorBody(http.StatusConflict, engineapi.ErrNotApplied.Error())},
 		{"internal", errBoom, http.StatusInternalServerError, contentTypeJSON, errorBody(http.StatusInternalServerError, failPrefix+": boom")},
 	}
 }
@@ -659,13 +659,13 @@ func TestCommandContract_HookCommands(t *testing.T) {
 		})
 
 		t.Run(h.action+"/flow_paused", func(t *testing.T) {
-			env := newContractEnv(t, contractOpts{secondary: h.install(func(string) error { return implorchestrator.ErrFlowPaused })})
+			env := newContractEnv(t, contractOpts{secondary: h.install(func(string) error { return engineapi.ErrFlowPaused })})
 			wantResponse(t, env.postStage(t, h.action, ""), http.StatusConflict, contentTypeJSON, flowPausedBody)
 		})
 
 		t.Run(h.action+"/not_applied", func(t *testing.T) {
-			env := newContractEnv(t, contractOpts{secondary: h.install(func(string) error { return implorchestrator.ErrNotApplied })})
-			wantResponse(t, env.postStage(t, h.action, ""), http.StatusConflict, contentTypeJSON, errorBody(http.StatusConflict, implorchestrator.ErrNotApplied.Error()))
+			env := newContractEnv(t, contractOpts{secondary: h.install(func(string) error { return engineapi.ErrNotApplied })})
+			wantResponse(t, env.postStage(t, h.action, ""), http.StatusConflict, contentTypeJSON, errorBody(http.StatusConflict, engineapi.ErrNotApplied.Error()))
 		})
 	}
 }
@@ -901,7 +901,7 @@ func TestCommandContract_DialogAnswer_Duplicate(t *testing.T) {
 func TestCommandContract_DialogAnswer_NotifyFailures(t *testing.T) {
 	t.Run("flow_paused_rolls_back_answer_history_and_notice", func(t *testing.T) {
 		var calls []notifyCall
-		env := newContractEnv(t, contractOpts{status: state.StatusAwaitingUserInput, secondary: recordingSecondary(&calls, implorchestrator.ErrFlowPaused)})
+		env := newContractEnv(t, contractOpts{status: state.StatusAwaitingUserInput, secondary: recordingSecondary(&calls, engineapi.ErrFlowPaused)})
 		writeQuestion(t, env.stageDir(), "planning", "q1", openQuestion)
 		wantResponse(t, env.postStage(t, "dialog/answer", `{"id":"q1","phase":"planning","answer":"x"}`),
 			http.StatusConflict, contentTypeJSON, flowPausedBody)

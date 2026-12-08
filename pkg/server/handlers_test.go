@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
+	engineapi "github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm-engine/testkit/engine"
-	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
 	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/mcp"
 )
@@ -698,7 +698,7 @@ func TestHandleStageButton_Success(t *testing.T) {
 func TestHandleStageButton_NotAppliedIsConflict(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	srv.stages = StaticStageConfigs{testStageID: {Buttons: []string{"Run linter"}}}
-	srv.useFakes(fakeStageActions{button: func(context.Context, string, string) error { return implorchestrator.ErrNotApplied }}, nil)
+	srv.useFakes(fakeStageActions{button: func(context.Context, string, string) error { return engineapi.ErrNotApplied }}, nil)
 
 	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/button", strings.NewReader(`{"name":"Run linter"}`))
 	w := httptest.NewRecorder()

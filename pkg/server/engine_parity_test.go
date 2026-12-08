@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akopichin/afm-engine/testkit/engine"
+	"github.com/akopichin/afm-engine/engine"
+	enginestate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm-engine/testkit/fixtures"
-	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/browser"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
@@ -90,7 +90,7 @@ func (e *parityEnv) waitStatus(t *testing.T, stageID string, want state.StageSta
 	deadline := time.Now().Add(parityDeadline)
 	var got state.StageStatus
 	for time.Now().Before(deadline) {
-		if rs, err := implstate.LoadRunState(e.runDir); err == nil {
+		if rs, err := enginestate.LoadRunState(e.runDir); err == nil {
 			if got = rs.Stages[stageID].Status; got == want {
 				return
 			}
@@ -190,7 +190,7 @@ func TestEngineParity_RefusedStageCommands(t *testing.T) {
 			wantSameRefusal(t, tc.name, env.post(tc.path, tc.body), tc.engine())
 		})
 	}
-	if rs, err := implstate.LoadRunState(env.runDir); err != nil || rs.Stages["work"].Status != state.StatusRunning {
+	if rs, err := enginestate.LoadRunState(env.runDir); err != nil || rs.Stages["work"].Status != state.StatusRunning {
 		t.Fatalf("after the refused commands: %v, %v; want the stage still running", rs.Stages["work"].Status, err)
 	}
 	touch(t, filepath.Join(releaseDir, "work"))
@@ -233,7 +233,7 @@ func TestEngineParity_AcceptedAnswerAndNote(t *testing.T) {
 		t.Fatalf("engine SetPreNote: %v", err)
 	}
 	for _, id := range []string{"notehttp", "noteengine"} {
-		if got := implstate.LoadPreNote(filepath.Join(env.runDir, id)); got != "use staging" {
+		if got := enginestate.LoadPreNote(filepath.Join(env.runDir, id)); got != "use staging" {
 			t.Fatalf("%s pre-note = %q, want the note stored the same way", id, got)
 		}
 	}
@@ -258,7 +258,7 @@ type footprint struct {
 // runsLog is where the test fixtures record one line per invocation, "<stage>" or "<stage>:<phase>".
 func (e *parityEnv) footprint(t *testing.T, runsLog, stageID string) footprint {
 	t.Helper()
-	rs, err := implstate.LoadRunState(e.runDir)
+	rs, err := enginestate.LoadRunState(e.runDir)
 	if err != nil {
 		t.Fatal(err)
 	}
