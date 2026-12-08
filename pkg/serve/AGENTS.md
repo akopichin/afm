@@ -19,7 +19,10 @@
   pidfd) и свежего `/api/runtime`: `instance_id` и `run_id` должны совпасть, иначе
   `run_changed`. Тот же `instance_id` + `run_id` проверяется при каждом (пере)подключении
   MCP-сессии. Повторное использование порта или PID не должно давать управление чужим
-  процессом. SIGKILL — только native; Docker-run получает SIGINT и `stop_pending`.
+  процессом. SIGKILL — только native; Docker-run получает SIGINT и `stop_pending`. Grace до
+  SIGKILL — срок, которым ран сам ограничивает остановку (`runstop.Interrupted`, общие константы
+  с `afm run` и `FlushTimeout`; `closeDrain` движка не экспортирован — его зеркало одно, в
+  `runstop`): здоровую остановку и `Close` после неуспешного дренажа host не убивает.
 - Права детей: пустой набор групп host — это read-only (`--mcp-allow read`), а не «все».
   Умолчание «все группы» принадлежит CLI (`AllHostGroups`), не `NewLauncher`.
 - Допуск запуска сравнивает identity: checkout (резолвленный корень, для явного worktree —

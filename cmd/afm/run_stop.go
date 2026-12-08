@@ -9,15 +9,8 @@ import (
 	"time"
 
 	"github.com/akopichin/afm-engine/engine"
+	"github.com/akopichin/afm/internal/runstop"
 	"github.com/akopichin/afm/pkg/server"
-)
-
-// A Shutdown attempt may take minutes while the Assistant works through its queue, but little after Ctrl+C. After a
-// drain the server waits serverStopPeriod for its requests: a stalled client must not keep the process alive.
-const (
-	drainPeriod          = 5 * time.Minute
-	requestedDrainPeriod = 30 * time.Second
-	serverStopPeriod     = 15 * time.Second
 )
 
 // stopPeriods are the periods of a stop.
@@ -27,8 +20,8 @@ type stopPeriods struct {
 	server      time.Duration // the server's requests in flight after a drain
 }
 
-// runStopPeriods are the periods of `afm run`; tests shorten them.
-var runStopPeriods = stopPeriods{unrequested: drainPeriod, requested: requestedDrainPeriod, server: serverStopPeriod}
+// runStopPeriods are the periods of `afm run`, shared with a host that stops it; tests shorten them.
+var runStopPeriods = stopPeriods{unrequested: runstop.DrainPeriod, requested: runstop.RequestedDrainPeriod, server: runstop.ServerStopPeriod}
 
 // stoppableRun is the part of engine.Run that a stop drives.
 type stoppableRun interface {

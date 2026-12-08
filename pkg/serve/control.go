@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/runstop"
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
 const (
-	defaultStopGrace = 15 * time.Second
+	// A healthy stop is never killed: the grace is the stop time the run bounds itself with.
+	defaultStopGrace = runstop.Interrupted
 	stopPollEvery    = 100 * time.Millisecond
 	killWait         = 2 * time.Second
 
@@ -81,9 +83,10 @@ type Controller struct {
 	Signal func(pid int, marker string, sig syscall.Signal) error
 	// Alive reports whether the process with this start marker still exists; nil reads the process table.
 	Alive func(pid int, marker string) bool
-	// Grace is how long a run may take to stop after the interrupt; zero means 15 seconds.
+	// Grace is how long a run may take to stop after the interrupt; zero means the run's own bound, runstop.Interrupted.
 	Grace time.Duration
-	Now   func() time.Time
+	// Now is the controller's clock; nil means time.Now.
+	Now func() time.Time
 	// ReleaseAfter releases a finished run that was held that long without a break; zero turns it off.
 	ReleaseAfter time.Duration
 
@@ -216,10 +219,17 @@ func (c *Controller) alive(v RunView) bool {
 	return err == nil && marker == v.ProcessStart
 }
 
+func (c *Controller) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
 func (c *Controller) waitGone(v RunView, limit time.Duration) bool {
-	deadline := time.Now().Add(limit)
+	deadline := c.now().Add(limit)
 	for c.alive(v) {
-		if !time.Now().Before(deadline) {
+		if !c.now().Before(deadline) {
 			return false
 		}
 		time.Sleep(stopPollEvery)
@@ -233,10 +243,7 @@ func (c *Controller) Sweep(ctx context.Context, views []RunView) []string {
 	if c.ReleaseAfter <= 0 {
 		return nil
 	}
-	now := time.Now()
-	if c.Now != nil {
-		now = c.Now()
-	}
+	now := c.now()
 	seen := map[string]bool{}
 	var released []string
 	for _, v := range views {

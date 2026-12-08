@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm/internal/runstop"
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
@@ -338,5 +339,41 @@ func TestOrphanedContainerIsNotStopped(t *testing.T) {
 	clock = clock.Add(time.Hour)
 	if got := c.Sweep(ctx, []RunView{view}); len(got) != 0 {
 		t.Errorf("sweep released %v", got)
+	}
+}
+
+// An interrupted run bounds its own stop: the host waits that long before it kills, so a run that ends within it is
+// never killed, however long its hooks and drain take, and one that outlives it still is.
+func TestInterruptedRunIsGivenItsOwnStopTime(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		stopsIn time.Duration // zero: the run never stops
+		want    string
+	}{
+		{"a stop within the run's own bound", runstop.Interrupted, StopStopped},
+		{"a run that never stops", 0, StopKilled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := controllerFor(t, managedView(100, "m1"), "running")
+			c.Grace = 0
+			clock := now0
+			c.Now = func() time.Time { clock = clock.Add(5 * time.Second); return clock }
+			var killedAt time.Time
+			c.Signal = func(_ int, _ string, sig syscall.Signal) error {
+				if sig == syscall.SIGKILL {
+					killedAt = clock
+				}
+				return nil
+			}
+			c.Alive = func(int, string) bool { return tc.stopsIn == 0 || clock.Before(now0.Add(tc.stopsIn)) }
+
+			got, err := c.Cancel(context.Background(), "run-1")
+			if err != nil || got.State != tc.want {
+				t.Fatalf("Cancel = %+v, %v; want %s", got, err, tc.want)
+			}
+			if !killedAt.IsZero() && killedAt.Sub(now0) < runstop.Interrupted {
+				t.Errorf("killed %s after the interrupt, before the run's own bound %s", killedAt.Sub(now0), runstop.Interrupted)
+			}
+		})
 	}
 }
