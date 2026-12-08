@@ -175,7 +175,7 @@ sequence precondition for controls, so a fresh read cannot guarantee that the
 stage stays unchanged until a write.
 
 Rejected dashboard requests return `*afmsdk.HTTPError` with `StatusCode` and a
-bounded `Body` (for failed stage, flow, graph and assistants commands, JSON `{"error", "message"}`); use `errors.As` to inspect it. Oversized successful responses
+bounded `Body` (for failed stage, flow, graph and assistants commands, JSON `{"error"[, "message"]}`, `message` is optional); use `errors.As` to inspect it. Oversized successful responses
 wrap `afmsdk.ErrResponseTooLarge` for `errors.Is`. JSON responses are limited
 to 8 MiB, plan responses to 16 MiB, and error bodies to 4 KiB.
 

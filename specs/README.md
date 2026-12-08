@@ -32,20 +32,25 @@ new behavior is introduced only through deltas.
 | RUN | | [run-lifecycle-offline-lookup](run-lifecycle-offline-lookup/spec.md) | Which run an offline command picks when given only a stage (RUN-R28) |
 | RUN | | [run-lifecycle-cli](run-lifecycle-cli/spec.md) | `afm run` composition, modes, hold after result, exit codes, exit-on-fail, `--task`, process-wide listener and owner token, `keep_runs` |
 | RUN | | [run-lifecycle-stop](run-lifecycle-stop/spec.md) | Stop request (SIGINT/SIGTERM) from the start of the command, drain with one retry, bounded server stop, workspace owner (RUN-R47, RUN-R50–R51) |
+| RUN | | [run-lifecycle-init](run-lifecycle-init/spec.md) | `afm init`: manual edit kept, end of input, `.gitignore` in the afm-root (RUN-R52) |
 | LOG | Event journal | [event-journal](event-journal/spec.md) | `events.jsonl` source of truth, fsync, lock, read-only replay, corruption, timers, legacy |
 | LOG | | [event-journal-commit](event-journal-commit/spec.md) | CAS transitions, fences, durable intent, storage-fatal, `notices.jsonl`, redaction |
 | STG | Stage lifecycle | [stage-lifecycle](stage-lifecycle/spec.md) | Status FSM, durable CAS, turn ownership, dependencies, command slots, Pause/Continue, cascade |
 | STG | | [stage-lifecycle-recovery](stage-lifecycle-recovery/spec.md) | Automatic and manual retry, restart behavior, exit-on-fail, run end condition |
 | STG | | [stage-lifecycle-tracks](stage-lifecycle-tracks/spec.md) | Tracks (auto/pre-planned/script), script hooks, artifacts, runtime-added stages |
-| DLG | Dialog and approval | [dialog-approval](dialog-approval/spec.md) | Plan approval, `auto_approve`, conditional approval (revision), Revise, buttons, pre-notes |
+| DLG | Dialog and approval | [dialog-approval](dialog-approval/spec.md) | Plan approval, `auto_approve`, conditional approval (revision), Revise |
+| DLG | | [dialog-approval-controls](dialog-approval-controls/spec.md) | Agent note in the feed, stage buttons, pre-notes, line comments (DLG-R08–R11) |
 | DLG | | [dialog-approval-questions](dialog-approval-questions/spec.md) | `afm stage ask` / `wait-answer`, answer delivery, auto-answer, question restart |
+| DLG | | [dialog-approval-question-files](dialog-approval-question-files/spec.md) | Safe reading of question files: regular single-link files, size limit (DLG-R31) |
 | VER | Verify | [verify](verify/spec.md) | When verify runs, YAML forms (aliases resolved), steps, results and feedback |
 | VER | | [verify-isolation](verify-isolation/spec.md) | AI verifier isolation, shell step environment, command lease (VER-R09–R12) |
 | VER | | [verify-verdict](verify-verdict/spec.md) | Verdict JSON contract, repair, inconclusive/timeout/retry/usage-limit outcomes |
 | VER | | [verify-budget](verify-budget/spec.md) | `max_failures`, `review_patience` stalemate, `fresh_correction` |
-| HLP | Helpers (assistants) | [helpers-lifecycle](helpers-lifecycle/spec.md) | Triggers, modes, creation paths, one_shot/checkpoints/on_completion, three kinds of completion |
+| HLP | Helpers (assistants) | [helpers-lifecycle](helpers-lifecycle/spec.md) | Triggers, modes, creation paths, one_shot/checkpoints, three kinds of completion |
+| HLP | | [helpers-on-completion](helpers-on-completion/spec.md) | `on_completion` helpers: start after the stage result, stage failure (HLP-R06–R07) |
 | HLP | | [helpers-barrier](helpers-barrier/spec.md) | Required barrier, re-checks, failure policy, Revise generation, waivers, task controls, delegation |
-| HLP | | [helpers-on-message](helpers-on-message/spec.md) | on_message requests and turns, closing, declared helper loops (`AssistantLoops`) |
+| HLP | | [helpers-on-message](helpers-on-message/spec.md) | on_message requests and turns, closing, Pause, Retry, queue |
+| HLP | | [helpers-declared-loops](helpers-declared-loops/spec.md) | Declared helper loops (`AssistantLoops`, HLP-R29) |
 | HLP | | [helpers-results](helpers-results/spec.md) | Atomic result commit, publication order, replies to requesters, `helper-result` reads |
 | HLP | | [helpers-staleness](helpers-staleness/spec.md) | Turn ownership fences, discarded outcomes, late results, answer acceptance |
 | HLP | | [helpers-recovery](helpers-recovery/spec.md) | Replay of helper state, settle/resume at startup, crash points, owed passes |
@@ -58,8 +63,9 @@ new behavior is introduced only through deltas.
 | MESH | | [agent-mesh-wait-endings](agent-mesh-wait-endings/spec.md) | Exactly-once wait endings, deadlines, cancel, left-unanswered, `run_closed`, owner API |
 | MESH | | [agent-mesh-yield](agent-mesh-yield/spec.md) | Yield/park of stages and tasks, resume, exit fence, park recovery |
 | MESH | | [agent-mesh-board](agent-mesh-board/spec.md) | Board facts, typed tasks, discussion |
-| MESH | | [agent-mesh-loops](agent-mesh-loops/spec.md) | Human/agent loops: creation, limits, slots, delivery, lifetime |
-| EXE | Execution environment | [execution-environment](execution-environment/spec.md) | Agent processes, stdin prompt, process groups, env inheritance, secret filtering and precedence |
+| MESH | | [agent-mesh-loops](agent-mesh-loops/spec.md) | Human/agent loops: creation, accepted stage IDs, limits, slots, delivery, lifetime |
+| EXE | Execution environment | [execution-environment](execution-environment/spec.md) | Agent processes, stdin prompt, process groups, env inheritance and transport-secret filtering |
+| EXE | | [execution-environment-child](execution-environment-child/spec.md) | Output redaction, secret resolution precedence, run-scoped child settings, child afm processes (EXE-R09–R12) |
 | EXE | | [execution-environment-workspace](execution-environment-workspace/spec.md) | afm-root, agent CWD, `AFM_STAGE_DIR`, worktrees, skills, prompt assembly |
 | EXE | | [execution-environment-docker](execution-environment-docker/spec.md) | Docker re-exec, bare `-e` secrets, prepared commands, wrappers, skill mounts |
 | EXE | | [execution-environment-browser](execution-environment-browser/spec.md) | Managed browser policy, sessions, token transport, read-only guarantees |
@@ -90,6 +96,10 @@ new behavior is introduced only through deltas.
 | MCP | | [mcp-serve-run](mcp-serve-run/spec.md) | `active-runs` registry record, `--task` sources |
 | MCP | | [mcp-serve-status](mcp-serve-status/spec.md) | `afm_run_status` stage list reads one stage-configuration snapshot |
 | DASH | Dashboard | [dashboard](dashboard/spec.md) | Stage focus mode: ends only on Exit focus, **F** or **Escape**; views open inside it; **View in Feed** in the Stage failed banner |
+| DS | Desktop | [desktop](desktop/spec.md) | AFM Desktop acceptance rows DS-27, DS-26, DS-25, DS-01–DS-06, keyboard contract, visual references |
+| DS | | [desktop-acceptance-assistant](desktop-acceptance-assistant/spec.md) | Desktop acceptance rows DS-07–DS-14 |
+| DS | | [desktop-acceptance-features](desktop-acceptance-features/spec.md) | Desktop acceptance rows DS-15–DS-24 |
+| DS | | [desktop-evidence](desktop-evidence/spec.md) | Desktop performance acceptance, release follow-up, delivery evidence |
 
 Cross-domain hot spots: helper waits live in `agent-mesh-waits` (`MESH-R36`) and
 `helpers-barrier` (`HLP-R08`); budget holds of helpers in `helpers-admission` and

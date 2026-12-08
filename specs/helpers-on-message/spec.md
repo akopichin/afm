@@ -5,10 +5,10 @@
 ## Scope
 - `trigger: on_message` stage helpers: admission, the durable request queue, one turn per request, closing.
 - Their interplay with stage Pause, failure, Retry and the required gate.
-- Declared helper loops (`assistants[].loop` → `engine.Spec.AssistantLoops`).
 - Out of scope: reply/result commit mechanics → [helpers-results](../helpers-results/spec.md); generic loops →
   [agent-mesh-loops](../agent-mesh-loops/spec.md); restart → [helpers-recovery](../helpers-recovery/spec.md);
   gate semantics → [helpers-barrier](../helpers-barrier/spec.md).
+- Declared helper loops (`R29`): [helpers-declared-loops](../helpers-declared-loops/spec.md).
 
 ## Terms
 - **Request**: a non-passive message addressed to the helper, queued in `PendingRequests`; at most one is `ActiveRequest`.
@@ -155,26 +155,6 @@ Evidence: `engine:internal/state/on_message_test.go` `TestOnMessageQueue_Backlog
 - WHEN a 201st message is sent
 - THEN it is refused `budget_exceeded` and nothing is written.
 
-### HLP-R29 Declared helper loops
-AFM converts `assistants[].loop {every, prompt}` into `Spec.AssistantLoops`; `Open` rejects duplicates, a missing or
-non-`on_message` declared helper, a non-agent stage, intervals < 1s and empty/oversized prompts. The helper and its
-loop are created in one commit at attach (never in planning or with collaboration off); the 16-active-loop limit is
-checked in that commit and rejects the whole attach (declared-helper warning path). Ticks use fixed slots from creation
-(first one interval later), never overlap, skip busy/paused slots and downtime without catch-up; the prompt is redacted
-before persistence. Committed loops keep their parameters on resume; a new root generation gets a new helper and loop;
-the loop ends with stage completion, helper cancel/supersession, or a full/closed thread.
-
-Evidence: `engine:internal/orchestrator/assistants_declared_loop_test.go` `TestValidateAssistantLoops`,
-`TestDeclaredLoop_AtomicReplayStopAndNewGeneration`, `TestDeclaredLoop_LimitAtomicallyRejectsHelper`,
-`TestDeclaredLoop_DisabledAndPlanningDoNotAttach`; `engine:internal/orchestrator/agentcomm_loop_scheduler_test.go`
-`TestLoopScheduler_NoOverlapOfAnUnfinishedTick`, `TestLoopScheduler_RestartSkipsDowntimeAndWaitsForTheNextFutureSlot`;
-`afm:cmd/afm/run_assistant_loops_test.go` `TestDeclaredAssistantLoops_InvalidEveryNamesStageAndProfileNotPrompt`.
-
-#### HLP-S49 Loop limit rejects the helper
-- GIVEN 16 active loops
-- WHEN a stage with a looped on_message helper starts execution
-- THEN neither the helper nor its loop is created and the stage runs without it.
-
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
@@ -185,8 +165,6 @@ Evidence: `engine:internal/orchestrator/assistants_declared_loop_test.go` `TestV
 | HLP-E14 | RetryTask of a superseded-attempt helper | `invalid_status` | `TestOnMessage_RetryRefusesAHelperOfASupersededAttempt` |
 
 ## Coverage gaps and discrepancies
-- **HLP-G10** (code≠doc): engine `docs/assistant-loops.md` says AFM's parser does not accept `assistants[].loop`;
-  AFM parses it (`afm:contracts/flow/assistants.go`, `afm:cmd/afm/run_assistant_loops.go`).
 - **HLP-G11** (ambiguous): a `task_result` wait on a stage-scoped on_message helper resolves only when the task is
   terminal, not per request (`AssistantsStateMeshWaitSatisfied`); docs steer to `reply_to`, no test covers it.
 - **HLP-G12** (code≠doc): `docs/collaboration.md` says a failed turn ends only its request, but a preparation failure

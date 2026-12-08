@@ -31,7 +31,7 @@ For a run your service creates, `Client.Start(ctx, flowPath, workDir)` starts an
 the subprocess working directory and its `--dir`. `Run.Cleanup()` deletes that
 whole directory after the process exits, so supply a dedicated temporary
 directory if you intend to call it. Dashboard HTTP errors expose a status code
-through `*afmsdk.HTTPError`; the `Body` of a failed command is JSON `{"error", "message"}` (see
+through `*afmsdk.HTTPError`; the `Body` of a failed command is JSON `{"error"[, "message"]}` (`message` is optional; see
 [Core mode](core-mode.md#errors-and-limits-of-the-http-api)).
 
 ## Core mode

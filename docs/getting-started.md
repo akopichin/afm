@@ -212,9 +212,12 @@ integration-tests     pending                15:31:02
 ```
 
 Without arguments `afm check` shows the latest run: the one whose ID carries the
-latest start time. Directories in `.afm/runs` that are not runs are ignored. If
+latest start time. Directories in `.afm/runs` that are not runs are ignored (a run
+needs `events.jsonl` or, for an older run, `state.json`). If
 `config.yaml` cannot be read, `afm check` and `afm report` print a `config not
-loaded…` warning and use the defaults.
+loaded…` warning and use the defaults. The LAST ACTION column cuts a long line by
+characters, not bytes, so a multi-byte character is never split, and for a last log
+line longer than 64 KiB it shows the beginning of that line.
 
 Or in real time via the [web dashboard](dashboard.md) — stages, progress bar,
 event feed, logs.

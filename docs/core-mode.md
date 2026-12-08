@@ -120,7 +120,8 @@ tab. See [Docker](docker.md).
 ## Errors and limits of the HTTP API
 
 - **Error body.** A failed stage-command, flow, graph, assistants or mesh route answers
-  JSON `{"error": code, "message": text}` with `Content-Type: application/json`; the
+  JSON `{"error": code, "message": text}` (`message` is omitted when there is nothing to add)
+  with `Content-Type: application/json`; the
   Go SDK exposes it in `HTTPError.Body`. An engine error without its own code gets
   `invalid`, `not_found`, `conflict`, `closed` or `internal` as `error`. A handler's own
   refusals use `invalid_stage_id`, `invalid_request_body`, `not_supported`,
@@ -141,8 +142,9 @@ tab. See [Docker](docker.md).
   is served at the size checked when it was opened.
 - **Collaboration off.** `GET /api/stages/{id}/assistants` and the helper routes
   `/api/assistants/{id}/{pause,continue,cancel,waive,events,activity,raw}` work even when
-  collaboration is off; attaching a helper answers `404 feature_disabled`. Profiles,
-  Discussion and add-stage still answer `404`, and `capabilities.collaboration` stays `false`.
+  collaboration is off; attaching a helper answers `404 feature_disabled`. Profiles
+  and Discussion still answer `404`, and `capabilities.collaboration` stays `false`. The
+  graph (add-stage) routes depend only on `add_stage.enabled`, not on collaboration.
 - **Removed routes.** `GET /api/stages/{id}/proposals`, `POST /api/proposals/{id}/accept|dismiss`
   and `POST /api/side-agent/drafts/confirm` no longer exist (`404`): an agent's proposal
   or draft of an action cannot be accepted or applied over HTTP.

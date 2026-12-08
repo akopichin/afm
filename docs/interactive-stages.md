@@ -85,6 +85,14 @@ interactive stage shows the raw text as a free-text question so the user can
 answer; a non-interactive stage uses its automatic-answer fallback. A question
 created by `afm stage ask` is already validated, so it skips this repair.
 
+A question file is read only when it is a regular file with a single link. A FIFO, a
+device, a symbolic link or a hard-linked file is skipped without reading (so a polled
+scan cannot hang on it) and is never repaired, and a file larger than 256 KiB is read
+only up to that size and stays a malformed question. This is a change in the `contracts`
+module: it takes effect in afm only after a new contracts version is published and the pins
+in afm and in the engine are bumped; before that a FIFO named like a question can still
+hang `GET /dialog` and MCP status.
+
 ```yaml
 stages:
   - id: discovery

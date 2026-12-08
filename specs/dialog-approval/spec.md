@@ -12,6 +12,7 @@
   `afm approve` / `afm revise` ([run-lifecycle-offline](../run-lifecycle-offline/spec.md) RUN-R25), helper
   generations after Revise ([helpers](../helpers-lifecycle/spec.md)), verify ([verify](../verify/spec.md)), HTTP mapping
   ([http-api](../http-api/spec.md)).
+- Agent note, buttons, pre-notes and line comments (`R08–R11`): [dialog-approval-controls](../dialog-approval-controls/spec.md).
 
 ## Terms
 - **waiting** — one entry into `awaiting_approval`, identified by the seq of its `plan_ready` transition.
@@ -108,38 +109,6 @@ engine:internal/orchestrator/control_api.go `Revise`
 - WHEN Revise applies
 - THEN it is not applied, no feedback is delivered and the client gets a conflict.
 
-### DLG-R08 Agent note in the feed
-An applied Revise publishes one `agent_note` payload `{id: <revise seq>, text: <snippet>}` live and appends the
-same payload to `notices.jsonl`; a not-applied Revise publishes nothing and the caller keeps its text.
-
-Evidence: afm:pkg/server/agent_note_feed_test.go `TestHandleRevise_EmitsAgentNoteOnApplied`,
-`TestHandleRevise_NoOpDoesNotEmitAgentNote`, `TestHandleRevise_ScriptStageRejected`;
-engine:internal/engine/stage_control.go `StageControl.Revise`
-
-### DLG-R09 Stage buttons
-`Button` takes a declared button name for a non-script stage in `awaiting_approval` or `running`; the prompt is
-resolved from the flow by the engine and delivered through Revise. A Revise that does not apply is a conflict.
-
-Evidence: engine:internal/orchestrator/button_test.go `TestButton_DeliversPromptViaRevise`,
-`TestButton_UnknownNameIsNoOp`; afm:pkg/server/command_contract_test.go `TestCommandContract_Button`;
-engine:internal/engine/stage_control.go `StageControl.Button`
-
-### DLG-R10 Pre-note for a pending stage
-`SetPreNote` stores a note atomically in `<stage>/prenote.md` for a `pending` non-script stage; empty text removes
-it. It is added to the stage's first fresh prompt only (feedback paths do not repeat it). If the stage started
-during the write, the command returns a conflict.
-
-Evidence: engine:internal/engine/commands_integration_test.go `TestCommands_PreNoteLifecycle`,
-`TestCommands_PreNoteRacingStageStartConflicts`; engine:internal/orchestrator/integration_prenote_test.go
-`TestIntegration_PreNoteReachesFreshPrompt`; engine:internal/state/state.go `SavePreNote`
-
-### DLG-R11 Plan and question line comments are text
-The dashboard composes line comments on a plan into Revise feedback and on a question into a free-text answer
-(`from_options=false`); the engine sees only that text and never treats it as approval or option choice.
-
-Evidence: afm:docs/dashboard.md; engine:docs/dialog.md; engine:internal/engine/dialog_integration_test.go
-`TestCommands_LegacyRestrictedQuestionAcceptsFeedback`
-
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
@@ -150,15 +119,9 @@ Evidence: afm:docs/dashboard.md; engine:docs/dialog.md; engine:internal/engine/d
 | DLG-E05 | Run closing with a matching revision | `KindClosed` | `TestConditionalApproval_ClosedRunIsNotStale` |
 | DLG-E06 | Storage failure at commit | `KindInternal`, not a conflict | `TestConditionalApproval_StorageFailureIsNotAConflict` |
 | DLG-E07 | Snapshot of a stage not awaiting approval / unknown stage | `KindInvalid` / `KindNotFound` | `TestConditionalApproval_SnapshotRefusesStageOutsideWaiting` |
-| DLG-E08 | Revise/Button: wrong status, script stage, empty text, unknown button | `KindInvalid` | engine:internal/engine/commands_integration_test.go `TestCommands_RejectedInTheWrongStatus` |
-| DLG-E09 | Revise/Button not applied (lost race) | `KindConflict` "stage no longer accepts …" | afm:pkg/server/command_contract_test.go `TestCommandContract_Revise` |
-| DLG-E10 | Pre-note on non-pending or script stage / stage started during save | `KindInvalid` / `KindConflict` | `TestCommands_PreNoteLifecycle`, `TestCommands_PreNoteRacingStageStartConflicts` |
 
 ## Coverage gaps and discrepancies
 - **DLG-G01** (doc-only): the approval guarantee ends at commit — implementation re-reads `plan.md` without
   re-checking the revision (engine:docs/approval.md). No test pins this boundary.
-- **DLG-G02** (code≠doc): engine `Revise` also accepts `awaiting_assistants`, but `Button` does not
-  (`buttonAllowed`); dashboard docs list only Restart with note for that status. Intentional per code, undocumented for buttons.
-- **DLG-G03** (doc-only): DLG-R11 is a frontend contract; the engine has no notion of line comments.
 - **DLG-G04** (ambiguous): legacy `Approve` losing its CAS reports success to the caller (no conflict), unlike
   Revise/Button; only the stage state tells whether it took effect.

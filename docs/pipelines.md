@@ -212,6 +212,10 @@ afm run --pipeline ./my-pipeline --pipeline-options ./my-options.yaml
   it continues on the recorded snapshot and prints a notice. A Git run restores
   its snapshot from the recorded commit in the local Git cache without fetching; if
   that commit is no longer in the cache, the start fails and says so.
+- A run that finished is skipped when afm looks for a run to continue, even if its snapshot is
+  gone. A run that finished without recording any stage no longer counts as finished: if its
+  snapshot cannot be loaded, the start fails with `run … of pipeline … cannot be continued`
+  instead of silently starting a new run.
 - **Options are applied fresh** on every start. Between Ctrl+C and the next start
   you can edit the options file — change a model, switch a recipe, replace a secret
   reference — and the new values take effect. Continuing without the

@@ -11,6 +11,7 @@
   [helpers-results](../helpers-results/spec.md); staleness → [helpers-staleness](../helpers-staleness/spec.md);
   restart → [helpers-recovery](../helpers-recovery/spec.md); admission, limits → [helpers-admission](../helpers-admission/spec.md);
   waits → [agent-mesh-waits](../agent-mesh-waits/spec.md); stage FSM → [stage-lifecycle](../stage-lifecycle/spec.md).
+- `on_completion` helpers (`R06–R07`): [helpers-on-completion](../helpers-on-completion/spec.md).
 
 ## Terms
 - **Task / helper**: an `assistants.Task` in its own lifecycle, separate from the stage FSM. Top-level = direct child of a stage.
@@ -107,41 +108,6 @@ Evidence: `engine:internal/orchestrator/watch_tasks_test.go` `TestTrigger_Requir
 - GIVEN a required `checkpoints` watcher resting in `watching`
 - WHEN the stage agent finishes and the stage enters `awaiting_assistants`
 - THEN one final pass runs, the task ends `completed`, and its verdict decides the gate.
-
-### HLP-R06 on_completion: start only after the stage result
-A stage's top-level `on_completion` helper starts only while its stage, in the current root generation, is
-`awaiting_assistants` or `done` (or paused from `awaiting_assistants`); the check is repeated in the start commit and
-after the command slot is granted. Output, messages, Continue, restart and loop ticks never start it early. Its pass is
-issued by the live completion, a Continue, a restart, or an Attach to a stage that already has its result. It runs
-exactly one pass and then ends `completed` (or `failed`). A delegated child with this trigger is not gated.
-
-Evidence: `engine:internal/orchestrator/watch_tasks_test.go` `TestCompletionHelper_DoesNotRunBeforeParentResult`,
-`TestCompletionHelper_IssuedOncePerPass`, `TestCompletionHelper_PauseDuringThePassDoesNotRunItAgain`,
-`TestCompletionHelper_AttachedAfterTheStageResultRunsOnce`, `TestCompletionHelper_ReviseBeforeStartCommitRejectsTheStart`,
-`TestCompletionHelper_DelegatedChildIsNotGated`;
-`engine:internal/orchestrator/agentcomm_wait_completion_test.go` `TestWaitCompletion_HelperStartsOnlyAfterVerificationPasses`;
-code `completionHelperGated`, `issueCompletionPasses`.
-
-#### HLP-S04 Required on_completion gates the stage once
-- GIVEN a required on_completion helper and a stage whose agent finished and verify passed
-- WHEN the stage enters `awaiting_assistants`
-- THEN the helper runs one pass; on `pass` the stage becomes `done`, otherwise it stays `awaiting_assistants`.
-
-### HLP-R07 on_completion and stage failure
-When the stage fails, each not-yet-started pass of the current generation is cancelled with reason
-`parent stage failed before completion: <stage>, seq=<n>` (no verdict, no waiver needed), on every path: the failure
-transition, restart, scheduling, each return to `queued`. A stage Retry restores exactly those passes to `watching` in a
-new task generation; a user-cancelled pass or a started-and-failed helper is not restored.
-
-Evidence: `engine:internal/orchestrator/completion_pass_failure_test.go`
-`TestCompletionHelper_ParentFailureCancelsThePendingPass`, `TestCompletionHelper_ParentFailureCancelsAQueuedPass`,
-`TestCompletionHelper_ParentFailureRetryRestoresThePass`, `TestCompletionHelper_ParentFailureRetryRestoresNothingElse`; code `cancelCompletionPassOfFailedStage`, `restoreCompletionPassesAfterRetry`.
-
-#### HLP-S08 Failure cancels, Retry restores
-- GIVEN an on_completion helper in `watching` and its stage running
-- WHEN the stage fails, then is retried
-- THEN the task is `cancelled` with the `parent stage failed before completion:` reason, then `watching` again with a
-  bumped task generation, and it starts when the new attempt has its result.
 
 ### HLP-R09 Turn end, helper end and the stage pass are distinct
 (a) A **turn** ends when its outcome commits: to `watching` (watcher non-final pass, on_message request done),
