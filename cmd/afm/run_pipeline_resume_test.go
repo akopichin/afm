@@ -93,3 +93,53 @@ func TestPipelineResume_BindingOfAGoneRunIsIgnored(t *testing.T) {
 		t.Fatalf("code=%d\n%s%s", code, stdout, stderr)
 	}
 }
+
+// The engine reopens the newest run of a name. When that run's snapshot is gone, the start stops, even though an
+// older run of the name has a readable snapshot: starting on the current package would run it over that progress.
+func TestPipelineResume_LostSnapshotOfTheRunTheEngineReopensStopsTheStart(t *testing.T) {
+	pf := newPipelineFixture(t)
+	dir := pf.writePackage("tpkg", "pkgflow", nil)
+	if code, _, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+		t.Fatalf("first start: code=%d %s", code, stderr)
+	}
+	older := pf.runDirs()[0]
+	const newer = "pkgflow-20991231-000000-bbbb"
+	runs := filepath.Join(pf.root, ".afm", "runs")
+	if err := os.CopyFS(filepath.Join(runs, newer), os.DirFS(filepath.Join(runs, older))); err != nil {
+		t.Fatal(err)
+	}
+	b := pf.bindings()[0]
+	b.RunID = newer
+	b.SnapshotDir = filepath.Join(pf.root, "no-such-snapshot")
+	b.CreatedAt, b.UpdatedAt = b.CreatedAt.Add(time.Hour), b.UpdatedAt.Add(time.Hour)
+	if err := pipeline.WriteBinding(pipeline.BindingsDir(pf.root), b); err != nil {
+		t.Fatal(err)
+	}
+	pf.openGate()
+
+	code, stdout, stderr := pf.runAfm("--pipeline", dir)
+	if code == 0 || !strings.Contains(stderr, "run "+newer+" of pipeline") || !strings.Contains(stderr, "cannot be continued") {
+		t.Fatalf("code=%d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// An older unfinished run without a snapshot does not stop a start when the newest run of the name is finished and
+// has no binding: the engine reopens nothing, so there is nothing to continue.
+func TestPipelineResume_OlderRunWithoutSnapshotDoesNotBlockAfterAnUnboundFinishedRun(t *testing.T) {
+	pf := newPipelineFixture(t)
+	dir := pf.writePackage("tpkg", "pkgflow", nil)
+	pf.openGate()
+	if code, _, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+		t.Fatalf("first start: code=%d %s", code, stderr)
+	}
+	finished := pf.bindings()[0].RunID
+	pf.addOlderBinding("pkgflow-20200101-000000-aaaa", true)
+	if err := os.Remove(filepath.Join(pipeline.BindingsDir(pf.root), finished+".json")); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := pf.runAfm("--pipeline", dir)
+	if code != 0 || strings.Contains(stdout, "continuing run") {
+		t.Fatalf("code=%d\n%s%s", code, stdout, stderr)
+	}
+}

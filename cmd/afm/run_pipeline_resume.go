@@ -102,15 +102,14 @@ type resumeChoice struct {
 }
 
 // findResumable returns the binding whose run the engine would reopen for this command, or nil. The engine tells
-// which run that is (SavedRun.RunID); a binding whose snapshot cannot be read matters only when the engine has no
-// answer for its run name from another binding.
+// which run that is (SavedRun.RunID). A binding whose snapshot cannot be read stops the start only when it is that run.
 func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 	bindings, readErr := pipeline.ReadBindings(pipeline.BindingsDir(absRootDir()))
 	if readErr != nil {
 		fmt.Fprintf(os.Stderr, "warning: %v\n", readErr)
 	}
 	var matches []resumeChoice
-	answered := map[string]bool{} // run names the engine has answered for
+	reopened := map[string]string{} // run name -> the run the engine reopens, empty for none
 	var unreadable []unreadableBinding
 	for _, b := range pipeline.FindBindings(bindings, in.source.Identity(), in.worktree) {
 		loaded, err := loadBoundSnapshot(ctx, b)
@@ -126,17 +125,27 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 		if b.RunName != expected {
 			continue
 		}
-		saved, err := engine.SavedRunFor(worktree.ClearNone, runsDir(), expected, loaded.Flow)
+		runID, err := reopenedRunID(expected, loaded.Flow)
 		if err != nil {
 			return nil, err
 		}
-		answered[expected] = true
-		if saved.RunID() == b.RunID {
+		reopened[expected] = runID
+		if runID == b.RunID {
 			matches = append(matches, resumeChoice{binding: b, loaded: loaded})
 		}
 	}
 	for _, u := range unreadable {
-		if !answered[u.binding.RunName] {
+		runName := u.binding.RunName
+		runID, asked := reopened[runName]
+		if !asked {
+			// No snapshot of this name is readable: the engine needs only the name to pick the run.
+			var err error
+			if runID, err = reopenedRunID(runName, &flow.Flow{Name: runName}); err != nil {
+				runID = u.binding.RunID // the engine cannot tell, so the run may be this one
+			}
+			reopened[runName] = runID
+		}
+		if runID == u.binding.RunID {
 			return nil, fmt.Errorf("run %s of pipeline %s cannot be continued: %w", u.binding.RunID, u.binding.Package.Name, u.err)
 		}
 	}
@@ -148,6 +157,15 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 		chosen.others = append(chosen.others, other.binding.RunID)
 	}
 	return &chosen, nil
+}
+
+// reopenedRunID is the run a start under runName reopens, empty when it starts a new one.
+func reopenedRunID(runName string, f *flow.Flow) (string, error) {
+	saved, err := engine.SavedRunFor(worktree.ClearNone, runsDir(), runName, f)
+	if err != nil {
+		return "", err
+	}
+	return saved.RunID(), nil
 }
 
 // unreadableBinding is a binding of an unfinished run whose snapshot cannot be loaded.
