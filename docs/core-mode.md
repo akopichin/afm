@@ -128,7 +128,16 @@ tab. See [Docker](docker.md).
   `unsupported_media_type` and `body_too_large`. An unexpected error is
   `500 {"error":"internal","message":"internal error — see the afm log for details"}`;
   its text goes only to the afm log, secrets redacted. `run_finalizing` is `503` on flow,
-  graph and assistants routes alike, and `note_too_long` is `400`.
+  graph and assistants routes alike, and `note_too_long` is `400`. The status and code come
+  from the engine's typed error; afm keeps no table of its own.
+- **Budget hold.** A manual `POST /api/stages/{id}/continue` of a stage a budget holds, and a
+  `POST /api/run/graph/commit` refused by a budget hold, answer `409 budget_held` (before:
+  `500 internal`). The message names the held scope and the reason, for example
+  `budget hold on stage:build: limit_reached`; release the hold through the
+  [budget API](budgets.md#http-api) instead.
+- **Unknown stage.** The discussion (`GET` and `POST /api/stages/{id}/discussion`) and the
+  helper tree (`GET /api/stages/{id}/assistants`) of a stage the run does not have answer
+  `404 not_found` with the stage in the message (before: an empty discussion page or `500`).
 - **Cursors.** A non-numeric `cursor` (Discussion, assistant events) is `400 invalid_cursor`,
   a non-numeric `after_seq` (side-agent state and stream) is `400 invalid_after_seq`; an
   empty value means `0`. A cursor past the last message returns an empty page.

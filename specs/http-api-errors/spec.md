@@ -19,17 +19,19 @@
 ### API-R28 Every refusal is one JSON error body, classified in one place
 `writeError` renders a failure in this order: an `*engine.Error` by its `Kind` (invalid 400, not_found 404, conflict
 409, closed 503, internal 500) with its own code, or its kind as the code; an admission rejection with the statuses
-the agent API shares; a known sentinel of the engine's flow and graph groups (`sentinelErrors`: flow paused, run
-finalizing, no review pause, notes limits, stale content…) as a typed error; anything else as 500
-`{"error":"internal","message":"internal error — see the afm log for details"}` whose text goes only to the log, with
-secrets redacted. The classifier is shared with MCP (`ClassifyEngineError`). The handlers' own refusals use codes
+the agent API shares; anything else as 500 `{"error":"internal","message":"internal error — see the afm log for
+details"}` whose text goes only to the log, with secrets redacted. afm keeps no table of engine sentinels and compares
+no error with one: the engine's flow and graph groups type their refusals themselves (flow paused, run finalizing, no
+review pause, notes limits, stale content…) with the codes afm gave them before, and the text of the refusal as the
+message. The classifier is shared with MCP (`ClassifyEngineError`). The handlers' own refusals use codes
 `invalid_stage_id`, `invalid_request_body`, `not_supported` (retry-hook/skip-hook without the hook adapter),
 `unsupported_media_type` and `body_too_large`. `run_finalizing` is 503 on flow, graph and assistants routes alike;
 `note_too_long` is 400.
 
 Evidence: `afm:pkg/server/error_dialects_test.go` `TestErrors_AFinalizingRunIsUnavailableOnEveryRoute`,
 `TestErrors_EveryStageRouteRefusalIsJSON`, `TestErrors_AnUnexpectedFailureKeepsItsTextOutOfTheResponse`;
-`afm:pkg/server/errors.go` `writeError`, `ClassifyEngineError`, `sentinelErrors`
+`afm:pkg/server/engine_parity_test.go` `TestEngineParity_FlowAndGraphRefusals`; `afm:pkg/server/errors.go`
+`writeError`, `ClassifyEngineError`
 
 #### API-S19 unexpected failure
 - GIVEN a stage command whose engine call fails with a plain `error` containing a path
@@ -70,15 +72,42 @@ over HTTP.
 Evidence: `afm:pkg/server/server.go` (no such routes); `afm:cmd/afm/run_collaboration_wiring_test.go`
 `TestWireCollaboration_KeepsExistingHelpersReachableWhenSwitchedOff` (no `/proposals` call is wired)
 
+### API-R34 A budget hold is a conflict, an unknown stage is not found
+A manual `POST /api/stages/{id}/continue` of a stage a budget holds, and a `POST /api/run/graph/commit` refused by a
+budget hold, answer 409 `budget_held`; the message names the held scope and the reason
+(`budget hold on <scope>: <reason>`). The stage stays paused, no stage is added. MCP `afm_stage_continue` answers the
+same code (kind `conflict`). `GET` and `POST /api/stages/{id}/discussion` and `GET /api/stages/{id}/assistants` of a
+stage the run does not have answer 404 `not_found` with the stage in the message; the discussion of a known stage
+without posts is an empty page. afm reads the discussion through `engine.Run.StageDiscussion` and does not check
+whether a stage exists itself.
+
+Evidence: `afm:cmd/afm/budget_integration_test.go` `TestBudgetIntegration_ContinueOfAHeldStageIsAConflict`,
+`TestBudgetIntegration_AddedStageUnderARunHoldIsAConflict`; `afm:cmd/afm/mcp_integration_test.go`
+`TestMCPIntegrationContinueOfAHeldStageIsBudgetHeld`; `afm:cmd/afm/core_mode_integration_test.go`
+`TestCoreMode_UnknownStageDiscussionAndHelpersAreNotFound`; `afm:cmd/afm/run_collaboration.go` `collaborationDiscussion`
+
+#### API-S20 manual continue of a held stage
+- GIVEN a core-mode run whose stage `build` its budget of 100 tokens holds after 115 tokens
+- WHEN the client sends `POST /api/stages/build/continue`
+- THEN the answer is 409 `budget_held` naming `stage:build` and `limit_reached`, and `build` stays `paused`
+
+#### API-S21 discussion of an unknown stage
+- GIVEN a running core-mode run without a stage `ghost`
+- WHEN the client reads or posts to `/api/stages/ghost/discussion` or reads `/api/stages/ghost/assistants`
+- THEN each answer is 404 `not_found` naming `"ghost"`
+
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
 | API-E21 | unexpected (untyped) failure | 500 `internal`, text in the log only | `TestErrors_AnUnexpectedFailureKeepsItsTextOutOfTheResponse` |
 | API-E22 | non-numeric cursor | 400 `invalid_cursor` / `invalid_after_seq` | `TestCursorQueries_RefuseAValueThatIsNotANumber` |
 | API-E23 | run finalizing on a flow, graph or assistants route | 503 `run_finalizing` | `TestErrors_AFinalizingRunIsUnavailableOnEveryRoute` |
+| API-E26 | continue or graph commit under a budget hold | 409 `budget_held` | `TestBudgetIntegration_ContinueOfAHeldStageIsAConflict` |
+| API-E27 | discussion or helper tree of an unknown stage | 404 `not_found` | `TestCoreMode_UnknownStageDiscussionAndHelpersAreNotFound` |
 
 ## Coverage gaps and discrepancies
 - **API-G09** (code≠doc): GET routes of run files and `/dialog` with a wrong id still answer `text/plain` through
   `http.Error`/`http.NotFound`; budgets keep their own error body (`request_too_large`).
-- **API-G10** (untested): `ErrBudgetHeld` from the graph commit is not in `sentinelErrors` and answers 500 `internal`.
+- **API-G10** (resolved): the graph commit refused by a budget hold answers 409 `budget_held` (API-R34),
+  `TestBudgetIntegration_AddedStageUnderARunHoldIsAConflict`.
 - **API-G11** (untested): `writeSideAgentErrCode`, `writeFilesError` and `writeBudgetError` are separate JSON writers.

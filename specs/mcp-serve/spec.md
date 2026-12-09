@@ -135,7 +135,7 @@ Evidence: `afm:pkg/mcpserver/events_test.go` `TestEventsPageBySeq`, `TestEventsL
   groups by default (`docs/mcp.md` Local access). Behavior by design, no test asserts agent access.
 - **MCP-G04** (untested): the host's own MCP sessions to runs (`pkg/serve` forward client) send no ping; after 30 idle
   minutes the host notices the lost session only at the next call (it reconnects on `ErrSessionMissing`).
-- **MCP-G05** (code≠doc): a manual Continue of a budget-held stage that a client calls directly is refused by the engine
-  as kind `internal` (`continue failed: budget hold on …`), REST 500; MCP no longer offers it.
+- **MCP-G05** (resolved): a manual Continue of a budget-held stage that a client calls directly is refused with code
+  `budget_held` (kind `conflict`), REST 409; MCP still does not offer it. `TestMCPIntegrationContinueOfAHeldStageIsBudgetHeld`.
 - **MCP-G03** (untested): image limits (10 MiB, 8192 px, 20 per stage, 50 declared) are doc/code only beyond
   `TestArtifactImageInlineAndLink`/`TestArtifactImageAboveInlineLimitReadsAsResource`.

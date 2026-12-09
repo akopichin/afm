@@ -7,6 +7,7 @@ older ones further down. Dates follow the commits that shipped each change.
 
 ### Fix:
 
+- Answer a manual **Continue** of a stage that a budget holds with `409 budget_held` instead of `500 internal`, and give MCP `afm_stage_continue` the same code; a graph commit refused by a budget hold answers the same `409`. The message names the held scope and the reason. The discussion and the helper tree of a stage the run does not have answer `404 not_found` instead of an empty discussion page or `500`. The status and code of every engine refusal now come from the engine's typed error; the other answers are unchanged. Needs the afm-engine release that types these errors. See [Core mode](docs/core-mode.md#errors-and-limits-of-the-http-api), [Budgets](docs/budgets.md#http-api) and [MCP](docs/mcp.md#errors).
 - Pin contracts v0.4.2, which turns on the fixes that waited for it: the question scan skips a FIFO, a symbolic link, a hard-linked or an oversized question file instead of hanging `GET /dialog` and MCP status; `loop` bodies accept stage IDs with a dot; YAML aliases work in `verify:`; and the memory commit runs git without `GIT_*` variables and transport secrets. See [Interactive stages](docs/interactive-stages.md), [Loops](docs/loops.md), [Verify](docs/verify.md) and [Agent memory](docs/agent-memory.md).
 
 ## 2026-12-08

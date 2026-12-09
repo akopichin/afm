@@ -262,6 +262,11 @@ branch on `error`:
 
 A dropped connection does not cancel an update that was already accepted.
 
+Work a budget holds is not continued around it: `POST /api/stages/{id}/continue` of
+a held stage and a stage added through `POST /api/run/graph/commit` while a hold
+blocks new work answer `409 {"error": "budget_held"}`, with the held scope and the
+reason in `message`. Use `update` with `resume`, or `resume`, instead.
+
 The [Go SDK](sdk.md#budgets) wraps the same routes.
 
 ## Limitations

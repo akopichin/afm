@@ -142,7 +142,7 @@ engine:internal/orchestrator/graph/dynamic.go `Materialize`; engine:internal/eng
 | STG-E20 | Draft id unsafe/duplicate, unknown dep, unprepared command, missing target | rejection codes `invalid_stage_id`, `duplicate_stage_id`, `unknown_dependency`, `command_not_prepared`, `target_not_found` | engine:internal/orchestrator/graph/dynamic_test.go `TestValidateDraftShape_RejectsUnsafeOrDuplicateID` |
 | STG-E21 | Commit after run finalization began | rejected `run_finalizing`; stage not added | `TestAppend_RejectedAfterRunFinalizationStarted` |
 | STG-E22 | Add-stage disabled | `feature_disabled` for preview and commit | engine:internal/orchestrator/graph_mutate_test.go `TestAddStageDisabled_RejectsPreviewAndCommit` |
-| STG-E23 | Commit without `RequestID` / budget hold | `ErrRequestIDRequired` / `ErrBudgetHeld` | engine:internal/orchestrator/graph_mutate.go `CommitAddStage` |
+| STG-E23 | Commit without `RequestID` / budget hold | `ErrRequestIDRequired` (`invalid`/`request_id_required`) / `ErrBudgetHeld` (`conflict`/`budget_held`) | engine:internal/orchestrator/graph_mutate.go `CommitAddStage` |
 | STG-E24 | RetryHook/SkipHook with no hook awaiting | `KindInvalid` "has no hook awaiting a decision" | engine:internal/orchestrator/control_api.go `RetryHook` |
 | STG-E25 | Plan copy / stage dir creation fails | stage `failed` ("copy plan failed", "mkdir failed") | engine:internal/orchestrator/scheduling.go `activatePrePlannedStage` |
 

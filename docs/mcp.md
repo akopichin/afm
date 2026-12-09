@@ -89,7 +89,8 @@ held through a run limit (`parent_limit_reached`) get no action of their own. It
 held, `budget_adjust` when its limit can be changed. A stage that is `paused` because
 a budget holds it reports the hold's reason (`limit_reached`, `parent_limit_reached`, …)
 and the `scope` where the hold is released with `afm_budget_adjust` or
-`afm_budget_resume`; it does not offer `continue`, which the engine would refuse. A
+`afm_budget_resume`; it does not offer `continue`, which the engine refuses with
+`budget_held` (kind `conflict`), naming the held scope and the reason. A
 manual pause keeps `continue`. A paused stage that waits for an answer still lists its
 open question as a `question` pending action, so `afm_interaction_reply` stays available.
 
@@ -109,7 +110,7 @@ only when `accounting.show_money` is on (see [Cost accounting](accounting.md)).
 
 A failed tool call has `isError: true` and a structured body
 `{"code", "kind", "message"}`; clients should branch on `code`. Failures that REST
-also reports keep the REST code (`not_found`, `conflict`, `invalid`,
+also reports keep the REST code (`not_found`, `conflict`, `invalid`, `budget_held`,
 `approval_stale`, `approval_run_changed`, `approval_unavailable`, …). Codes that
 exist only in MCP:
 
