@@ -60,8 +60,7 @@ next stage does not stop a run-agent loop. Its scheduled messages stay in the
 Feed where it was created; selecting another stage does not move them. Agents
 creating loops use the explicit `--until-stage STAGE_ID` flag instead. A stage ID may contain
 dots (`impl.v2`) in `until_stage` and `origin_stage`; afm validates it with the same rule as
-the flow's own stage IDs, but the old rule that rejects such an ID stays in force until a new
-contracts version is published and the pins in afm and in the engine are bumped.
+the flow's own stage IDs.
 
 A helper's successful one-shot task can run again on a later tick. A resting
 watcher can also run again, and an agent waiting for a mesh message can resume

@@ -3,6 +3,12 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-09
+
+### Fix:
+
+- Pin contracts v0.4.2, which turns on the fixes that waited for it: the question scan skips a FIFO, a symbolic link, a hard-linked or an oversized question file instead of hanging `GET /dialog` and MCP status; `loop` bodies accept stage IDs with a dot; YAML aliases work in `verify:`; and the memory commit runs git without `GIT_*` variables and transport secrets. See [Interactive stages](docs/interactive-stages.md), [Loops](docs/loops.md), [Verify](docs/verify.md) and [Agent memory](docs/agent-memory.md).
+
 ## 2026-12-08
 
 ### Improvement:

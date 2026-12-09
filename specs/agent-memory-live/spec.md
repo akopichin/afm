@@ -91,7 +91,7 @@ transport secrets reach it or a repository hook.
 Evidence: afm:contracts/memory/commit_test.go `TestCommit_AddsAndCommitsOnlyOnChange`,
 `TestCommit_DoesNotSweepUnrelatedStagedFiles`,
 `TestCommit_IgnoresTheCallersGitEnvironment`, `TestCommit_HooksDoNotSeeTransportSecrets`; afm:contracts/memory/commit.go `Commit`
-(the environment rule takes effect in afm once the pinned contracts version includes it)
+(the environment rule is in `contracts` v0.4.2 and later)
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |

@@ -201,9 +201,7 @@ Key behaviors:
   `find a completed run of flow "X" [in worktree "Y"] in <runs>: no matching run found`.
 - **Git environment.** The preflight check before the commit runs git without any `GIT_*`
   variable (author and committer included) and without transport secrets, so repository hooks
-  do not see them. The commit itself gets the same treatment from `contracts/memory`, which
-  takes effect in afm only after a new contracts version is published and the pins in afm
-  and in the engine are bumped; until then the commit still inherits the caller's environment.
+  do not see them. The commit itself gets the same treatment.
 - **Effective commit decision:** an explicit `--commit`/`--no-commit` always wins;
   otherwise it falls back to the flow's `memory.commit` (default `false`); `--dry-run`
   always disables committing.

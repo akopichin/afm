@@ -16,9 +16,7 @@ The scan opens a question file without following symbolic links and without bloc
 regular file with a single hard link; a FIFO, device, symbolic link or hard-linked file is skipped unread and is never
 repaired, so a polled scan cannot hang and a file shared with another name is not rewritten. A file is read up to
 `MaxQuestionBytes` + 1 (256 KiB + 1); a larger question stays an open malformed question with its text cut at that
-size, as the engine classifies it. The fix is in the `contracts` module: afm takes it only after a new contracts version
-is published and the pins in afm and in the engine are bumped; with the pinned v0.4.1 a FIFO named like a question still
-hangs the scan.
+size, as the engine classifies it. The rule is in the `contracts` module, v0.4.2 and later.
 
 Evidence: `afm:contracts/mcp/dialog_special_files_unix_test.go` `TestFindUnansweredQuestions_SkipsAFIFOWithoutBlocking`,
 `TestFindUnansweredQuestions_SkipsASymlink`, `TestFindUnansweredQuestions_LeavesAHardLinkedQuestionUnread`,

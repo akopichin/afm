@@ -77,7 +77,7 @@ The scheduler runs only in a run with collaboration enabled and not poisoned, is
 Evidence: `engine:internal/orchestrator/collaboration_test.go` `TestStartCollaborationLoops_SchedulerOnlyForAnAssistantsRunThatIsNotPoisoned`, `TestRun_WaitsForAnInFlightLoopTickBeforeReturning`; `engine:internal/orchestrator/agentcomm_loop_scheduler_test.go` `TestLoopScheduler_TimersEndWithTheRunNotTheRequest`, `TestLoopScheduler_CreateRacesRunFinalization`; `engine:internal/orchestrator/assistants_declared_loop_test.go` `TestDeclaredLoop_AtomicReplayStopAndNewGeneration`, `TestDeclaredLoop_LimitAtomicallyRejectsHelper`
 
 ### MESH-R90 A loop body accepts every stage ID a flow allows
-`DecodeLoopBody` validates `until_stage` and `origin_stage` with `flow.StageIDSafe` (`[A-Za-z0-9._-]+`, not `.` or `..`), the same rule as the flow's own stage IDs, so `impl.v2` is accepted and an unsafe ID is refused `invalid_stage_id`. The fix is in the `contracts` module and takes effect in afm after a new contracts version is published and the pins in afm and in the engine are bumped; with v0.4.1 such an ID still answers `invalid_stage_id`.
+`DecodeLoopBody` validates `until_stage` and `origin_stage` with `flow.StageIDSafe` (`[A-Za-z0-9._-]+`, not `.` or `..`), the same rule as the flow's own stage IDs, so `impl.v2` is accepted and an unsafe ID is refused `invalid_stage_id`. The rule is in the `contracts` module, v0.4.2 and later.
 
 Evidence: `afm:contracts/agentapi/loop_body_test.go` `TestDecodeLoopBody_AcceptsEveryStageIDAFlowAllows`, `TestDecodeLoopBody_RefusesAnUnsafeStageID`; `afm:contracts/agentapi/handler.go` `DecodeLoopBody`
 

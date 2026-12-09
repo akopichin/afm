@@ -124,9 +124,7 @@ container's top level is a parse error (it belongs inside a `steps` item).
 
 YAML aliases work in `verify:` at every level (`- *anchor`, `run: *anchor`, and keys): the
 anchor's value is used. A merge key (`<<: *base`) inside `verify` is still rejected as an
-unknown field. This is a fix in the `contracts` module: it takes effect in afm only after a
-new contracts version is published and the pin in afm (and in the engine) is bumped; until then
-an alias used as a list item is still rejected.
+unknown field.
 
 ### Fields
 

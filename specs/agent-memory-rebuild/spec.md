@@ -127,8 +127,8 @@ Evidence: afm:cmd/afm/memory_rebuild_test.go `TestCommitPreflight_RejectsPreStag
 `TestCommitPreflight_NonGitAncestorIsNoOp`, `TestMaybeCommit_SuccessRecordsCommitCreatedAndSHA`,
 `TestMaybeCommit_NoPublishedChangesIsNoOp`; afm:contracts/memory/commit_test.go
 `TestCommitPaths_CommitsOnlyGivenPaths`, `TestCommitPaths_NothingToCommit`;
-afm:cmd/afm/memory_rebuild_test.go `TestCommitPreflight_IgnoresTheCallersGitEnvironment` (the commit itself takes effect once the
-pinned contracts version includes the sanitized `CommitPaths`)
+afm:cmd/afm/memory_rebuild_test.go `TestCommitPreflight_IgnoresTheCallersGitEnvironment` (the commit itself is sanitized by
+`CommitPaths` of `contracts` v0.4.2 and later)
 
 ### MEM-R40 Attempt manifest lifecycle
 The CLI writes `manifest.json` as `running` with metadata (run, flow and prompt SHA-256, memory
