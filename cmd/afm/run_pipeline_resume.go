@@ -153,28 +153,18 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 	return &chosen, nil
 }
 
-// snapshotStopsStart tells whether the lost snapshot of b's run stops the start. Asked by the run name alone, the engine
-// does not know the declared stages and reports a run whose journal records no stage as nothing to continue; that
-// run may be the one to continue, so the start stops. An engine error is returned as it is.
+// snapshotStopsStart tells whether the lost snapshot of b's run stops the start, that is whether the engine reopens
+// it. The package's stages are unknown, so one is declared: a run interrupted before its journal got a stage counts.
 func snapshotStopsStart(b pipeline.Binding, reopened map[string]string) (bool, error) {
 	runID, asked := reopened[b.RunName]
 	if !asked {
 		var err error
-		if runID, err = reopenedRunID(b.RunName, &flow.Flow{Name: b.RunName}); err != nil {
+		if runID, err = reopenedRunID(b.RunName, &flow.Flow{Name: b.RunName, Stages: []flow.Stage{{ID: "unknown"}}}); err != nil {
 			return false, err
 		}
 		reopened[b.RunName] = runID
 	}
-	if runID == "" {
-		return recordsNoStages(b.RunID), nil
-	}
 	return runID == b.RunID, nil
-}
-
-// recordsNoStages is true when the journal of the run names no stage or cannot be read.
-func recordsNoStages(runID string) bool {
-	rs, err := implstate.LoadRunState(filepath.Join(runsDir(), runID))
-	return err != nil || (len(rs.Stages) == 0 && len(rs.StageOrder) == 0)
 }
 
 // reopenedRunID is the run a start under runName reopens, empty when it starts a new one.

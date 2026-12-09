@@ -129,23 +129,35 @@ func TestPipelineResume_LostSnapshotOfTheRunTheEngineReopensStopsTheStart(t *tes
 }
 
 // An older unfinished run without a snapshot does not stop a start when the newest run of the name is finished and
-// has no binding: the engine reopens nothing, so there is nothing to continue.
+// has no binding: the engine reopens nothing, so there is nothing to continue. It makes no difference whether the
+// older run recorded a stage or was interrupted before its journal got one.
 func TestPipelineResume_OlderRunWithoutSnapshotDoesNotBlockAfterAnUnboundFinishedRun(t *testing.T) {
-	pf := newPipelineFixture(t)
-	dir := pf.writePackage("tpkg", "pkgflow", nil)
-	pf.openGate()
-	if code, _, stderr := pf.runAfm("--pipeline", dir); code != 0 {
-		t.Fatalf("first start: code=%d %s", code, stderr)
-	}
-	finished := pf.bindings()[0].RunID
-	pf.addOlderBinding("pkgflow-20200101-000000-aaaa", true)
-	if err := os.Remove(filepath.Join(pipeline.BindingsDir(pf.root), finished+".json")); err != nil {
-		t.Fatal(err)
-	}
+	for _, emptyJournal := range []bool{false, true} {
+		t.Run(map[bool]string{false: "journal with a stage", true: "empty journal"}[emptyJournal], func(t *testing.T) {
+			pf := newPipelineFixture(t)
+			dir := pf.writePackage("tpkg", "pkgflow", nil)
+			pf.openGate()
+			if code, _, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+				t.Fatalf("first start: code=%d %s", code, stderr)
+			}
+			finished := pf.bindings()[0].RunID
+			const older = "pkgflow-20200101-000000-aaaa"
+			pf.addOlderBinding(older, true)
+			if emptyJournal {
+				journal := filepath.Join(pf.root, ".afm", "runs", older, "events.jsonl")
+				if err := os.WriteFile(journal, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Remove(filepath.Join(pipeline.BindingsDir(pf.root), finished+".json")); err != nil {
+				t.Fatal(err)
+			}
 
-	code, stdout, stderr := pf.runAfm("--pipeline", dir)
-	if code != 0 || strings.Contains(stdout, "continuing run") {
-		t.Fatalf("code=%d\n%s%s", code, stdout, stderr)
+			code, stdout, stderr := pf.runAfm("--pipeline", dir)
+			if code != 0 || strings.Contains(stdout, "continuing run") {
+				t.Fatalf("code=%d\n%s%s", code, stdout, stderr)
+			}
+		})
 	}
 }
 
