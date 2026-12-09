@@ -1,0 +1,7 @@
+name: core-budget-run
+budget:
+  tokens: 100
+stages:
+  - id: build
+    agents: [auto]
+    command: __BUDGET_AGENT__

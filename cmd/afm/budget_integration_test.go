@@ -209,6 +209,30 @@ func TestBudgetIntegration_ContinueOfAHeldStageIsAConflict(t *testing.T) {
 	}
 }
 
+// A stage added while the run's budget holds the work is a conflict that names the run's hold; no stage is added.
+func TestBudgetIntegration_AddedStageUnderARunHoldIsAConflict(t *testing.T) {
+	fx := newBudgetFixture(t, "budget-run.yaml", budgetScript, 3)
+	fx.waitReady(fx.start())
+	held := fx.waitHeld(string(budget.RunScope()))
+
+	draft, err := json.Marshal(map[string]any{
+		"kind": "append", "id": "extra", "command": testdataAbs(t, "agents/budget_agent.sh"), "prompt": "extra",
+		"depends_on": []string{"build"}, "request_id": "commit-extra",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body, _ := fx.call(http.MethodPost, "/api/run/graph/commit", string(draft), nil)
+	var refusal struct{ Error, Message string }
+	if code != http.StatusConflict || json.Unmarshal([]byte(body), &refusal) != nil || refusal.Error != "budget_held" ||
+		!strings.Contains(refusal.Message, string(held.Scope)) || !strings.Contains(refusal.Message, string(held.Hold.Reason)) {
+		t.Fatalf("commit under the run's hold = %d %s, want 409 budget_held naming %s and %s", code, body, held.Scope, held.Hold.Reason)
+	}
+	if _, ok := fx.status().stage("extra"); ok {
+		t.Error("the refused stage was added")
+	}
+}
+
 // Ctrl+C while held drains cleanly; a restart continues the same run with the spend and the hold it had.
 func TestBudgetIntegration_InterruptWhileHeldThenReopenKeepsSpendAndLimit(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
