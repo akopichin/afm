@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/akopichin/afm-engine/engine"
@@ -102,25 +101,26 @@ type resumeChoice struct {
 	others  []string
 }
 
-// findResumable returns the binding whose run the engine would reopen for this command, or nil.
+// findResumable returns the binding whose run the engine would reopen for this command, or nil. The engine tells
+// which run that is (SavedRun.RunID); a binding whose snapshot cannot be read matters only when the engine has no
+// answer for its run name from another binding.
 func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 	bindings, readErr := pipeline.ReadBindings(pipeline.BindingsDir(absRootDir()))
 	if readErr != nil {
 		fmt.Fprintf(os.Stderr, "warning: %v\n", readErr)
 	}
 	var matches []resumeChoice
+	answered := map[string]bool{} // run names the engine has answered for
+	var unreadable []unreadableBinding
 	for _, b := range pipeline.FindBindings(bindings, in.source.Identity(), in.worktree) {
-		// Cheap first: only the newest run of a name can be reopened, and older runs need no snapshot.
-		if latestRunID(runsDir(), b.RunName) != b.RunID {
-			continue
-		}
 		loaded, err := loadBoundSnapshot(ctx, b)
 		if err != nil {
-			// A finished run cannot be continued and needs no snapshot.
-			if done, _ := isSuccessfulRun(runsDir(), b.RunID); done {
+			// A finished run cannot be continued and needs no snapshot; a run that is gone needs none either.
+			if done, _ := isSuccessfulRun(runsDir(), b.RunID); done || !runExists(b.RunID) {
 				continue
 			}
-			return nil, fmt.Errorf("run %s of pipeline %s cannot be continued: %w", b.RunID, b.Package.Name, err)
+			unreadable = append(unreadable, unreadableBinding{binding: b, err: err})
+			continue
 		}
 		expected := runNameFor(in.worktree, loaded.Flow.Name)
 		if b.RunName != expected {
@@ -130,8 +130,14 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 		if err != nil {
 			return nil, err
 		}
-		if saved != nil {
+		answered[expected] = true
+		if saved.RunID() == b.RunID {
 			matches = append(matches, resumeChoice{binding: b, loaded: loaded})
+		}
+	}
+	for _, u := range unreadable {
+		if !answered[u.binding.RunName] {
+			return nil, fmt.Errorf("run %s of pipeline %s cannot be continued: %w", u.binding.RunID, u.binding.Package.Name, u.err)
 		}
 	}
 	if len(matches) == 0 {
@@ -142,6 +148,17 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 		chosen.others = append(chosen.others, other.binding.RunID)
 	}
 	return &chosen, nil
+}
+
+// unreadableBinding is a binding of an unfinished run whose snapshot cannot be loaded.
+type unreadableBinding struct {
+	binding pipeline.Binding
+	err     error
+}
+
+func runExists(runID string) bool {
+	_, err := os.Stat(filepath.Join(runsDir(), runID))
+	return err == nil
 }
 
 // loadBoundSnapshot reads the snapshot a run was started on. A missing Git snapshot is rebuilt from the recorded
@@ -189,14 +206,10 @@ func resumePlan(ctx context.Context, in planInput, choice *resumeChoice) (*pipel
 // ensureRunUnlocked fails before the engine opens a run that a live afm process holds: the engine would silently
 // start a different run, which this plan did not predict.
 func ensureRunUnlocked(runDir string) error {
-	lock, err := implstate.TryLockRun(runDir)
-	if errors.Is(err, implstate.ErrRunLocked) {
+	if implstate.RunLockHeld(runDir) {
 		return fmt.Errorf("run %s is held by another afm process; stop it or wait before continuing", filepath.Base(runDir))
 	}
-	if err != nil {
-		return fmt.Errorf("check run %s lock: %w", filepath.Base(runDir), err)
-	}
-	return lock.Close()
+	return nil
 }
 
 // resumeNotices lists what a user should know about a continuation: a changed local source, options that differ
@@ -270,24 +283,6 @@ func interactiveSwitchNotices(b pipeline.Binding, setup pipelineSetup, runDir st
 			stage.ID, stage.Command, was.Type, now.Type))
 	}
 	return notices
-}
-
-// latestRunID is the newest run directory of runName, or "" when there is none.
-func latestRunID(base, runName string) string {
-	entries, err := os.ReadDir(base)
-	if err != nil {
-		return ""
-	}
-	var ids []string
-	for _, e := range entries {
-		if e.IsDir() && implstate.RunIDBelongsTo(e.Name(), runName) {
-			ids = append(ids, e.Name())
-		}
-	}
-	if len(ids) == 0 {
-		return ""
-	}
-	return slices.Max(ids)
 }
 
 // printNotices writes the continuation notices and the other unfinished runs.
