@@ -33,8 +33,8 @@ func TestEnsureRunUnlocked_IsARead(t *testing.T) {
 	}
 }
 
-// addOlderBinding records a second, older run of the same name whose snapshot is gone and, with the run directory
-// kept or not, answers whether it was written.
+// addOlderBinding records a second, older run of the same name whose snapshot is gone. With keepRunDir the run has
+// a journal: one stage waiting for approval.
 func (pf *pipelineFixture) addOlderBinding(runID string, keepRunDir bool) {
 	pf.t.Helper()
 	b := pf.bindings()[0]
@@ -45,7 +45,12 @@ func (pf *pipelineFixture) addOlderBinding(runID string, keepRunDir bool) {
 		pf.t.Fatal(err)
 	}
 	if keepRunDir {
-		if err := os.MkdirAll(filepath.Join(pf.root, ".afm", "runs", runID), 0o755); err != nil {
+		runDir := filepath.Join(pf.root, ".afm", "runs", runID)
+		if err := os.MkdirAll(runDir, 0o755); err != nil {
+			pf.t.Fatal(err)
+		}
+		journal := `{"seq":1,"time":"2020-01-01T10:00:00Z","stage_id":"first","from":"pending","to":"awaiting_approval","event":"fixture"}` + "\n"
+		if err := os.WriteFile(filepath.Join(runDir, "events.jsonl"), []byte(journal), 0o644); err != nil {
 			pf.t.Fatal(err)
 		}
 	}
@@ -140,6 +145,75 @@ func TestPipelineResume_OlderRunWithoutSnapshotDoesNotBlockAfterAnUnboundFinishe
 
 	code, stdout, stderr := pf.runAfm("--pipeline", dir)
 	if code != 0 || strings.Contains(stdout, "continuing run") {
+		t.Fatalf("code=%d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// loseSnapshot removes the snapshot of a binding.
+func loseSnapshot(t *testing.T, b pipeline.Binding) {
+	t.Helper()
+	unlockTree(b.SnapshotDir)
+	if err := os.RemoveAll(b.SnapshotDir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A start interrupted right after the binding was written leaves a run with an empty journal and no stage registry.
+// The engine continues it with the stages of the package, which the lost snapshot cannot give: the start must stop
+// with the snapshot error, not start another run under the renamed flow.
+func TestPipelineResume_InterruptedRunWithLostSnapshotStopsTheStart(t *testing.T) {
+	pf := newPipelineFixture(t)
+	dir := pf.writePackage("tpkg", "pkgflow", nil)
+	if code, _, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+		t.Fatalf("first start: code=%d %s", code, stderr)
+	}
+	b := pf.bindings()[0]
+	runDir := filepath.Join(pf.root, ".afm", "runs", b.RunID)
+	// What OnRunCreated leaves: the journal file, nothing in it, no stage registry.
+	if err := os.RemoveAll(runDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "events.jsonl"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loseSnapshot(t, b)
+	if err := os.WriteFile(filepath.Join(dir, "flow.yaml"), []byte(pf.packageFlow("renamed")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := pf.runAfm("--pipeline", dir)
+	if code == 0 || !strings.Contains(stderr, "run "+b.RunID+" of pipeline") || !strings.Contains(stderr, "cannot be continued") {
+		t.Fatalf("code=%d\n%s%s", code, stdout, stderr)
+	}
+	if got := pf.runDirs(); len(got) != 1 {
+		t.Fatalf("no run may be created: %v", got)
+	}
+}
+
+// When the engine cannot read the newest run of the name, its error is the one printed, not the lost snapshot of an
+// older run that has a binding.
+func TestPipelineResume_UnreadableNewestRunIsNotBlamedOnAnOlderSnapshot(t *testing.T) {
+	pf := newPipelineFixture(t)
+	dir := pf.writePackage("tpkg", "pkgflow", nil)
+	if code, _, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+		t.Fatalf("first start: code=%d %s", code, stderr)
+	}
+	older := pf.bindings()[0]
+	loseSnapshot(t, older)
+	newerDir := filepath.Join(pf.root, ".afm", "runs", "pkgflow-20991231-000000-bbbb")
+	if err := os.Mkdir(newerDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"seq":1,"time":"2026-01-02T10:00:00Z","kind":"task_created","schema_version":99}` + "\n"
+	if err := os.WriteFile(filepath.Join(newerDir, "events.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := pf.runAfm("--pipeline", dir)
+	if code == 0 || !strings.Contains(stderr, "schema_version=99") || strings.Contains(stderr, older.RunID) {
 		t.Fatalf("code=%d\n%s%s", code, stdout, stderr)
 	}
 }

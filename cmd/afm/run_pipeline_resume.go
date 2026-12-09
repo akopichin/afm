@@ -135,17 +135,11 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 		}
 	}
 	for _, u := range unreadable {
-		runName := u.binding.RunName
-		runID, asked := reopened[runName]
-		if !asked {
-			// No snapshot of this name is readable: the engine needs only the name to pick the run.
-			var err error
-			if runID, err = reopenedRunID(runName, &flow.Flow{Name: runName}); err != nil {
-				runID = u.binding.RunID // the engine cannot tell, so the run may be this one
-			}
-			reopened[runName] = runID
+		stops, err := snapshotStopsStart(u.binding, reopened)
+		if err != nil {
+			return nil, err
 		}
-		if runID == u.binding.RunID {
+		if stops {
 			return nil, fmt.Errorf("run %s of pipeline %s cannot be continued: %w", u.binding.RunID, u.binding.Package.Name, u.err)
 		}
 	}
@@ -157,6 +151,30 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 		chosen.others = append(chosen.others, other.binding.RunID)
 	}
 	return &chosen, nil
+}
+
+// snapshotStopsStart tells whether the lost snapshot of b's run stops the start. Asked by the run name alone, the engine
+// does not know the declared stages and reports a run whose journal records no stage as nothing to continue; that
+// run may be the one to continue, so the start stops. An engine error is returned as it is.
+func snapshotStopsStart(b pipeline.Binding, reopened map[string]string) (bool, error) {
+	runID, asked := reopened[b.RunName]
+	if !asked {
+		var err error
+		if runID, err = reopenedRunID(b.RunName, &flow.Flow{Name: b.RunName}); err != nil {
+			return false, err
+		}
+		reopened[b.RunName] = runID
+	}
+	if runID == "" {
+		return recordsNoStages(b.RunID), nil
+	}
+	return runID == b.RunID, nil
+}
+
+// recordsNoStages is true when the journal of the run names no stage or cannot be read.
+func recordsNoStages(runID string) bool {
+	rs, err := implstate.LoadRunState(filepath.Join(runsDir(), runID))
+	return err != nil || (len(rs.Stages) == 0 && len(rs.StageOrder) == 0)
 }
 
 // reopenedRunID is the run a start under runName reopens, empty when it starts a new one.
