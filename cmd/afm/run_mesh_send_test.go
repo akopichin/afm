@@ -170,7 +170,7 @@ func TestMeshActions_AttachAndSendReturnsTheParticipant(t *testing.T) {
 // dashboard orders the two readers by it, not by timestamps.
 func TestDiscussionAdapter_MessagesCarryTheJournalSeq(t *testing.T) {
 	a, _, orch := newMeshAdapterTestRun(t, "impl")
-	d := collaborationDiscussion{engine.CollaborationOf(orch)}
+	d := collaborationDiscussion{engine.CollaborationOf(orch), implorchestrator.DomainsOf(orch).Board.StageDiscussion}
 	id, err := d.PostMessage(context.Background(), "impl", server.DiscussionPost{RequestID: "req-post", Body: "status?"})
 	if err != nil {
 		t.Fatalf("PostMessage: %v", err)

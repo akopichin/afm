@@ -493,7 +493,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		CollaborationMode: run.Capabilities().Mode,
 		Budgets:           run.Budgets(),
 	}
-	wireCollaboration(&serverCfg, run.Capabilities(), run.Collaboration())
+	wireCollaboration(&serverCfg, run.Capabilities(), run.Collaboration(), run.StageDiscussion)
 	if exporter != nil {
 		serverCfg.BudgetExport = exporter
 	}

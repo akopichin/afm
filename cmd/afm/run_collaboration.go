@@ -14,15 +14,18 @@ import (
 )
 
 // wireCollaboration wires the task tree and helper commands with collaboration off too: a required helper
-// attached before the switch still blocks its stage, and the engine itself refuses a new one.
-func wireCollaboration(cfg *server.Config, caps engine.Capabilities, api engine.CollaborationAPI) {
+// attached before the switch still blocks its stage, and the engine itself refuses a new one. discussion is
+// engine.Run.StageDiscussion.
+func wireCollaboration(cfg *server.Config, caps engine.Capabilities, api engine.CollaborationAPI,
+	discussion func(stageID string) ([]assistants.DiscussionMessage, error),
+) {
 	cfg.AssistantActions = collaborationActions{api}
 	cfg.AssistantsReader = collaborationReader{api}
 	if !caps.Collaboration {
 		return
 	}
 	cfg.AssistantProfiles = collaborationService{caps: caps, orch: api}
-	cfg.DiscussionService = collaborationDiscussion{api}
+	cfg.DiscussionService = collaborationDiscussion{orch: api, discussion: discussion}
 }
 
 // collaborationService adapts engine.CollaborationAPI to server.AssistantProfilesService.
@@ -153,11 +156,18 @@ func (r collaborationReader) TaskActivity(taskID string, q stagefiles.ActivityQu
 	return r.orch.TaskActivity(assistants.TaskID(taskID), q)
 }
 
-// collaborationDiscussion adapts engine.CollaborationAPI to server.DiscussionService.
-type collaborationDiscussion struct{ orch engine.CollaborationAPI }
+// collaborationDiscussion adapts engine.CollaborationAPI to server.DiscussionService. The log is read through
+// discussion, for which a stage the run does not have is not found rather than an empty log.
+type collaborationDiscussion struct {
+	orch       engine.CollaborationAPI
+	discussion func(stageID string) ([]assistants.DiscussionMessage, error)
+}
 
 func (d collaborationDiscussion) Messages(stageID string, cursor uint64, limit int) ([]server.DiscussionMessageView, uint64, bool, error) {
-	all := d.orch.DiscussionMessages(stageID)
+	all, err := d.discussion(stageID)
+	if err != nil {
+		return nil, 0, false, err
+	}
 	// Clamp before the conversion: a cursor of 2^63 or more is negative as an int.
 	start := int(min(cursor, uint64(len(all))))
 	end := min(start+limit, len(all))
