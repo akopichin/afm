@@ -7,7 +7,7 @@ older ones further down. Dates follow the commits that shipped each change.
 
 ### Improvement:
 
-- Name the run in the `run <id> is active` refusal of `afm approve`, `retry` and `revise`, and, when `--run-id` was not given, print the command that changes a stopped run instead (`afm approve --run-id=<run-id> <stage>`, with the same afm directory and quoting as the other printed commands). Continuing a `--pipeline` run now takes the run to reopen from the engine and checks that no other afm process holds it by reading the lock, not by taking it. Needs the afm-engine release that names the active run. See [Getting started](docs/getting-started.md#which-run-a-cli-command-changes).
+- Name the run in the `run <id> is active` refusal of `afm approve`, `retry` and `revise`, and, when `--run-id` was not given, print the command that changes a stopped run instead (`afm approve --run-id='<run-id>' <stage>`, with the same afm directory and quoting as the other printed commands). Continuing a `--pipeline` run now takes the run to reopen from the engine and checks that no other afm process holds it by reading the lock, not by taking it. Needs the afm-engine release that names the active run. See [Getting started](docs/getting-started.md#which-run-a-cli-command-changes).
 
 ### Fix:
 

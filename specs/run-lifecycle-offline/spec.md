@@ -32,7 +32,7 @@ While another process holds the run, every offline mutation returns `ErrRunActiv
 `state.ErrRunLocked`) before writing anything: journal bytes and `feedback.md` are untouched. This holds for a run
 named by `--run-id` too, and for a run this build cannot read, by the stage and by `--run-id`: a newer afm may hold
 it. The error is a `*RunActiveError` that names the run (`RunID`). The afm CLI shows `run <id> is active`, and,
-without `--run-id`, the command that changes a stopped run instead, with a `<run-id>` placeholder.
+without `--run-id`, the command that changes a stopped run instead, with a quoted `'<run-id>'` placeholder.
 
 Evidence: `engine:internal/engine/offline_test.go` `TestOfflineRejectsActiveRun`;
 `engine:engine/offline_test.go` `TestOfflineInRun_ActiveRun`, `TestOffline_ActiveRunWithAnUnreadableJournal`;
@@ -49,8 +49,9 @@ Evidence: `engine:internal/engine/offline_test.go` `TestOfflineRejectsActiveRun`
 #### RUN-S24 A named run or an unreadable run held by another process
 - GIVEN a run whose lock another process holds, its journal readable or with a record of an unknown schema
 - WHEN `afm approve`, `retry` or `revise` names it with `--run-id`, or, for the unreadable run, gives the stage alone
-- THEN it fails with ``run is active — <command> via the dashboard, or stop `afm run` first`` and no file of the run
-  changes.
+- THEN it fails with ``run <id> is active — <command> via the dashboard, or stop `afm run` first``, naming the held
+  run, and no file of the run changes. By the stage alone, without `--run-id`, the message adds the command that
+  changes a stopped run instead.
 
 ### RUN-R29 The CLI names the run with `--run-id`
 `afm approve`, `afm retry` and `afm revise` take an optional `--run-id`. When it is given, even empty, the command
@@ -61,14 +62,15 @@ any write, the lock file included. A readable run that does not hold the stage f
 lock, so it may leave the lock file `.lock` behind. Without
 the flag the syntax, `--feedback` and the feedback on stdin work as before, and so does the output of a command
 that picks a run. When the stage alone gives `ErrAmbiguousRun` or `ErrRunUnreadable`, the CLI prints the reason
-and the command to repeat with `--run-id`: one per candidate for `ErrAmbiguousRun`, one with a `<run-id>`
+and the command to repeat with `--run-id`: one per candidate for `ErrAmbiguousRun`, one with a quoted `'<run-id>'`
 placeholder and the runs directory for `ErrRunUnreadable`. A printed command repeats the flags given as
 `--name=value`, quoted for a POSIX shell, and names the afm root with `--dir` when `--dir` or `AFM_DIR` gave it, so
 it reaches the same run without `AFM_DIR`; when `revise` read the feedback from stdin, a last line says to pass it
 on stdin again. These two errors exit 1 without the usage text. Every other refusal (`ErrRunActive`, `*StatusError`,
 `ErrNoRunForStage`, an invalid `--run-id`) is also printed to stderr as its reason alone, exit 1, without the usage
-text (`offlineCLIError`); without `--run-id`, `run is active` adds a hint to name the run with `--run-id` and says
-runs are in `.afm/runs`.
+text (`offlineCLIError`); `run <id> is active` names the held run and, without `--run-id`, prints the command to
+repeat, built as the other printed commands are, and the runs directory. Put the run ID between the quotes of the
+placeholder: an ID with a space stays one argument (`TestOffline_ActiveHintTakesRunIDWithSpace`).
 
 Evidence: `afm:cmd/afm/offline.go` `offlineCLIError`, `commandForRun`; `afm:cmd/afm/offline_run_id_test.go`
 `TestOfflineByStage_SharedStageOfTwoFlowsPrintsACommandPerRun`, `TestOfflineByStage_RepeatNamesTheRootGivenByAFMDir`,

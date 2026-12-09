@@ -43,7 +43,7 @@ Evidence: `engine:engine/offline_test.go` `TestOfflineByStage_SharedStageOfTwoFl
   unknown schema version
 - WHEN a command gives the stage alone
 - THEN it exits 1, names the unreadable run and its read error, says afm does not fall back to another run and
-  shows `afm <command> <flags given> --run-id=<run-id> <stage>`; no file of either run changes. Named by
+  shows `afm <command> <flags given> --run-id='<run-id>' <stage>`; no file of either run changes. Named by
   `--run-id`, the older run changes alone; naming the newer run fails and writes nothing into it, the lock included.
 
 #### RUN-S29 Run names and start seconds

@@ -175,12 +175,12 @@ command for each of them. Other refusals (a run that is still active, a stage th
 is not in the state the command needs) print only the reason, with exit code 1 and
 no usage text. When the run is active, the message names it, the run the stage
 picked, and, without `--run-id`, prints the command that changes a stopped run
-instead; put the ID of that run in place of `<run-id>` (the IDs are the directory
-names in `.afm/runs`):
+instead; put the ID of that run between the quotes in place of `<run-id>` (the IDs
+are the directory names in `.afm/runs`):
 
 ```
 Error: run jwt-auth-20260416-152543-a3f9 is active — approve via the dashboard, or stop `afm run` first. To change a stopped run instead, name it with --run-id (the run IDs are the directory names in .afm/runs):
-  afm approve --run-id=<run-id> backend-auth
+  afm approve --run-id='<run-id>' backend-auth
 ```
 
 The stage can be in several runs:

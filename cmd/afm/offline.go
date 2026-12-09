@@ -62,7 +62,7 @@ func offlineCLIError(cmd *cobra.Command, err error) error {
 			"does not fall back to another run, so it changed nothing. To change another run, name it "+
 			"(the run IDs are the directory names in %s):",
 			lookup.StageID, strings.Join(lookup.RunIDs, ", "), lookup.Err, runsDir()))
-		lines = append(lines, "  "+commandForRun(cmd, "<run-id>", lookup.StageID))
+		lines = append(lines, "  "+commandForRun(cmd, runIDPlaceholder, lookup.StageID))
 	default:
 		return err
 	}
@@ -83,7 +83,7 @@ func activeRunMessage(cmd *cobra.Command, err error) string {
 	}
 	msg += fmt.Sprintf(". To change a stopped run instead, name it with --%s (the run IDs are the directory names "+
 		"in %s):", runIDFlag, runsDir())
-	lines := []string{msg, "  " + commandForRun(cmd, "<run-id>", cmd.Flags().Arg(0))}
+	lines := []string{msg, "  " + commandForRun(cmd, runIDPlaceholder, cmd.Flags().Arg(0))}
 	return strings.Join(withStdinNote(cmd, lines), "\n")
 }
 
@@ -107,6 +107,10 @@ func invalidRunIDGiven(cmd *cobra.Command) bool {
 	_, ok := runStartTime(id)
 	return runIDGiven(cmd) && !ok
 }
+
+// runIDPlaceholder stands for a run ID in a printed command. It is quoted, so an ID with a space replaces the text
+// between the quotes and stays one argument.
+const runIDPlaceholder = "'<run-id>'"
 
 // commandForRun is the command line that repeats cmd for one run: the afm root, the other flags given, --run-id and
 // the stage. runID is already a shell word: a quoted run ID or a placeholder.

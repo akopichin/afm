@@ -94,7 +94,7 @@ func (c runIDCase) wantActive(runID string, named bool) string {
 		return want + "\n"
 	}
 	return want + ". To change a stopped run instead, name it with --run-id (the run IDs are the directory names in " +
-		filepath.Join(runIDTestDir, ".afm", "runs") + "):\n  " + c.wantRepeat("<run-id>") + "\n" + c.wantNote
+		filepath.Join(runIDTestDir, ".afm", "runs") + "):\n  " + c.wantRepeat(runIDPlaceholder) + "\n" + c.wantNote
 }
 
 // writeRunIDRun writes the run id of the afm directory runIDTestDir: a journal that puts the stage into status,
@@ -458,7 +458,7 @@ func TestOffline_UnknownSchemaInTheNewerRun(t *testing.T) {
 			wantStart := `Error: cannot tell which run holds stage "impl": run ` + newer + " cannot be read ("
 			wantEnd := "), and afm does not fall back to another run, so it changed nothing. To change another run, " +
 				"name it (the run IDs are the directory names in " + filepath.Join(runIDTestDir, ".afm", "runs") + "):\n" +
-				"  " + c.wantRepeat("<run-id>") + "\n" + c.wantNote
+				"  " + c.wantRepeat(runIDPlaceholder) + "\n" + c.wantNote
 			if code != 1 || stdout != "" || !strings.HasPrefix(stderr, wantStart) || !strings.HasSuffix(stderr, wantEnd) ||
 				!strings.Contains(stderr, "schema_version=99") {
 				t.Fatalf("code = %d, stdout = %q, stderr:\n%s\nwant code 1, no stdout, stderr:\n%s…%s", code, stdout, stderr, wantStart, wantEnd)
@@ -580,5 +580,45 @@ func TestOffline_RefusalsPrintNoUsageText(t *testing.T) {
 				t.Errorf("--run-id was given, the hint is superfluous: %s", stderr)
 			}
 		})
+	}
+}
+
+// The printed command takes the run ID in place of <run-id>: an ID with a space stays one argument for the shell.
+func TestOffline_ActiveHintTakesRunIDWithSpace(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no POSIX shell")
+	}
+	const (
+		held  = "flow-20260101-100000-aaaa"
+		other = "team blue-20260101-100000-bbbb"
+	)
+	chdirTemp(t)
+	dir := writeRunIDRun(t, held, state.StatusAwaitingApproval, unknownSchemaLine)
+	lock, err := implstate.TryLockRun(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+
+	_, _, stderr := runAFMInChild(t, "", "--dir", runIDTestDir, "approve", offlineStage)
+
+	var repeat string
+	for line := range strings.Lines(stderr) {
+		if strings.HasPrefix(line, "  afm approve ") {
+			repeat = strings.TrimSpace(line)
+		}
+	}
+	if repeat == "" {
+		t.Fatalf("no repeat command in:\n%s", stderr)
+	}
+	filled := strings.Replace(repeat, "<run-id>", other, 1)
+	out, err := exec.Command(sh, "-c", "printf '%s\\n' "+strings.TrimPrefix(filled, "afm ")).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"approve", "--dir=" + runIDTestDir, "--run-id=" + other, offlineStage}
+	if got := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"); !slices.Equal(got, want) {
+		t.Fatalf("the shell reads %q as %q, want %q", filled, got, want)
 	}
 }
