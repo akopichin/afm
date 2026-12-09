@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestApproveErrRunLockedMessage(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error while run is locked by another process")
 	}
-	if !strings.Contains(err.Error(), "run is active") {
+	if !strings.Contains(err.Error(), "run "+filepath.Base(runDir)+" is active") {
 		t.Errorf("expected friendly ErrRunLocked message, got: %v", err)
 	}
 }
@@ -45,7 +46,7 @@ func TestRetryErrRunLockedMessage(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error while run is locked by another process")
 	}
-	if !strings.Contains(err.Error(), "run is active") {
+	if !strings.Contains(err.Error(), "run "+filepath.Base(runDir)+" is active") {
 		t.Errorf("expected friendly ErrRunLocked message, got: %v", err)
 	}
 }
@@ -67,7 +68,7 @@ func TestReviseErrRunLockedMessage(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error while run is locked by another process")
 	}
-	if !strings.Contains(err.Error(), "run is active") {
+	if !strings.Contains(err.Error(), "run "+filepath.Base(runDir)+" is active") {
 		t.Errorf("expected friendly ErrRunLocked message, got: %v", err)
 	}
 }

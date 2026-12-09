@@ -173,8 +173,17 @@ stage cannot be read (for example, a newer afm wrote its log). It prints why and
 how to repeat it with `--run-id`; when the stage is in several runs, a ready
 command for each of them. Other refusals (a run that is still active, a stage that
 is not in the state the command needs) print only the reason, with exit code 1 and
-no usage text; when the run is active, the message also points to `--run-id` and
-`.afm/runs`:
+no usage text. When the run is active, the message names it, the run the stage
+picked, and, without `--run-id`, prints the command that changes a stopped run
+instead; put the ID of that run in place of `<run-id>` (the IDs are the directory
+names in `.afm/runs`):
+
+```
+Error: run jwt-auth-20260416-152543-a3f9 is active — approve via the dashboard, or stop `afm run` first. To change a stopped run instead, name it with --run-id (the run IDs are the directory names in .afm/runs):
+  afm approve --run-id=<run-id> backend-auth
+```
+
+The stage can be in several runs:
 
 ```
 Error: stage "backend-auth" is in more than one run, so afm changed nothing: the runs that hold it have different run names (the part of a run ID before its start time: the --worktree name of the run, otherwise its flow name), or the newest two of them started in the same second. Repeat the command with the run you mean:
@@ -182,7 +191,7 @@ Error: stage "backend-auth" is in more than one run, so afm changed nothing: the
   afm approve --run-id=sso-20260415-101010-b2c4 backend-auth
 ```
 
-The printed command repeats the flags you gave, such as `--feedback`, and names
+The printed commands repeat the flags you gave, such as `--feedback`, and names
 the afm directory with `--dir` when you gave it by `--dir` or `AFM_DIR`. When
 `revise` read the feedback from stdin, pass it on stdin again.
 

@@ -86,6 +86,17 @@ func (c runIDCase) wantAmbiguity(runIDs ...string) string {
 	return want + c.wantNote
 }
 
+// wantActive is what the case prints when the run runID is held by another process. By the stage alone the message
+// also prints the command that changes a stopped run instead; named by --run-id the run is the one asked for.
+func (c runIDCase) wantActive(runID string, named bool) string {
+	want := "Error: run " + runID + " is active — " + c.name + " via the dashboard, or stop `afm run` first"
+	if named {
+		return want + "\n"
+	}
+	return want + ". To change a stopped run instead, name it with --run-id (the run IDs are the directory names in " +
+		filepath.Join(runIDTestDir, ".afm", "runs") + "):\n  " + c.wantRepeat("<run-id>") + "\n" + c.wantNote
+}
+
 // writeRunIDRun writes the run id of the afm directory runIDTestDir: a journal that puts the stage into status,
 // followed by the extra lines, and the stage's plan.
 func writeRunIDRun(t *testing.T, id string, status state.StageStatus, extra ...string) string {
@@ -392,7 +403,6 @@ func TestOfflineInRun_ChangesOnlyTheNamedOlderRun(t *testing.T) {
 func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 	const run = "flow-20260101-100000-aaaa"
 	for _, c := range runIDCases() {
-		wantErr := "Error: run is active — " + c.name + " via the dashboard, or stop `afm run` first"
 		t.Run(c.title()+" named", func(t *testing.T) {
 			chdirTemp(t)
 			dir := writeRunIDRun(t, run, c.from)
@@ -405,8 +415,8 @@ func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 
 			code, stdout, stderr := runAFMInChild(t, c.stdin, c.args("--run-id", run)...)
 
-			if code != 1 || stdout != "" || !strings.HasPrefix(stderr, wantErr) {
-				t.Fatalf("code = %d, stdout = %q, stderr = %s", code, stdout, stderr)
+			if want := c.wantActive(run, true); code != 1 || stdout != "" || stderr != want {
+				t.Fatalf("code = %d, stdout = %q, stderr = %q, want %q", code, stdout, stderr, want)
 			}
 			requireRunUntouched(t, dir, before)
 		})
@@ -423,8 +433,8 @@ func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 
 				code, stdout, stderr := runAFMInChild(t, c.stdin, c.args(extra...)...)
 
-				if code != 1 || stdout != "" || !strings.HasPrefix(stderr, wantErr) {
-					t.Fatalf("code = %d, stdout = %q, stderr = %s", code, stdout, stderr)
+				if want := c.wantActive(run, mode == "named"); code != 1 || stdout != "" || stderr != want {
+					t.Fatalf("code = %d, stdout = %q, stderr = %q, want %q", code, stdout, stderr, want)
 				}
 				requireRunUntouched(t, dir, before)
 			})

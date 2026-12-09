@@ -39,12 +39,7 @@ func offlineCLIError(cmd *cobra.Command, err error) error {
 	var status *engine.StatusError
 	switch {
 	case errors.Is(err, engine.ErrRunActive):
-		msg := fmt.Sprintf("run is active — %s via the dashboard, or stop `afm run` first", cmd.Name())
-		if !runIDGiven(cmd) {
-			msg += fmt.Sprintf(". To change a stopped run instead, name it with --%s (the run IDs are the directory "+
-				"names in %s)", runIDFlag, runsDir())
-		}
-		return refuseOffline(cmd, msg)
+		return refuseOffline(cmd, activeRunMessage(cmd, err))
 	case errors.As(err, &status), errors.Is(err, engine.ErrNoRunForStage), invalidRunIDGiven(cmd):
 		return refuseOffline(cmd, err.Error())
 	}
@@ -71,10 +66,33 @@ func offlineCLIError(cmd *cobra.Command, err error) error {
 	default:
 		return err
 	}
+	return refuseOffline(cmd, strings.Join(withStdinNote(cmd, lines), "\n"))
+}
+
+// activeRunMessage names the run another process holds. Without --run-id the stage picked that run, so the message
+// also prints the command that changes a stopped run instead.
+func activeRunMessage(cmd *cobra.Command, err error) string {
+	subject := "run"
+	var active *engine.RunActiveError
+	if errors.As(err, &active) {
+		subject = "run " + active.RunID
+	}
+	msg := fmt.Sprintf("%s is active — %s via the dashboard, or stop `afm run` first", subject, cmd.Name())
+	if runIDGiven(cmd) {
+		return msg
+	}
+	msg += fmt.Sprintf(". To change a stopped run instead, name it with --%s (the run IDs are the directory names "+
+		"in %s):", runIDFlag, runsDir())
+	lines := []string{msg, "  " + commandForRun(cmd, "<run-id>", cmd.Flags().Arg(0))}
+	return strings.Join(withStdinNote(cmd, lines), "\n")
+}
+
+// withStdinNote adds the last line of a printed repeat: revise read its feedback from stdin, and the repeat does too.
+func withStdinNote(cmd *cobra.Command, lines []string) []string {
 	if readsFeedbackFromStdin(cmd) {
 		lines = append(lines, "Pass the feedback on stdin again, as before.")
 	}
-	return refuseOffline(cmd, strings.Join(lines, "\n"))
+	return lines
 }
 
 // refuseOffline prints the reason the command changed nothing and exits without the usage text.

@@ -300,11 +300,11 @@ func TestOfflineActiveRunIsRejectedWithoutTouchingJournal(t *testing.T) {
 		wantErr string
 	}{
 		{"approve", newApproveCmd, []string{offlineStage}, state.StatusAwaitingApproval,
-			"run is active — approve via the dashboard, or stop `afm run` first"},
+			"is active — approve via the dashboard, or stop `afm run` first"},
 		{"retry", newRetryCmd, []string{offlineStage}, state.StatusFailed,
-			"run is active — retry via the dashboard, or stop `afm run` first"},
+			"is active — retry via the dashboard, or stop `afm run` first"},
 		{"revise", newReviseCmd, []string{"--feedback", "x", offlineStage}, state.StatusAwaitingApproval,
-			"run is active — revise via the dashboard, or stop `afm run` first"},
+			"is active — revise via the dashboard, or stop `afm run` first"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -324,8 +324,9 @@ func TestOfflineActiveRunIsRejectedWithoutTouchingJournal(t *testing.T) {
 			}
 
 			out, err := runOffline(t, c.newCmd(), c.args...)
-			if err == nil || !strings.HasPrefix(err.Error(), c.wantErr+". To change a stopped run instead, name it with --run-id") {
-				t.Fatalf("err = %v, want %q and the --run-id hint", err, c.wantErr)
+			if err == nil || !strings.HasPrefix(err.Error(), "run "+filepath.Base(runDir)+" "+c.wantErr+
+				". To change a stopped run instead, name it with --run-id") {
+				t.Fatalf("err = %v, want the run %s, %q and the --run-id hint", err, filepath.Base(runDir), c.wantErr)
 			}
 			if out != "" {
 				t.Errorf("stdout = %q, want empty", out)

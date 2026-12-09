@@ -31,19 +31,20 @@ Evidence: `engine:internal/engine/offline_test.go` `TestOfflineTransitions`, `Te
 While another process holds the run, every offline mutation returns `ErrRunActive` (which also matches
 `state.ErrRunLocked`) before writing anything: journal bytes and `feedback.md` are untouched. This holds for a run
 named by `--run-id` too, and for a run this build cannot read, by the stage and by `--run-id`: a newer afm may hold
-it. The afm CLI shows `run is active`.
+it. The error is a `*RunActiveError` that names the run (`RunID`). The afm CLI shows `run <id> is active`, and,
+without `--run-id`, the command that changes a stopped run instead, with a `<run-id>` placeholder.
 
 Evidence: `engine:internal/engine/offline_test.go` `TestOfflineRejectsActiveRun`;
 `engine:engine/offline_test.go` `TestOfflineInRun_ActiveRun`, `TestOffline_ActiveRunWithAnUnreadableJournal`;
 `afm:cmd/afm/offline_run_id_test.go` `TestOffline_RunHeldByAnotherProcess`;
-`afm:cmd/afm/offline_control_test.go` `TestOfflineActiveRunIsRejectedWithoutTouchingJournal`;
+`afm:cmd/afm/offline_control_test.go` `TestOfflineActiveRunIsRejectedWithoutTouchingJournal` (the run is named, with the repeat command);
 `afm:cmd/afm/errrunlocked_test.go` `TestApproveErrRunLockedMessage`, `TestRetryErrRunLockedMessage`,
 `TestReviseErrRunLockedMessage`; `engine:internal/engine/errors.go` `ErrRunActive`.
 
 #### RUN-S23 Approve while run is live
 - GIVEN a run whose Store is open in another process
 - WHEN `afm approve <stage>` runs
-- THEN it fails with a message containing `run is active` and the journal is unchanged.
+- THEN it fails with a message containing `run <id> is active`, naming the run, and the journal is unchanged.
 
 #### RUN-S24 A named run or an unreadable run held by another process
 - GIVEN a run whose lock another process holds, its journal readable or with a record of an unknown schema
