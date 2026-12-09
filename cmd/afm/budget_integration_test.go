@@ -191,6 +191,24 @@ func TestBudgetIntegration_HoldKeepsAPIUpAndUpdateResumesTheSameRun(t *testing.T
 	}
 }
 
+// A manual Continue of a stage its budget holds is a conflict that names the hold, and the stage stays paused.
+func TestBudgetIntegration_ContinueOfAHeldStageIsAConflict(t *testing.T) {
+	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
+	fx.waitReady(fx.start())
+	held := fx.waitHeld(budgetStage)
+	fx.waitStage("build", "paused")
+
+	code, body, _ := fx.call(http.MethodPost, "/api/stages/build/continue", "{}", nil)
+	var refusal struct{ Error, Message string }
+	if code != http.StatusConflict || json.Unmarshal([]byte(body), &refusal) != nil || refusal.Error != "budget_held" ||
+		!strings.Contains(refusal.Message, budgetStage) || !strings.Contains(refusal.Message, string(held.Hold.Reason)) {
+		t.Fatalf("continue of the held stage = %d %s, want 409 budget_held naming %s and %s", code, body, budgetStage, held.Hold.Reason)
+	}
+	if s, _ := fx.status().stage("build"); s.Status != "paused" {
+		t.Errorf("build = %q after the refused continue, want paused", s.Status)
+	}
+}
+
 // Ctrl+C while held drains cleanly; a restart continues the same run with the spend and the hold it had.
 func TestBudgetIntegration_InterruptWhileHeldThenReopenKeepsSpendAndLimit(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)

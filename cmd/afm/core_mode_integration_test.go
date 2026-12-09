@@ -471,6 +471,31 @@ func TestCoreMode_PauseAndContinue(t *testing.T) {
 	fx.waitRunStatus("finished")
 }
 
+// Обсуждение и помощники стадии, которой нет в ране, — 404 not_found с её именем; обсуждение известной стадии без
+// сообщений — пустая страница.
+func TestCoreMode_UnknownStageDiscussionAndHelpersAreNotFound(t *testing.T) {
+	fx := newModeFixture(t, modeCore, "auto.yaml", "")
+	fx.gateImplementation()
+	child := fx.start()
+	fx.waitReady(child)
+
+	for _, req := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/stages/ghost/discussion", ""},
+		{http.MethodPost, "/api/stages/ghost/discussion", `{"request_id":"r1","body":"hello"}`},
+		{http.MethodGet, "/api/stages/ghost/assistants", ""},
+	} {
+		code, body, _ := fx.call(req.method, req.path, req.body, nil)
+		var refusal struct{ Error, Message string }
+		if code != http.StatusNotFound || json.Unmarshal([]byte(body), &refusal) != nil || refusal.Error != "not_found" || !strings.Contains(refusal.Message, `"ghost"`) {
+			t.Errorf("%s %s = %d %s, want 404 not_found naming the stage", req.method, req.path, code, body)
+		}
+	}
+	if code, body, _ := fx.call(http.MethodGet, "/api/stages/build/discussion", "", nil); code != http.StatusOK || !strings.Contains(body, `"messages":[]`) {
+		t.Errorf("discussion of a known stage = %d %s, want 200 with no messages", code, body)
+	}
+	fx.release("build")
+}
+
 // Стадия, добавленная через graph commit в идущем ране, исполняется как обычная.
 func TestCoreMode_GraphCommitAddsAndRunsStage(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "autonomous.yaml", "")

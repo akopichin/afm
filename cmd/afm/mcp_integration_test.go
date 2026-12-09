@@ -497,6 +497,20 @@ func TestMCPIntegrationBudgetAdjustThenResume(t *testing.T) {
 	}
 }
 
+// A manual Continue of a stage its budget holds is refused with the code REST gives it, not as an internal failure.
+func TestMCPIntegrationContinueOfAHeldStageIsBudgetHeld(t *testing.T) {
+	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
+	mfx := withMCP(t, fx.modeFixture)
+	_, runID := mfx.startMCP("stages")
+	session := mfx.connect()
+	fx.waitHeld(budgetStage)
+	fx.waitStage("build", "paused")
+
+	if code := mfx.failureCode(session, "afm_stage_continue", map[string]any{"run_id": runID, "stage_id": "build"}); code != "budget_held" {
+		t.Errorf("continue of the held stage = %q, want budget_held", code)
+	}
+}
+
 // Tokens are reported and money is not while accounting.show_money is off.
 func TestMCPIntegrationCostWithoutMoney(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "auto.yaml")
