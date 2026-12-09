@@ -25,6 +25,11 @@ type refusal struct {
 	Raw         string
 }
 
+// typedAs is sentinel the way the engine's flow and graph groups return it: typed, with the sentinel's text.
+func typedAs(kind engine.Kind, code string, sentinel error) error {
+	return &engine.Error{Kind: kind, Code: code, Message: sentinel.Error(), Err: sentinel}
+}
+
 func failingApproval(err error) *fakeApproval {
 	return &fakeApproval{snapshot: func(string) (control.ApprovalSnapshot, error) { return control.ApprovalSnapshot{}, err }}
 }
@@ -52,7 +57,7 @@ func serve(t *testing.T, srv *Server, req *http.Request) refusal {
 func TestErrors_AFinalizingRunIsUnavailableOnEveryRoute(t *testing.T) {
 	rejected := &state.OperationRejectedError{Code: assistants.CodeRunFinalizing, Reason: "the run is finalizing"}
 	srv := newTestServer(t, Config{
-		FlowActions:      &fakeFlowActions{pauseErr: implorchestrator.ErrRunFinalizing},
+		FlowActions:      &fakeFlowActions{pauseErr: typedAs(engine.KindClosed, engine.CodeRunFinalizing, implorchestrator.ErrRunFinalizing)},
 		GraphActions:     &fakeGraphActions{previewErr: rejected},
 		AssistantActions: &fakeAssistantActions{attachErr: rejected},
 	})

@@ -19,7 +19,9 @@ import (
 	"github.com/akopichin/afm-engine/testkit/fixtures"
 	"github.com/akopichin/afm/contracts/browser"
 	"github.com/akopichin/afm/contracts/config"
+	"github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/contracts/graph"
 	"github.com/akopichin/afm/contracts/state"
 )
 
@@ -80,7 +82,7 @@ func newParityEnv(t *testing.T, stages ...flow.Stage) *parityEnv {
 	}
 	srv := New(Config{
 		RunDir: read.RunDir(), Stages: configs, Store: read, UIBus: read.Events(),
-		Actions: run.Stages(), Secondary: run.Stages(),
+		Actions: run.Stages(), Secondary: run.Stages(), FlowActions: run.Flow(), GraphActions: run.Graph(),
 	})
 	return &parityEnv{run: run, srv: srv, runDir: read.RunDir()}
 }
@@ -122,7 +124,11 @@ func (e *parityEnv) waitQuestionNotices(t *testing.T, stageID string, n int) {
 }
 
 func (e *parityEnv) post(path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	return e.send(http.MethodPost, path, body)
+}
+
+func (e *parityEnv) send(method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	e.srv.Handler().ServeHTTP(w, req)
@@ -588,4 +594,71 @@ func TestEngineParity_AnswerDuringReviewPause(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// flowRefusal is a refusal of a review-pause or add-stage route: the status and code clients branched on before the
+// engine typed these errors, and the engine call that is refused the same way.
+type flowRefusal struct {
+	name, method, path, body string
+	status                   int
+	code                     string
+	engine                   func() error
+}
+
+// wantRefusal checks the status and code the case pins, and that the message is the engine's own text.
+func (c flowRefusal) wantRefusal(t *testing.T, env *parityEnv) {
+	t.Helper()
+	engineErr := c.engine()
+	if engineErr == nil {
+		t.Fatalf("%s: the engine accepted a call the test expects it to refuse", c.name)
+	}
+	w := env.send(c.method, c.path, c.body)
+	var body struct{ Error, Message string }
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != c.status || body.Error != c.code || body.Message != engineErr.Error() {
+		t.Errorf("%s: HTTP answered %d %q, want %d %q with the engine's text %q", c.name, w.Code, w.Body.String(), c.status, c.code, engineErr)
+	}
+}
+
+// The review pause and the add-stage draft refuse over HTTP as they did when afm typed the engine's sentinels itself.
+func TestEngineParity_FlowAndGraphRefusals(t *testing.T) {
+	releaseDir := t.TempDir()
+	t.Setenv("AFM_IT_RELEASE_DIR", releaseDir)
+	env := newParityEnv(t, parityAgent(t, "work", "agent.sh"), flow.Stage{ID: "tail", Name: "tail", Script: "true", DependsOn: []string{"work"}})
+	env.waitStatus(t, "work", state.StatusPlanning)
+	ctx := context.Background()
+	review, stages := env.run.Flow(), env.run.Graph()
+	const draftBody = `{"kind":"%s","id":"late","command":"claude","prompt":"p"%s}`
+	draft := func(kind, requestID string) control.AddStageDraft {
+		return control.AddStageDraft{Kind: kind, RequestID: requestID, Stage: graph.StageDraft{ID: "late", Command: "claude", Prompt: "p"}}
+	}
+
+	for _, c := range []flowRefusal{
+		{"cancel without a review round", http.MethodPost, "/api/flow/notes/cancel", "", http.StatusConflict, "flow_not_paused",
+			func() error { return review.CancelNotesAndResume(ctx) }},
+		{"a note without a review round", http.MethodPost, "/api/flow/notes", `{"root":"project","path":"a.go","text":"fix","content_sha":"sha","expected_rev":0}`,
+			http.StatusConflict, "flow_not_paused", func() error { _, _, err := review.AddNote("project", "a.go", nil, "fix", "sha", 0); return err }},
+		{"a draft of an unknown kind", http.MethodPost, "/api/run/graph/preview", fmt.Sprintf(draftBody, "sideways", ""), http.StatusBadRequest, "invalid_kind",
+			func() error { _, err := stages.PreviewAddStage(draft("sideways", "")); return err }},
+		{"a commit without a request id", http.MethodPost, "/api/run/graph/commit", fmt.Sprintf(draftBody, "append", ""), http.StatusBadRequest, "request_id_required",
+			func() error { _, err := stages.CommitAddStage(ctx, draft("append", "")); return err }},
+	} {
+		c.wantRefusal(t, env)
+	}
+
+	if owners, err := review.PauseFlow(ctx); err != nil || !slices.Equal(owners, []string{"work"}) {
+		t.Fatalf("PauseFlow = %v, %v; want the planning stage as the only owner", owners, err)
+	}
+	for _, c := range []flowRefusal{
+		{"a draft during the review", http.MethodPost, "/api/run/graph/preview", fmt.Sprintf(draftBody, "append", ""), http.StatusConflict, "flow_paused",
+			func() error { _, err := stages.PreviewAddStage(draft("append", "")); return err }},
+		{"inject into a stage the pause does not own", http.MethodPost, "/api/flow/notes/inject", `{"stage_id":"tail"}`, http.StatusBadRequest, "not_owned",
+			func() error { return review.InjectNotesAndResume(ctx, "tail") }},
+		{"inject without notes", http.MethodPost, "/api/flow/notes/inject", `{"stage_id":"work"}`, http.StatusBadRequest, "no_notes",
+			func() error { return review.InjectNotesAndResume(ctx, "work") }},
+		{"update a missing note", http.MethodPut, "/api/flow/notes/missing", `{"text":"fix","expected_rev":0}`, http.StatusNotFound, "note_not_found",
+			func() error { _, err := review.UpdateNote("missing", "fix", 0); return err }},
+	} {
+		c.wantRefusal(t, env)
+	}
+	touch(t, filepath.Join(releaseDir, "work"))
 }

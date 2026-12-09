@@ -4,6 +4,7 @@ import (
 	orchestrator "github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/contracts/graph"
 
+	"github.com/akopichin/afm-engine/engine"
 	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
 
 	"bytes"
@@ -222,9 +223,9 @@ func TestGraph_ErrorCodeMapping(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{"flow_paused", implorchestrator.ErrFlowPaused, http.StatusConflict, "flow_paused"},
-		{"request_id_required", implorchestrator.ErrRequestIDRequired, http.StatusBadRequest, "request_id_required"},
-		{"invalid_kind", implorchestrator.ErrUnknownInsertionKind, http.StatusBadRequest, "invalid_kind"},
+		{"flow_paused", typedAs(engine.KindConflict, engine.CodeFlowPaused, implorchestrator.ErrFlowPaused), http.StatusConflict, "flow_paused"},
+		{"request_id_required", typedAs(engine.KindInvalid, engine.CodeRequestIDRequired, implorchestrator.ErrRequestIDRequired), http.StatusBadRequest, "request_id_required"},
+		{"invalid_kind", typedAs(engine.KindInvalid, engine.CodeInvalidInsertionKind, implorchestrator.ErrUnknownInsertionKind), http.StatusBadRequest, "invalid_kind"},
 		{"stale_revision", &state.OperationRejectedError{Code: assistants.CodeStaleRevision, Reason: "x"}, http.StatusConflict, "stale_revision"},
 		{"invalid_status_rejected", &state.OperationRejectedError{Code: assistants.CodeInvalidStatus, Reason: "x"}, http.StatusConflict, "invalid_status"},
 		{"run_finalizing", &state.OperationRejectedError{Code: assistants.CodeRunFinalizing, Reason: "x"}, http.StatusServiceUnavailable, "run_finalizing"},

@@ -7,15 +7,8 @@ import (
 	"strings"
 )
 
-// codeNoNotes is shared with flow_handlers_test.go so the expected error
-// code in the test can't drift from the one the handler actually writes.
-const codeNoNotes = "no_notes"
-
-// Repeated review-pause error codes and flow-state strings, hoisted to
-// constants (goconst: min-occurrences 2 counts test-file uses too).
+// Flow-state strings, hoisted to constants (goconst: min-occurrences 2 counts test-file uses too).
 const (
-	codeFlowNotPaused = "flow_not_paused"
-	codeRevConflict   = "rev_conflict"
 	reviewStateNone   = "none"
 	reviewStatePaused = "paused"
 )
