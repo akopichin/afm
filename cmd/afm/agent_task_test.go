@@ -11,6 +11,7 @@ import (
 
 	"github.com/akopichin/afm/contracts/agentcomm"
 	orchestrator "github.com/akopichin/afm/contracts/control"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 	"github.com/spf13/cobra"
 )
@@ -28,7 +29,7 @@ func (f *fakeCLIAgentMesh) BoardTasks(ctx context.Context, key string) ([]agentc
 // runAgentTestCmd runs one afm agent command against a real server backed by fake and returns its stdout.
 func runAgentTestCmd(t *testing.T, fake *fakeCLIAgentMesh, cmd *cobra.Command, args ...string) string {
 	t.Helper()
-	httpSrv := httptest.NewServer(server.New(server.Config{AgentMesh: fake}).Handler())
+	httpSrv := httptest.NewServer(server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: fake}).Handler())
 	defer httpSrv.Close()
 	writeTestMeshDescriptor(t, httpSrv, fake.token, fake.participant)
 

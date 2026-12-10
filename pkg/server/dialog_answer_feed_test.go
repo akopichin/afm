@@ -19,6 +19,7 @@ import (
 
 	implbus "github.com/akopichin/afm-engine/testkit/orchestrator/bus"
 	"github.com/akopichin/afm/contracts/mcp"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // dialogAnswerNotice — поле "data" одной строки notices.jsonl для
@@ -96,7 +97,8 @@ func TestHandleDialogAnswer_EmitsDialogAnswerOnSuccess(t *testing.T) {
 
 	uiBus := implbus.NewUIBus()
 	srv := New(Config{
-		Port: 0, RunDir: runDir, Store: store, UIBus: uiBus,
+		RedactSecrets: testenv.RedactSecrets,
+		Port:          0, RunDir: runDir, Store: store, UIBus: uiBus,
 		ReviewState: func() (string, []string) { return "none", nil },
 	})
 	srv.useFakes(fakeStageActions{}, &fakeSecondaryActions{notifyAnswer: func(string, string, string, string, bool) error {
@@ -164,7 +166,8 @@ func TestHandleDialogAnswer_RejectedAnswerDoesNotEmitDialogAnswer(t *testing.T) 
 	uiBus := implbus.NewUIBus()
 	notifyCalled := false
 	srv := New(Config{
-		Port: 0, RunDir: runDir, Store: store, UIBus: uiBus,
+		RedactSecrets: testenv.RedactSecrets,
+		Port:          0, RunDir: runDir, Store: store, UIBus: uiBus,
 		// Flow is held for review — the up-front guard rejects before any durable mutation, exactly as
 		// TestHandleDialogAnswer_RejectedWhileFlowPaused verifies.
 		ReviewState: func() (string, []string) { return "paused", []string{"other"} },
@@ -217,7 +220,8 @@ func TestHandleDialogAnswer_TOCTOURollbackDoesNotEmitDialogAnswer(t *testing.T) 
 
 	uiBus := implbus.NewUIBus()
 	srv := New(Config{
-		Port: 0, RunDir: runDir, Store: store, UIBus: uiBus,
+		RedactSecrets: testenv.RedactSecrets,
+		Port:          0, RunDir: runDir, Store: store, UIBus: uiBus,
 		ReviewState: func() (string, []string) { return "none", nil },
 	})
 	srv.useFakes(fakeStageActions{}, &fakeSecondaryActions{notifyAnswer: func(string, string, string, string, bool) error {

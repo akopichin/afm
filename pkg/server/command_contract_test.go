@@ -24,6 +24,7 @@ import (
 	engineapi "github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm-engine/testkit/engine"
 	"github.com/akopichin/afm/contracts/mcp"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // Контракт HTTP-команд стадий: статус, заголовок, тело и побочные эффекты каждой ветки. Тесты идут через
@@ -79,7 +80,7 @@ func newContractEnv(t *testing.T, o contractOpts) *contractEnv {
 		ReviewState: reviewState,
 	})
 	cfg := Config{
-		RunDir: runDir, Store: store, UIBus: uiBus,
+		RunDir: runDir, Store: store, UIBus: uiBus, RedactSecrets: testenv.RedactSecrets,
 		Actions:     control,
 		Stages:      stages,
 		ReviewState: reviewState,

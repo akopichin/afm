@@ -11,6 +11,7 @@ import (
 	implbus "github.com/akopichin/afm-engine/testkit/orchestrator/bus"
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/accounting"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // stubCostProvider возвращает заданный CostBundle без реального Store.
@@ -37,10 +38,11 @@ func newTestServerWithAccounting(t *testing.T, provider accounting.CostProvider)
 	t.Cleanup(func() { store.Close() })
 
 	srv := New(Config{
-		RunDir:     runDir,
-		Store:      store,
-		UIBus:      implbus.NewUIBus(),
-		Accounting: provider,
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
+		Accounting:    provider,
 	})
 	srv.useFakes(fakeStageActions{}, nil)
 	return srv
@@ -130,11 +132,12 @@ func TestHandleStatus_ShowMoney(t *testing.T) {
 		}
 		t.Cleanup(func() { store.Close() })
 		srv := New(Config{
-			RunDir:     runDir,
-			Store:      store,
-			UIBus:      implbus.NewUIBus(),
-			Accounting: stubCostProvider{bundle: bundle},
-			ShowMoney:  true,
+			RedactSecrets: testenv.RedactSecrets,
+			RunDir:        runDir,
+			Store:         store,
+			UIBus:         implbus.NewUIBus(),
+			Accounting:    stubCostProvider{bundle: bundle},
+			ShowMoney:     true,
 		})
 		srv.useFakes(fakeStageActions{}, nil)
 		req := httptest.NewRequest("GET", "/api/status", nil)

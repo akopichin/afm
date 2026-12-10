@@ -59,7 +59,7 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 		if agentapi.WriteKnownError(w, err) {
 			return
 		}
-		log.Printf("ERROR: request failed: %q", s.redactSecrets(err.Error())) //nolint:gosec // G706: secrets redacted, %q escapes newlines so a value cannot forge log lines
+		log.Printf("ERROR: request failed: %q", s.redact(err.Error())) //nolint:gosec // G706: secrets redacted, %q escapes newlines so a value cannot forge log lines
 		writeErrorMessage(w, http.StatusInternalServerError, errCodeInternal, "internal error — see the afm log for details")
 		return
 	}

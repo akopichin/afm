@@ -9,6 +9,7 @@ import (
 
 	"github.com/akopichin/afm/contracts/agentcomm"
 	orchestrator "github.com/akopichin/afm/contracts/control"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -55,7 +56,7 @@ func TestMeshActions_ThreadsCarriesSnapshotSummariesReadOnly(t *testing.T) {
 		t.Fatalf("operator cannot see summary for non-member thread %s", other.ID)
 	}
 	w := httptest.NewRecorder()
-	server.New(server.Config{Mesh: a}).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/mesh/threads", nil))
+	server.New(server.Config{RedactSecrets: testenv.RedactSecrets, Mesh: a}).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/mesh/threads", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("HTTP %d, want 200 (body=%s)", w.Code, w.Body.String())
 	}

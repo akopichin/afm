@@ -1,10 +1,13 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 func TestServerRouteStages(t *testing.T) {
@@ -45,7 +48,7 @@ func TestServer_UIHandlerServesRoot(t *testing.T) {
 	ui := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("stub ui"))
 	})
-	handler := New(Config{UI: ui}).Handler()
+	handler := New(Config{RedactSecrets: testenv.RedactSecrets, UI: ui}).Handler()
 
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -58,4 +61,16 @@ func TestServer_UIHandlerServesRoot(t *testing.T) {
 	if strings.Contains(w.Body.String(), "stub ui") {
 		t.Error("GET /api/files/x с UI: API-маршрут не должен уходить в UI")
 	}
+}
+
+// A server without the run's redactor would log secrets it cannot see, so it must not start.
+func TestNew_WithoutRedactSecretsPanicsWithAClearMessage(t *testing.T) {
+	defer func() {
+		got := fmt.Sprint(recover())
+		if !strings.Contains(got, "Config.RedactSecrets is required") {
+			t.Fatalf("panic = %q, want it to name Config.RedactSecrets as required", got)
+		}
+	}()
+	New(Config{})
+	t.Fatal("New without RedactSecrets did not panic")
 }

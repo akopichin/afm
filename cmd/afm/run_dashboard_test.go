@@ -16,6 +16,7 @@ import (
 
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -284,7 +285,7 @@ func TestStartServer_CoreStartFailureNamesTheAPI(t *testing.T) {
 	port := busy.Addr().(*net.TCPAddr).Port
 	cfg := config.Config{Server: config.ServerConfig{Port: &port}}
 
-	_, _, err = startServerOn(cfg, server.Config{}, launchCore, true, nil)
+	_, _, err = startServerOn(cfg, server.Config{RedactSecrets: testenv.RedactSecrets}, launchCore, true, nil)
 	if err == nil || !strings.HasPrefix(err.Error(), "start API server:") {
 		t.Fatalf("startServerOn error = %v, want a %q prefix", err, "start API server:")
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 	orchestrator "github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -58,7 +59,7 @@ func TestWireCollaboration_KeepsExistingHelpersReachableWhenSwitchedOff(t *testi
 	}
 	t.Cleanup(func() { store.Close() })
 	api := &switchedOffCollaboration{}
-	cfg := server.Config{Store: store}
+	cfg := server.Config{Store: store, RedactSecrets: testenv.RedactSecrets}
 	wireCollaboration(&cfg, engine.Capabilities{}, api, nil) // the discussion is not wired with collaboration off
 	handler := server.New(cfg).Handler()
 	do := func(method, path, body string) *httptest.ResponseRecorder {

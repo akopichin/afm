@@ -20,6 +20,7 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 	orchestrator "github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 	"github.com/spf13/cobra"
 )
@@ -196,7 +197,7 @@ func TestAgentCLI_NoDescriptor_ClearError(t *testing.T) {
 
 func TestAgentCLI_Whoami_OneJSONObjectOnStdout(t *testing.T) {
 	fake := &fakeCLIAgentMesh{token: "tok-X", participant: "helper:abc"}
-	srv := server.New(server.Config{AgentMesh: fake})
+	srv := server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: fake})
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
 	writeTestMeshDescriptor(t, httpSrv, "tok-X", "helper:abc")
@@ -222,7 +223,7 @@ func TestAgentCLI_Whoami_OneJSONObjectOnStdout(t *testing.T) {
 
 func TestAgentCLI_Send_ReachesServiceWithTokenIdentity(t *testing.T) {
 	fake := &fakeCLIAgentMesh{token: "tok-X", participant: "helper:abc"}
-	srv := server.New(server.Config{AgentMesh: fake})
+	srv := server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: fake})
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
 	writeTestMeshDescriptor(t, httpSrv, "tok-X", "helper:abc")
@@ -246,7 +247,7 @@ func TestAgentCLI_Send_ReachesServiceWithTokenIdentity(t *testing.T) {
 
 func TestAgentCLI_Wait_NeverBlocksAndReportsYieldOrReady(t *testing.T) {
 	fake := &fakeCLIAgentMesh{token: "tok-X", participant: "helper:abc"}
-	srv := server.New(server.Config{AgentMesh: fake})
+	srv := server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: fake})
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
 	writeTestMeshDescriptor(t, httpSrv, "tok-X", "helper:abc")
@@ -317,7 +318,7 @@ func TestAgentCLI_Send_RejectionPrintsServerReason(t *testing.T) {
 	fake := &fakeCLIAgentMesh{token: "tok-X", participant: "helper:abc", sendErr: &state.OperationRejectedError{
 		Code: assistants.CodeNotFound, Reason: "unknown thread t1 — send without a thread to start a conversation",
 	}}
-	srv := server.New(server.Config{AgentMesh: fake})
+	srv := server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: fake})
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
 	writeTestMeshDescriptor(t, httpSrv, "tok-X", "helper:abc")
@@ -342,7 +343,7 @@ func TestAgentCLI_Send_RejectionPrintsServerReason(t *testing.T) {
 // `afm agent inbox` asks for new messages only; --all asks for the whole history.
 func TestAgentCLI_Inbox_NewOnlyUnlessAll(t *testing.T) {
 	fake := &fakeCLIAgentMesh{token: "tok-X", participant: "run:t-1"}
-	srv := server.New(server.Config{AgentMesh: fake})
+	srv := server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: fake})
 	httpSrv := httptest.NewServer(srv.Handler())
 	defer httpSrv.Close()
 	writeTestMeshDescriptor(t, httpSrv, "tok-X", "run:t-1")
@@ -368,7 +369,7 @@ func TestAgentCLI_Inbox_NewOnlyUnlessAll(t *testing.T) {
 // the one JSON object on stdout, or the one on stderr when the command failed.
 func runAgentCLI(t *testing.T, fake *fakeCLIAgentMesh, cmd *cobra.Command, args ...string) (stdout, stderr map[string]any, err error) {
 	t.Helper()
-	httpSrv := httptest.NewServer(server.New(server.Config{AgentMesh: fake}).Handler())
+	httpSrv := httptest.NewServer(server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: fake}).Handler())
 	t.Cleanup(httpSrv.Close)
 	writeTestMeshDescriptor(t, httpSrv, fake.token, fake.participant)
 	var out, errOut bytes.Buffer
@@ -579,7 +580,7 @@ func TestAgentWait_BatchEndToEndOverTheRealService(t *testing.T) {
 		if participant == stage {
 			mesh, token = agentMeshActions{Mesh: meshGroup}, agent.token
 		}
-		httpSrv := httptest.NewServer(server.New(server.Config{AgentMesh: mesh}).Handler())
+		httpSrv := httptest.NewServer(server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: mesh}).Handler())
 		t.Cleanup(httpSrv.Close)
 		writeTestMeshDescriptor(t, httpSrv, token, participant)
 		var out, errOut bytes.Buffer
@@ -640,7 +641,7 @@ func TestAgentWait_RepeatedSingleWaitReportsTheSameWaitAsAlreadyPending(t *testi
 	}
 	wait := func() map[string]any {
 		t.Helper()
-		httpSrv := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: engine.MeshOf(orch)}}).Handler())
+		httpSrv := httptest.NewServer(server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: agentMeshActions{Mesh: engine.MeshOf(orch)}}).Handler())
 		t.Cleanup(httpSrv.Close)
 		writeTestMeshDescriptor(t, httpSrv, agent.token, stage)
 		cmd := newAgentWaitCmd()

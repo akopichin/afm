@@ -22,6 +22,7 @@ import (
 	"github.com/akopichin/afm-engine/testkit/engine"
 	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/mcp"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 const testStageID = "s1"
@@ -59,12 +60,13 @@ func setupTestServerWithWS(t *testing.T, pongWait, pingPeriod time.Duration) (*S
 
 	uiBus := implbus.NewUIBus()
 	srv := New(Config{
-		Port:         0,
-		RunDir:       runDir,
-		Store:        store,
-		UIBus:        uiBus,
-		WSPongWait:   pongWait,
-		WSPingPeriod: pingPeriod,
+		RedactSecrets: testenv.RedactSecrets,
+		Port:          0,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         uiBus,
+		WSPongWait:    pongWait,
+		WSPingPeriod:  pingPeriod,
 	})
 	srv.useFakes(fakeStageActions{}, nil)
 	return srv, runDir
@@ -563,11 +565,12 @@ func setupPendingServer(t *testing.T, isScript bool) (*Server, string) {
 	}
 	t.Cleanup(func() { store.Close() })
 	srv := New(Config{
-		Port:   0,
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
-		Stages: StaticStageConfigs{testStageID: {IsScript: isScript}},
+		RedactSecrets: testenv.RedactSecrets,
+		Port:          0,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
+		Stages:        StaticStageConfigs{testStageID: {IsScript: isScript}},
 	})
 	srv.useFakes(fakeStageActions{}, nil)
 	return srv, runDir
@@ -1079,9 +1082,10 @@ func TestDialogGet(t *testing.T) {
 	t.Cleanup(func() { store.Close() })
 
 	srv := New(Config{
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
 	})
 	srv.useFakes(fakeStageActions{}, nil)
 
@@ -1117,9 +1121,10 @@ func TestDialogGet_SkipsMalformedPendingQuestion(t *testing.T) {
 	t.Cleanup(func() { store.Close() })
 
 	srv := New(Config{
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
 	})
 	srv.useFakes(fakeStageActions{}, nil)
 
@@ -1302,9 +1307,10 @@ func TestDialogAnswer(t *testing.T) {
 		fromOptions              bool
 	}{}
 	srv := New(Config{
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
 	})
 	srv.useFakes(fakeStageActions{}, &fakeSecondaryActions{notifyAnswer: func(s, p, q, a string, fo bool) error {
 		called.stage, called.phase, called.id, called.answer, called.fromOptions = s, p, q, a, fo
@@ -1376,9 +1382,10 @@ func TestDialogCancelAwaiting(t *testing.T) {
 
 	cancelled := ""
 	srv := New(Config{
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
 	})
 	srv.useFakes(fakeStageActions{}, &fakeSecondaryActions{cancelDialog: func(id string) error { cancelled = id; return nil }})
 
@@ -1406,9 +1413,10 @@ func TestDialogCancelRejectsNonAwaiting(t *testing.T) {
 	}
 
 	srv := New(Config{
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
 	})
 	srv.useFakes(fakeStageActions{}, nil)
 
@@ -1490,9 +1498,10 @@ func TestHandleDialogAnswer_AppendAnswerFailureStillNotifies(t *testing.T) {
 
 	notifyCalled := false
 	srv := New(Config{
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
 	})
 	srv.useFakes(fakeStageActions{}, &fakeSecondaryActions{notifyAnswer: func(s, p, q, a string, fo bool) error {
 		notifyCalled = true
@@ -1604,9 +1613,10 @@ func TestHandleRevise_RunningAllowed(t *testing.T) {
 
 	var reviseCalled bool
 	srv := New(Config{
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
 	})
 	srv.useFakes(fakeStageActions{revise: func(_ context.Context, _, _ string) (bool, uint64, error) {
 		reviseCalled = true

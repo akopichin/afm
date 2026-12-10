@@ -20,6 +20,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	bus "github.com/akopichin/afm/contracts/events"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
@@ -87,10 +88,11 @@ func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
 	}
 	t.Cleanup(func() { store2.Close() })
 	srv := New(Config{
-		Port:   0,
-		RunDir: runDir,
-		Store:  store2,
-		UIBus:  implbus.NewUIBus(),
+		RedactSecrets: testenv.RedactSecrets,
+		Port:          0,
+		RunDir:        runDir,
+		Store:         store2,
+		UIBus:         implbus.NewUIBus(),
 		Stages: StaticStageConfigs{
 			stageID: {Interactive: false, AutoApprove: true},
 		},

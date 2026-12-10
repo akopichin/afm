@@ -11,6 +11,7 @@ import (
 
 	"github.com/akopichin/afm/contracts/agentcomm"
 	orchestrator "github.com/akopichin/afm/contracts/control"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -97,7 +98,7 @@ func TestLoopAdapters_StopIsTheCreatorsOrTheHumans(t *testing.T) {
 // committed view; the list is the run's loops.
 func TestLoopAdapters_RetryOverHTTPMakesOneLoop(t *testing.T) {
 	human, _, qa := loopAdapterFixture(t)
-	handler := server.New(server.Config{Mesh: human}).Handler()
+	handler := server.New(server.Config{RedactSecrets: testenv.RedactSecrets, Mesh: human}).Handler()
 	post := func() *httptest.ResponseRecorder {
 		raw, _ := json.Marshal(map[string]any{
 			"request_id": "req-retry", "action": "add", "target": qa, "every": "5m", "prompt": "p", "origin_stage": "impl",

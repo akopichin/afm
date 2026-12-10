@@ -8,6 +8,7 @@ import (
 
 	implbus "github.com/akopichin/afm-engine/testkit/orchestrator/bus"
 	implstate "github.com/akopichin/afm-engine/testkit/state"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // The server resolves stage configuration through the live registry.
@@ -120,10 +121,11 @@ func TestStatusRead_NeverMixesTwoGraphVersions(t *testing.T) {
 	t.Cleanup(func() { store.Close() })
 
 	srv := New(Config{
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
-		Stages: provider,
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
+		Stages:        provider,
 	})
 	srv.useFakes(fakeStageActions{}, nil)
 

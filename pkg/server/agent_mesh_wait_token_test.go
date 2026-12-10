@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/akopichin/afm/contracts/control"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // tokenRecordingActions notes the bearer token the Wait request of the real route carried in its context.
@@ -27,7 +28,7 @@ func TestAgentMesh_Wait_CarriesTheAuthenticatingTokenToTheAction(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-1"] = "stage:impl"
 	actions := &tokenRecordingActions{fakeAgentMeshActions: fake}
-	srv := New(Config{AgentMesh: actions})
+	srv := New(Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: actions})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/agent-mesh/wait", strings.NewReader(`{"request_id":"r1","condition":{"kind":"reply_to","message_id":"m1"}}`))
 	req.Header.Set("Authorization", "Bearer tok-1")

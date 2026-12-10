@@ -18,6 +18,7 @@ import (
 
 	bus "github.com/akopichin/afm/contracts/events"
 	"github.com/akopichin/afm/contracts/mcp"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // agentNoteNotice — поле "data" одной строки notices.jsonl для agent_note.
@@ -89,7 +90,7 @@ func runningNoteServer(t *testing.T, isScript bool, revise func(context.Context,
 
 	uiBus := implbus.NewUIBus()
 	cfg := Config{
-		Port: 0, RunDir: runDir, Store: store, UIBus: uiBus,
+		Port: 0, RunDir: runDir, Store: store, UIBus: uiBus, RedactSecrets: testenv.RedactSecrets,
 	}
 	if isScript {
 		cfg.Stages = StaticStageConfigs{testStageID: {IsScript: true}}

@@ -9,6 +9,7 @@ import (
 
 	implbus "github.com/akopichin/afm-engine/testkit/orchestrator/bus"
 	implstate "github.com/akopichin/afm-engine/testkit/state"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server/workspace"
 )
 
@@ -83,6 +84,9 @@ func newTestServer(t *testing.T, cfg Config) *Server {
 	cfg.Store = store
 	if cfg.UIBus == nil {
 		cfg.UIBus = implbus.NewUIBus()
+	}
+	if cfg.RedactSecrets == nil {
+		cfg.RedactSecrets = testenv.RedactSecrets
 	}
 	srv := New(cfg)
 	srv.useFakes(fakeStageActions{}, nil)

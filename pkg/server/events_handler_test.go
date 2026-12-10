@@ -18,6 +18,7 @@ import (
 
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/mcp"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 func TestHandleEvents_ReplaysTransitionsAndNotices(t *testing.T) {
@@ -443,10 +444,11 @@ func newTestServerForRunDir(t *testing.T, runDir string, stageIDs []string) *Ser
 	}
 	t.Cleanup(func() { store.Close() })
 	srv := New(Config{
-		Port:   0,
-		RunDir: runDir,
-		Store:  store,
-		UIBus:  implbus.NewUIBus(),
+		RedactSecrets: testenv.RedactSecrets,
+		Port:          0,
+		RunDir:        runDir,
+		Store:         store,
+		UIBus:         implbus.NewUIBus(),
 	})
 	srv.useFakes(fakeStageActions{}, nil)
 	return srv

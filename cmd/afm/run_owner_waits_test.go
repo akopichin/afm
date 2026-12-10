@@ -27,6 +27,7 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/config"
 	orchestrator "github.com/akopichin/afm/contracts/control"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 	"golang.org/x/sys/unix"
 )
@@ -490,7 +491,7 @@ func startOwnerTestDashboard(t *testing.T) (baseURL, token string, orch *implorc
 	t.Cleanup(func() { ownerTokenPipe = old })
 
 	provisioned := processOwnerToken(cfg, io.Discard)
-	sc := server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: provisioned}
+	sc := server.Config{RedactSecrets: testenv.RedactSecrets, RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: provisioned}
 	wireRunActions(&sc, cfg, a.orch, orch, orch)
 	srv, _, err := startServerOn(cfg, sc, launchDashboard, false, nil)
 	if err != nil {
@@ -579,7 +580,7 @@ func TestStartDashboard_WithoutADeliveryChannelTheOwnerRoutesStayClosed(t *testi
 	t.Cleanup(func() { ownerTokenPipe = old })
 
 	token := processOwnerToken(cfg, io.Discard)
-	sc := server.Config{RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: token}
+	sc := server.Config{RedactSecrets: testenv.RedactSecrets, RunDir: t.TempDir(), Store: store, Stages: registryStageProvider{reader: orchStages{orch}}, OwnerToken: token}
 	wireRunActions(&sc, cfg, a.orch, orch, orch)
 	srv, _, err := startServerOn(cfg, sc, launchDashboard, false, nil)
 	if err != nil {

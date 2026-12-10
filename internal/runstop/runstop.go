@@ -5,6 +5,7 @@ package runstop
 import (
 	"time"
 
+	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 )
 
@@ -16,10 +17,8 @@ const (
 	ServerStopPeriod     = 15 * time.Second
 )
 
-// engineCloseDrain mirrors closeDrain of afm-engine internal/engine/run.go, which the engine does not export: Close
-// drains that much longer after a drain that did not finish.
-const engineCloseDrain = 30 * time.Second
-
-// Interrupted bounds the stop of an interrupted run: the hook flush at the workflow's end and on Close, the drain,
-// then the server's stop or, after a drain that did not finish, Close's own drain.
-const Interrupted = 2*lifecyclehooks.FlushTimeout + RequestedDrainPeriod + ServerStopPeriod + engineCloseDrain
+// Interrupted bounds the stop of an interrupted run, phase by phase: the workflow's end, the drain with the
+// emergency wait of its last call, the server's stop, and Close (its own drain and hook flush).
+const Interrupted = engine.AgentDrainTimeout + lifecyclehooks.FlushTimeout +
+	RequestedDrainPeriod + engine.EmergencyDrainTimeout + ServerStopPeriod +
+	engine.CloseDrainTimeout + lifecyclehooks.FlushTimeout

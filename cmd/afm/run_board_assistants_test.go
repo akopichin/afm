@@ -30,6 +30,7 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -55,7 +56,8 @@ func startBoardGateRun(t *testing.T, mode assistants.CollaborationMode) boardGat
 	})
 	meshGroup := engine.MeshOf(agent.orch)
 	srv := httptest.NewServer(server.New(server.Config{
-		AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}, CollaborationMode: mode,
+		RedactSecrets: testenv.RedactSecrets,
+		AgentMesh:     agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}, CollaborationMode: mode,
 	}).Handler())
 	t.Cleanup(srv.Close)
 	return boardGateRun{agent: agent, srv: srv, opts: runOpts}

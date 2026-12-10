@@ -26,6 +26,7 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/gorilla/websocket"
 )
 
@@ -45,6 +46,9 @@ func newRunServer(t *testing.T, runDir string, stageIDs []string, cfg Config) *S
 	cfg.RunDir, cfg.Store = runDir, store
 	if cfg.UIBus == nil {
 		cfg.UIBus = implbus.NewUIBus()
+	}
+	if cfg.RedactSecrets == nil {
+		cfg.RedactSecrets = testenv.RedactSecrets
 	}
 	srv := New(cfg)
 	srv.useFakes(fakeStageActions{}, nil)

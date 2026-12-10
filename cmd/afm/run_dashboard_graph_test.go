@@ -15,6 +15,7 @@ import (
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -50,7 +51,7 @@ func startTestDashboard(t *testing.T, cfg config.Config, extend func(sc *server.
 	}
 	cfg.Server.Port = &port
 
-	sc := server.Config{RunDir: runDir, Store: store, Stages: registryStageProvider{reader: orchStages{orch}}}
+	sc := server.Config{RedactSecrets: testenv.RedactSecrets, RunDir: runDir, Store: store, Stages: registryStageProvider{reader: orchStages{orch}}}
 	if extend != nil {
 		extend(&sc, runDir, store, orch)
 	}

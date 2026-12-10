@@ -17,6 +17,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	orchestrator "github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -97,7 +98,7 @@ func TestMeshActions_UpdateThreadTitleHTTP_IdempotentAfterLaterEdit(t *testing.T
 	if err := a.CloseThread(context.Background(), "req-close-topic", string(thread.ID)); err != nil {
 		t.Fatalf("CloseThread: %v", err)
 	}
-	srv := server.New(server.Config{Mesh: a})
+	srv := server.New(server.Config{RedactSecrets: testenv.RedactSecrets, Mesh: a})
 	post := func(requestID, title string, expected uint64) (int, orchestrator.UpdateThreadTitleReceipt, map[string]any) {
 		t.Helper()
 		body, err := json.Marshal(map[string]any{

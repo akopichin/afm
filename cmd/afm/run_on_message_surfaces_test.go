@@ -20,6 +20,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -66,7 +67,8 @@ func TestOnMessage_AttachAndSpawnSurfacesOverTheRealStack(t *testing.T) {
 	control := engine.StageControlFor(orch, runDir, store)
 	collabAPI := engine.CollaborationOf(orch)
 	srv := server.New(server.Config{
-		RunDir: runDir, Store: store, UIBus: orch.UIBus(), Actions: control, Secondary: control, FlowActions: orch,
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        runDir, Store: store, UIBus: orch.UIBus(), Actions: control, Secondary: control, FlowActions: orch,
 		Stages: registryStageProvider{reader: orchStages{orch}}, AssistantActions: collaborationActions{collabAPI}, AssistantsReader: collaborationReader{collabAPI},
 	})
 	handler := srv.Handler()

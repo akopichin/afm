@@ -25,6 +25,7 @@ import (
 	bus "github.com/akopichin/afm/contracts/events"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 	"github.com/gorilla/websocket"
 )
@@ -612,6 +613,9 @@ func serveStalledRequest(t *testing.T, sc server.Config) (srv *server.Server, ad
 		_, err := io.ReadAll(r.Body)
 		readErrs <- err
 	})
+	if sc.RedactSecrets == nil {
+		sc.RedactSecrets = testenv.RedactSecrets
+	}
 	srv = server.New(sc)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

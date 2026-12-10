@@ -9,6 +9,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -62,7 +63,7 @@ func TestStartServerOn_PortStaysBoundBetweenCycles(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	cfg := config.Config{Server: config.ServerConfig{Port: &port}}
 
-	first, url, err := startServerOn(cfg, server.Config{}, launchCore, false, ln)
+	first, url, err := startServerOn(cfg, server.Config{RedactSecrets: testenv.RedactSecrets}, launchCore, false, ln)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestStartServerOn_PortStaysBoundBetweenCycles(t *testing.T) {
 		t.Fatal("another listener took the port between cycles")
 	}
 
-	second, url, err := startServerOn(cfg, server.Config{}, launchCore, false, ln)
+	second, url, err := startServerOn(cfg, server.Config{RedactSecrets: testenv.RedactSecrets}, launchCore, false, ln)
 	if err != nil {
 		t.Fatal(err)
 	}

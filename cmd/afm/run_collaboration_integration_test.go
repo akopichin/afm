@@ -20,6 +20,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -87,6 +88,7 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 	control := engine.StageControlFor(orch, runDir, store)
 	collabAPI := engine.CollaborationOf(orch)
 	srv := server.New(server.Config{
+		RedactSecrets:    testenv.RedactSecrets,
 		Port:             0,
 		RunDir:           runDir,
 		Store:            store,

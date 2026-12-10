@@ -21,6 +21,7 @@ import (
 	implorchestrator "github.com/akopichin/afm-engine/testkit/orchestrator"
 	implsideagent "github.com/akopichin/afm-engine/testkit/sideagent"
 	"github.com/akopichin/afm/contracts/agentcomm"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -86,7 +87,7 @@ func TestSideAgentMesh_RealSubprocessCLIUsesAndRevokesDescriptor(t *testing.T) {
 	orch, store := newSideMeshOrch(t)
 	mesh := implorchestrator.DomainsOf(orch).Mesh
 	meshGroup := engine.MeshOf(orch)
-	httpServer := httptest.NewServer(server.New(server.Config{AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}}).Handler())
+	httpServer := httptest.NewServer(server.New(server.Config{RedactSecrets: testenv.RedactSecrets, AgentMesh: agentMeshActions{Mesh: meshGroup}, Mesh: meshActions{meshGroup}}).Handler())
 	t.Cleanup(httpServer.Close)
 	orch.SetAgentAPIURL(httpServer.URL)
 	sideStore, err := implsideagent.Open(t.TempDir(), "side-test")

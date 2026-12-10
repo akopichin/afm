@@ -23,6 +23,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/graph"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // Parity between the HTTP commands and engine.StageControl on one real run: a command refused by the engine is
@@ -81,7 +82,8 @@ func newParityEnv(t *testing.T, stages ...flow.Stage) *parityEnv {
 		configs[s.ID] = StageConfig{Name: s.Name, Interactive: s.Interactive, IsScript: s.IsScript(), Buttons: s.Buttons.Labels()}
 	}
 	srv := New(Config{
-		RunDir: read.RunDir(), Stages: configs, Store: read, UIBus: read.Events(),
+		RedactSecrets: testenv.RedactSecrets,
+		RunDir:        read.RunDir(), Stages: configs, Store: read, UIBus: read.Events(),
 		Actions: run.Stages(), Secondary: run.Stages(), FlowActions: run.Flow(), GraphActions: run.Graph(),
 	})
 	return &parityEnv{run: run, srv: srv, runDir: read.RunDir()}
@@ -142,7 +144,7 @@ func wantSameRefusal(t *testing.T, what string, got *httptest.ResponseRecorder, 
 		t.Fatalf("%s: the engine accepted a command the test expects it to refuse", what)
 	}
 	want := httptest.NewRecorder()
-	(&Server{}).writeError(want, engineErr)
+	(&Server{redact: testenv.RedactSecrets}).writeError(want, engineErr)
 	if got.Code != want.Code || got.Body.String() != want.Body.String() || got.Header().Get("Content-Type") != want.Header().Get("Content-Type") {
 		t.Errorf("%s: HTTP answered %d %q (%s); the engine error %q renders as %d %q (%s)",
 			what, got.Code, got.Body.String(), got.Header().Get("Content-Type"), engineErr, want.Code, want.Body.String(), want.Header().Get("Content-Type"))

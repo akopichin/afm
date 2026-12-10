@@ -240,7 +240,7 @@ type Config struct {
 	OwnerWaits OwnerWaitActions
 	OwnerToken string
 	// RedactSecrets removes the run's secret values (environment, secrets.env, live mesh tokens) from text
-	// the server logs; nil redacts only afm's environment secrets.
+	// the server logs. Required: New panics without it, since no fallback knows the run's secrets.
 	RedactSecrets func(string) string
 	// CommandNames are the configured dashboard names of agent commands (config command_names).
 	CommandNames map[string]string
@@ -258,8 +258,11 @@ type Config struct {
 	WSWriteWait  time.Duration
 }
 
-// New creates a Server.
+// New creates a Server. It panics when cfg.RedactSecrets is nil: a server that could log a secret must not start.
 func New(cfg Config) *Server {
+	if cfg.RedactSecrets == nil {
+		panic("server.New: Config.RedactSecrets is required (pass the run's secret redactor, for example Run.RedactSecrets)")
+	}
 	pongWait := cfg.WSPongWait
 	if pongWait == 0 {
 		pongWait = defaultWSPongWait

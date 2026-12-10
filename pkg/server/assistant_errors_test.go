@@ -14,6 +14,7 @@ import (
 	"github.com/akopichin/afm/contracts/agentcomm"
 	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // A typed rejection reaches the client as a 4xx with its reason, so an agent (or the dashboard) can tell
@@ -29,7 +30,7 @@ func TestWriteError_RejectionCarriesStatusAndReason(t *testing.T) {
 	}
 	for _, tc := range cases {
 		w := httptest.NewRecorder()
-		(&Server{}).writeError(w, &state.OperationRejectedError{Code: tc.code, Reason: "unknown thread mt-x"})
+		(&Server{redact: testenv.RedactSecrets}).writeError(w, &state.OperationRejectedError{Code: tc.code, Reason: "unknown thread mt-x"})
 		if w.Code != tc.want {
 			t.Fatalf("%s: HTTP %d, want %d", tc.code, w.Code, tc.want)
 		}
@@ -44,7 +45,7 @@ func TestWriteError_RejectionCarriesStatusAndReason(t *testing.T) {
 // A rejection wrapped by the storage layer ("reject control record: %w") is still recognized.
 func TestWriteError_WrappedRejection(t *testing.T) {
 	w := httptest.NewRecorder()
-	(&Server{}).writeError(w, errors.Join(errors.New("reject control record"), &state.OperationRejectedError{Code: assistants.CodeNotFound, Reason: "x"}))
+	(&Server{redact: testenv.RedactSecrets}).writeError(w, errors.Join(errors.New("reject control record"), &state.OperationRejectedError{Code: assistants.CodeNotFound, Reason: "x"}))
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("HTTP %d, want 404", w.Code)
 	}
@@ -53,7 +54,7 @@ func TestWriteError_WrappedRejection(t *testing.T) {
 // Anything unexpected is still a 500, but with a message pointing at the log (where the error is written).
 func TestWriteError_UnexpectedIsInternalWithMessage(t *testing.T) {
 	w := httptest.NewRecorder()
-	(&Server{}).writeError(w, errors.New("disk on fire"))
+	(&Server{redact: testenv.RedactSecrets}).writeError(w, errors.New("disk on fire"))
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("HTTP %d, want 500", w.Code)
 	}

@@ -13,6 +13,7 @@ import (
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -65,7 +66,8 @@ func TestStartSideAgent_RosterNamesAssistantAndItsExecutor(t *testing.T) {
 			}
 			read := run.Read()
 			dashboard := httptest.NewServer(server.New(server.Config{
-				RunDir: runDir, Store: read, Stages: registryStageProvider{reader: read}, Mesh: meshServerActions(run.Mesh()),
+				RedactSecrets: testenv.RedactSecrets,
+				RunDir:        runDir, Store: read, Stages: registryStageProvider{reader: read}, Mesh: meshServerActions(run.Mesh()),
 			}).Handler())
 			t.Cleanup(dashboard.Close)
 
