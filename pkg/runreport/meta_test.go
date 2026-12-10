@@ -168,7 +168,7 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfAStageHook(t *testing.T) {
 func makeWritable(root string) {
 	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
-			_ = os.Chmod(path, 0o755)
+			_ = os.Chmod(path, 0o755) //nolint:gosec // the test owns this tree and only reopens it for removal
 		}
 		return nil
 	})
@@ -239,16 +239,16 @@ func TestLoadOfAPipelineRunOrdersItsStagesByTheFlow(t *testing.T) {
 
 // The hook of a pipeline's flow masks its secret as it does in the live run.
 func TestLoadMasksTaskTitlesWithTheSecretsOfTheFlowHook(t *testing.T) {
-	const secret = "flow-hook-value-3456"
-	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook(secretFile(t, secret)))
-	appendTask(t, runDir, "t-helper", "Review with "+secret, 5)
+	const hookValue = "flow-hook-value-3456"
+	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook(secretFile(t, hookValue)))
+	appendTask(t, runDir, "t-helper", "Review with "+hookValue, 5)
 
 	src, err := Load(runDir, LoadOptions{AfmRoot: root})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
+	if title := titleOfHelper(t, src); strings.Contains(title, hookValue) {
 		t.Errorf("helper title %q carries the value the flow hook references", title)
 	}
 }
