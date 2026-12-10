@@ -1321,7 +1321,7 @@
                 statusClass = "status-retrying";
                 break;
             case "retry_exhausted":
-                msg = "retries exhausted";
+                msg = "no retries left";
                 statusClass = "status-failed";
                 msgClass = "feed-msg error";
                 break;

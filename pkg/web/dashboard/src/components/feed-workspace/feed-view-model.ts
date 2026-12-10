@@ -245,7 +245,7 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
     case 'retry_scheduled':
       return { actor: 'system', tone: 'warning', kind: 'status', text: `retry: ${str(data)}`, mono: false }
     case 'retry_exhausted':
-      return { actor: 'system', tone: 'danger', kind: 'status', text: 'retries exhausted', mono: false }
+      return { actor: 'system', tone: 'danger', kind: 'status', text: 'no retries left', mono: false }
     case 'manual_retry':
       return { actor: 'system', tone: 'warning', kind: 'status', text: 'manual retry', mono: false }
     case 'ask_user':
