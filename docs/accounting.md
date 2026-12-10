@@ -343,7 +343,7 @@ are byte-identical for the same run, by construction, not by convention.
 afm report [run] [--format markdown|json] [--stage <id>]
 ```
 
-`run` is a run id or a path; without it the latest run is used: the one whose ID carries the latest start time (within the same second, the greater ID). `afm check` picks the run the same way. Directories under `.afm/runs` that are not run IDs, and runs that hold neither `events.jsonl` nor a legacy `state.json`, are ignored. A run directory is read from where it is: its project is taken from the `<project>/.afm/runs/<id>` path, and a directory renamed to anything but a run ID, or a corrupt `graph_registry.json`, leaves the `analytics` catalog without stages and agents and adds an `analytics_meta_unavailable` diagnostic, while the rest of the report is printed. The command
+`run` is a run id or a path; without it the latest run is used: the one whose ID carries the latest start time (within the same second, the greater ID). `afm check` picks the run the same way. Directories under `.afm/runs` that are not run IDs, and runs that hold neither `events.jsonl` nor a legacy `state.json`, are ignored. A run directory is read from where it is, and its project is taken from the `<project>/.afm/runs/<id>` path. Two limits come from the engine and leave the rest of the report printed: a directory renamed to anything but a run ID, a corrupt `graph_registry.json`, or a journal that grew during every read leaves the `analytics` catalog without stages and agents and adds an `analytics_meta_unavailable` diagnostic; and a run of a plain flow file that recorded neither a stage registry nor a stage order lists its stages alphabetically, because that flow is not stored with the run (a pipeline run has it in its snapshot). The command
 reads the run's files only: it writes nothing and takes no lock, so it is safe
 on a running run, and what it prints is a **snapshot** taken at `as_of`.
 
@@ -366,7 +366,7 @@ Each block of the report has one named source, so numbers match the dashboard
 | Block | Source |
 |---|---|
 | `cost`, per-stage rows, run overhead, `unattributed` | usage ledger (`usage.jsonl` invocations), with coverage issues and reported-vs-estimated mismatches |
-| `analytics` | agent-jobs journal (Facts): totals, models, agents, **all** jobs, timeline, completeness and health; the stages, their first starts and the agents come from the run's journal as the live run reads them, with task titles masked by the environment, the secrets.env, the configuration and the hooks of the run's own project; a legacy run that records no stage order lists its stages alphabetically |
+| `analytics` | agent-jobs journal (Facts): totals, models, agents, **all** jobs, timeline, completeness and health; the stages, their first starts and the agents come from the run's journal as the live run reads them, with task titles masked by the environment, the secrets.env, the configuration and the hooks of the run's own project: those of the configuration, of the stored stage definitions and, for a pipeline run, of its flow |
 | `stage_time` | events log, grouped as in [Stage time](dashboard.md#stage-time) |
 
 ### Offline and live reading
