@@ -47,7 +47,7 @@ and declared assistants are checked and budgets prepared before the orchestrator
 
 Evidence: `engine:internal/engine/normalize_test.go` `TestNormalizeInteractiveStagesDoesNotMutateFlow`;
 `engine:internal/engine/budgets_test.go` `TestBudgets_MoneyWithoutRatesIsRefused`;
-`engine:internal/engine/open.go` `Open` (`ValidateAssistantLoops`, `PrepareBudget`).
+`engine:internal/engine/open.go` `Open` (`AssistantLoops`, `PrepareBudget`).
 
 ### RUN-R03 Start is single-shot and binds endpoints
 `Start` may succeed once; a second call returns `ErrAlreadyStarted` and does not start a second workflow.

@@ -129,8 +129,8 @@ Here the host observed the process exit before the workflow recorded a final res
 
 ### Cancel and release
 
-- `afm_run_cancel` interrupts a managed run and kills it after a grace period of 95 seconds, the
-  longest stop `afm run` allows itself (hook flushes, the drain, the server stop and the run's
+- `afm_run_cancel` interrupts a managed run and kills it after a grace period of 110 seconds, the
+  longest stop `afm run` allows itself (the wait for agents, hook flushes, the drain, the server stop and the run's
   own close; see [Stopping afm run](stage-lifecycle.md#stopping-afm-run)); the call can wait that
   long. A Docker run is only interrupted and may report `stop_pending` after the same period.
 - A run with liveness `active_orphaned` (a Docker container whose afm process on the host is gone)

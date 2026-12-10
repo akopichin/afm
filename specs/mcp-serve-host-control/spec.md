@@ -18,7 +18,7 @@
 Cancel (active workflow) and release (finished, held) apply only to managed runs; attached gets `not_managed` and is never
 signalled. Before signalling the host re-checks the start marker (pidfd on Linux) and a fresh `/api/runtime`; a mismatch or
 advanced run is `run_changed` with no signal. A native run that ignores SIGINT is killed only after the run's own bound for stopping
-(`runstop.Interrupted`, 95 s; the sweep and the wait use the controller's clock), never in the middle of its clean stop
+(`runstop.Interrupted`, 110 s; the sweep and the wait use the controller's clock), never in the middle of its clean stop
 (hooks, drain, server stop); a Docker run gets SIGINT only (`stop_pending`, also after that bound). A Docker run whose
 host-side afm is gone while its container still answers (`active_orphaned`) is not signalled at all: cancel and release
 answer `orphaned_container` (kind `conflict`) telling the owner to stop the container by hand, `cancel_requested` is not
@@ -49,5 +49,5 @@ Evidence: `afm:pkg/serve/receipts_test.go` `TestReceiptOutcomeIsBoundToTheObserv
 
 ## Coverage gaps and discrepancies
 - **MCP-G20** (untested): live Docker cancellation remains a coverage gap. Native macOS cancel, release and forced process exit are covered by `TestServe`. The Docker grace-period behavior is covered by `TestDockerRunIsNeverKilled`.
-- **MCP-G07** (untested): `engineCloseDrain` inside `runstop.Interrupted` mirrors an unexported engine constant
-  ([run-lifecycle-stop](../run-lifecycle-stop/spec.md) RUN-G43); the 95 s grace needs a manual check on an engine upgrade.
+- **MCP-G07** (resolved): `runstop.Interrupted` is built from the engine's exported stop periods
+  ([run-lifecycle-stop](../run-lifecycle-stop/spec.md) RUN-G43), so the 110 s grace follows an engine upgrade.

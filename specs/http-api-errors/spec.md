@@ -20,7 +20,8 @@
 `writeError` renders a failure in this order: an `*engine.Error` by its `Kind` (invalid 400, not_found 404, conflict
 409, closed 503, internal 500) with its own code, or its kind as the code; an admission rejection with the statuses
 the agent API shares; anything else as 500 `{"error":"internal","message":"internal error — see the afm log for
-details"}` whose text goes only to the log, with secrets redacted. afm keeps no table of engine sentinels and compares
+details"}` whose text goes only to the log, with the run's secrets redacted by `Config.RedactSecrets`, which `server.New`
+requires (it panics without; no fallback guesses the secrets from afm's environment). afm keeps no table of engine sentinels and compares
 no error with one: the engine's flow and graph groups type their refusals themselves (flow paused, run finalizing, no
 review pause, notes limits, stale content…) with the codes afm gave them before, and the text of the refusal as the
 message. The classifier is shared with MCP (`ClassifyEngineError`). The handlers' own refusals use codes
@@ -37,6 +38,11 @@ Evidence: `afm:pkg/server/error_dialects_test.go` `TestErrors_AFinalizingRunIsUn
 - GIVEN a stage command whose engine call fails with a plain `error` containing a path
 - WHEN the client sends the command
 - THEN the answer is 500 with code `internal` and the generic message, the text appears only in the afm log
+
+#### API-S22 a server without a redactor does not start
+- GIVEN a `server.Config` with `RedactSecrets` nil
+- WHEN `server.New` is called
+- THEN it panics, naming `Config.RedactSecrets` as required
 
 ### API-R29 A numeric query cursor is validated
 An absent or empty `cursor` / `after_seq` is 0. A value that is not a number answers 400 `invalid_cursor`
@@ -100,6 +106,7 @@ Evidence: `afm:cmd/afm/budget_integration_test.go` `TestBudgetIntegration_Contin
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
 | API-E21 | unexpected (untyped) failure | 500 `internal`, text in the log only | `TestErrors_AnUnexpectedFailureKeepsItsTextOutOfTheResponse` |
+| API-E28 | `server.New` with a nil `RedactSecrets` | panic: `Config.RedactSecrets is required` | `TestNew_WithoutRedactSecretsPanicsWithAClearMessage` |
 | API-E22 | non-numeric cursor | 400 `invalid_cursor` / `invalid_after_seq` | `TestCursorQueries_RefuseAValueThatIsNotANumber` |
 | API-E23 | run finalizing on a flow, graph or assistants route | 503 `run_finalizing` | `TestErrors_AFinalizingRunIsUnavailableOnEveryRoute` |
 | API-E26 | continue or graph commit under a budget hold | 409 `budget_held` | `TestBudgetIntegration_ContinueOfAHeldStageIsAConflict` |

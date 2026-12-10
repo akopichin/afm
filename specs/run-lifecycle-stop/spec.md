@@ -15,8 +15,10 @@
 - **Drain period** — how long one `Shutdown` attempt may wait: 5 min (`DrainPeriod`) while no stop request came,
   30 s (`RequestedDrainPeriod`) for the retry once one came. A request during an attempt ends it at once.
 - **Server stop period** — 15 s (`ServerStopPeriod`) that the server waits for its requests after a drain.
-- **Interrupted bound** — `runstop.Interrupted`, 95 s: twice the hook flush (10 s each) plus the retry (30 s), the
-  server stop (15 s) and the engine's own `Close` drain (30 s); the longest a stop of an interrupted run takes.
+- **Interrupted bound** — `runstop.Interrupted`, 110 s: the workflow's wait for its agents (`engine.AgentDrainTimeout`,
+  10 s) and a hook flush (10 s), the retry (30 s) with the engine's emergency wait (`engine.EmergencyDrainTimeout`,
+  5 s) its last call may add, the server stop (15 s), the engine's own `Close` drain (`engine.CloseDrainTimeout`,
+  30 s) and its hook flush (10 s); the longest a stop of an interrupted run takes.
 
 ## Requirements
 
@@ -133,8 +135,8 @@ Evidence: `afm:cmd/afm/run_workspace_owner_test.go` `TestExecuteFlow_ClosesTheWo
 - **RUN-G40** (resolved): SIGTERM now is a clean stop like SIGINT (RUN-R50); `afm:docs/core-mode.md` states it.
 - **RUN-G41** (resolved by RUN-R47): the composition order (Shutdown before server shutdown, Close last) is pinned by
   `TestStopRun_*`, and the core child tests observe the server during the drain.
-- **RUN-G43** (ambiguous): `engineCloseDrain` in `afm:internal/runstop/runstop.go` mirrors an unexported engine
-  constant; the compiler does not link them, so an engine upgrade needs a manual check.
+- **RUN-G43** (resolved): `runstop.Interrupted` is built from the engine's exported stop periods, so an engine
+  upgrade moves it; `TestInterrupted_IsTheSumOfTheStopPhasesTheEngineAndAfmGive` pins it for the docs.
 - **RUN-G44** (untested): a signal between releasing the handler and the start of `docker run` still kills the host
   process without deferred cleanups (the task snapshot and pipeline run file may remain).
 - **RUN-G45** (untested): `--task @file` pointing at a FIFO blocks without reacting to a stop request.

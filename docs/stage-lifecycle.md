@@ -217,4 +217,4 @@ finished. Only then does it stop the server and close the run.
   code `130` and `afm: interrupted before the run started`. No run or container is
   started.
 - A host that interrupts `afm run` (the [`afm serve`](serve.md#cancel-and-release) cancel)
-  waits for all these periods, 95 seconds in total, before it kills the process.
+  waits for all these periods, 110 seconds in total, before it kills the process.
