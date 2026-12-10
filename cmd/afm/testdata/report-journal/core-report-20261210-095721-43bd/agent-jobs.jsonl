@@ -1,0 +1,17 @@
+{"type":"header","record_version":1,"recording_started_at":"2026-12-10T09:57:21.592155966Z","base_offset_ms":0}
+{"type":"started","job_id":"job-VGQIXOUQTU62UTASLJHPXBQXW2","run_id":"core-report-20261210-095721-43bd","agent_id":"stage:build","agent_kind":"stage","stage_id":"build","root_stage_id":"build","phase":"autonomous_execution","title":"build · Autonomous execution","at":"2026-12-10T09:57:21.618971424Z","segment":{"run_started_at":"2026-12-10T09:57:21.605055341Z","elapsed_base_ms":3,"run_offset_ms":16}}
+{"type":"finished","job_id":"job-VGQIXOUQTU62UTASLJHPXBQXW2","at":"2026-12-10T09:57:21.631240549Z","outcome":"ok","duration_ms":12}
+{"type":"started","job_id":"job-OSVIIJVKM3UEZN7WVQHCZWT6DP","run_id":"core-report-20261210-095721-43bd","agent_id":"stage:build","agent_kind":"stage","stage_id":"build","root_stage_id":"build","phase":"autonomous_execution","title":"build · Autonomous execution","at":"2026-12-10T09:57:21.642807258Z","segment":{"run_started_at":"2026-12-10T09:57:21.605055341Z","elapsed_base_ms":3,"run_offset_ms":40}}
+{"type":"finished","job_id":"job-OSVIIJVKM3UEZN7WVQHCZWT6DP","at":"2026-12-10T09:57:21.666708966Z","outcome":"ok","duration_ms":23}
+{"type":"started","job_id":"job-EMHUKAB2IKUFYL6KXJWTTU6PKV","run_id":"core-report-20261210-095721-43bd","agent_id":"stage:ship","agent_kind":"stage","stage_id":"ship","root_stage_id":"ship","phase":"autonomous_execution","title":"ship · Autonomous execution","at":"2026-12-10T09:57:21.691537175Z","segment":{"run_started_at":"2026-12-10T09:57:21.605055341Z","elapsed_base_ms":3,"run_offset_ms":89}}
+{"type":"started","job_id":"job-NOUFV73ONZL56UDCMPNWCM6QGA","run_id":"core-report-20261210-095721-43bd","agent_id":"stage:extra","agent_kind":"stage","stage_id":"extra","root_stage_id":"extra","phase":"autonomous_execution","title":"extra · Autonomous execution","at":"2026-12-10T09:57:21.692297675Z","segment":{"run_started_at":"2026-12-10T09:57:21.605055341Z","elapsed_base_ms":3,"run_offset_ms":90}}
+{"type":"finished","job_id":"job-NOUFV73ONZL56UDCMPNWCM6QGA","at":"2026-12-10T09:57:21.695083133Z","outcome":"ok","duration_ms":2}
+{"type":"finished","job_id":"job-EMHUKAB2IKUFYL6KXJWTTU6PKV","at":"2026-12-10T09:57:21.695043466Z","outcome":"ok","duration_ms":3}
+{"type":"started","job_id":"seed-helper","agent_id":"helper:t-helper","agent_kind":"helper","stage_id":"build","task_id":"t-helper","at":"2026-12-10T09:57:22.702516841Z"}
+{"type":"finished","job_id":"seed-helper","at":"2026-12-10T09:57:23.702516841Z","outcome":"ok","duration_ms":1000}
+{"type":"started","job_id":"seed-nested","agent_id":"helper:t-nested","agent_kind":"helper","stage_id":"build","task_id":"t-nested","parent_task_id":"t-helper","at":"2026-12-10T09:57:23.702516841Z"}
+{"type":"finished","job_id":"seed-nested","at":"2026-12-10T09:57:24.702516841Z","outcome":"ok","duration_ms":1000}
+{"type":"started","job_id":"seed-run","agent_id":"run:t-run","agent_kind":"run_agent","task_id":"t-run","at":"2026-12-10T09:57:24.702516841Z"}
+{"type":"finished","job_id":"seed-run","at":"2026-12-10T09:57:25.702516841Z","outcome":"ok","duration_ms":1000}
+{"type":"started","job_id":"seed-legacy","agent_id":"run:ops","agent_kind":"run_agent","task_id":"t-legacy","at":"2026-12-10T09:57:25.702516841Z"}
+{"type":"finished","job_id":"seed-legacy","at":"2026-12-10T09:57:26.702516841Z","outcome":"ok","duration_ms":1000}

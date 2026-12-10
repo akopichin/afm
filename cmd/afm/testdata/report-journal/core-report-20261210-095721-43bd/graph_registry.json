@@ -1,0 +1,82 @@
+[
+  {
+    "ID": "build",
+    "Name": "",
+    "Description": "",
+    "Agents": [
+      "auto"
+    ],
+    "Skills": null,
+    "SkillsDir": "",
+    "DependsOn": null,
+    "EagerPlanning": false,
+    "Plan": "",
+    "Command": "report_agent.sh",
+    "MaxParallel": 0,
+    "Artifacts": null,
+    "Inputs": null,
+    "Interactive": false,
+    "Verify": {
+      "Steps": null,
+      "MaxFailures": null,
+      "ReviewPatience": null,
+      "FreshCorrection": null
+    },
+    "Prompt": "",
+    "Script": "",
+    "ScriptTimeout": 0,
+    "ScriptBefore": "",
+    "ScriptBeforeTimeout": 0,
+    "ScriptAfter": "",
+    "ScriptAfterTimeout": 0,
+    "AutoApprove": false,
+    "AutoRun": null,
+    "Buttons": null,
+    "Reflect": null,
+    "MemoryUse": null,
+    "Hooks": null,
+    "Browser": null,
+    "Assistants": null
+  },
+  {
+    "ID": "ship",
+    "Name": "",
+    "Description": "",
+    "Agents": [
+      "auto"
+    ],
+    "Skills": null,
+    "SkillsDir": "",
+    "DependsOn": [
+      "build"
+    ],
+    "EagerPlanning": false,
+    "Plan": "",
+    "Command": "report_agent.sh",
+    "MaxParallel": 0,
+    "Artifacts": null,
+    "Inputs": null,
+    "Interactive": false,
+    "Verify": {
+      "Steps": null,
+      "MaxFailures": null,
+      "ReviewPatience": null,
+      "FreshCorrection": null
+    },
+    "Prompt": "",
+    "Script": "",
+    "ScriptTimeout": 0,
+    "ScriptBefore": "",
+    "ScriptBeforeTimeout": 0,
+    "ScriptAfter": "",
+    "ScriptAfterTimeout": 0,
+    "AutoApprove": false,
+    "AutoRun": null,
+    "Buttons": null,
+    "Reflect": null,
+    "MemoryUse": null,
+    "Hooks": null,
+    "Browser": null,
+    "Assistants": null
+  }
+]

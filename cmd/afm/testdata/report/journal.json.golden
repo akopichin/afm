@@ -1,0 +1,1029 @@
+{
+  "schema_version": 1,
+  "as_of": "2030-01-02T03:04:05Z",
+  "mode": "full",
+  "run": {
+    "id": "core-report-20261210-095721-43bd",
+    "flow": "",
+    "status": "finished",
+    "started_at": "2026-12-10T09:57:21.594209758Z",
+    "ended_at": "2026-12-10T09:57:21.702516841Z",
+    "elapsed_ms": 100
+  },
+  "scope": {
+    "kind": "all"
+  },
+  "sources": {
+    "usage": {
+      "state": "ok"
+    },
+    "jobs": {
+      "state": "ok"
+    },
+    "assistant_usage": {
+      "state": "absent"
+    },
+    "assistant_jobs": {
+      "state": "absent"
+    },
+    "budgets": {
+      "state": "ok"
+    }
+  },
+  "stages": [
+    {
+      "id": "build",
+      "status": "done",
+      "timing": {
+        "started": true,
+        "complete": true,
+        "work_ms": 56,
+        "approval_ms": 0,
+        "helpers_ms": 0,
+        "backoff_ms": 1,
+        "scheduling_ms": 0,
+        "paused_ms": 0
+      }
+    },
+    {
+      "id": "ship",
+      "status": "done",
+      "timing": {
+        "started": true,
+        "complete": true,
+        "work_ms": 20,
+        "approval_ms": 0,
+        "helpers_ms": 0,
+        "backoff_ms": 0,
+        "scheduling_ms": 0,
+        "paused_ms": 0
+      }
+    },
+    {
+      "id": "extra",
+      "status": "done",
+      "timing": {
+        "started": true,
+        "complete": true,
+        "work_ms": 14,
+        "approval_ms": 0,
+        "helpers_ms": 0,
+        "backoff_ms": 0,
+        "scheduling_ms": 0,
+        "paused_ms": 0
+      }
+    }
+  ],
+  "stage_time": {
+    "working_ms": 90,
+    "waiting_ms": 1,
+    "paused_ms": 0,
+    "incomplete_stages": []
+  },
+  "cost": {
+    "unit": "invocations",
+    "state": "ok",
+    "stages": [
+      {
+        "stage_id": "build",
+        "invocations": 2,
+        "metered": 2,
+        "unmetered": 0,
+        "unpriced": 1,
+        "models": [
+          "report-priced",
+          "report-unpriced"
+        ],
+        "phases": {
+          "autonomous_execution": 2
+        },
+        "tokens": {
+          "uncached_input": 300,
+          "cache_read": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_write_other": 0,
+          "cache_write_total": 0,
+          "output": 40,
+          "reasoning_output": 0,
+          "total": 340,
+          "cache_hit_ratio": 0
+        },
+        "money": {
+          "display_cost": "$0.0006+",
+          "coverage": "partial",
+          "estimated_cost_usd": 0.0006000000000000001,
+          "priced_invocations": 1
+        }
+      },
+      {
+        "stage_id": "ship",
+        "invocations": 1,
+        "metered": 0,
+        "unmetered": 1,
+        "unpriced": 0,
+        "models": [
+          "report-priced"
+        ],
+        "phases": {
+          "autonomous_execution": 1
+        },
+        "tokens": {
+          "uncached_input": 0,
+          "cache_read": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_write_other": 0,
+          "cache_write_total": 0,
+          "output": 0,
+          "reasoning_output": 0,
+          "total": 0,
+          "cache_hit_ratio": null
+        },
+        "money": {
+          "display_cost": "—",
+          "coverage": "none",
+          "estimated_cost_usd": 0,
+          "priced_invocations": 0
+        }
+      },
+      {
+        "stage_id": "extra",
+        "invocations": 1,
+        "metered": 1,
+        "unmetered": 0,
+        "unpriced": 0,
+        "models": [
+          "report-priced"
+        ],
+        "phases": {
+          "autonomous_execution": 1
+        },
+        "tokens": {
+          "uncached_input": 100,
+          "cache_read": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_write_other": 0,
+          "cache_write_total": 0,
+          "output": 20,
+          "reasoning_output": 0,
+          "total": 120,
+          "cache_hit_ratio": 0
+        },
+        "money": {
+          "display_cost": "$0.0006",
+          "coverage": "full",
+          "estimated_cost_usd": 0.0006000000000000001,
+          "priced_invocations": 1
+        }
+      }
+    ],
+    "total": {
+      "invocations": 4,
+      "metered": 3,
+      "unmetered": 1,
+      "unpriced": 1,
+      "models": [
+        "report-priced",
+        "report-unpriced"
+      ],
+      "phases": {
+        "autonomous_execution": 4
+      },
+      "tokens": {
+        "uncached_input": 400,
+        "cache_read": 0,
+        "cache_write_5m": 0,
+        "cache_write_1h": 0,
+        "cache_write_other": 0,
+        "cache_write_total": 0,
+        "output": 60,
+        "reasoning_output": 0,
+        "total": 460,
+        "cache_hit_ratio": 0
+      },
+      "money": {
+        "display_cost": "$0.0012+",
+        "coverage": "partial",
+        "estimated_cost_usd": 0.0012000000000000001,
+        "priced_invocations": 2
+      }
+    },
+    "coverage_issues": [
+      {
+        "kind": "unpriced",
+        "attribution": {
+          "kind": "stage",
+          "stage_id": "build"
+        },
+        "phase": "autonomous_execution",
+        "channel": "",
+        "model": "report-unpriced",
+        "reason": "",
+        "count": 1
+      },
+      {
+        "kind": "unmetered",
+        "attribution": {
+          "kind": "stage",
+          "stage_id": "ship"
+        },
+        "phase": "autonomous_execution",
+        "channel": "",
+        "model": "report-priced",
+        "reason": "missing_terminal_usage",
+        "count": 1
+      }
+    ],
+    "rates": [
+      {
+        "key": "report-priced",
+        "source": "config"
+      }
+    ],
+    "reported_vs_estimated": []
+  },
+  "analytics": {
+    "health": {
+      "usage": "ok",
+      "jobs": "ok"
+    },
+    "completeness": {
+      "time": {
+        "status": "full",
+        "known": 8,
+        "unknown": 0
+      },
+      "tokens": {
+        "status": "partial",
+        "known": 3,
+        "unknown": 5,
+        "reasons": [
+          "unmetered_job"
+        ]
+      },
+      "price": {
+        "status": "partial",
+        "known": 2,
+        "unknown": 6,
+        "reasons": [
+          "unmetered_job",
+          "unpriced_model"
+        ]
+      }
+    },
+    "totals": {
+      "jobs": 8,
+      "active_jobs": 0,
+      "agent_time": {
+        "duration_ms": 4040,
+        "measured_jobs": 8,
+        "unknown_jobs": 0
+      },
+      "tokens": {
+        "counts": {
+          "uncached_input": 400,
+          "cache_read": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_write_other": 0,
+          "output": 60,
+          "reasoning_output": 0,
+          "total": 460
+        },
+        "metered_jobs": 3,
+        "unmetered_jobs": 5,
+        "pending_jobs": 0
+      },
+      "money": {
+        "estimated_cost_usd": 0.0012000000000000001,
+        "priced_jobs": 2,
+        "unpriced_jobs": 1
+      }
+    },
+    "catalog": {
+      "stages": [
+        {
+          "id": "build",
+          "title": "build"
+        },
+        {
+          "id": "ship",
+          "title": "ship"
+        },
+        {
+          "id": "extra",
+          "title": "extra"
+        }
+      ],
+      "agents": [
+        {
+          "id": "stage:build",
+          "kind": "stage",
+          "title": "build"
+        },
+        {
+          "id": "stage:ship",
+          "kind": "stage",
+          "title": "ship"
+        },
+        {
+          "id": "stage:extra",
+          "kind": "stage",
+          "title": "extra"
+        },
+        {
+          "id": "helper:t-helper",
+          "kind": "helper",
+          "title": "Review"
+        },
+        {
+          "id": "helper:t-nested",
+          "kind": "helper",
+          "title": "tester"
+        },
+        {
+          "id": "run:t-run",
+          "kind": "run_agent",
+          "title": "Standing QA"
+        },
+        {
+          "id": "run:ops",
+          "kind": "run_agent",
+          "title": "Ops"
+        }
+      ],
+      "models": [
+        {
+          "key": "report-priced",
+          "channel": "",
+          "model": "report-priced",
+          "color_ordinal": 0
+        },
+        {
+          "key": "report-unpriced",
+          "channel": "",
+          "model": "report-unpriced",
+          "color_ordinal": 1
+        }
+      ],
+      "scopes": {
+        "run_wide": true,
+        "unattributed": false
+      }
+    },
+    "models": [
+      {
+        "key": "report-priced",
+        "label": "report-priced",
+        "model": {
+          "key": "report-priced",
+          "channel": "",
+          "model": "report-priced",
+          "color_ordinal": 0
+        },
+        "model_source": "observed",
+        "agents": 3,
+        "jobs": 3,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 17,
+          "measured_jobs": 3,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": {
+            "uncached_input": 200,
+            "cache_read": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "cache_write_other": 0,
+            "output": 40,
+            "reasoning_output": 0,
+            "total": 240
+          },
+          "metered_jobs": 2,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": 0.0012000000000000001,
+          "priced_jobs": 2,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "key": "report-unpriced",
+        "label": "report-unpriced",
+        "model": {
+          "key": "report-unpriced",
+          "channel": "",
+          "model": "report-unpriced",
+          "color_ordinal": 1
+        },
+        "model_source": "observed",
+        "agents": 1,
+        "jobs": 1,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 23,
+          "measured_jobs": 1,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": {
+            "uncached_input": 200,
+            "cache_read": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "cache_write_other": 0,
+            "output": 20,
+            "reasoning_output": 0,
+            "total": 220
+          },
+          "metered_jobs": 1,
+          "unmetered_jobs": 0,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 1
+        }
+      },
+      {
+        "key": "unknown",
+        "label": "Unknown",
+        "model": null,
+        "agents": 4,
+        "jobs": 4,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 4000,
+          "measured_jobs": 4,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 4,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      }
+    ],
+    "agents": [
+      {
+        "key": "stage:build",
+        "label": "build",
+        "agent": {
+          "id": "stage:build",
+          "kind": "stage",
+          "title": "build"
+        },
+        "model": null,
+        "model_state": "mixed",
+        "model_source": "observed",
+        "jobs": 2,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 35,
+          "measured_jobs": 2,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": {
+            "uncached_input": 300,
+            "cache_read": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "cache_write_other": 0,
+            "output": 40,
+            "reasoning_output": 0,
+            "total": 340
+          },
+          "metered_jobs": 2,
+          "unmetered_jobs": 0,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": 0.0006000000000000001,
+          "priced_jobs": 1,
+          "unpriced_jobs": 1
+        }
+      },
+      {
+        "key": "stage:extra",
+        "label": "extra",
+        "agent": {
+          "id": "stage:extra",
+          "kind": "stage",
+          "title": "extra"
+        },
+        "model": {
+          "key": "report-priced",
+          "channel": "",
+          "model": "report-priced",
+          "color_ordinal": 0
+        },
+        "model_state": "single",
+        "model_source": "observed",
+        "jobs": 1,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 2,
+          "measured_jobs": 1,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": {
+            "uncached_input": 100,
+            "cache_read": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "cache_write_other": 0,
+            "output": 20,
+            "reasoning_output": 0,
+            "total": 120
+          },
+          "metered_jobs": 1,
+          "unmetered_jobs": 0,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": 0.0006000000000000001,
+          "priced_jobs": 1,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "key": "helper:t-helper",
+        "label": "Review",
+        "agent": {
+          "id": "helper:t-helper",
+          "kind": "helper",
+          "title": "Review"
+        },
+        "model": null,
+        "model_state": "unknown",
+        "jobs": 1,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 1000,
+          "measured_jobs": 1,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "key": "helper:t-nested",
+        "label": "tester",
+        "agent": {
+          "id": "helper:t-nested",
+          "kind": "helper",
+          "title": "tester"
+        },
+        "model": null,
+        "model_state": "unknown",
+        "jobs": 1,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 1000,
+          "measured_jobs": 1,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "key": "run:ops",
+        "label": "Ops",
+        "agent": {
+          "id": "run:ops",
+          "kind": "run_agent",
+          "title": "Ops"
+        },
+        "model": null,
+        "model_state": "unknown",
+        "jobs": 1,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 1000,
+          "measured_jobs": 1,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "key": "run:t-run",
+        "label": "Standing QA",
+        "agent": {
+          "id": "run:t-run",
+          "kind": "run_agent",
+          "title": "Standing QA"
+        },
+        "model": null,
+        "model_state": "unknown",
+        "jobs": 1,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 1000,
+          "measured_jobs": 1,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "key": "stage:ship",
+        "label": "ship",
+        "agent": {
+          "id": "stage:ship",
+          "kind": "stage",
+          "title": "ship"
+        },
+        "model": {
+          "key": "report-priced",
+          "channel": "",
+          "model": "report-priced",
+          "color_ordinal": 0
+        },
+        "model_state": "single",
+        "model_source": "observed",
+        "jobs": 1,
+        "active_jobs": 0,
+        "agent_time": {
+          "duration_ms": 3,
+          "measured_jobs": 1,
+          "unknown_jobs": 0
+        },
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      }
+    ],
+    "jobs": [
+      {
+        "id": "job-VGQIXOUQTU62UTASLJHPXBQXW2",
+        "title": "build · Autonomous execution",
+        "agent": {
+          "id": "stage:build",
+          "kind": "stage",
+          "title": "build"
+        },
+        "stage_id": "build",
+        "model": {
+          "key": "report-priced",
+          "channel": "",
+          "model": "report-priced",
+          "color_ordinal": 0
+        },
+        "model_source": "observed",
+        "status": "ok",
+        "started_at": "2026-12-10T09:57:21.618971424Z",
+        "run_offset_ms": 16,
+        "duration_ms": 12,
+        "tokens": {
+          "counts": {
+            "uncached_input": 100,
+            "cache_read": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "cache_write_other": 0,
+            "output": 20,
+            "reasoning_output": 0,
+            "total": 120
+          },
+          "metered_jobs": 1,
+          "unmetered_jobs": 0,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": 0.0006000000000000001,
+          "priced_jobs": 1,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "id": "job-OSVIIJVKM3UEZN7WVQHCZWT6DP",
+        "title": "build · Autonomous execution",
+        "agent": {
+          "id": "stage:build",
+          "kind": "stage",
+          "title": "build"
+        },
+        "stage_id": "build",
+        "model": {
+          "key": "report-unpriced",
+          "channel": "",
+          "model": "report-unpriced",
+          "color_ordinal": 1
+        },
+        "model_source": "observed",
+        "status": "ok",
+        "started_at": "2026-12-10T09:57:21.642807258Z",
+        "run_offset_ms": 40,
+        "duration_ms": 23,
+        "tokens": {
+          "counts": {
+            "uncached_input": 200,
+            "cache_read": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "cache_write_other": 0,
+            "output": 20,
+            "reasoning_output": 0,
+            "total": 220
+          },
+          "metered_jobs": 1,
+          "unmetered_jobs": 0,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 1
+        }
+      },
+      {
+        "id": "job-EMHUKAB2IKUFYL6KXJWTTU6PKV",
+        "title": "ship · Autonomous execution",
+        "agent": {
+          "id": "stage:ship",
+          "kind": "stage",
+          "title": "ship"
+        },
+        "stage_id": "ship",
+        "model": {
+          "key": "report-priced",
+          "channel": "",
+          "model": "report-priced",
+          "color_ordinal": 0
+        },
+        "model_source": "observed",
+        "status": "ok",
+        "started_at": "2026-12-10T09:57:21.691537175Z",
+        "run_offset_ms": 89,
+        "duration_ms": 3,
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "id": "job-NOUFV73ONZL56UDCMPNWCM6QGA",
+        "title": "extra · Autonomous execution",
+        "agent": {
+          "id": "stage:extra",
+          "kind": "stage",
+          "title": "extra"
+        },
+        "stage_id": "extra",
+        "model": {
+          "key": "report-priced",
+          "channel": "",
+          "model": "report-priced",
+          "color_ordinal": 0
+        },
+        "model_source": "observed",
+        "status": "ok",
+        "started_at": "2026-12-10T09:57:21.692297675Z",
+        "run_offset_ms": 90,
+        "duration_ms": 2,
+        "tokens": {
+          "counts": {
+            "uncached_input": 100,
+            "cache_read": 0,
+            "cache_write_5m": 0,
+            "cache_write_1h": 0,
+            "cache_write_other": 0,
+            "output": 20,
+            "reasoning_output": 0,
+            "total": 120
+          },
+          "metered_jobs": 1,
+          "unmetered_jobs": 0,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": 0.0006000000000000001,
+          "priced_jobs": 1,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "id": "seed-helper",
+        "title": "Review · job 1",
+        "agent": {
+          "id": "helper:t-helper",
+          "kind": "helper",
+          "title": "Review"
+        },
+        "stage_id": "build",
+        "model": null,
+        "status": "ok",
+        "started_at": "2026-12-10T09:57:22.702516841Z",
+        "run_offset_ms": null,
+        "duration_ms": 1000,
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "id": "seed-nested",
+        "title": "tester · job 1",
+        "agent": {
+          "id": "helper:t-nested",
+          "kind": "helper",
+          "title": "tester"
+        },
+        "stage_id": "build",
+        "model": null,
+        "status": "ok",
+        "started_at": "2026-12-10T09:57:23.702516841Z",
+        "run_offset_ms": null,
+        "duration_ms": 1000,
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "id": "seed-run",
+        "title": "Standing QA · job 1",
+        "agent": {
+          "id": "run:t-run",
+          "kind": "run_agent",
+          "title": "Standing QA"
+        },
+        "model": null,
+        "status": "ok",
+        "started_at": "2026-12-10T09:57:24.702516841Z",
+        "run_offset_ms": null,
+        "duration_ms": 1000,
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      },
+      {
+        "id": "seed-legacy",
+        "title": "Ops · job 1",
+        "agent": {
+          "id": "run:ops",
+          "kind": "run_agent",
+          "title": "Ops"
+        },
+        "model": null,
+        "status": "ok",
+        "started_at": "2026-12-10T09:57:25.702516841Z",
+        "run_offset_ms": null,
+        "duration_ms": 1000,
+        "tokens": {
+          "counts": null,
+          "metered_jobs": 0,
+          "unmetered_jobs": 1,
+          "pending_jobs": 0
+        },
+        "money": {
+          "estimated_cost_usd": null,
+          "priced_jobs": 0,
+          "unpriced_jobs": 0
+        }
+      }
+    ],
+    "timeline": {
+      "range_start_ms": 16,
+      "range_end_ms": 92,
+      "intervals": [
+        {
+          "job_id": "job-VGQIXOUQTU62UTASLJHPXBQXW2",
+          "title": "build · Autonomous execution",
+          "agent_id": "stage:build",
+          "model_key": "report-priced",
+          "stage_id": "build",
+          "status": "ok",
+          "run_offset_ms": 16,
+          "duration_ms": 12
+        },
+        {
+          "job_id": "job-OSVIIJVKM3UEZN7WVQHCZWT6DP",
+          "title": "build · Autonomous execution",
+          "agent_id": "stage:build",
+          "model_key": "report-unpriced",
+          "stage_id": "build",
+          "status": "ok",
+          "run_offset_ms": 40,
+          "duration_ms": 23
+        },
+        {
+          "job_id": "job-EMHUKAB2IKUFYL6KXJWTTU6PKV",
+          "title": "ship · Autonomous execution",
+          "agent_id": "stage:ship",
+          "model_key": "report-priced",
+          "stage_id": "ship",
+          "status": "ok",
+          "run_offset_ms": 89,
+          "duration_ms": 3
+        },
+        {
+          "job_id": "job-NOUFV73ONZL56UDCMPNWCM6QGA",
+          "title": "extra · Autonomous execution",
+          "agent_id": "stage:extra",
+          "model_key": "report-priced",
+          "stage_id": "extra",
+          "status": "ok",
+          "run_offset_ms": 90,
+          "duration_ms": 2
+        }
+      ],
+      "total": 4,
+      "limit": 8,
+      "unplaced": 4
+    }
+  },
+  "budgets": {
+    "scope": "run_wide"
+  },
+  "diagnostics": []
+}

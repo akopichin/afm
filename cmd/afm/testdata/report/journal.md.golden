@@ -1,0 +1,82 @@
+# Cost report: core-report-20261210-095721-43bd
+
+Flow: — · Status: finished · Scope: whole run · As of: 2030-01-02T03:04:05Z
+
+## Summary
+
+- Run elapsed: 0s
+- Stage work: 0s · waiting: 0s · paused: 0s
+- Agent jobs: 8 · agent time: 4s
+- Agent tokens: 460 (metered jobs 3, unmetered 5)
+- Agent estimated cost: $0.0012+ (priced jobs 2, unpriced 1)
+- Completeness: time full · tokens partial · price partial
+
+## Stages
+
+| Stage | Phases (invocations) | Model(s) | Uncached In | Cache Read | Cache Write | Output | Total Tokens | Est. Cost | Status (duration) |
+|---|---|---|---|---|---|---|---|---|---|
+| build | autonomous_execution×2 | report-priced, report-unpriced | 300 | 0 | 0 | 40 | 340 | $0.0006+ | done (0s) |
+| ship | autonomous_execution×1 | report-priced | 0 | 0 | 0 | 0 | 0 | — | done (0s) |
+| extra | autonomous_execution×1 | report-priced | 100 | 0 | 0 | 20 | 120 | $0.0006 | done (0s) |
+
+## Run overhead
+
+None.
+
+## Total
+
+The whole usage ledger, counted in invocations.
+
+Invocations: 4 (autonomous_execution×4). Tokens: 460 total (uncached in 400, cache read 0, cache write 0, output 60). Estimated cost: $0.0012+.
+
+## Coverage and pricing
+
+Rates used:
+
+- `report-priced` (source: config, as of: —)
+
+Unmetered invocations:
+
+- ship/autonomous_execution: missing_terminal_usage (×1)
+
+Unpriced invocations (metered, no rate resolved):
+
+- build/autonomous_execution: channel= model=report-unpriced (×1)
+
+## Models
+
+| Model | Jobs | Agent time | Tokens | Est. cost |
+|---|---|---|---|---|
+| report-priced | 3 | 0s | 240 | $0.0012 |
+| report-unpriced | 1 | 0s | 220 | — |
+| Unknown | 4 | 4s | — | — |
+
+## Agents
+
+| Agent | Role | Jobs | Agent time | Tokens | Est. cost |
+|---|---|---|---|---|---|
+| build | Stage agent | 2 | 0s | 340 | $0.0006+ |
+| extra | Stage agent | 1 | 0s | 120 | $0.0006 |
+| Review | Helper | 1 | 1s | — | — |
+| tester | Helper | 1 | 1s | — | — |
+| Ops | Run agent | 1 | 1s | — | — |
+| Standing QA | Run agent | 1 | 1s | — | — |
+| ship | Stage agent | 1 | 0s | — | — |
+
+## Agent jobs
+
+| Job | Agent | Stage | Model | Status | Started | Duration | Tokens | Est. cost |
+|---|---|---|---|---|---|---|---|---|
+| build · Autonomous execution | build | build | report-priced | ok | 2026-12-10T09:57:21Z | 0s | 120 | $0.0006 |
+| build · Autonomous execution | build | build | report-unpriced | ok | 2026-12-10T09:57:21Z | 0s | 220 | — |
+| ship · Autonomous execution | ship | ship | report-priced | ok | 2026-12-10T09:57:21Z | 0s | — | — |
+| extra · Autonomous execution | extra | extra | report-priced | ok | 2026-12-10T09:57:21Z | 0s | 120 | $0.0006 |
+| Review · job 1 | Review | build | — | ok | 2026-12-10T09:57:22Z | 1s | — | — |
+| tester · job 1 | tester | build | — | ok | 2026-12-10T09:57:23Z | 1s | — | — |
+| Standing QA · job 1 | Standing QA | — | — | ok | 2026-12-10T09:57:24Z | 1s | — | — |
+| Ops · job 1 | Ops | — | — | ok | 2026-12-10T09:57:25Z | 1s | — | — |
+
+## Diagnostics
+
+None.
+

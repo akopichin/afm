@@ -1,0 +1,23 @@
+{"seq":1,"time":"2026-12-10T09:57:21.594209758Z","kind":"mesh_board_protocol_set","schema_version":1,"actor":{"kind":"system","id":"afm"},"target":{},"payload":{"protocol":"typed_v1"}}
+{"seq":2,"time":"2026-12-10T09:57:21.597766966Z","kind":"policy_set","schema_version":1,"actor":{"kind":"system","id":"afm"},"target":{},"payload":{"max_depth":3,"source":"default","revision":"11b657ef77a5bb0cd8c9b8013c46cd3ec4a8dbc6c9f954011afaf63620d1f3e2"}}
+{"seq":3,"time":"2026-12-10T09:57:21.605055341Z","stage_id":"","from":"","to":"","event":"run_started"}
+{"seq":4,"time":"2026-12-10T09:57:21.608698466Z","stage_id":"build","from":"pending","to":"ready","event":"ready","reason":"auto stage"}
+{"seq":5,"time":"2026-12-10T09:57:21.611767091Z","stage_id":"build","from":"ready","to":"running","event":"start_run"}
+{"seq":6,"time":"2026-12-10T09:57:21.634682716Z","stage_id":"build","from":"running","to":"retrying","event":"schedule_retry","reason":"execution_summary.md is missing: correction 1/2","summary_step":{"source":"post_exit","reason":"missing"}}
+{"seq":7,"time":"2026-12-10T09:57:21.636244841Z","stage_id":"build","from":"retrying","to":"running","event":"resume_after_retry"}
+{"seq":8,"time":"2026-12-10T09:57:21.637589091Z","stage_id":"build","from":"running","to":"running","event":"reserve_summary_hook","reason":"summary correction issued","summary_step":{"source":"post_exit_issued"}}
+{"seq":9,"time":"2026-12-10T09:57:21.64622605Z","kind":"stage_graph_added","schema_version":1,"operation_id":"commit-extra","actor":{},"target":{"stage_id":"extra"},"payload":{"stage":{"ID":"extra","Name":"","Description":"","Agents":["auto"],"Skills":null,"SkillsDir":"","DependsOn":["build"],"EagerPlanning":false,"Plan":"","Command":"report_agent.sh","MaxParallel":0,"Artifacts":null,"Inputs":null,"Interactive":false,"Verify":{"Steps":null,"MaxFailures":null,"ReviewPatience":null,"FreshCorrection":null},"Prompt":"extra","Script":"","ScriptTimeout":0,"ScriptBefore":"","ScriptBeforeTimeout":0,"ScriptAfter":"","ScriptAfterTimeout":0,"AutoApprove":false,"AutoRun":null,"Buttons":null,"Reflect":null,"MemoryUse":null,"Hooks":null,"Browser":null,"Assistants":null},"order":["build","ship","extra"]}}
+{"seq":10,"time":"2026-12-10T09:57:21.670541758Z","stage_id":"build","from":"running","to":"done","event":"complete"}
+{"seq":11,"time":"2026-12-10T09:57:21.673160758Z","stage_id":"ship","from":"pending","to":"ready","event":"ready","reason":"auto stage"}
+{"seq":12,"time":"2026-12-10T09:57:21.676854341Z","stage_id":"extra","from":"pending","to":"ready","event":"ready","reason":"auto stage"}
+{"seq":13,"time":"2026-12-10T09:57:21.679731466Z","stage_id":"ship","from":"ready","to":"running","event":"start_run"}
+{"seq":14,"time":"2026-12-10T09:57:21.682913841Z","stage_id":"extra","from":"ready","to":"running","event":"start_run"}
+{"seq":15,"time":"2026-12-10T09:57:21.697274633Z","stage_id":"extra","from":"running","to":"done","event":"complete"}
+{"seq":16,"time":"2026-12-10T09:57:21.700622258Z","stage_id":"ship","from":"running","to":"done","event":"complete"}
+{"seq":17,"time":"2026-12-10T09:57:21.702516841Z","stage_id":"","from":"","to":"","event":"run_finished"}
+{"actor":{"kind":"system"},"kind":"task_created","payload":{"created_by":"user","profile_id":"reviewer","scope":"stage","title":"Review"},"schema_version":1,"seq":18,"target":{"stage_id":"build","task_id":"t-helper"},"time":"2026-12-10T09:57:21.703516841Z"}
+{"actor":{"kind":"system"},"kind":"task_created","payload":{"created_by":"user","parent_task_id":"t-helper","profile_id":"tester","scope":"stage","title":""},"schema_version":1,"seq":19,"target":{"stage_id":"build","task_id":"t-nested"},"time":"2026-12-10T09:57:21.704516841Z"}
+{"actor":{"kind":"system"},"kind":"task_created","payload":{"created_by":"user","profile_id":"qa","scope":"run","title":"Standing QA"},"schema_version":1,"seq":20,"target":{"task_id":"t-run"},"time":"2026-12-10T09:57:21.705516841Z"}
+{"actor":{"kind":"system"},"kind":"mesh_participant_added","payload":{"display_name":"run:t-run","kind":"run_agent","scope":"run"},"schema_version":1,"seq":21,"target":{"participant_id":"run:t-run"},"time":"2026-12-10T09:57:21.706516841Z"}
+{"actor":{"kind":"system"},"kind":"task_created","payload":{"created_by":"user","profile_id":"ops","scope":"run","title":"Ops"},"schema_version":1,"seq":22,"target":{"task_id":"t-legacy"},"time":"2026-12-10T09:57:21.707516841Z"}
+{"actor":{"kind":"system"},"kind":"mesh_participant_added","payload":{"display_name":"run:ops","kind":"run_agent","scope":"run"},"schema_version":1,"seq":23,"target":{"participant_id":"run:ops"},"time":"2026-12-10T09:57:21.708516841Z"}
