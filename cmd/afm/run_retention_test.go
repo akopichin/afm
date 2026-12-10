@@ -437,11 +437,11 @@ func TestPruneRuns_KeepsARunAnotherProcessHolds(t *testing.T) {
 // пользователя.
 func failRemovalAfterMove(t *testing.T, base, archive, id string) {
 	t.Helper()
-	real := removeRunStorage
+	engineRemoval := removeRunStorage
 	failed := false
 	removeRunStorage = func(paths engine.Paths, runID string) error {
 		if runID != id || failed {
-			return real(paths, runID)
+			return engineRemoval(paths, runID)
 		}
 		failed = true
 		if err := os.MkdirAll(archive, 0o755); err != nil {
@@ -452,7 +452,7 @@ func failRemovalAfterMove(t *testing.T, base, archive, id string) {
 		}
 		return errors.New("simulated failure after the directory was moved")
 	}
-	t.Cleanup(func() { removeRunStorage = real })
+	t.Cleanup(func() { removeRunStorage = engineRemoval })
 }
 
 // Выбранный очисткой ран, удаление которого упало после переноса каталога, доводится до конца следующей очисткой, и

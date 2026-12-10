@@ -267,9 +267,9 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfTheFlowHook(t *testing.T) {
 // A plain flow file declares its hooks nowhere but itself, so the run records their secret references at its start,
 // and the report masks the titles with them. The record holds references, never values.
 func TestLoadMasksTaskTitlesWithTheSecretsOfAPlainFlowHook(t *testing.T) {
-	const secret = "plain-flow-hook-value-7890"
-	ref := secretFile(t, secret)
-	_, runDir := projectRun(t, nil, secret)
+	const hookValue = "plain-flow-hook-value-7890"
+	ref := secretFile(t, hookValue)
+	_, runDir := projectRun(t, nil, hookValue)
 	if err := WriteHookRefs(runDir, []lifecyclehooks.RegisteredHook{{Hook: notifyHook(ref)}}); err != nil {
 		t.Fatal(err)
 	}
@@ -279,14 +279,14 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfAPlainFlowHook(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
+	if title := titleOfHelper(t, src); strings.Contains(title, hookValue) {
 		t.Errorf("helper title %q carries the value a plain flow's hook references", title)
 	}
 	recorded, err := os.ReadFile(filepath.Join(runDir, hookRefsFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(recorded), secret) || !strings.Contains(string(recorded), string(ref)) {
+	if strings.Contains(string(recorded), hookValue) || !strings.Contains(string(recorded), string(ref)) {
 		t.Errorf("record %s: want the reference %s and no value", recorded, ref)
 	}
 }
