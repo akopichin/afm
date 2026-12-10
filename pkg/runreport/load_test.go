@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,9 +147,6 @@ func TestLoadReadsEverySourceAtOneAsOf(t *testing.T) {
 			t.Errorf("%s status = %+v, want ok", name, status)
 		}
 	}
-	if got := src.FirstStart["build"]; !got.Equal(fixtureStart.Add(time.Second)) {
-		t.Errorf("first start of build = %v", got)
-	}
 	if len(src.Usage.Records) != 1 || len(src.Jobs.Snapshot.Records) != 2 || len(src.Assistant.Journal.Snapshot.Records) != 2 {
 		t.Errorf("records: usage %d, jobs %d, assistant jobs %d", len(src.Usage.Records), len(src.Jobs.Snapshot.Records), len(src.Assistant.Journal.Snapshot.Records))
 	}
@@ -214,7 +212,7 @@ func TestLoadStatusesOfBrokenAndMissingSources(t *testing.T) {
 func TestLoadLegacyRunHasAbsentSources(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
 	// A run kept outside <afm>/runs has no Assistant directory to look in.
-	elsewhere := filepath.Join(t.TempDir(), "copy")
+	elsewhere := filepath.Join(t.TempDir(), "flow-20261101-100000")
 	if err := os.CopyFS(elsewhere, os.DirFS(runDir)); err != nil {
 		t.Fatal(err)
 	}
@@ -243,5 +241,20 @@ func TestLoadFailsOnUnreplayableState(t *testing.T) {
 	}
 	if _, err := Load(runDir, LoadOptions{}); err == nil {
 		t.Fatal("expected a load state error")
+	}
+}
+
+// The engine reads a run by its ID, so a directory not named like a run cannot be read.
+func TestLoadRefusesADirectoryNotNamedLikeARun(t *testing.T) {
+	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
+	renamed := filepath.Join(t.TempDir(), "copy")
+	if err := os.CopyFS(renamed, os.DirFS(runDir)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Load(renamed, LoadOptions{})
+
+	if err == nil || !strings.Contains(err.Error(), `invalid run ID "copy"`) {
+		t.Fatalf("Load = %v, want the engine's invalid run ID error", err)
 	}
 }

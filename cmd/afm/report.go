@@ -43,12 +43,13 @@ func newReportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			src, err := runreport.Load(runDir, runreport.LoadOptions{Now: reportNow})
+			cfg := displayConfig()
+			src, err := runreport.Load(runDir, runreport.LoadOptions{Now: reportNow, AfmRoot: absRootDir(), Config: cfg.Execution()})
 			if err != nil {
 				return err
 			}
 
-			enabled, showMoney := accountingDisplay()
+			enabled, showMoney := cfg.Accounting.IsEnabled(), cfg.Accounting.ShowMoneyEnabled()
 			if !enabled {
 				fmt.Fprintln(os.Stderr, "accounting display disabled; set AFM_ACCOUNTING=1 or accounting.enabled: true to view tokens and cost")
 			}

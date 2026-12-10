@@ -1,114 +1,88 @@
 package runreport
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/akopichin/afm/contracts/accounting"
-	"github.com/akopichin/afm/contracts/agentcomm"
 	"github.com/akopichin/afm/contracts/agentjobs"
-	"github.com/akopichin/afm/contracts/assistants"
-	"github.com/akopichin/afm/contracts/state"
 )
 
-func task(id, profile string, scope assistants.Scope, title string) *state.TaskState {
-	return &state.TaskState{Task: assistants.Task{
-		ID: assistants.TaskID(id), Scope: scope, ProfileID: assistants.ProfileID(profile), Title: title,
-	}}
+// appendTask journals a helper task of a stage after the events writeEvents wrote.
+func appendTask(t *testing.T, runDir, taskID, title string, seq uint64) {
+	t.Helper()
+	record := map[string]any{
+		"seq": seq, "time": fixtureStart.Add(time.Hour), "kind": "task_created", "schema_version": 1,
+		"actor":   map[string]any{"kind": "system"},
+		"target":  map[string]any{"task_id": taskID, "stage_id": "build"},
+		"payload": map[string]any{"profile_id": "reviewer", "title": title, "scope": "stage", "created_by": "user"},
+	}
+	line, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendRaw(t, filepath.Join(runDir, "events.jsonl"), string(line)+"\n")
 }
 
-func agentsByID(meta accounting.AnalyticsMeta) map[string]accounting.AgentMeta {
-	out := map[string]accounting.AgentMeta{}
-	for _, a := range meta.Agents {
-		out[a.ID] = a
-	}
-	return out
-}
+func TestLoadTakesTheAnalyticsMetaFromTheEngine(t *testing.T) {
+	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000-aaaa", "build", "test")
 
-func TestOfflineMetaStagesIncludeRuntimeStageAndUnknownStart(t *testing.T) {
-	src := &Sources{
-		RunID: "r1",
-		State: state.RunState{
-			StageOrder: []string{"build", "added-later"},
-			Stages: map[string]state.StageState{
-				"build":       {Timing: state.StageTiming{Incomplete: true}},
-				"added-later": {},
-			},
-		},
-		FirstStart: map[string]time.Time{"build": fixtureStart},
+	src, err := Load(runDir, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	meta := OfflineMeta(src)
-
-	if len(meta.Stages) != 2 || meta.Stages[1].ID != "added-later" || meta.Stages[1].Title != "added-later" {
-		t.Fatalf("stages = %+v, want the registry order including the runtime stage", meta.Stages)
+	var stages []string
+	for _, s := range src.Meta.Stages {
+		stages = append(stages, s.ID)
 	}
-	if !meta.Stages[0].StartedAt.Equal(fixtureStart) || !meta.Stages[0].StartUnknown {
-		t.Errorf("build = %+v, want the first start and StartUnknown", meta.Stages[0])
+	if !slices.Equal(stages, []string{"build", "test"}) {
+		t.Errorf("meta stages = %v, want the stages of the journal", stages)
 	}
-	if !meta.Stages[1].StartedAt.IsZero() || meta.Stages[1].StartUnknown {
-		t.Errorf("a never-started complete stage = %+v", meta.Stages[1])
+	if got := src.Meta.Stages[0].StartedAt; !got.Equal(fixtureStart.Add(time.Second)) {
+		t.Errorf("first start of build = %v", got)
 	}
-	if !meta.LiveSince.IsZero() {
-		t.Errorf("LiveSince = %v, an offline read has nothing alive", meta.LiveSince)
+	if !slices.ContainsFunc(src.Meta.Agents, func(a accounting.AgentMeta) bool {
+		return a.ID == "side:flow-20261101-100000-aaaa" && a.Kind == accounting.AgentKindAssistant
+	}) {
+		t.Errorf("meta agents %+v lack the Assistant", src.Meta.Agents)
 	}
-	if a := agentsByID(meta)["stage:added-later"]; a.Kind != accounting.AgentKindStage || a.Title != "added-later" {
-		t.Errorf("stage agent = %+v", a)
+	if !src.Meta.LiveSince.IsZero() {
+		t.Errorf("LiveSince = %v, an offline read has nothing alive", src.Meta.LiveSince)
 	}
 }
 
-func TestOfflineMetaParticipantsByTask(t *testing.T) {
-	rs := state.RunState{StageOrder: []string{"build"}, Stages: map[string]state.StageState{"build": {}}}
-	rs.Assistants.Tasks = map[assistants.TaskID]*state.TaskState{
-		"t-helper": task("t-helper", "reviewer", assistants.ScopeStage, "Review"),
-		"t-nested": task("t-nested", "tester", assistants.ScopeStage, ""),
-		"t-run":    task("t-run", "qa", assistants.ScopeRun, "Standing QA"),
-		"t-legacy": task("t-legacy", "ops", assistants.ScopeRun, "Ops"),
+// A title is masked with the secrets of the project at AfmRoot, as the engine masks it for a live run.
+func TestLoadMasksTaskTitlesWithTheProjectSecrets(t *testing.T) {
+	afm, runDir, _ := newAfmRoot(t, "flow-20261101-100000-aaaa", "build")
+	root := filepath.Dir(afm)
+	if err := os.MkdirAll(filepath.Join(root, ".afm"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	// t-run registered under its own id; t-legacy only under the pre-task-id name run:<profile>.
-	rs.Assistants.Mesh.Participants = map[agentcomm.ParticipantID]*agentcomm.Participant{
-		"run:t-run": {Kind: agentcomm.KindRunAgent},
-		"run:ops":   {Kind: agentcomm.KindRunAgent},
+	if err := os.WriteFile(filepath.Join(root, ".afm", "secrets.env"), []byte("API_TOKEN=s3cr3t-value-1234\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	appendTask(t, runDir, "t-helper", "Review with s3cr3t-value-1234", 5)
+	t.Setenv("HOME", t.TempDir())
 
-	agents := agentsByID(OfflineMeta(&Sources{RunID: "r1", State: rs}))
-
-	want := map[string]struct {
-		kind, title, task string
-	}{
-		"helper:t-helper": {accounting.AgentKindHelper, "Review", "t-helper"},
-		"helper:t-nested": {accounting.AgentKindHelper, "tester", "t-nested"}, // no title: the profile
-		"run:t-run":       {accounting.AgentKindRunAgent, "Standing QA", "t-run"},
-		"run:ops":         {accounting.AgentKindRunAgent, "Ops", "t-legacy"},
-	}
-	for id, w := range want {
-		got, ok := agents[id]
-		if !ok || got.Kind != w.kind || got.Title != w.title || got.TaskID != w.task {
-			t.Errorf("%s = %+v (present %v), want %+v", id, got, ok, w)
+	for name, opts := range map[string]LoadOptions{"with AfmRoot": {AfmRoot: root}, "without": {}} {
+		src, err := Load(runDir, opts)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
-	}
-	if _, wrong := agents["run:t-legacy"]; wrong {
-		t.Error("the legacy run agent must keep its run:<profile> identity")
-	}
-}
-
-func TestOfflineMetaAssistantIdentity(t *testing.T) {
-	absent := OfflineMeta(&Sources{RunID: "r1", State: state.RunState{}})
-	if a, ok := agentsByID(absent)["side:r1"]; !ok || a.Kind != accounting.AgentKindAssistant || a.Title != "Assistant" {
-		t.Errorf("without a registered side agent: %+v", absent.Agents)
-	}
-
-	rs := state.RunState{}
-	rs.Assistants.Mesh.Participants = map[agentcomm.ParticipantID]*agentcomm.Participant{
-		"side:custom": {Kind: agentcomm.KindSideAgent},
-	}
-	registered := OfflineMeta(&Sources{RunID: "r1", State: rs})
-	agents := agentsByID(registered)
-	if _, ok := agents["side:custom"]; !ok {
-		t.Errorf("a registered side agent must be used: %+v", registered.Agents)
-	}
-	if _, dup := agents["side:r1"]; dup {
-		t.Error("the Assistant must appear once")
+		helper := slices.IndexFunc(src.Meta.Agents, func(a accounting.AgentMeta) bool { return a.ID == "helper:t-helper" })
+		if helper < 0 {
+			t.Fatalf("%s: meta agents %+v lack the helper", name, src.Meta.Agents)
+		}
+		masked := !strings.Contains(src.Meta.Agents[helper].Title, "s3cr3t-value-1234")
+		if masked != (name == "with AfmRoot") {
+			t.Errorf("%s: helper title %q, masked = %v", name, src.Meta.Agents[helper].Title, masked)
+		}
 	}
 }
 

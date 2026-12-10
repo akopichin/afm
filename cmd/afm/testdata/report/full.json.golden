@@ -257,7 +257,16 @@
       }
     },
     "catalog": {
-      "stages": [],
+      "stages": [
+        {
+          "id": "build",
+          "title": "build"
+        },
+        {
+          "id": "test",
+          "title": "test"
+        }
+      ],
       "agents": [
         {
           "id": "stage:build",

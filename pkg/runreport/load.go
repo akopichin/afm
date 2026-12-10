@@ -3,8 +3,6 @@
 package runreport
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +15,7 @@ import (
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/agentjobs"
 	"github.com/akopichin/afm/contracts/budget"
+	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/state"
 )
 
@@ -40,6 +39,10 @@ type SourceStatus struct {
 // LoadOptions injects the clock so the report is reproducible.
 type LoadOptions struct {
 	Now func() time.Time
+	// AfmRoot and Config are what the engine masks the titles of the run's tasks with: the secrets.env files of
+	// the project at AfmRoot and the configuration. The report has no flow, so no hook references join them.
+	AfmRoot string
+	Config  config.Execution
 }
 
 // Ledger is one usage.jsonl read without touching it.
@@ -69,18 +72,18 @@ type Sources struct {
 	RunID  string
 	AsOf   time.Time
 	State  state.RunState
-	// FirstStart is the time of each stage's first start, from the same events.jsonl prefix the replay accepts.
-	FirstStart map[string]time.Time
-	Usage      Ledger
-	Jobs       Journal
-	Assistant  Assistant
+	// Meta is what the live run hands to the analytics, read from the files by the engine.
+	Meta      accounting.AnalyticsMeta
+	Usage     Ledger
+	Jobs      Journal
+	Assistant Assistant
 	// Budgets is nil when BudgetsErr is set; the budgets are a separate read of the run.
 	Budgets    []budget.View
 	BudgetsErr error
 }
 
-// Load reads the run once. Only a state that cannot be replayed is an error: every other source degrades to
-// a status so a partial report survives one broken file.
+// Load reads the run once. Only a state or a stage registry the engine cannot read is an error: every other
+// source degrades to a status so a partial report survives one broken file.
 func Load(runDir string, opts LoadOptions) (*Sources, error) {
 	now := time.Now
 	if opts.Now != nil {
@@ -97,14 +100,19 @@ func Load(runDir string, opts LoadOptions) (*Sources, error) {
 		runDir = abs
 	}
 	runID := filepath.Base(runDir)
+	meta, err := engine.AnalyticsMetaOffline(
+		engine.Paths{AfmRoot: opts.AfmRoot, RunsDir: filepath.Dir(runDir)}, engine.Spec{Config: opts.Config}, runID)
+	if err != nil {
+		return nil, fmt.Errorf("analytics meta: %w", err)
+	}
 	src := &Sources{
-		RunDir:     runDir,
-		RunID:      runID,
-		AsOf:       asOf,
-		State:      rs,
-		FirstStart: firstStarts(runDir),
-		Usage:      loadLedger(runDir),
-		Jobs:       loadJournal(runDir),
+		RunDir: runDir,
+		RunID:  runID,
+		AsOf:   asOf,
+		State:  rs,
+		Meta:   meta,
+		Usage:  loadLedger(runDir),
+		Jobs:   loadJournal(runDir),
 	}
 	absent := SourceStatus{State: SourceAbsent}
 	src.Assistant = Assistant{Usage: Ledger{Status: absent}, Journal: Journal{Status: absent}}
@@ -166,43 +174,4 @@ func loadJournal(dir string) Journal {
 		status.State = SourceAbsent
 	}
 	return Journal{Snapshot: snap, Status: status}
-}
-
-// firstStartStatuses mirror the statuses whose first entry starts a stage's clock (afm-engine
-// internal/state/stage_timing.go, firstStartStatuses).
-var firstStartStatuses = map[state.StageStatus]bool{
-	state.StatusPlanning: true, state.StatusAwaitingApproval: true, state.StatusRevising: true, state.StatusRunning: true,
-}
-
-// firstStarts reads the stage transitions of events.jsonl up to the first line the replay would stop at: a
-// torn tail is ignored and a broken line ends the scan, so the result never goes past what LoadRunState used.
-func firstStarts(runDir string) map[string]time.Time {
-	out := map[string]time.Time{}
-	data, err := os.ReadFile(filepath.Join(runDir, "events.jsonl"))
-	if err != nil {
-		return out
-	}
-	lines := bytes.Split(data, []byte("\n"))
-	for _, line := range lines[:len(lines)-1] { // the last element is the uncommitted tail or empty
-		if len(bytes.TrimSpace(line)) == 0 {
-			continue
-		}
-		var probe struct {
-			Kind string `json:"kind"`
-		}
-		if json.Unmarshal(line, &probe) != nil {
-			break
-		}
-		if probe.Kind != "" {
-			continue // a control record, not a stage transition
-		}
-		var t state.Transition
-		if json.Unmarshal(line, &t) != nil {
-			break
-		}
-		if _, seen := out[t.StageID]; !seen && t.StageID != "" && firstStartStatuses[t.To] {
-			out[t.StageID] = t.Time
-		}
-	}
-	return out
 }

@@ -826,16 +826,18 @@ func TestAttachedRunCannotBeCancelled(t *testing.T) {
 }
 
 func TestReportReadsAFinishedRunFromItsFiles(t *testing.T) {
+	// The engine reads a run by its ID, so the run is named like the engine names one.
+	const runID = "flow-20261101-100000-aaaa"
 	f := newHostFixture(t, AllHostGroups())
-	child := newFakeChild(t, testInstance, "run-1")
+	child := newFakeChild(t, testInstance, runID)
 	rec := child.publish(f.regDir, LaunchID("req"))
 	if _, _, err := f.host.CreateReceipt("req", baseParams, LaunchIdentity{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	runDir := filepath.Join(rec.RunsDir, "run-1")
+	runDir := filepath.Join(rec.RunsDir, runID)
 	writeFinishedRun(t, runDir)
 	if _, err := f.host.UpdateReceipt(LaunchID("req"), time.Now(), func(r *Receipt) {
-		r.State, r.RunID, r.RunsDir, r.InstanceID = StateExited, "run-1", rec.RunsDir, testInstance
+		r.State, r.RunID, r.RunsDir, r.InstanceID = StateExited, runID, rec.RunsDir, testInstance
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -845,13 +847,13 @@ func TestReportReadsAFinishedRunFromItsFiles(t *testing.T) {
 	}
 	child.srv.Close()
 
-	body, isErr := f.call(toolReport, map[string]any{"run_id": "run-1"})
+	body, isErr := f.call(toolReport, map[string]any{"run_id": runID})
 	if isErr {
 		t.Fatalf("report = %v", body)
 	}
 	run, _ := body["run"].(map[string]any)
 	stages, _ := body["stages"].([]any)
-	if run["id"] != "run-1" || len(stages) != 1 {
+	if run["id"] != runID || len(stages) != 1 {
 		t.Errorf("report run = %v, stages = %v", run, stages)
 	}
 	// Only runs the host knows can be reported, and only from the directory its own records name.

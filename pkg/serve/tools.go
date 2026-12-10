@@ -277,7 +277,8 @@ func (g *Gateway) report(ctx context.Context, in reportInput) (*runreport.Report
 	if dir == "" {
 		return nil, fmt.Errorf("the files of run %s are not known to this host", in.RunID)
 	}
-	src, err := runreport.Load(dir, runreport.LoadOptions{Now: time.Now})
+	// The host holds no run configuration, so titles are masked with the project's secrets.env and the environment.
+	src, err := runreport.Load(dir, runreport.LoadOptions{Now: time.Now, AfmRoot: v.Project.Root})
 	if err != nil {
 		return nil, err
 	}

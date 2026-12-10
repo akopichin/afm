@@ -352,8 +352,8 @@ func assertCostLine(t *testing.T, what string, got *runreport.CostLine, dashboar
 	}
 }
 
-// The offline meta repeats four rules of the engine, so a drift must fail here: an interrupted run with a
-// runtime stage is read both ways, without starting anything the second time.
+// The report takes its analytics meta from the engine's offline read; an interrupted run with a runtime stage is
+// read both ways, without starting anything the second time, so a drift of either reader fails here.
 func TestReportMetaMatchesEngineAnalyticsMeta(t *testing.T) {
 	fx := newReportParityFixture(t)
 	child := fx.start()
@@ -371,7 +371,7 @@ func TestReportMetaMatchesEngineAnalyticsMeta(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	offline := runreport.OfflineMeta(src)
+	offline := src.Meta
 	for _, id := range []string{"helper:t-helper", "helper:t-nested", "run:t-run", "run:ops"} {
 		if !slices.ContainsFunc(offline.Agents, func(a accounting.AgentMeta) bool { return a.ID == id }) {
 			t.Fatalf("offline agents %+v lack %s", offline.Agents, id)
