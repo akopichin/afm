@@ -2,6 +2,7 @@ package server
 
 import (
 	implexecutor "github.com/akopichin/afm-engine/engine/inspection/executor"
+	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
 	bus "github.com/akopichin/afm/contracts/events"
 
 	implstagefiles "github.com/akopichin/afm-engine/engine/inspection/stagefiles"
@@ -31,13 +32,12 @@ const maxStageReplayEvents = 2000
 // Названия FSM-событий (Transition.Event) и производных feed-типов, которые из них выводятся, текстуально
 // совпадают — общие константы вместо повторяющихся строковых литералов (goconst).
 const (
-	eventAskUser           = "ask_user"
-	eventUserAnswered      = "user_answered"
-	eventScheduleRetry     = "schedule_retry"
-	eventFail              = "fail"
-	reasonRetriesExhausted = "retries exhausted"
-	typeRetryScheduled     = "retry_scheduled"
-	typeRetryExhausted     = "retry_exhausted"
+	eventAskUser       = "ask_user"
+	eventUserAnswered  = "user_answered"
+	eventScheduleRetry = "schedule_retry"
+	eventFail          = "fail"
+	typeRetryScheduled = "retry_scheduled"
+	typeRetryExhausted = "retry_exhausted"
 )
 
 // feedEvent — одна запись реплея истории ленты событий. Для остальных типов (agent_action/notices) Seq
@@ -111,7 +111,7 @@ func transitionToFeedEvents(t state.Transition) []feedEvent {
 		out = append(out, feedEvent{Type: eventUserAnswered, StageID: t.StageID, Timestamp: t.Time, Seq: t.Seq})
 	case t.Event == eventScheduleRetry:
 		out = append(out, feedEvent{Type: typeRetryScheduled, StageID: t.StageID, Data: t.Reason, Timestamp: t.Time, Seq: t.Seq})
-	case t.Event == eventFail && t.Reason == reasonRetriesExhausted:
+	case t.Event == eventFail && t.Reason == implorchestrator.ReasonRetriesExhausted:
 		out = append(out, feedEvent{Type: typeRetryExhausted, StageID: t.StageID, Timestamp: t.Time, Seq: t.Seq})
 	default:
 		// Остальные Event (approved/revised/manual_retry и т.п.) сегодня в проде отдельным live-типом не

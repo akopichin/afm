@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
 	"github.com/akopichin/afm/contracts/state"
 )
 
@@ -81,5 +82,20 @@ func TestEvents_EqualTimestampsKeepTheJournalOrder(t *testing.T) {
 		if e.Seq != uint64(i/2+1) || e.Type != wantType {
 			t.Fatalf("journal event %d is %s of seq %d, want %s of seq %d", i, e.Type, e.Seq, wantType, i/2+1)
 		}
+	}
+}
+
+// The engine names the reason of a stage whose retries ran out; the feed turns that transition into retry_exhausted.
+func TestTransitionToFeedEvents_RetriesExhaustedFollowsTheEngineReason(t *testing.T) {
+	failed := func(reason string) state.Transition {
+		return state.Transition{Seq: 3, StageID: testStageID, From: state.StatusRunning, To: state.StatusFailed, Event: "fail", Reason: reason}
+	}
+
+	exhausted := transitionToFeedEvents(failed(implorchestrator.ReasonRetriesExhausted))
+	if len(exhausted) != 2 || exhausted[1].Type != "retry_exhausted" {
+		t.Errorf("events of the exhausted fail = %+v, want stage_status_changed then retry_exhausted", exhausted)
+	}
+	if other := transitionToFeedEvents(failed("agent crashed")); len(other) != 1 {
+		t.Errorf("events of another fail = %+v, want only stage_status_changed", other)
 	}
 }
