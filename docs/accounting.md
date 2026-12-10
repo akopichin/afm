@@ -343,7 +343,7 @@ are byte-identical for the same run, by construction, not by convention.
 afm report [run] [--format markdown|json] [--stage <id>]
 ```
 
-`run` is a run id or a path; without it the latest run is used: the one whose ID carries the latest start time (within the same second, the greater ID). `afm check` picks the run the same way. Directories under `.afm/runs` that are not run IDs, and runs that hold neither `events.jsonl` nor a legacy `state.json`, are ignored. A path must end in the run ID: the engine reads a run by its ID, so a directory renamed to anything else is refused. The command
+`run` is a run id or a path; without it the latest run is used: the one whose ID carries the latest start time (within the same second, the greater ID). `afm check` picks the run the same way. Directories under `.afm/runs` that are not run IDs, and runs that hold neither `events.jsonl` nor a legacy `state.json`, are ignored. A run directory is read from where it is: its project is taken from the `<project>/.afm/runs/<id>` path, and a directory renamed to anything but a run ID, or a corrupt `graph_registry.json`, leaves the `analytics` catalog without stages and agents and adds an `analytics_meta_unavailable` diagnostic, while the rest of the report is printed. The command
 reads the run's files only: it writes nothing and takes no lock, so it is safe
 on a running run, and what it prints is a **snapshot** taken at `as_of`.
 
@@ -366,7 +366,7 @@ Each block of the report has one named source, so numbers match the dashboard
 | Block | Source |
 |---|---|
 | `cost`, per-stage rows, run overhead, `unattributed` | usage ledger (`usage.jsonl` invocations), with coverage issues and reported-vs-estimated mismatches |
-| `analytics` | agent-jobs journal (Facts): totals, models, agents, **all** jobs, timeline, completeness and health; the stages, their first starts and the agents come from the run's journal as the live run reads them, with task titles masked by the environment, the project `secrets.env` and the configuration |
+| `analytics` | agent-jobs journal (Facts): totals, models, agents, **all** jobs, timeline, completeness and health; the stages, their first starts and the agents come from the run's journal as the live run reads them, with task titles masked by the environment, the secrets.env, the configuration and the hooks of the run's own project; a legacy run that records no stage order lists its stages alphabetically |
 | `stage_time` | events log, grouped as in [Stage time](dashboard.md#stage-time) |
 
 ### Offline and live reading

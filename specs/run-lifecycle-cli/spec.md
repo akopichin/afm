@@ -133,11 +133,12 @@ Evidence: `afm:cmd/afm/run_listener_test.go` `TestCycleLoop_EveryCycleServesTheP
 After a successful repeat cycle `keep_runs` deletes the oldest successful runs of the same run name with the engine's
 `RemoveRunStorage`: the run directory and `<afm>/side-agent/<run-id>`. A run with a doubtful journal, a foreign or
 failed run, path-like names and a run another process holds stay untouched; the pipeline binding of a removed run is
-deleted by afm.
+deleted by afm. A run of this process whose directory is gone, because a removal moved it and failed after that, is
+removed again by the next cleanup whatever `keep_runs` says.
 
 Evidence: `afm:cmd/afm/run_retention_test.go` `TestPruneRuns_KeepsLastSuccessful`, `TestPruneRuns_DoubtfulJournalIsNotRemoved`,
 `TestPruneRuns_RejectsPathLikeIDs`, `TestPruneRuns_RemovesTheAssistantConversationOfARemovedRun`,
-`TestPruneRuns_KeepsARunAnotherProcessHolds`; `afm:cmd/afm/run_retention.go` `pruneRuns`
+`TestPruneRuns_KeepsARunAnotherProcessHolds`, `TestPruneRuns_FinishesTheRemovalOfARunWhoseDirectoryIsGone`; `afm:cmd/afm/run_retention.go` `pruneRuns`
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
