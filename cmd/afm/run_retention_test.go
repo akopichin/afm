@@ -432,60 +432,62 @@ func TestPruneRuns_KeepsARunAnotherProcessHolds(t *testing.T) {
 	}
 }
 
+// failRemovalAfterMove подменяет удаление хранилища: первый вызов для id уносит каталог рана в archive и возвращает
+// ошибку, как удаление, упавшее после переноса каталога; остальные вызовы идут к движку. Не зависит от прав
+// пользователя.
+func failRemovalAfterMove(t *testing.T, base, archive, id string) {
+	t.Helper()
+	real := removeRunStorage
+	failed := false
+	removeRunStorage = func(paths engine.Paths, runID string) error {
+		if runID != id || failed {
+			return real(paths, runID)
+		}
+		failed = true
+		if err := os.MkdirAll(archive, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(base, id), filepath.Join(archive, id)); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("simulated failure after the directory was moved")
+	}
+	t.Cleanup(func() { removeRunStorage = real })
+}
+
 // Выбранный очисткой ран, удаление которого упало после переноса каталога, доводится до конца следующей очисткой, и
 // только он: ран, который убрали из base иначе (в архив), не выбирался и остаётся вместе с беседой Assistant.
 func TestPruneRuns_FinishesOnlyTheRemovalItStarted(t *testing.T) {
 	root := t.TempDir()
 	base := filepath.Join(root, "runs")
 	ids := seedSuccessful(t, base, 3)
-	archived := ids[2]
+	selected, archived := ids[0], ids[2]
 	if err := os.RemoveAll(filepath.Join(base, archived)); err != nil {
 		t.Fatal(err)
 	}
-	selected := ids[0]
 	conversation := filepath.Join(root, "side-agent", selected)
-	if err := os.MkdirAll(conversation, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	archivedConversation := filepath.Join(root, "side-agent", archived)
-	if err := os.MkdirAll(archivedConversation, 0o755); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{conversation, archivedConversation} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	stuck := filepath.Join(base, selected, "stuck")
-	if err := os.MkdirAll(stuck, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(stuck, "file"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	readOnly(t, stuck)
+	failRemovalAfterMove(t, base, filepath.Join(root, "archive"), selected)
 
-	// Первая очистка выбирает самый старый ран; его каталог переносится, а остаток не удаляется.
+	// Первая очистка выбирает самый старый ран; его каталог перенесён, а удаление упало.
 	removed, unfinished, err := pruneRuns(base, ids, nil, 1)
-	if !errors.Is(err, fs.ErrPermission) || len(removed) != 0 {
-		t.Fatalf("first cleanup: removed %v, error %v, want a permission error and nothing removed", removed, err)
+	if err == nil || len(removed) != 0 {
+		t.Fatalf("first cleanup: removed %v, error %v, want a failure and nothing removed", removed, err)
 	}
 	if !slices.Equal(unfinished, []string{selected}) {
 		t.Fatalf("unfinished = %v, want [%s]", unfinished, selected)
 	}
 
-	// Остаток тот же — удаление повторяется и снова не доходит до конца.
-	_, unfinished, err = pruneRuns(base, ids, unfinished, 1)
-	if err == nil || !slices.Equal(unfinished, []string{selected}) {
-		t.Fatalf("second cleanup: unfinished %v, error %v, want the same run still unfinished", unfinished, err)
-	}
-
-	leftover, err := filepath.Glob(filepath.Join(base, ".removing-*", "stuck"))
-	if err != nil || len(leftover) != 1 {
-		t.Fatalf("leftover = %v, %v, want one", leftover, err)
-	}
-	if err := os.Chmod(leftover[0], 0o755); err != nil {
-		t.Fatal(err)
-	}
 	removed, unfinished, err = pruneRuns(base, ids, unfinished, 1)
+
 	// Архивный ран остаётся в created и по-прежнему получает предупреждение о журнале, а не удаление.
 	if !slices.Equal(removed, []string{selected}) || len(unfinished) != 0 || err == nil || !strings.Contains(err.Error(), archived) {
-		t.Fatalf("third cleanup: removed %v, unfinished %v, error %v, want %s removed and a journal warning for %s",
+		t.Fatalf("second cleanup: removed %v, unfinished %v, error %v, want %s removed and a journal warning for %s",
 			removed, unfinished, err, selected, archived)
 	}
 	if _, err := os.Stat(conversation); !errors.Is(err, fs.ErrNotExist) {
@@ -496,17 +498,37 @@ func TestPruneRuns_FinishesOnlyTheRemovalItStarted(t *testing.T) {
 	}
 }
 
-// readOnly оставляет dir без возможности удалить записи. Пользователь, которому платформа это позволяет (root,
-// Windows), сбой удаления так не увидит.
-func readOnly(t *testing.T, dir string) {
-	t.Helper()
-	if err := os.Chmod(dir, 0o555); err != nil {
+// Каталог, восстановленный из архива между очистками, — уже не недоудалённый ран: если его журнал не успешный, он
+// остаётся вместе с беседой Assistant, как любой другой такой ран.
+func TestPruneRuns_KeepsARestoredRunWhoseJournalIsNotSuccessful(t *testing.T) {
+	root := t.TempDir()
+	base := filepath.Join(root, "runs")
+	ids := seedSuccessful(t, base, 3)
+	selected := ids[0]
+	conversation := filepath.Join(root, "side-agent", selected)
+	if err := os.MkdirAll(conversation, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
-	probe := filepath.Join(dir, "probe")
-	if err := os.WriteFile(probe, nil, 0o644); err == nil {
-		_ = os.Remove(probe)
-		t.Skip("this user can write a read-only directory, so a removal cannot fail on it")
+	failRemovalAfterMove(t, base, filepath.Join(root, "archive"), selected)
+	_, unfinished, _ := pruneRuns(base, ids, nil, 2)
+	if !slices.Equal(unfinished, []string{selected}) {
+		t.Fatalf("unfinished = %v, want [%s]", unfinished, selected)
+	}
+	// Восстановление из копии, снятой на середине рана: стадия ещё идёт, рана нет в успешных.
+	seedRun(t, base, selected, state.StatusRunning, "")
+
+	removed, unfinished, err := pruneRuns(base, ids, unfinished, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(removed) != 0 || len(unfinished) != 0 {
+		t.Errorf("removed %v, unfinished %v, want nothing", removed, unfinished)
+	}
+	if got := existingRuns(t, base); !slices.Contains(got, selected) {
+		t.Errorf("runs = %v, the restored run is gone", got)
+	}
+	if _, err := os.Stat(conversation); err != nil {
+		t.Errorf("the Assistant conversation of the restored run is gone: %v", err)
 	}
 }

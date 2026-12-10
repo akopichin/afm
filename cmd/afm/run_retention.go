@@ -14,10 +14,14 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
+// removeRunStorage — удаление хранилища рана движком; тесты подменяют его, чтобы сорвать удаление после переноса.
+var removeRunStorage = engine.RemoveRunStorage
+
 // pruneRuns удаляет из base самые старые успешные раны сверх keep. created — ID ранов, созданных этим
 // процессом, в порядке создания: чужие, failed, interrupted и продолжающиеся раны не входят ни в удаление, ни в
 // счёт keep. keep <= 0 ничего не удаляет. Ран с нечитаемым журналом не удаляется. unfinished — раны, которые
-// прошлая очистка выбрала, а их удаление упало после переноса каталога: их удаление повторяется, и только их;
+// прошлая очистка выбрала, а их удаление упало после переноса каталога: их удаление повторяется, и только их, и
+// только пока каталога рана нет. Если он появился снова (восстановлен), ран проходит обычный отбор по журналу и keep;
 // каталог, которого нет у остальных ранов, — не повод что-либо удалять. Возвращает удалённые раны и те, чьё
 // удаление осталось незаконченным. Ошибки называют run ID.
 func pruneRuns(base string, created, unfinished []string, keep int) (removed, stillUnfinished []string, err error) {
@@ -28,7 +32,7 @@ func pruneRuns(base string, created, unfinished []string, keep int) (removed, st
 	var errs []error
 	remove := func(id string) {
 		// Движок удаляет каталог рана и то, что хранит для него вне каталога.
-		if rmErr := engine.RemoveRunStorage(paths, id); rmErr != nil {
+		if rmErr := removeRunStorage(paths, id); rmErr != nil {
 			errs = append(errs, fmt.Errorf("run %s: remove: %w", id, rmErr))
 			if runDirIsGone(base, id) {
 				stillUnfinished = append(stillUnfinished, id)
@@ -39,7 +43,7 @@ func pruneRuns(base string, created, unfinished []string, keep int) (removed, st
 	}
 	var successful []string
 	for _, id := range created {
-		if slices.Contains(unfinished, id) {
+		if slices.Contains(unfinished, id) && runDirIsGone(base, id) {
 			remove(id)
 			continue
 		}

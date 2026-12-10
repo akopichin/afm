@@ -273,6 +273,35 @@ func TestLoadReportsADirectoryNotNamedLikeARunWithoutTheMeta(t *testing.T) {
 	}
 }
 
+// The catalog of the finished report, not only the meta, has no stages and agents when the engine could not read the
+// meta, though the jobs and usage records name a stage agent.
+func TestBuildOfARunWithoutTheMetaHasAnEmptyCatalogOfStagesAndAgents(t *testing.T) {
+	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
+	writeJobs(t, runDir, stageJob("j1", "build"))
+	writeUsage(t, runDir, rec("build", "implementation", "j1"))
+	renamed := filepath.Join(t.TempDir(), "copy")
+	if err := os.CopyFS(renamed, os.DirFS(runDir)); err != nil {
+		t.Fatal(err)
+	}
+	src, err := Load(renamed, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := Build(src, Options{Mode: usageview.ModeNoMoney})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	catalog := report.Analytics.Catalog
+	if len(catalog.Stages) != 0 || len(catalog.Agents) != 0 {
+		t.Errorf("catalog stages %+v, agents %+v, want none", catalog.Stages, catalog.Agents)
+	}
+	if len(report.Analytics.Jobs) == 0 {
+		t.Error("the jobs of the run are lost with the catalog")
+	}
+}
+
 // A torn stage registry costs the analytics its stage catalog, not the report its time and cost.
 func TestLoadSurvivesACorruptStageRegistry(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")

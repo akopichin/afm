@@ -52,6 +52,11 @@ func buildAnalytics(src *Sources, mode usageview.Mode, stageID string) (*Analyti
 		Agents:       usageview.RowsForMode(usageview.NewRows(sel.Rows(accounting.GroupAgent, sortKey, true)), mode),
 		Timeline:     usageview.NewTimeline(sel.Timeline(max(len(items), 1))),
 	}
+	if src.MetaErr != nil {
+		// Без меты движка у каталога нет стадий и агентов: их регистрируют и записи заданий и учёта, но такой
+		// каталог неполон, и диагностика analytics_meta_unavailable обещает пустые списки.
+		out.Catalog.Stages, out.Catalog.Agents = []usageview.StageRef{}, []usageview.Agent{}
+	}
 	if outside := sel.Outside(); outside != nil {
 		m := usageview.NewMetrics(*outside).ForMode(mode)
 		out.OutsideRunTotal = &m
