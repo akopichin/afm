@@ -404,11 +404,6 @@ func enginePaths(worktreeDir string) engine.Paths {
 // the pass's own; the stop's error is in the result, since the exit code is decided by the caller that knows
 // whether the owner interrupted between cycles.
 func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, opts runOptions) (result cycleResult, err error) {
-	// Before the workspace, so a bad declaration leaves nothing to close.
-	loops, err := declaredAssistantLoops(f.Stages)
-	if err != nil {
-		return cycleResult{}, err
-	}
 	humanControl := cfg.Server.GetPort() > 0
 	ws := openWorkspace(humanControl)
 	var files engine.FileResolver
@@ -460,7 +455,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	if exporter != nil {
 		engineOpts.BudgetExporter = exporter
 	}
-	run, err := engine.Open(ctx, engine.Spec{Flow: &passFlow, Config: cfg.Execution(), Hooks: hooks, AssistantLoops: loops}, engineOpts)
+	run, err := engine.Open(ctx, engine.Spec{Flow: &passFlow, Config: cfg.Execution(), Hooks: hooks}, engineOpts)
 	if err != nil {
 		return cycleResult{}, err
 	}
