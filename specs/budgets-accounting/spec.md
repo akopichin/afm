@@ -115,25 +115,25 @@ dashboard Cost tab for the same run. Without a run argument both take the run wi
 (inside one second the greater ID), considering only directory names that are run IDs and directories that hold
 `events.jsonl` or `state.json` (`latestRunDir`). An unreadable `config.yaml` prints `config not loaded…` and the
 defaults are used. `afm check` cuts the LAST ACTION line by runes, reads only the tail of a long log and shows the
-beginning of a last line longer than 64 KiB. The `analytics` meta (stages, first starts, task
-participants, the Assistant) is the engine's `AnalyticsMetaOffline`, read with the run's state from one journal. Titles are masked with the environment and the secrets.env, configuration and hooks of the run's
-project (`<project>/.afm/runs/<id>`, else the reader's): the configuration's, the stored stage definitions', the
-secret references the run recorded in `hook-secret-refs.json` and a pipeline
-flow's. A pipeline run's flow and configuration (package recipes, options file of the recorded digest) come from its
-binding and snapshot; the flow orders the stages, a plain flow's run with none lists them alphabetically.
-A meta the engine cannot read (a directory not named like a run ID, a corrupt `graph_registry.json`, a journal that
-keeps growing) empties the stages and agents of `analytics.catalog` and adds `analytics_meta_unavailable`.
+beginning of a last line longer than 64 KiB. The `analytics` meta (stages, first starts, task participants, the
+Assistant) is the engine's `AnalyticsMetaOffline`, read with the run's state from one journal. Titles are masked,
+best effort, with the environment and the secrets.env, configuration and hooks of the run's project
+(`<project>/.afm/runs/<id>`, else the reader's): the configuration's, the stored stage definitions', the references
+the run recorded in `hook-secret-refs.json`, and a pipeline flow's and its recipes' (package, options file of the
+recorded digest, from its binding and snapshot; the flow also orders the stages, else they are alphabetical).
+Unlike a live run it is not guaranteed: a relative `file:` reference is read from the reader's working directory,
+a run without `hook-secret-refs.json` has no plain-flow hook references, a changed options file drops `auth.from`.
 
 Evidence: `afm:cmd/afm/check_test.go` `TestCheckShowsCostColumnsAndTotal`, `TestCheck_ShowMoneyOffKeepsTokensDropsCost`,
 `TestCheck_AccountingDisabledHidesCost`; `afm:cmd/afm/report_test.go` `TestReportFormatAndStageFlags`,
 `TestReportModesHideTheirData`, `TestReport_AccountingDisabledPrintsTimeOnlyReportExit0`;
 `afm:cmd/afm/report_parity_test.go` `TestReportParityWithDashboardCost`, `TestReportMetaMatchesEngineAnalyticsMeta`;
 `afm:cmd/afm/report_journal_test.go` `TestReportOfAJournalFixtureIsStable`; `afm:pkg/runreport/meta_test.go`
-`TestLoadTakesTheAnalyticsMetaFromTheEngine`, `TestLoadMasksTaskTitlesWith…` (`TheSecretsOfTheRunsProject`, `…OfTheConfiguredHooks`, `…OfAStageHook`, `…OfTheFlowHook`,
-`…OfAPlainFlowHook`, `…OfThePipelineOptions`),
+`TestLoadTakesTheAnalyticsMetaFromTheEngine`, `TestLoadMasksTaskTitlesWith…` (`TheSecretsOfTheRunsProject`,
+`…OfTheConfiguredHooks`, `…OfAStageHook`, `…OfTheFlowHook`, `…OfAPlainFlowHook`, `…OfThePipelineOptions`),
 `TestLoadOfAPipelineRunOrdersItsStagesByTheFlow`, `…ReadsStateAndMetaFromOneJournal`; `afm:cmd/afm/run_dirs_test.go`
-`TestLatestRunDirOrdersByStartTimeOfTheRunID`, `TestLatestRunDirWithoutRunsFails`; `afm:cmd/afm/accounting_display_test.go`
-`TestAccountingDisplay_ReportsAConfigThatFailsToLoad`; `afm:cmd/afm/check_test.go` `TestLastLogAction_TruncatesByRunes`,
+`TestLatestRunDirOrdersByStartTimeOfTheRunID`, `TestLatestRunDirWithoutRunsFails`;
+`afm:cmd/afm/accounting_display_test.go` `TestAccountingDisplay_ReportsAConfigThatFailsToLoad`; `afm:cmd/afm/check_test.go` `TestLastLogAction_TruncatesByRunes`,
 `TestLastLogAction_LongLastLineShowsItsBeginning`
 
 #### BUD-S06 Corrupt ledger

@@ -378,6 +378,18 @@ annotated `end_recorded: false`, `liveness: "unknown"`; the diagnostics get
 `{kind, since}` and are never added to a sum. For a running run, read the
 dashboard for live state.
 
+### Masking of task titles
+
+The report masks secrets in task titles on a best-effort basis; it does not
+guarantee what a live run does. A secret can show up in a title when:
+
+- a hook refers to a secret with a relative `file:` path and `afm report` runs
+  from a different working directory than the run did;
+- the run has no `hook-secret-refs.json` (a run from before that file, or one
+  whose write failed), so the references of a plain flow's hooks are unknown;
+- the pipeline options file changed after the run started, so the recipes'
+  `auth.from` secrets are not read.
+
 ### Exit codes
 
 | Situation | Stdout | Exit |
