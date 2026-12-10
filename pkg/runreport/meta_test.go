@@ -2,6 +2,7 @@ package runreport
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,9 @@ import (
 
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/agentjobs"
+	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/contracts/lifecyclehooks"
+	"github.com/akopichin/afm/pkg/pipeline"
 )
 
 // appendTask journals a helper task of a stage after the events writeEvents wrote.
@@ -117,6 +121,135 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfTheConfiguredHooks(t *testing.T) {
 
 	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
 		t.Errorf("helper title %q carries the value a hook references", title)
+	}
+}
+
+// secretFile holds value, the way a hook references a secret: by file:<path>.
+func secretFile(t *testing.T, value string) lifecyclehooks.SecretRef {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "hook-token")
+	if err := os.WriteFile(path, []byte(value+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return lifecyclehooks.SecretRef("file:" + path)
+}
+
+func notifyHook(ref lifecyclehooks.SecretRef) lifecyclehooks.Hook {
+	return lifecyclehooks.Hook{
+		ID: "notify", Events: lifecyclehooks.EventSelector{All: true}, Command: "./notify.sh",
+		Env: map[string]lifecyclehooks.SecretRef{"NOTIFY_TOKEN": ref},
+	}
+}
+
+// A hook of a stage names its secret only in the run's stored stage definitions; a live run masks it.
+func TestLoadMasksTaskTitlesWithTheSecretsOfAStageHook(t *testing.T) {
+	const secret = "stage-hook-value-9012"
+	_, runDir := projectRun(t, nil, secret)
+	stages := []flow.Stage{{ID: "build", Hooks: []lifecyclehooks.Hook{notifyHook(secretFile(t, secret))}}}
+	data, err := json.Marshal(stages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "graph_registry.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	src, err := Load(runDir, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
+		t.Errorf("helper title %q carries the value a stage hook references", title)
+	}
+}
+
+// makeWritable lets the test remove a tree of read-only snapshots.
+func makeWritable(root string) {
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(path, 0o755)
+		}
+		return nil
+	})
+}
+
+// pipelineRun is a run of a pipeline whose flow, kept in the snapshot its binding names, declares its stages
+// in the given order and a hook of its own. The run's journal holds both stages and no stage order.
+func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook) (root, runDir string) {
+	t.Helper()
+	pkgDir := t.TempDir()
+	var yamlStages string
+	for _, id := range order {
+		yamlStages += "  - id: " + id + "\n    agents: [auto]\n    command: ./run.sh\n"
+	}
+	files := map[string]string{
+		pipeline.ManifestFile: "schema_version: 2\nname: demo-pipe\nversion: 1.0.0\nentrypoint: flow.yaml\n",
+		"flow.yaml": "name: f\nhooks:\n  - id: notify\n    events: all\n    command: ./notify.sh\n    env:\n      NOTIFY_TOKEN: \"" +
+			string(flowHook.Env["NOTIFY_TOKEN"]) + "\"\nstages:\n" + yamlStages,
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(pkgDir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest, err := pipeline.LoadManifest(pkgDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := t.TempDir()
+	t.Cleanup(func() { makeWritable(cache); _ = os.RemoveAll(cache) }) // a snapshot is read-only
+	snap, err := pipeline.BuildSnapshot(pkgDir, manifest, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runID := "flow-20261101-100000-aaaa"
+	root = t.TempDir()
+	runDir = filepath.Join(root, ".afm", "runs", runID)
+	writeEvents(t, runDir, "build", "test")
+	binding := pipeline.Binding{
+		RunID: runID, RunName: "flow", SnapshotDir: snap.Dir, ContentSHA256: snap.SHA256,
+		Package: pipeline.PackageRef{Name: "demo-pipe", Version: "1.0.0"}, Source: pipeline.Source{Kind: pipeline.SourceLocal, Location: pkgDir},
+	}
+	if err := pipeline.WriteBinding(pipeline.BindingsDir(root), binding); err != nil {
+		t.Fatal(err)
+	}
+	return root, runDir
+}
+
+// A run with no stage order of its own reads it from its flow, as the live run does; the flow is the pipeline
+// snapshot of the run's binding.
+func TestLoadOfAPipelineRunOrdersItsStagesByTheFlow(t *testing.T) {
+	_, runDir := pipelineRun(t, []string{"test", "build"}, notifyHook("env:UNSET"))
+
+	src, err := Load(runDir, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stages []string
+	for _, s := range src.Meta.Stages {
+		stages = append(stages, s.ID)
+	}
+	if !slices.Equal(stages, []string{"test", "build"}) {
+		t.Errorf("meta stages = %v, want the flow's order test, build", stages)
+	}
+}
+
+// The hook of a pipeline's flow masks its secret as it does in the live run.
+func TestLoadMasksTaskTitlesWithTheSecretsOfTheFlowHook(t *testing.T) {
+	const secret = "flow-hook-value-3456"
+	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook(secretFile(t, secret)))
+	appendTask(t, runDir, "t-helper", "Review with "+secret, 5)
+
+	src, err := Load(runDir, LoadOptions{AfmRoot: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
+		t.Errorf("helper title %q carries the value the flow hook references", title)
 	}
 }
 

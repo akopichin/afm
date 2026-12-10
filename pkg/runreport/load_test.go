@@ -3,6 +3,8 @@ package runreport
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -323,6 +325,35 @@ func TestLoadReadsStateAndMetaFromOneJournal(t *testing.T) {
 	slices.Sort(inState)
 	if !slices.Equal(inMeta, inState) || !slices.Contains(inMeta, "late") {
 		t.Errorf("meta stages %v, state stages %v: want the same two, late included", inMeta, inState)
+	}
+}
+
+// A journal that grows between the reads on every attempt has no consistent pair: the state stays, the meta says why
+// it is missing, and no stage appears in the analytics that the state does not have.
+func TestLoadOfAJournalThatKeepsGrowingKeepsTheStateAndDropsTheMeta(t *testing.T) {
+	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
+	grown := 0
+	opts := LoadOptions{afterStateRead: func() {
+		grown++
+		appendRaw(t, filepath.Join(runDir, "events.jsonl"), transitionLines(t, uint64(2*grown+1), fmt.Sprintf("late%d", grown)))
+	}}
+
+	src, err := Load(runDir, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if grown != snapshotReads {
+		t.Fatalf("journal grew %d times, want once per attempt (%d)", grown, snapshotReads)
+	}
+	if !errors.Is(src.MetaErr, errJournalChanging) {
+		t.Errorf("MetaErr = %v, want errJournalChanging", src.MetaErr)
+	}
+	if len(src.Meta.Stages) != 0 || len(src.Meta.Agents) != 0 {
+		t.Errorf("meta = %+v, want none: its stages are not the state's", src.Meta)
+	}
+	if _, ok := src.State.Stages["build"]; !ok {
+		t.Errorf("state stages = %v, want build kept", src.State.Stages)
 	}
 }
 

@@ -15,8 +15,6 @@ import (
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/agentjobs"
 	"github.com/akopichin/afm/contracts/budget"
-	"github.com/akopichin/afm/contracts/config"
-	"github.com/akopichin/afm/contracts/lifecyclehooks"
 	"github.com/akopichin/afm/contracts/state"
 )
 
@@ -85,9 +83,6 @@ type Sources struct {
 	BudgetsErr error
 }
 
-// runsDirName is where a project keeps its runs, under .afm.
-const runsDirName = "runs"
-
 // snapshotReads bounds the re-reads of a run that keeps writing while it is read.
 const snapshotReads = 3
 
@@ -127,6 +122,10 @@ func Load(runDir string, opts LoadOptions) (*Sources, error) {
 	return src, nil
 }
 
+// errJournalChanging is the meta of a run whose journal grew during every read: the state read is kept, and the
+// analytics lists no stages and agents rather than ones the state does not have.
+var errJournalChanging = errors.New("the run journal changed during every read, so its stages and agents are not from the same moment as the state")
+
 // readStateAndMeta replays the journal twice, once for the state and once inside the engine's meta, and repeats
 // both when a running run appended in between, so the stage lists of one report come from one journal.
 func readStateAndMeta(runDir string, opts LoadOptions) (rs state.RunState, meta accounting.AnalyticsMeta, metaErr, err error) {
@@ -142,10 +141,10 @@ func readStateAndMeta(runDir string, opts LoadOptions) (rs state.RunState, meta 
 		}
 		meta, metaErr = read()
 		if journalSize(runDir) == size {
-			break
+			return rs, meta, metaErr, nil
 		}
 	}
-	return rs, meta, metaErr, nil
+	return rs, accounting.AnalyticsMeta{}, errJournalChanging, nil
 }
 
 func journalSize(runDir string) int64 {
@@ -154,37 +153,6 @@ func journalSize(runDir string) int64 {
 		return -1
 	}
 	return info.Size()
-}
-
-// analyticsMetaReader reads the engine's offline meta of the run the way a live run of its project would read it:
-// the titles are masked with the project's secrets.env, its configuration and the hooks the configuration declares.
-// The report has no flow, so the hooks a flow declares and the order of its stages are not known.
-func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.AnalyticsMeta, error) {
-	root := projectRoot(runDir)
-	if root == "" {
-		root = fallbackRoot
-	}
-	var cfg config.Config
-	if root != "" {
-		home, _ := os.UserHomeDir() // "" on error: the global layer just isn't found
-		// A configuration that cannot be read leaves the environment and secrets.env to mask with.
-		cfg, _ = config.LoadFrom(filepath.Join(home, config.AfmDir), filepath.Join(root, config.AfmDir))
-	}
-	spec := engine.Spec{Config: cfg.Execution(), Hooks: lifecyclehooks.Combine(lifecyclehooks.Layer{Hooks: cfg.Hooks})}
-	paths := engine.Paths{AfmRoot: root, RunsDir: filepath.Dir(runDir)}
-	return func() (accounting.AnalyticsMeta, error) {
-		return engine.AnalyticsMetaOffline(paths, spec, filepath.Base(runDir))
-	}
-}
-
-// projectRoot is the project of a run kept at <root>/.afm/runs/<id>; empty for any other place.
-func projectRoot(runDir string) string {
-	runs := filepath.Dir(runDir)
-	afmDir := filepath.Dir(runs)
-	if filepath.Base(runs) != runsDirName || filepath.Base(afmDir) != config.AfmDir {
-		return ""
-	}
-	return filepath.Dir(afmDir)
 }
 
 // sideAgentDir maps <afm>/runs/<id> to <afm>/side-agent/<id>; a run kept elsewhere has no known Assistant dir.
