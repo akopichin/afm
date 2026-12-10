@@ -44,7 +44,7 @@ func newReportCmd() *cobra.Command {
 				return err
 			}
 			cfg := displayConfig()
-			src, err := runreport.Load(runDir, runreport.LoadOptions{Now: reportNow, AfmRoot: absRootDir(), Config: cfg.Execution()})
+			src, err := runreport.Load(runDir, runreport.LoadOptions{Now: reportNow, AfmRoot: absRootDir()})
 			if err != nil {
 				return err
 			}

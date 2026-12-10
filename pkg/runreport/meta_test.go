@@ -57,31 +57,85 @@ func TestLoadTakesTheAnalyticsMetaFromTheEngine(t *testing.T) {
 	}
 }
 
-// A title is masked with the secrets of the project at AfmRoot, as the engine masks it for a live run.
-func TestLoadMasksTaskTitlesWithTheProjectSecrets(t *testing.T) {
-	afm, runDir, _ := newAfmRoot(t, "flow-20261101-100000-aaaa", "build")
-	root := filepath.Dir(afm)
-	if err := os.MkdirAll(filepath.Join(root, ".afm"), 0o755); err != nil {
-		t.Fatal(err)
+// titleOfHelper is the title the Meta of the run gives the helper task appended by appendTask.
+func titleOfHelper(t *testing.T, src *Sources) string {
+	t.Helper()
+	i := slices.IndexFunc(src.Meta.Agents, func(a accounting.AgentMeta) bool { return a.ID == "helper:t-helper" })
+	if i < 0 {
+		t.Fatalf("meta agents %+v lack the helper", src.Meta.Agents)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".afm", "secrets.env"), []byte("API_TOKEN=s3cr3t-value-1234\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	appendTask(t, runDir, "t-helper", "Review with s3cr3t-value-1234", 5)
-	t.Setenv("HOME", t.TempDir())
+	return src.Meta.Agents[i].Title
+}
 
-	for name, opts := range map[string]LoadOptions{"with AfmRoot": {AfmRoot: root}, "without": {}} {
+// projectRun is a run at <project>/.afm/runs/<id> of a project whose .afm holds files, with a helper task whose
+// title carries the secret.
+func projectRun(t *testing.T, files map[string]string, secret string) (root, runDir string) {
+	t.Helper()
+	root = t.TempDir()
+	runDir = filepath.Join(root, ".afm", "runs", "flow-20261101-100000-aaaa")
+	writeEvents(t, runDir, "build")
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, ".afm", name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendTask(t, runDir, "t-helper", "Review with "+secret, 5)
+	return root, runDir
+}
+
+// A title is masked with what the run's own project knows, whichever project the reader stands in.
+func TestLoadMasksTaskTitlesWithTheSecretsOfTheRunsProject(t *testing.T) {
+	const secret = "s3cr3t-value-1234"
+	_, runDir := projectRun(t, map[string]string{"secrets.env": "API_TOKEN=" + secret + "\n"}, secret)
+	elsewhere := t.TempDir()
+
+	for name, opts := range map[string]LoadOptions{"no root": {}, "root of another project": {AfmRoot: elsewhere}} {
 		src, err := Load(runDir, opts)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		helper := slices.IndexFunc(src.Meta.Agents, func(a accounting.AgentMeta) bool { return a.ID == "helper:t-helper" })
-		if helper < 0 {
-			t.Fatalf("%s: meta agents %+v lack the helper", name, src.Meta.Agents)
+		if title := titleOfHelper(t, src); strings.Contains(title, secret) {
+			t.Errorf("%s: helper title %q carries the project's secret", name, title)
 		}
-		masked := !strings.Contains(src.Meta.Agents[helper].Title, "s3cr3t-value-1234")
-		if masked != (name == "with AfmRoot") {
-			t.Errorf("%s: helper title %q, masked = %v", name, src.Meta.Agents[helper].Title, masked)
+	}
+}
+
+// The hooks of the configuration name secrets by reference; their values are masked as in a live run.
+func TestLoadMasksTaskTitlesWithTheSecretsOfTheConfiguredHooks(t *testing.T) {
+	const secret = "hook-only-value-5678"
+	secretFile := filepath.Join(t.TempDir(), "hook-token")
+	if err := os.WriteFile(secretFile, []byte(secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := "hooks:\n  - id: notify\n    events: all\n    command: ./notify.sh\n    env:\n      NOTIFY_TOKEN: \"file:" + secretFile + "\"\n"
+	_, runDir := projectRun(t, map[string]string{"config.yaml": config}, secret)
+
+	src, err := Load(runDir, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
+		t.Errorf("helper title %q carries the value a hook references", title)
+	}
+}
+
+// A run outside <project>/.afm/runs has no project of its own, so the reader's is used.
+func TestLoadMasksTaskTitlesOfARunOutsideAProjectWithTheGivenRoot(t *testing.T) {
+	const secret = "s3cr3t-value-1234"
+	root, runDir := projectRun(t, map[string]string{"secrets.env": "API_TOKEN=" + secret + "\n"}, secret)
+	moved := filepath.Join(t.TempDir(), "runs", filepath.Base(runDir))
+	if err := os.CopyFS(moved, os.DirFS(runDir)); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, opts := range map[string]LoadOptions{"with the root": {AfmRoot: root}, "without": {}} {
+		src, err := Load(moved, opts)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if masked := !strings.Contains(titleOfHelper(t, src), secret); masked != (name == "with the root") {
+			t.Errorf("%s: masked = %v", name, masked)
 		}
 	}
 }

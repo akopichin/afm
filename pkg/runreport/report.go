@@ -188,6 +188,9 @@ func diagnostics(src *Sources, mode usageview.Mode, stageID string) []Diagnostic
 	if src.BudgetsErr != nil {
 		add("budgets_unavailable", "budgets could not be read: %v", src.BudgetsErr)
 	}
+	if src.MetaErr != nil {
+		add("analytics_meta_unavailable", "the stages and agents of the analytics could not be read from the journal: %v", src.MetaErr)
+	}
 	if stageID != "" {
 		add("stage_scope", "stage scope: run-wide totals, the Assistant and run agents are not included; budgets are run-wide")
 	}

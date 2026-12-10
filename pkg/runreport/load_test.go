@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/agentjobs"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/pkg/usageview"
 )
 
 var fixtureStart = time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
@@ -212,7 +214,7 @@ func TestLoadStatusesOfBrokenAndMissingSources(t *testing.T) {
 func TestLoadLegacyRunHasAbsentSources(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
 	// A run kept outside <afm>/runs has no Assistant directory to look in.
-	elsewhere := filepath.Join(t.TempDir(), "flow-20261101-100000")
+	elsewhere := filepath.Join(t.TempDir(), "copy")
 	if err := os.CopyFS(elsewhere, os.DirFS(runDir)); err != nil {
 		t.Fatal(err)
 	}
@@ -244,17 +246,97 @@ func TestLoadFailsOnUnreplayableState(t *testing.T) {
 	}
 }
 
-// The engine reads a run by its ID, so a directory not named like a run cannot be read.
-func TestLoadRefusesADirectoryNotNamedLikeARun(t *testing.T) {
+// The engine reads a run by its ID. A directory named otherwise still has a state, usage and jobs to report: only
+// the analytics meta is missing, and the report says so.
+func TestLoadReportsADirectoryNotNamedLikeARunWithoutTheMeta(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
 	renamed := filepath.Join(t.TempDir(), "copy")
 	if err := os.CopyFS(renamed, os.DirFS(runDir)); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := Load(renamed, LoadOptions{})
+	src, err := Load(renamed, LoadOptions{})
 
-	if err == nil || !strings.Contains(err.Error(), `invalid run ID "copy"`) {
-		t.Fatalf("Load = %v, want the engine's invalid run ID error", err)
+	if err != nil {
+		t.Fatalf("Load = %v, want the report's other sources", err)
 	}
+	if src.MetaErr == nil || !strings.Contains(src.MetaErr.Error(), `invalid run ID "copy"`) {
+		t.Errorf("MetaErr = %v, want the engine's invalid run ID error", src.MetaErr)
+	}
+	if _, ok := src.State.Stages["build"]; !ok || len(src.Meta.Stages) != 0 {
+		t.Errorf("state stages %v, meta stages %v", src.State.Stages, src.Meta.Stages)
+	}
+	if !slices.ContainsFunc(diagnostics(src, usageview.ModeNoMoney, ""), func(d Diagnostic) bool { return d.Code == "analytics_meta_unavailable" }) {
+		t.Error("no analytics_meta_unavailable diagnostic")
+	}
+}
+
+// A torn stage registry costs the analytics its stage catalog, not the report its time and cost.
+func TestLoadSurvivesACorruptStageRegistry(t *testing.T) {
+	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
+	if err := os.WriteFile(filepath.Join(runDir, "graph_registry.json"), []byte(`{"stages":`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	src, err := Load(runDir, LoadOptions{})
+
+	if err != nil {
+		t.Fatalf("Load = %v, want the report's other sources", err)
+	}
+	if src.MetaErr == nil || !strings.Contains(src.MetaErr.Error(), "stage registry") {
+		t.Errorf("MetaErr = %v, want the registry error", src.MetaErr)
+	}
+	report, err := Build(src, Options{Mode: usageview.ModeNoMoney})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Stages) != 1 || report.Stages[0].ID != "build" {
+		t.Errorf("stages = %+v, want build from the journal", report.Stages)
+	}
+}
+
+// A run that adds a stage between the two reads of one report shows it in both stage lists or in neither.
+func TestLoadReadsStateAndMetaFromOneJournal(t *testing.T) {
+	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
+	appended := false
+	opts := LoadOptions{afterStateRead: func() {
+		if appended {
+			return
+		}
+		appended = true
+		appendRaw(t, filepath.Join(runDir, "events.jsonl"), transitionLines(t, 3, "late"))
+	}}
+
+	src, err := Load(runDir, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var inMeta []string
+	for _, s := range src.Meta.Stages {
+		inMeta = append(inMeta, s.ID)
+	}
+	var inState []string
+	for id := range src.State.Stages {
+		inState = append(inState, id)
+	}
+	slices.Sort(inState)
+	if !slices.Equal(inMeta, inState) || !slices.Contains(inMeta, "late") {
+		t.Errorf("meta stages %v, state stages %v: want the same two, late included", inMeta, inState)
+	}
+}
+
+// transitionLines journals a stage's start and end after the run's first seq-1 records.
+func transitionLines(t *testing.T, firstSeq uint64, id string) string {
+	t.Helper()
+	var out string
+	at := fixtureStart.Add(time.Hour)
+	for i, step := range [][2]state.StageStatus{{state.StatusPending, state.StatusRunning}, {state.StatusRunning, state.StatusDone}} {
+		line, err := json.Marshal(state.Transition{Seq: firstSeq + uint64(i), Time: at, StageID: id, From: step[0], To: step[1], Event: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out += string(line) + "\n"
+	}
+	return out
 }

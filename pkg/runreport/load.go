@@ -16,6 +16,7 @@ import (
 	"github.com/akopichin/afm/contracts/agentjobs"
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/config"
+	"github.com/akopichin/afm/contracts/lifecyclehooks"
 	"github.com/akopichin/afm/contracts/state"
 )
 
@@ -39,10 +40,11 @@ type SourceStatus struct {
 // LoadOptions injects the clock so the report is reproducible.
 type LoadOptions struct {
 	Now func() time.Time
-	// AfmRoot and Config are what the engine masks the titles of the run's tasks with: the secrets.env files of
-	// the project at AfmRoot and the configuration. The report has no flow, so no hook references join them.
+	// AfmRoot is the project whose secrets.env and configuration mask the titles of a run kept outside the
+	// standard <root>/.afm/runs layout; a run in that layout is masked with its own project's.
 	AfmRoot string
-	Config  config.Execution
+	// afterStateRead runs between the two reads of one snapshot; tests append to the journal there.
+	afterStateRead func()
 }
 
 // Ledger is one usage.jsonl read without touching it.
@@ -72,8 +74,9 @@ type Sources struct {
 	RunID  string
 	AsOf   time.Time
 	State  state.RunState
-	// Meta is what the live run hands to the analytics, read from the files by the engine.
+	// Meta is what the live run hands to the analytics, read from the files by the engine; zero when MetaErr is set.
 	Meta      accounting.AnalyticsMeta
+	MetaErr   error
 	Usage     Ledger
 	Jobs      Journal
 	Assistant Assistant
@@ -82,8 +85,11 @@ type Sources struct {
 	BudgetsErr error
 }
 
-// Load reads the run once. Only a state or a stage registry the engine cannot read is an error: every other
-// source degrades to a status so a partial report survives one broken file.
+// snapshotReads bounds the re-reads of a run that keeps writing while it is read.
+const snapshotReads = 3
+
+// Load reads the run once. Only a state the engine cannot replay is an error: every other source, the analytics
+// meta included, degrades to a status so a partial report survives one broken file.
 func Load(runDir string, opts LoadOptions) (*Sources, error) {
 	now := time.Now
 	if opts.Now != nil {
@@ -91,28 +97,23 @@ func Load(runDir string, opts LoadOptions) (*Sources, error) {
 	}
 	asOf := now().UTC().Truncate(time.Millisecond)
 
-	rs, err := implstate.LoadRunState(runDir)
-	if err != nil {
-		return nil, fmt.Errorf("load state: %w", err)
-	}
 	// A relative path such as "." has no usable base name and no sibling side-agent dir.
 	if abs, err := filepath.Abs(runDir); err == nil {
 		runDir = abs
 	}
-	runID := filepath.Base(runDir)
-	meta, err := engine.AnalyticsMetaOffline(
-		engine.Paths{AfmRoot: opts.AfmRoot, RunsDir: filepath.Dir(runDir)}, engine.Spec{Config: opts.Config}, runID)
+	rs, meta, metaErr, err := readStateAndMeta(runDir, opts)
 	if err != nil {
-		return nil, fmt.Errorf("analytics meta: %w", err)
+		return nil, err
 	}
 	src := &Sources{
-		RunDir: runDir,
-		RunID:  runID,
-		AsOf:   asOf,
-		State:  rs,
-		Meta:   meta,
-		Usage:  loadLedger(runDir),
-		Jobs:   loadJournal(runDir),
+		RunDir:  runDir,
+		RunID:   filepath.Base(runDir),
+		AsOf:    asOf,
+		State:   rs,
+		Meta:    meta,
+		MetaErr: metaErr,
+		Usage:   loadLedger(runDir),
+		Jobs:    loadJournal(runDir),
 	}
 	absent := SourceStatus{State: SourceAbsent}
 	src.Assistant = Assistant{Usage: Ledger{Status: absent}, Journal: Journal{Status: absent}}
@@ -121,6 +122,66 @@ func Load(runDir string, opts LoadOptions) (*Sources, error) {
 	}
 	src.Budgets, src.BudgetsErr = engine.BudgetViewsOffline(runDir)
 	return src, nil
+}
+
+// readStateAndMeta replays the journal twice, once for the state and once inside the engine's meta, and repeats
+// both when a running run appended in between, so the stage lists of one report come from one journal.
+func readStateAndMeta(runDir string, opts LoadOptions) (rs state.RunState, meta accounting.AnalyticsMeta, metaErr, err error) {
+	read := analyticsMetaReader(runDir, opts.AfmRoot)
+	for range snapshotReads {
+		size := journalSize(runDir)
+		rs, err = implstate.LoadRunState(runDir)
+		if err != nil {
+			return rs, meta, nil, fmt.Errorf("load state: %w", err)
+		}
+		if opts.afterStateRead != nil {
+			opts.afterStateRead()
+		}
+		meta, metaErr = read()
+		if journalSize(runDir) == size {
+			break
+		}
+	}
+	return rs, meta, metaErr, nil
+}
+
+func journalSize(runDir string) int64 {
+	info, err := os.Stat(filepath.Join(runDir, "events.jsonl"))
+	if err != nil {
+		return -1
+	}
+	return info.Size()
+}
+
+// analyticsMetaReader reads the engine's offline meta of the run the way a live run of its project would read it:
+// the titles are masked with the project's secrets.env, its configuration and the hooks the configuration declares.
+// The report has no flow, so the hooks a flow declares and the order of its stages are not known.
+func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.AnalyticsMeta, error) {
+	root := projectRoot(runDir)
+	if root == "" {
+		root = fallbackRoot
+	}
+	var cfg config.Config
+	if root != "" {
+		home, _ := os.UserHomeDir() // "" on error: the global layer just isn't found
+		// A configuration that cannot be read leaves the environment and secrets.env to mask with.
+		cfg, _ = config.LoadFrom(filepath.Join(home, config.AfmDir), filepath.Join(root, config.AfmDir))
+	}
+	spec := engine.Spec{Config: cfg.Execution(), Hooks: lifecyclehooks.Combine(lifecyclehooks.Layer{Hooks: cfg.Hooks})}
+	paths := engine.Paths{AfmRoot: root, RunsDir: filepath.Dir(runDir)}
+	return func() (accounting.AnalyticsMeta, error) {
+		return engine.AnalyticsMetaOffline(paths, spec, filepath.Base(runDir))
+	}
+}
+
+// projectRoot is the project of a run kept at <root>/.afm/runs/<id>; empty for any other place.
+func projectRoot(runDir string) string {
+	runs := filepath.Dir(runDir)
+	afmDir := filepath.Dir(runs)
+	if filepath.Base(runs) != "runs" || filepath.Base(afmDir) != config.AfmDir {
+		return ""
+	}
+	return filepath.Dir(afmDir)
 }
 
 // sideAgentDir maps <afm>/runs/<id> to <afm>/side-agent/<id>; a run kept elsewhere has no known Assistant dir.
