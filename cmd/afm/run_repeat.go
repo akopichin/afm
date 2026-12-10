@@ -75,6 +75,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 	// Исход последнего цикла решает код выхода, как при чистой остановке (прерывание между циклами — 130), а
 	// ошибка его остановки лишь не даёт выйти с 0.
 	var stopErr error
+	var unfinished []string // раны, чьё удаление очисткой упало на полпути
 	defer func() { err = withStopError(err, stopErr, os.Stderr) }()
 	opts := runOptions{
 		launch:          l.launch,
@@ -127,7 +128,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 			// Engine forbids starting another cycle after a hard or medium limit; this is an ordinary end.
 			fmt.Println("afm: repeat stopped: budget limit reached")
 			if stopErr == nil {
-				created = prune(created, f.Repeat.KeepRuns)
+				created, unfinished = prune(created, unfinished, f.Repeat.KeepRuns)
 			}
 			return created, nil
 		}
@@ -151,7 +152,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		case next.stopReason != "":
 			fmt.Printf("afm: repeat finished: %s\n", next.stopReason)
 			if stopErr == nil {
-				created = prune(created, f.Repeat.KeepRuns)
+				created, unfinished = prune(created, unfinished, f.Repeat.KeepRuns)
 			}
 			return created, nil
 		case stopErr != nil:
@@ -160,7 +161,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		}
 
 		keepRuns := f.Repeat.KeepRuns // правило завершившегося цикла; created не включает новый ран
-		opts.onRunCreated = func(string) { created = prune(created, keepRuns) }
+		opts.onRunCreated = func(string) { created, unfinished = prune(created, unfinished, keepRuns) }
 		f, hooks = next.flow, next.hooks
 		opts.forceNewRun = true // продолжать можно только ран первого входа процесса
 		opts.previousRunID = res.RunID

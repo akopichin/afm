@@ -16,24 +16,31 @@ import (
 
 // pruneRuns удаляет из base самые старые успешные раны сверх keep. created — ID ранов, созданных этим
 // процессом, в порядке создания: чужие, failed, interrupted и продолжающиеся раны не входят ни в удаление, ни в
-// счёт keep. keep <= 0 ничего не удаляет. Ран с нечитаемым журналом не удаляется; ран, каталога которого уже нет
-// (удаление прервалось), дочищается независимо от keep. Ошибки называют run ID.
-func pruneRuns(base string, created []string, keep int) (removed []string, err error) {
+// счёт keep. keep <= 0 ничего не удаляет. Ран с нечитаемым журналом не удаляется. unfinished — раны, которые
+// прошлая очистка выбрала, а их удаление упало после переноса каталога: их удаление повторяется, и только их;
+// каталог, которого нет у остальных ранов, — не повод что-либо удалять. Возвращает удалённые раны и те, чьё
+// удаление осталось незаконченным. Ошибки называют run ID.
+func pruneRuns(base string, created, unfinished []string, keep int) (removed, stillUnfinished []string, err error) {
 	if keep <= 0 {
-		return nil, nil
+		return nil, unfinished, nil
 	}
 	paths := engine.Paths{AfmDir: filepath.Dir(base), RunsDir: base}
 	var errs []error
+	remove := func(id string) {
+		// Движок удаляет каталог рана и то, что хранит для него вне каталога.
+		if rmErr := engine.RemoveRunStorage(paths, id); rmErr != nil {
+			errs = append(errs, fmt.Errorf("run %s: remove: %w", id, rmErr))
+			if runDirIsGone(base, id) {
+				stillUnfinished = append(stillUnfinished, id)
+			}
+			return
+		}
+		removed = append(removed, id)
+	}
 	var successful []string
 	for _, id := range created {
-		if runDirIsGone(base, id) {
-			// Удаление прервалось после переноса каталога движком (или ран убрали иначе): движок дочищает остаток,
-			// а привязка удаляется вместе с ним.
-			if rmErr := engine.RemoveRunStorage(paths, id); rmErr != nil {
-				errs = append(errs, fmt.Errorf("run %s: remove: %w", id, rmErr))
-			} else {
-				removed = append(removed, id)
-			}
+		if slices.Contains(unfinished, id) {
+			remove(id)
 			continue
 		}
 		ok, checkErr := isSuccessfulRun(base, id)
@@ -44,14 +51,9 @@ func pruneRuns(base string, created []string, keep int) (removed []string, err e
 		}
 	}
 	for _, id := range successful[:max(len(successful)-keep, 0)] {
-		// Движок удаляет каталог рана и то, что хранит для него вне каталога.
-		if rmErr := engine.RemoveRunStorage(paths, id); rmErr != nil {
-			errs = append(errs, fmt.Errorf("run %s: remove: %w", id, rmErr))
-			continue
-		}
-		removed = append(removed, id)
+		remove(id)
 	}
-	return removed, errors.Join(errs...)
+	return removed, stillUnfinished, errors.Join(errs...)
 }
 
 // isRunDirName: ID годится как имя каталога в base, а не путь и не служебное имя.
@@ -82,15 +84,15 @@ func isSuccessfulRun(base, id string) (bool, error) {
 
 // prune применяет pruneRuns к ранам этого процесса и возвращает created без удалённых: в allowlist остаются
 // только существующие раны, иначе следующая очистка предупреждала бы о «нечитаемом журнале» намеренно
-// удалённого рана. Сбой очистки только печатается: он не должен ни останавливать повторяющийся флоу, ни
-// подменять результат рана.
-func prune(created []string, keep int) []string {
+// удалённого рана. Раны с незаконченным удалением возвращаются отдельно и в следующий раз удаляются заново. Сбой
+// очистки только печатается: он не должен ни останавливать повторяющийся флоу, ни подменять результат рана.
+func prune(created, unfinished []string, keep int) ([]string, []string) {
 	base, err := filepath.Abs(runsDir())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: repeat cleanup: %v\n", err)
-		return created
+		return created, unfinished
 	}
-	removed, err := pruneRuns(base, created, keep)
+	removed, unfinished, err := pruneRuns(base, created, unfinished, keep)
 	for _, id := range removed {
 		fmt.Printf("afm: removed old run %s\n", id)
 		// The binding exists only for pipeline runs; deleting a missing one is a no-op.
@@ -101,5 +103,6 @@ func prune(created []string, keep int) []string {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: repeat cleanup: %v\n", err)
 	}
-	return slices.DeleteFunc(slices.Clone(created), func(id string) bool { return slices.Contains(removed, id) })
+	remaining := slices.DeleteFunc(slices.Clone(created), func(id string) bool { return slices.Contains(removed, id) })
+	return remaining, unfinished
 }

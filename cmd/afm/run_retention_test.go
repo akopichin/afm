@@ -80,7 +80,7 @@ func TestPruneRuns_KeepsLastSuccessful(t *testing.T) {
 			base := t.TempDir()
 			ids := seedSuccessful(t, base, 4)
 
-			removed, err := pruneRuns(base, ids, tt.keep)
+			removed, _, err := pruneRuns(base, ids, nil, tt.keep)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,7 +110,7 @@ func TestPruneRuns_OnlyOwnSuccessfulRuns(t *testing.T) {
 	created := append(slices.Clone(own), failed, interrupted, running, doneButFailedStage)
 	slices.Sort(created)
 
-	removed, err := pruneRuns(base, created, 1)
+	removed, _, err := pruneRuns(base, created, nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestPruneRuns_DoubtfulJournalIsNotRemoved(t *testing.T) {
 	created := append(slices.Clone(ids), corrupt, missing)
 	slices.Sort(created)
 
-	removed, err := pruneRuns(base, created, 1)
+	removed, _, err := pruneRuns(base, created, nil, 1)
 	if err == nil {
 		t.Fatal("unreadable journals must be reported")
 	}
@@ -164,7 +164,7 @@ func TestPruneRuns_RejectsPathLikeIDs(t *testing.T) {
 	seedRun(t, root, "victim", state.StatusDone, state.RunStatusFinished) // рядом с runs/, не внутри
 	ids := seedSuccessful(t, base, 1)
 
-	removed, err := pruneRuns(base, []string{"../victim", ids[0]}, 1)
+	removed, _, err := pruneRuns(base, []string{"../victim", ids[0]}, nil, 1)
 	if err == nil || len(removed) != 0 {
 		t.Fatalf("path-like id: removed=%v err=%v, want an error and nothing removed", removed, err)
 	}
@@ -329,7 +329,7 @@ func TestPruneRuns_ErrorIsVisibleNotFatal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := pruneRuns(base, ids, 1)
+	_, _, err := pruneRuns(base, ids, nil, 1)
 	if err == nil || !strings.Contains(err.Error(), ids[0]) {
 		t.Fatalf("error = %v, want one naming %s", err, ids[0])
 	}
@@ -386,7 +386,7 @@ func TestPruneRuns_RemovesTheAssistantConversationOfARemovedRun(t *testing.T) {
 		}
 	}
 
-	if _, err := pruneRuns(base, ids, 2); err != nil {
+	if _, _, err := pruneRuns(base, ids, nil, 2); err != nil {
 		t.Fatalf("pruneRuns: %v", err)
 	}
 
@@ -415,7 +415,7 @@ func TestPruneRuns_KeepsARunAnotherProcessHolds(t *testing.T) {
 	}
 	defer func() { _ = holder.Close() }()
 
-	removed, err := pruneRuns(base, ids, 2)
+	removed, _, err := pruneRuns(base, ids, nil, 2)
 
 	var active *engine.RunActiveError
 	if !errors.As(err, &active) || active.RunID != ids[0] {
@@ -432,32 +432,81 @@ func TestPruneRuns_KeepsARunAnotherProcessHolds(t *testing.T) {
 	}
 }
 
-// Движок мог перенести каталог рана и не удалить его содержимое: каталога рана в base уже нет, а беседа Assistant
-// осталась. Следующая очистка доводит удаление до конца и возвращает ID, чтобы удалилась и привязка.
-func TestPruneRuns_FinishesTheRemovalOfARunWhoseDirectoryIsGone(t *testing.T) {
+// Выбранный очисткой ран, удаление которого упало после переноса каталога, доводится до конца следующей очисткой, и
+// только он: ран, который убрали из base иначе (в архив), не выбирался и остаётся вместе с беседой Assistant.
+func TestPruneRuns_FinishesOnlyTheRemovalItStarted(t *testing.T) {
 	root := t.TempDir()
 	base := filepath.Join(root, "runs")
 	ids := seedSuccessful(t, base, 3)
-	conversation := filepath.Join(root, "side-agent", ids[0])
+	archived := ids[2]
+	if err := os.RemoveAll(filepath.Join(base, archived)); err != nil {
+		t.Fatal(err)
+	}
+	selected := ids[0]
+	conversation := filepath.Join(root, "side-agent", selected)
 	if err := os.MkdirAll(conversation, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(filepath.Join(base, ids[0])); err != nil {
+	archivedConversation := filepath.Join(root, "side-agent", archived)
+	if err := os.MkdirAll(archivedConversation, 0o755); err != nil {
 		t.Fatal(err)
 	}
-
-	removed, err := pruneRuns(base, ids, 2)
-	if err != nil {
+	stuck := filepath.Join(base, selected, "stuck")
+	if err := os.MkdirAll(stuck, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(stuck, "file"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	readOnly(t, stuck)
 
-	if !slices.Equal(removed, ids[:1]) {
-		t.Errorf("removed = %v, want %v", removed, ids[:1])
+	// Первая очистка выбирает самый старый ран; его каталог переносится, а остаток не удаляется.
+	removed, unfinished, err := pruneRuns(base, ids, nil, 1)
+	if !errors.Is(err, fs.ErrPermission) || len(removed) != 0 {
+		t.Fatalf("first cleanup: removed %v, error %v, want a permission error and nothing removed", removed, err)
+	}
+	if !slices.Equal(unfinished, []string{selected}) {
+		t.Fatalf("unfinished = %v, want [%s]", unfinished, selected)
+	}
+
+	// Остаток тот же — удаление повторяется и снова не доходит до конца.
+	_, unfinished, err = pruneRuns(base, ids, unfinished, 1)
+	if err == nil || !slices.Equal(unfinished, []string{selected}) {
+		t.Fatalf("second cleanup: unfinished %v, error %v, want the same run still unfinished", unfinished, err)
+	}
+
+	leftover, err := filepath.Glob(filepath.Join(base, ".removing-*", "stuck"))
+	if err != nil || len(leftover) != 1 {
+		t.Fatalf("leftover = %v, %v, want one", leftover, err)
+	}
+	if err := os.Chmod(leftover[0], 0o755); err != nil {
+		t.Fatal(err)
+	}
+	removed, unfinished, err = pruneRuns(base, ids, unfinished, 1)
+	// Архивный ран остаётся в created и по-прежнему получает предупреждение о журнале, а не удаление.
+	if !slices.Equal(removed, []string{selected}) || len(unfinished) != 0 || err == nil || !strings.Contains(err.Error(), archived) {
+		t.Fatalf("third cleanup: removed %v, unfinished %v, error %v, want %s removed and a journal warning for %s",
+			removed, unfinished, err, selected, archived)
 	}
 	if _, err := os.Stat(conversation); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the Assistant conversation of the half-removed run is left: %v", err)
+		t.Errorf("the Assistant conversation of the removed run is left: %v", err)
 	}
-	if got := existingRuns(t, base); !sameRuns(got, ids[1:]) {
-		t.Errorf("runs = %v, want %v", got, ids[1:])
+	if _, err := os.Stat(archivedConversation); err != nil {
+		t.Errorf("the Assistant conversation of a run that was never selected is gone: %v", err)
+	}
+}
+
+// readOnly оставляет dir без возможности удалить записи. Пользователь, которому платформа это позволяет (root,
+// Windows), сбой удаления так не увидит.
+func readOnly(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	probe := filepath.Join(dir, "probe")
+	if err := os.WriteFile(probe, nil, 0o644); err == nil {
+		_ = os.Remove(probe)
+		t.Skip("this user can write a read-only directory, so a removal cannot fail on it")
 	}
 }
