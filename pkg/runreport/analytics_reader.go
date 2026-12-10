@@ -29,7 +29,7 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 		// A configuration that cannot be read leaves the environment and secrets.env to mask with.
 		cfg, _ = config.LoadFrom(filepath.Join(home, config.AfmDir), filepath.Join(root, config.AfmDir))
 	}
-	runFlow := pipelineFlow(root, filepath.Base(runDir))
+	runFlow, cfg := boundPipeline(root, filepath.Base(runDir), cfg)
 	spec := engine.Spec{
 		Flow:   runFlow,
 		Config: cfg.Execution(),
@@ -41,27 +41,40 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 	}
 }
 
-// pipelineFlow is the flow of a pipeline run, read from the snapshot its binding names: the one declaration of a
-// run's flow that outlives the process. A run of a plain flow file has none (nil), and so has a snapshot that no
-// longer verifies.
-func pipelineFlow(root, runID string) *flow.Flow {
+// boundPipeline is the flow of a pipeline run and the configuration the run was started with: base with the package's
+// recipes and the options file the binding names layered over it, as `afm run --pipeline` assembles it. The flow is
+// read from the snapshot the binding names, the one declaration of a run's flow that outlives the process. A run of a
+// plain flow file has no binding, so it gets nil and base; so does a snapshot that no longer verifies, and an options
+// file that is gone or has changed since the run started is left out.
+func boundPipeline(root, runID string, base config.Config) (*flow.Flow, config.Config) {
 	if root == "" {
-		return nil
+		return nil, base
 	}
 	binding, found, err := pipeline.ReadBinding(pipeline.BindingsDir(root), runID)
 	if err != nil || !found {
-		return nil
+		return nil, base
 	}
 	loaded, err := pipeline.LoadSnapshot(binding.SnapshotDir)
 	if err != nil {
-		return nil
+		return nil, base
 	}
-	return loaded.Flow
+	var options *pipeline.Layer
+	if binding.Options != nil {
+		if ref, layer, err := pipeline.LoadOptions(binding.Options.Path); err == nil && ref.SHA256 == binding.Options.SHA256 {
+			options = &layer
+		}
+	}
+	cfg, _, _, err := pipeline.Assemble(base, loaded.Layer, options, loaded.Snapshot.Dir)
+	if err != nil {
+		return loaded.Flow, base
+	}
+	return loaded.Flow, cfg
 }
 
 // runHooks are the hooks the run was started with, as a live run combines them: the configuration's, the flow's
 // and each stage's. The stages are those the run stored, which include any added while it ran; the flow's own
-// stages stand in for a run that stored none. A hook that is not in any of these is not known to the report.
+// stages stand in for a run that stored none. The secret references the run recorded at its start join them, which is
+// how the hooks of a plain flow file, kept nowhere else, reach the report; a run from before the record has none.
 func runHooks(cfg config.Config, runFlow *flow.Flow, runDir string) []lifecyclehooks.RegisteredHook {
 	layers := []lifecyclehooks.Layer{{Hooks: cfg.Hooks}}
 	var stages []flow.Stage
@@ -77,7 +90,11 @@ func runHooks(cfg config.Config, runFlow *flow.Flow, runDir string) []lifecycleh
 			layers = append(layers, lifecyclehooks.Layer{StageID: st.ID, Hooks: st.Hooks})
 		}
 	}
-	return lifecyclehooks.Combine(layers...)
+	hooks := lifecyclehooks.Combine(layers...)
+	for _, ref := range readHookRefs(runDir) {
+		hooks = append(hooks, lifecyclehooks.RegisteredHook{Hook: lifecyclehooks.Hook{Env: map[string]lifecyclehooks.SecretRef{"": ref}}})
+	}
+	return hooks
 }
 
 // projectRoot is the project of a run kept at <root>/.afm/runs/<id>; empty for any other place.

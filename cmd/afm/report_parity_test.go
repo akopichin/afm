@@ -65,6 +65,10 @@ func finishParityRun(t *testing.T, fx *modeFixture) string {
 		fx.release(stage)
 	}
 	fx.waitRunStatus("finished")
+	// The run records the secret references of its hooks for the report to mask titles with.
+	if _, err := os.Stat(filepath.Join(fx.runDir(runID), "hook-secret-refs.json")); err != nil {
+		t.Errorf("the run did not record its hook references: %v", err)
+	}
 	t.Cleanup(func() {
 		// The core holds the API after the result; Ctrl+C is its clean exit.
 		child.waitOutput(t, holdingFinalState)

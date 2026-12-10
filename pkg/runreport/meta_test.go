@@ -176,7 +176,7 @@ func makeWritable(root string) {
 
 // pipelineRun is a run of a pipeline whose flow, kept in the snapshot its binding names, declares its stages
 // in the given order and a hook of its own. The run's journal holds both stages and no stage order.
-func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook) (root, runDir string) {
+func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook, optionsYAML string) (root, runDir string) {
 	t.Helper()
 	pkgDir := t.TempDir()
 	var yamlStages string
@@ -212,6 +212,17 @@ func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook) (ro
 		RunID: runID, RunName: "flow", SnapshotDir: snap.Dir, ContentSHA256: snap.SHA256,
 		Package: pipeline.PackageRef{Name: "demo-pipe", Version: "1.0.0"}, Source: pipeline.Source{Kind: pipeline.SourceLocal, Location: pkgDir},
 	}
+	if optionsYAML != "" {
+		path := filepath.Join(t.TempDir(), "options.yaml")
+		if err := os.WriteFile(path, []byte(optionsYAML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ref, _, err := pipeline.LoadOptions(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding.Options = &ref
+	}
 	if err := pipeline.WriteBinding(pipeline.BindingsDir(root), binding); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +232,7 @@ func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook) (ro
 // A run with no stage order of its own reads it from its flow, as the live run does; the flow is the pipeline
 // snapshot of the run's binding.
 func TestLoadOfAPipelineRunOrdersItsStagesByTheFlow(t *testing.T) {
-	_, runDir := pipelineRun(t, []string{"test", "build"}, notifyHook("env:UNSET"))
+	_, runDir := pipelineRun(t, []string{"test", "build"}, notifyHook("env:UNSET"), "")
 
 	src, err := Load(runDir, LoadOptions{})
 	if err != nil {
@@ -240,7 +251,7 @@ func TestLoadOfAPipelineRunOrdersItsStagesByTheFlow(t *testing.T) {
 // The hook of a pipeline's flow masks its secret as it does in the live run.
 func TestLoadMasksTaskTitlesWithTheSecretsOfTheFlowHook(t *testing.T) {
 	const hookValue = "flow-hook-value-3456"
-	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook(secretFile(t, hookValue)))
+	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook(secretFile(t, hookValue)), "")
 	appendTask(t, runDir, "t-helper", "Review with "+hookValue, 5)
 
 	src, err := Load(runDir, LoadOptions{AfmRoot: root})
@@ -250,6 +261,52 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfTheFlowHook(t *testing.T) {
 
 	if title := titleOfHelper(t, src); strings.Contains(title, hookValue) {
 		t.Errorf("helper title %q carries the value the flow hook references", title)
+	}
+}
+
+// A plain flow file declares its hooks nowhere but itself, so the run records their secret references at its start,
+// and the report masks the titles with them. The record holds references, never values.
+func TestLoadMasksTaskTitlesWithTheSecretsOfAPlainFlowHook(t *testing.T) {
+	const secret = "plain-flow-hook-value-7890"
+	ref := secretFile(t, secret)
+	_, runDir := projectRun(t, nil, secret)
+	if err := WriteHookRefs(runDir, []lifecyclehooks.RegisteredHook{{Hook: notifyHook(ref)}}); err != nil {
+		t.Fatal(err)
+	}
+
+	src, err := Load(runDir, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
+		t.Errorf("helper title %q carries the value a plain flow's hook references", title)
+	}
+	recorded, err := os.ReadFile(filepath.Join(runDir, hookRefsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(recorded), secret) || !strings.Contains(string(recorded), string(ref)) {
+		t.Errorf("record %s: want the reference %s and no value", recorded, ref)
+	}
+}
+
+// The options file a pipeline run was started with adds recipes whose secrets a live run masks; the report assembles
+// the same configuration, and ignores an options file that has changed since.
+func TestLoadMasksTaskTitlesWithTheSecretsOfThePipelineOptions(t *testing.T) {
+	const secret = "options-recipe-value-2468"
+	options := "docker:\n  agents:\n    mine:\n      type: claude\n      model: m\n      auth: {from: \"" +
+		string(secretFile(t, secret)) + "\", to: \"env:ANTHROPIC_API_KEY\"}\n"
+	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook("env:UNSET"), options)
+	appendTask(t, runDir, "t-helper", "Review with "+secret, 5)
+
+	src, err := Load(runDir, LoadOptions{AfmRoot: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
+		t.Errorf("helper title %q carries the value an options recipe references", title)
 	}
 }
 

@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"iter"
@@ -375,4 +377,32 @@ func mappingPairs(n *yaml.Node) iter.Seq2[string, *yaml.Node] {
 			}
 		}
 	}
+}
+
+// maxOptionsBytes bounds an options file, which is user input.
+const maxOptionsBytes = 1 << 20
+
+// LoadOptions reads an options file once. Relative file: references inside it are pinned to absolute paths here,
+// on the host, so the container never has to guess a working directory. The reference carries the digest of the
+// bytes that were parsed.
+func LoadOptions(path string) (OptionsRef, Layer, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return OptionsRef{}, Layer{}, fmt.Errorf("pipeline options: %w", err)
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		return OptionsRef{}, Layer{}, fmt.Errorf("pipeline options: %w", err)
+	}
+	defer f.Close()
+	data, err := ReadLimited(f, maxOptionsBytes)
+	if err != nil {
+		return OptionsRef{}, Layer{}, fmt.Errorf("pipeline options %s: %w", abs, err)
+	}
+	layer, err := ParseLayer(data, OriginOptions, filepath.Dir(abs))
+	if err != nil {
+		return OptionsRef{}, Layer{}, fmt.Errorf("pipeline options %s: %w", abs, err)
+	}
+	sum := sha256.Sum256(data)
+	return OptionsRef{Path: abs, SHA256: hex.EncodeToString(sum[:])}, layer, nil
 }

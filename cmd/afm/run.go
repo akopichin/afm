@@ -22,6 +22,7 @@ import (
 	"github.com/akopichin/afm/pkg/mcpserver"
 	"github.com/akopichin/afm/pkg/pipeline"
 	"github.com/akopichin/afm/pkg/runregistry"
+	"github.com/akopichin/afm/pkg/runreport"
 	"github.com/akopichin/afm/pkg/server"
 )
 
@@ -472,6 +473,10 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	}
 
 	read := run.Read()
+	// The report masks task titles with the hooks' secrets; a plain flow file is the only place that declares them.
+	if err := runreport.WriteHookRefs(read.RunDir(), hooks); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: hook references not recorded, afm report will not mask their secrets: %v\n", err)
+	}
 	collab := run.CollaborationSetup()
 	serverCfg := server.Config{
 		RunDir:      read.RunDir(),

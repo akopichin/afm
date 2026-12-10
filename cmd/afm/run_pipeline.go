@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -24,8 +22,6 @@ import (
 
 // pipelineDirEnv tells scripts and agents where the package snapshot lives; paths in the package are relative to it.
 const pipelineDirEnv = "AFM_PIPELINE_DIR"
-
-const maxOptionsBytes = 1 << 20
 
 // pipelineFlags are the raw `afm run` flags that select package mode.
 type pipelineFlags struct {
@@ -57,28 +53,13 @@ type pipelineOptions struct {
 	layer pipeline.Layer
 }
 
-// loadPipelineOptions reads the options file once. Relative file: references inside it are pinned to absolute paths
-// here, on the host, so the container never has to guess a working directory.
+// loadPipelineOptions reads the options file once.
 func loadPipelineOptions(path string) (*pipelineOptions, error) {
-	abs, err := filepath.Abs(path)
+	ref, layer, err := pipeline.LoadOptions(path)
 	if err != nil {
-		return nil, fmt.Errorf("pipeline options: %w", err)
+		return nil, err
 	}
-	f, err := os.Open(abs)
-	if err != nil {
-		return nil, fmt.Errorf("pipeline options: %w", err)
-	}
-	defer f.Close()
-	data, err := pipeline.ReadLimited(f, maxOptionsBytes)
-	if err != nil {
-		return nil, fmt.Errorf("pipeline options %s: %w", abs, err)
-	}
-	layer, err := pipeline.ParseLayer(data, pipeline.OriginOptions, filepath.Dir(abs))
-	if err != nil {
-		return nil, fmt.Errorf("pipeline options %s: %w", abs, err)
-	}
-	sum := sha256.Sum256(data)
-	return &pipelineOptions{ref: pipeline.OptionsRef{Path: abs, SHA256: hex.EncodeToString(sum[:])}, layer: layer}, nil
+	return &pipelineOptions{ref: ref, layer: layer}, nil
 }
 
 // pipelineSetup is a package resolved for one run: the flow and configuration the engine gets, and what binds the run
