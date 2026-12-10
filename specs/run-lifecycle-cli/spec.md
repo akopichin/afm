@@ -130,12 +130,14 @@ Evidence: `afm:cmd/afm/run_listener_test.go` `TestCycleLoop_EveryCycleServesTheP
 `afm:cmd/afm/run_listener.go` `serveOn`; `afm:cmd/afm/run_dashboard.go` `processOwnerToken`.
 
 ### RUN-R49 Retention removes a run together with its side-agent state
-After a successful repeat cycle `keep_runs` deletes the oldest successful runs of the same run name and, with each,
-`<afm>/side-agent/<run-id>` (the run ID is already checked by `isSuccessfulRun`). A run with a doubtful journal, a
-foreign or failed run, and path-like names stay untouched.
+After a successful repeat cycle `keep_runs` deletes the oldest successful runs of the same run name with the engine's
+`RemoveRunStorage`: the run directory and `<afm>/side-agent/<run-id>`. A run with a doubtful journal, a foreign or
+failed run, path-like names and a run another process holds stay untouched; the pipeline binding of a removed run is
+deleted by afm.
 
 Evidence: `afm:cmd/afm/run_retention_test.go` `TestPruneRuns_KeepsLastSuccessful`, `TestPruneRuns_DoubtfulJournalIsNotRemoved`,
-`TestPruneRuns_RejectsPathLikeIDs`, `TestPruneRuns_RemovesTheAssistantConversationOfARemovedRun`; `afm:cmd/afm/run_retention.go` `pruneRuns`
+`TestPruneRuns_RejectsPathLikeIDs`, `TestPruneRuns_RemovesTheAssistantConversationOfARemovedRun`,
+`TestPruneRuns_KeepsARunAnotherProcessHolds`; `afm:cmd/afm/run_retention.go` `pruneRuns`
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |

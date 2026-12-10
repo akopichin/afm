@@ -3,6 +3,14 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-10
+
+### Improvement:
+
+- Build the analytics meta of `afm report` and of the MCP gateway's run report from the engine's offline read, the function a live run's reading is built on, instead of a copy of its rules. For a run the copy read correctly the report is unchanged. The differences all follow the live reading: a run whose journal records no stage order lists its stages in the analytics catalog (the copy listed none); the titles of stage helpers and run agents are masked with the environment, the project's `secrets.env` and the configuration (the copy printed them as recorded); and `afm report <path>` refuses a directory whose name is not a run ID, because the engine reads a run by its ID. Needs the afm-engine release that adds `AnalyticsMetaOffline`. See [Cost accounting](docs/accounting.md#afm-report).
+- Remove runs of `keep_runs` with the engine's `RemoveRunStorage`, which also removes the Assistant conversation, instead of deleting the directories itself. A run another process still holds is kept, and the cleanup warning names it. Needs the afm-engine release that adds `RemoveRunStorage`.
+- Take the reason of a stage whose retries ran out from the engine's exported constant instead of a copy of the string; the events feed is unchanged.
+
 ## 2026-12-09
 
 ### Improvement:

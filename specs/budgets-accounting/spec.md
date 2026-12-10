@@ -115,12 +115,17 @@ dashboard Cost tab for the same run. Without a run argument both take the run wi
 (inside one second the greater ID), considering only directory names that are run IDs and directories that hold
 `events.jsonl` or `state.json` (`latestRunDir`). An unreadable `config.yaml` prints `config not loaded…` and the
 defaults are used. `afm check` cuts the LAST ACTION line by runes, reads only the tail of a long log and shows the
-beginning of a last line longer than 64 KiB.
+beginning of a last line longer than 64 KiB. The `analytics` meta (stages with their first starts, each task by the
+mesh participant it runs as, the Assistant) is the engine's `AnalyticsMetaOffline`, the function a live run uses, and
+task titles are masked with the environment, the project `secrets.env` and the configuration. The engine reads a run
+by its ID, so a directory not named like a run is refused.
 
 Evidence: `afm:cmd/afm/check_test.go` `TestCheckShowsCostColumnsAndTotal`, `TestCheck_ShowMoneyOffKeepsTokensDropsCost`,
 `TestCheck_AccountingDisabledHidesCost`; `afm:cmd/afm/report_test.go` `TestReportFormatAndStageFlags`,
 `TestReportModesHideTheirData`, `TestReport_AccountingDisabledPrintsTimeOnlyReportExit0`;
-`afm:cmd/afm/report_parity_test.go` `TestReportParityWithDashboardCost`; `afm:cmd/afm/run_dirs_test.go`
+`afm:cmd/afm/report_parity_test.go` `TestReportParityWithDashboardCost`, `TestReportMetaMatchesEngineAnalyticsMeta`;
+`afm:cmd/afm/report_journal_test.go` `TestReportOfAJournalFixtureIsStable`; `afm:pkg/runreport/meta_test.go`
+`TestLoadTakesTheAnalyticsMetaFromTheEngine`, `TestLoadMasksTaskTitlesWithTheProjectSecrets`; `afm:cmd/afm/run_dirs_test.go`
 `TestLatestRunDirOrdersByStartTimeOfTheRunID`, `TestLatestRunDirWithoutRunsFails`; `afm:cmd/afm/accounting_display_test.go`
 `TestAccountingDisplay_ReportsAConfigThatFailsToLoad`; `afm:cmd/afm/check_test.go` `TestLastLogAction_TruncatesByRunes`,
 `TestLastLogAction_LongLastLineShowsItsBeginning`
@@ -146,6 +151,7 @@ Evidence: `afm:contracts/accounting/budget_spend_test.go` `TestSpendByScope_Nest
 | BUD-E01 | Negative or unparseable rate in `pricing:` | Config load fails | `afm:contracts/config/config_test.go` `TestPricingConfig_NegativeRateRejected`, `TestPricingConfig_UnparseableRateRejected` |
 | BUD-E02 | Ledger or agent-jobs journal unusable (`full`/`no_money`) | `afm report` prints diagnostics, exit 3, reason on stderr | `afm:cmd/afm/report_test.go` `TestReportExitCodeMatrix` |
 | BUD-E03 | Unknown `--format` or `--stage` | `afm report` prints nothing, error | `afm:cmd/afm/report_test.go` `TestReportFormatAndStageFlags` |
+| BUD-E06 | Report of a directory not named like a run ID | `afm report` prints nothing, `invalid run ID` error | `afm:pkg/runreport/load_test.go` `TestLoadRefusesADirectoryNotNamedLikeARun` |
 | BUD-E05 | Corrupt usage ledger in `time_only` mode | Report printed, exit 0 | `afm:cmd/afm/report_test.go` `TestReportExitCodeMatrix` |
 | BUD-E04 | Corrupt `events.jsonl` | `afm report` errors even with accounting display off | `afm:cmd/afm/report_test.go` `TestReport_AccountingDisabledStillErrorsOnBadRun` |
 
