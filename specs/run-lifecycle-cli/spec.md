@@ -134,12 +134,14 @@ After a successful repeat cycle `keep_runs` deletes the oldest successful runs o
 `RemoveRunStorage`: the run directory and `<afm>/side-agent/<run-id>`. A run with a doubtful journal, a foreign or
 failed run, path-like names and a run another process holds stay untouched; the pipeline binding of a removed run is
 deleted by afm. A run the cleanup selected whose removal failed after the engine moved its directory is removed again by the next
-cleanup, whatever `keep_runs` says; a run of this process whose directory is gone for any other reason (moved to an
+cleanup, whatever `keep_runs` says, but only while its directory is absent: a directory restored since goes through
+the usual journal and `keep_runs` selection. A run of this process whose directory is gone for any other reason (moved to an
 archive) is never selected for removal, so its Assistant conversation and pipeline binding stay.
 
 Evidence: `afm:cmd/afm/run_retention_test.go` `TestPruneRuns_KeepsLastSuccessful`, `TestPruneRuns_DoubtfulJournalIsNotRemoved`,
 `TestPruneRuns_RejectsPathLikeIDs`, `TestPruneRuns_RemovesTheAssistantConversationOfARemovedRun`,
-`TestPruneRuns_KeepsARunAnotherProcessHolds`, `TestPruneRuns_FinishesOnlyTheRemovalItStarted`; `afm:cmd/afm/run_retention.go` `pruneRuns`
+`TestPruneRuns_KeepsARunAnotherProcessHolds`, `TestPruneRuns_FinishesOnlyTheRemovalItStarted`,
+`TestPruneRuns_KeepsARestoredRunWhoseJournalIsNotSuccessful`; `afm:cmd/afm/run_retention.go` `pruneRuns`
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |

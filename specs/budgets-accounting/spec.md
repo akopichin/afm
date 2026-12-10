@@ -115,24 +115,23 @@ dashboard Cost tab for the same run. Without a run argument both take the run wi
 (inside one second the greater ID), considering only directory names that are run IDs and directories that hold
 `events.jsonl` or `state.json` (`latestRunDir`). An unreadable `config.yaml` prints `config not loaded…` and the
 defaults are used. `afm check` cuts the LAST ACTION line by runes, reads only the tail of a long log and shows the
-beginning of a last line longer than 64 KiB. The `analytics` meta (stages with their first starts, each task by the
-mesh participant, the Assistant) is the engine's `AnalyticsMetaOffline`, read in the same pass as the run's state so
-both stage lists come from one journal. Titles are masked with the environment and the secrets.env, configuration and
-hooks of the run's own project (`<project>/.afm/runs/<id>`, else the reader's root): the configuration's, the stored
-stage definitions' and, for a pipeline run, its flow's. A pipeline run's flow is the snapshot its binding names and
-orders its stages; a plain-flow run with no recorded stage order lists them alphabetically, as its flow is not stored.
+beginning of a last line longer than 64 KiB. The `analytics` meta (stages, first starts, task
+participants, the Assistant) is the engine's `AnalyticsMetaOffline`, read with the run's state from one journal. Titles are masked with the environment and the secrets.env, configuration and hooks of the run's
+project (`<project>/.afm/runs/<id>`, else the reader's): the configuration's, the stored stage definitions', the
+secret references the run recorded in `hook-secret-refs.json` and a pipeline
+flow's. A pipeline run's flow and configuration (package recipes, options file of the recorded digest) come from its
+binding and snapshot; the flow orders the stages, a plain flow's run with none lists them alphabetically.
 A meta the engine cannot read (a directory not named like a run ID, a corrupt `graph_registry.json`, a journal that
-grew during every read) leaves the catalog without stages and agents and adds `analytics_meta_unavailable`.
+keeps growing) empties the stages and agents of `analytics.catalog` and adds `analytics_meta_unavailable`.
 
 Evidence: `afm:cmd/afm/check_test.go` `TestCheckShowsCostColumnsAndTotal`, `TestCheck_ShowMoneyOffKeepsTokensDropsCost`,
 `TestCheck_AccountingDisabledHidesCost`; `afm:cmd/afm/report_test.go` `TestReportFormatAndStageFlags`,
 `TestReportModesHideTheirData`, `TestReport_AccountingDisabledPrintsTimeOnlyReportExit0`;
 `afm:cmd/afm/report_parity_test.go` `TestReportParityWithDashboardCost`, `TestReportMetaMatchesEngineAnalyticsMeta`;
 `afm:cmd/afm/report_journal_test.go` `TestReportOfAJournalFixtureIsStable`; `afm:pkg/runreport/meta_test.go`
-`TestLoadTakesTheAnalyticsMetaFromTheEngine`, `TestLoadMasksTaskTitlesWithTheSecretsOfTheRunsProject`,
-`TestLoadMasksTaskTitlesWithTheSecretsOfTheConfiguredHooks`, `TestLoadMasksTaskTitlesWithTheSecretsOfAStageHook`,
-`TestLoadMasksTaskTitlesWithTheSecretsOfTheFlowHook`, `TestLoadOfAPipelineRunOrdersItsStagesByTheFlow`,
-`TestLoadReadsStateAndMetaFromOneJournal`; `afm:cmd/afm/run_dirs_test.go`
+`TestLoadTakesTheAnalyticsMetaFromTheEngine`, `TestLoadMasksTaskTitlesWith…` (`TheSecretsOfTheRunsProject`, `…OfTheConfiguredHooks`, `…OfAStageHook`, `…OfTheFlowHook`,
+`…OfAPlainFlowHook`, `…OfThePipelineOptions`),
+`TestLoadOfAPipelineRunOrdersItsStagesByTheFlow`, `…ReadsStateAndMetaFromOneJournal`; `afm:cmd/afm/run_dirs_test.go`
 `TestLatestRunDirOrdersByStartTimeOfTheRunID`, `TestLatestRunDirWithoutRunsFails`; `afm:cmd/afm/accounting_display_test.go`
 `TestAccountingDisplay_ReportsAConfigThatFailsToLoad`; `afm:cmd/afm/check_test.go` `TestLastLogAction_TruncatesByRunes`,
 `TestLastLogAction_LongLastLineShowsItsBeginning`
@@ -158,7 +157,7 @@ Evidence: `afm:contracts/accounting/budget_spend_test.go` `TestSpendByScope_Nest
 | BUD-E01 | Negative or unparseable rate in `pricing:` | Config load fails | `afm:contracts/config/config_test.go` `TestPricingConfig_NegativeRateRejected`, `TestPricingConfig_UnparseableRateRejected` |
 | BUD-E02 | Ledger or agent-jobs journal unusable (`full`/`no_money`) | `afm report` prints diagnostics, exit 3, reason on stderr | `afm:cmd/afm/report_test.go` `TestReportExitCodeMatrix` |
 | BUD-E03 | Unknown `--format` or `--stage` | `afm report` prints nothing, error | `afm:cmd/afm/report_test.go` `TestReportFormatAndStageFlags` |
-| BUD-E06 | Report of a directory not named like a run ID, a run with a corrupt stage registry or a journal that grew during every read | the report is printed without the analytics stages and agents, with `analytics_meta_unavailable` | `afm:pkg/runreport/load_test.go` `TestLoadReportsADirectoryNotNamedLikeARunWithoutTheMeta`, `TestLoadSurvivesACorruptStageRegistry`, `TestLoadOfAJournalThatKeepsGrowingKeepsTheStateAndDropsTheMeta` |
+| BUD-E06 | Report of a directory not named like a run ID, a corrupt stage registry or an ever-growing journal | the report is printed without the analytics stages and agents, with `analytics_meta_unavailable` | `afm:pkg/runreport/load_test.go` `TestLoadReportsADirectoryNotNamedLikeARunWithoutTheMeta`, `TestLoadSurvivesACorruptStageRegistry`, `TestLoadOfAJournalThatKeepsGrowingKeepsTheStateAndDropsTheMeta`, `TestBuildOfARunWithoutTheMetaHasAnEmptyCatalogOfStagesAndAgents` |
 | BUD-E05 | Corrupt usage ledger in `time_only` mode | Report printed, exit 0 | `afm:cmd/afm/report_test.go` `TestReportExitCodeMatrix` |
 | BUD-E04 | Corrupt `events.jsonl` | `afm report` errors even with accounting display off | `afm:cmd/afm/report_test.go` `TestReport_AccountingDisabledStillErrorsOnBadRun` |
 
