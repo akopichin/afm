@@ -85,6 +85,9 @@ type Sources struct {
 	BudgetsErr error
 }
 
+// runsDirName is where a project keeps its runs, under .afm.
+const runsDirName = "runs"
+
 // snapshotReads bounds the re-reads of a run that keeps writing while it is read.
 const snapshotReads = 3
 
@@ -178,7 +181,7 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 func projectRoot(runDir string) string {
 	runs := filepath.Dir(runDir)
 	afmDir := filepath.Dir(runs)
-	if filepath.Base(runs) != "runs" || filepath.Base(afmDir) != config.AfmDir {
+	if filepath.Base(runs) != runsDirName || filepath.Base(afmDir) != config.AfmDir {
 		return ""
 	}
 	return filepath.Dir(afmDir)
@@ -187,7 +190,7 @@ func projectRoot(runDir string) string {
 // sideAgentDir maps <afm>/runs/<id> to <afm>/side-agent/<id>; a run kept elsewhere has no known Assistant dir.
 func sideAgentDir(runDir string) string {
 	runs := filepath.Dir(runDir)
-	if filepath.Base(runs) != "runs" {
+	if filepath.Base(runs) != runsDirName {
 		return ""
 	}
 	dir := filepath.Join(filepath.Dir(runs), "side-agent", filepath.Base(runDir))

@@ -54,9 +54,14 @@ func pruneRuns(base string, created []string, keep int) (removed []string, err e
 	return removed, errors.Join(errs...)
 }
 
+// isRunDirName: ID годится как имя каталога в base, а не путь и не служебное имя.
+func isRunDirName(id string) bool {
+	return id != "" && id != "." && id != ".." && filepath.Base(id) == id
+}
+
 // runDirIsGone: у ID есть вид имени каталога рана, а каталога в base нет.
 func runDirIsGone(base, id string) bool {
-	if id == "" || id == "." || id == ".." || filepath.Base(id) != id {
+	if !isRunDirName(id) {
 		return false
 	}
 	_, err := os.Lstat(filepath.Join(base, id))
@@ -65,7 +70,7 @@ func runDirIsGone(base, id string) bool {
 
 // isSuccessfulRun читает решение из events.jsonl: ран записал run_finished и все его стадии done.
 func isSuccessfulRun(base, id string) (bool, error) {
-	if id == "" || id == "." || id == ".." || filepath.Base(id) != id {
+	if !isRunDirName(id) {
 		return false, errors.New("not a run directory name")
 	}
 	rs, err := implstate.LoadRunState(filepath.Join(base, id))
