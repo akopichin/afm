@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,14 +16,26 @@ import (
 
 // pruneRuns удаляет из base самые старые успешные раны сверх keep. created — ID ранов, созданных этим
 // процессом, в порядке создания: чужие, failed, interrupted и продолжающиеся раны не входят ни в удаление, ни в
-// счёт keep. keep <= 0 ничего не удаляет. Ран с нечитаемым журналом не удаляется; ошибки называют run ID.
+// счёт keep. keep <= 0 ничего не удаляет. Ран с нечитаемым журналом не удаляется; ран, каталога которого уже нет
+// (удаление прервалось), дочищается независимо от keep. Ошибки называют run ID.
 func pruneRuns(base string, created []string, keep int) (removed []string, err error) {
 	if keep <= 0 {
 		return nil, nil
 	}
+	paths := engine.Paths{AfmDir: filepath.Dir(base), RunsDir: base}
 	var errs []error
 	var successful []string
 	for _, id := range created {
+		if runDirIsGone(base, id) {
+			// Удаление прервалось после переноса каталога движком (или ран убрали иначе): движок дочищает остаток,
+			// а привязка удаляется вместе с ним.
+			if rmErr := engine.RemoveRunStorage(paths, id); rmErr != nil {
+				errs = append(errs, fmt.Errorf("run %s: remove: %w", id, rmErr))
+			} else {
+				removed = append(removed, id)
+			}
+			continue
+		}
 		ok, checkErr := isSuccessfulRun(base, id)
 		if checkErr != nil {
 			errs = append(errs, fmt.Errorf("run %s: %w", id, checkErr))
@@ -30,9 +43,8 @@ func pruneRuns(base string, created []string, keep int) (removed []string, err e
 			successful = append(successful, id)
 		}
 	}
-	paths := engine.Paths{AfmDir: filepath.Dir(base), RunsDir: base}
 	for _, id := range successful[:max(len(successful)-keep, 0)] {
-		// The engine removes the run directory and what it keeps for the run outside it.
+		// Движок удаляет каталог рана и то, что хранит для него вне каталога.
 		if rmErr := engine.RemoveRunStorage(paths, id); rmErr != nil {
 			errs = append(errs, fmt.Errorf("run %s: remove: %w", id, rmErr))
 			continue
@@ -40,6 +52,15 @@ func pruneRuns(base string, created []string, keep int) (removed []string, err e
 		removed = append(removed, id)
 	}
 	return removed, errors.Join(errs...)
+}
+
+// runDirIsGone: у ID есть вид имени каталога рана, а каталога в base нет.
+func runDirIsGone(base, id string) bool {
+	if id == "" || id == "." || id == ".." || filepath.Base(id) != id {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(base, id))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // isSuccessfulRun читает решение из events.jsonl: ран записал run_finished и все его стадии done.

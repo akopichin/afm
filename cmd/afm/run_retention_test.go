@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -428,5 +429,35 @@ func TestPruneRuns_KeepsARunAnotherProcessHolds(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "side-agent", ids[0])); err != nil {
 		t.Errorf("the Assistant directory of the held run is gone: %v", err)
+	}
+}
+
+// Движок мог перенести каталог рана и не удалить его содержимое: каталога рана в base уже нет, а беседа Assistant
+// осталась. Следующая очистка доводит удаление до конца и возвращает ID, чтобы удалилась и привязка.
+func TestPruneRuns_FinishesTheRemovalOfARunWhoseDirectoryIsGone(t *testing.T) {
+	root := t.TempDir()
+	base := filepath.Join(root, "runs")
+	ids := seedSuccessful(t, base, 3)
+	conversation := filepath.Join(root, "side-agent", ids[0])
+	if err := os.MkdirAll(conversation, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(base, ids[0])); err != nil {
+		t.Fatal(err)
+	}
+
+	removed, err := pruneRuns(base, ids, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(removed, ids[:1]) {
+		t.Errorf("removed = %v, want %v", removed, ids[:1])
+	}
+	if _, err := os.Stat(conversation); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the Assistant conversation of the half-removed run is left: %v", err)
+	}
+	if got := existingRuns(t, base); !sameRuns(got, ids[1:]) {
+		t.Errorf("runs = %v, want %v", got, ids[1:])
 	}
 }
