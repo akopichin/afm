@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/akopichin/afm-engine/engine"
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/pkg/pipeline"
@@ -29,14 +30,12 @@ func pruneRuns(base string, created []string, keep int) (removed []string, err e
 			successful = append(successful, id)
 		}
 	}
+	paths := engine.Paths{AfmDir: filepath.Dir(base), RunsDir: base}
 	for _, id := range successful[:max(len(successful)-keep, 0)] {
-		if rmErr := os.RemoveAll(filepath.Join(base, id)); rmErr != nil {
+		// The engine removes the run directory and what it keeps for the run outside it.
+		if rmErr := engine.RemoveRunStorage(paths, id); rmErr != nil {
 			errs = append(errs, fmt.Errorf("run %s: remove: %w", id, rmErr))
 			continue
-		}
-		// The engine keeps the Assistant conversation of a run next to the runs directory.
-		if rmErr := os.RemoveAll(filepath.Join(filepath.Dir(base), "side-agent", id)); rmErr != nil {
-			errs = append(errs, fmt.Errorf("run %s: remove Assistant conversation: %w", id, rmErr))
 		}
 		removed = append(removed, id)
 	}

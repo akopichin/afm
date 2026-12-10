@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/akopichin/afm-engine/engine"
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/state"
 )
@@ -395,5 +396,37 @@ func TestPruneRuns_RemovesTheAssistantConversationOfARemovedRun(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, "side-agent", id)); err != nil {
 			t.Errorf("the Assistant directory of the kept run %s is gone: %v", id, err)
 		}
+	}
+}
+
+// A run another process still holds is the engine's to refuse: it stays, with its Assistant conversation, and the
+// error names it.
+func TestPruneRuns_KeepsARunAnotherProcessHolds(t *testing.T) {
+	root := t.TempDir()
+	base := filepath.Join(root, "runs")
+	ids := seedSuccessful(t, base, 3)
+	if err := os.MkdirAll(filepath.Join(root, "side-agent", ids[0]), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := implstate.Open(filepath.Join(base, ids[0]), []string{"s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Close() }()
+
+	removed, err := pruneRuns(base, ids, 2)
+
+	var active *engine.RunActiveError
+	if !errors.As(err, &active) || active.RunID != ids[0] {
+		t.Fatalf("error = %v, want the active-run error of %s", err, ids[0])
+	}
+	if len(removed) != 0 {
+		t.Errorf("removed = %v, want nothing", removed)
+	}
+	if got := existingRuns(t, base); !sameRuns(got, ids) {
+		t.Errorf("runs = %v, want all of %v", got, ids)
+	}
+	if _, err := os.Stat(filepath.Join(root, "side-agent", ids[0])); err != nil {
+		t.Errorf("the Assistant directory of the held run is gone: %v", err)
 	}
 }
