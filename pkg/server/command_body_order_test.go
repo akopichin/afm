@@ -1,13 +1,19 @@
 package server
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/akopichin/afm-engine/testkit/engine"
+	implbus "github.com/akopichin/afm-engine/testkit/orchestrator/bus"
+	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/testenv"
 )
 
 // Нечитаемое тело не должно скрывать ошибку стадии: сначала её существование, статус и тип, потом тело.
@@ -86,4 +92,101 @@ func TestStageCommandChecksStageBeforeReadingBody(t *testing.T) {
 			wantResponse(t, w, http.StatusBadRequest, contentTypeJSON, errorBody(http.StatusBadRequest, tc.wantResponse))
 		})
 	}
+}
+
+const contentTypeJSON = "application/json"
+
+// contractOpts задаёт стадию; нулевое значение — стадия в pending с успешными фейковыми действиями.
+type contractOpts struct {
+	status state.StageStatus
+	stage  StageConfig
+}
+
+type contractEnv struct {
+	srv   *Server
+	store *implstate.Store
+}
+
+// newContractEnv собирает настоящий маршрутизатор и логику команд с реальными Store, runDir и UIBus; фейкам
+// оставлены только нижние действия стадии.
+func newContractEnv(t *testing.T, o contractOpts) *contractEnv {
+	t.Helper()
+	runDir := t.TempDir()
+	store, err := implstate.Open(runDir, []string{testStageID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	if o.status != "" && o.status != state.StatusPending {
+		if err := store.Apply(&state.Transition{StageID: testStageID, From: state.StatusPending, To: o.status, Event: "test_setup"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uiBus := implbus.NewUIBus()
+	stages := StaticStageConfigs{testStageID: o.stage}
+	reviewState := func() (string, []string) { return reviewStateNone, nil }
+	control := engine.NewStageControl(engine.StageDeps{
+		Ops: fakeStageActions{}, State: store, RunDir: runDir, Events: uiBus,
+		Settings: func(id string) engine.StageSettings {
+			c := stages[id]
+			return engine.StageSettings{Interactive: c.Interactive, IsScript: c.IsScript, Buttons: c.Buttons}
+		},
+		ReviewState: reviewState,
+	})
+	srv := New(Config{
+		RunDir: runDir, Store: store, UIBus: uiBus, RedactSecrets: testenv.RedactSecrets,
+		Actions:     control,
+		Stages:      stages,
+		ReviewState: reviewState,
+	})
+	return &contractEnv{srv: srv, store: store}
+}
+
+// post отправляет POST через настоящий маршрутизатор и возвращает ответ.
+func (e *contractEnv) post(t *testing.T, path, contentType, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	w := httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, req)
+	return w
+}
+
+func wantResponse(t *testing.T, w *httptest.ResponseRecorder, code int, contentType, body string) {
+	t.Helper()
+	if w.Code != code {
+		t.Fatalf("status = %d, want %d; body=%q", w.Code, code, w.Body.String())
+	}
+	if got := w.Header().Get("Content-Type"); got != contentType {
+		t.Errorf("Content-Type = %q, want %q", got, contentType)
+	}
+	if got := w.Body.String(); got != body {
+		t.Errorf("body = %q, want %q", got, body)
+	}
+}
+
+// codeBody is the JSON body of every refusal: {"error": code, "message": msg}.
+func codeBody(code, msg string) string {
+	raw, _ := json.Marshal(map[string]string{"error": code, "message": msg})
+	return string(raw) + "\n"
+}
+
+// errorBody is codeBody of a refusal without a dedicated code: the handler's own refusals have one, an engine
+// error without a code is named by its kind.
+func errorBody(status int, msg string) string {
+	switch {
+	case msg == "invalid stage id":
+		return codeBody("invalid_stage_id", msg)
+	case msg == "invalid request body":
+		return codeBody(codeInvalidRequestBody, msg)
+	case strings.HasSuffix(msg, " not supported"):
+		return codeBody("not_supported", msg)
+	}
+	kinds := map[int]string{
+		http.StatusBadRequest: "invalid", http.StatusNotFound: "not_found", http.StatusConflict: "conflict",
+		http.StatusInternalServerError: "internal",
+	}
+	return codeBody(kinds[status], msg)
 }

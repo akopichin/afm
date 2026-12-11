@@ -17,11 +17,6 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// capabilitiesOf is the collaboration part of engine.Run.Capabilities for a setup a test resolved itself.
-func capabilitiesOf(collab *engine.Collaboration) engine.Capabilities {
-	return engine.Capabilities{Collaboration: collab.Policy.Enabled, MaxDepth: collab.Policy.Depth.MaxDepth, DepthSource: collab.Policy.Depth.Source}
-}
-
 // switchedOffCollaboration answers as the engine does with collaboration off: no new helper, while a helper
 // attached before the switch keeps its commands.
 type switchedOffCollaboration struct {

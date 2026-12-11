@@ -46,6 +46,12 @@ func captureStdout(t *testing.T, fn func()) string {
 	return captureStream(t, &os.Stdout, fn)
 }
 
+// captureStderr redirects os.Stderr for the duration of fn and returns everything written to it.
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	return captureStream(t, &os.Stderr, fn)
+}
+
 // writeEventsLog writes authoritative stage transitions, including multiple transitions per stage.
 func writeEventsLog(t *testing.T, runDir string, transitions []state.Transition) {
 	t.Helper()

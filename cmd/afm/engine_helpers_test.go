@@ -27,11 +27,10 @@ import (
 )
 
 type meshSideRunner struct {
-	cfg           implexecutor.Config
-	started       chan struct{}
-	release       chan struct{}
-	answer        string
-	interruptible bool
+	cfg     implexecutor.Config
+	started chan struct{}
+	release chan struct{}
+	answer  string
 }
 
 func (r *meshSideRunner) RunAgent(ctx context.Context, _, _, _, _ string) error {
@@ -47,13 +46,6 @@ func (r *meshSideRunner) RunAgent(ctx context.Context, _, _, _, _ string) error 
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	} else if r.interruptible {
-		select {
-		case <-r.cfg.InterruptCh:
-			return implexecutor.ErrUserInterrupted
-		case <-ctx.Done():
-			return ctx.Err()
-		}
 	}
 	if r.answer != "" {
 		r.cfg.OnAction("text", r.answer)
@@ -61,7 +53,7 @@ func (r *meshSideRunner) RunAgent(ctx context.Context, _, _, _, _ string) error 
 	return nil
 }
 
-func meshSideHarness(t *testing.T, runner *meshSideRunner, builders ...implsideagent.ContextBuilder) (*implorchestrator.Orchestrator, *implstate.Store, *engine.AssistantMeshBridge, *implsideagent.Manager) {
+func meshSideHarness(t *testing.T, runner *meshSideRunner) (*implorchestrator.Orchestrator, *implstate.Store) {
 	t.Helper()
 	orch, meshStore := newSideMeshOrch(t)
 	mesh := implorchestrator.DomainsOf(orch).Mesh
@@ -70,14 +62,9 @@ func meshSideHarness(t *testing.T, runner *meshSideRunner, builders ...implsidea
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sideStore.Close() })
-	var builder implsideagent.ContextBuilder
-	if len(builders) > 0 {
-		builder = builders[0]
-	}
 	mgr := newStartedSideManager(implsideagent.Config{
 		Store:       sideStore,
 		Command:     "codex",
-		Context:     builder,
 		SourceReply: mesh.SideAgentExplicitReply,
 		OnSourceDelivered: func(id string) {
 			if err := mesh.MarkMessageDelivered(context.Background(), agentcomm.MessageID(id), mesh.SideAgentParticipantID()); err != nil {
@@ -85,7 +72,7 @@ func meshSideHarness(t *testing.T, runner *meshSideRunner, builders ...implsidea
 			}
 		},
 		NewExecutor: func(cfg implexecutor.Config) implsideagent.AgentRunner {
-			return &meshSideRunner{cfg: cfg, started: runner.started, release: runner.release, answer: runner.answer, interruptible: runner.interruptible}
+			return &meshSideRunner{cfg: cfg, started: runner.started, release: runner.release, answer: runner.answer}
 		},
 	})
 	b := engine.StartAssistantMesh(orch, mgr)
@@ -107,7 +94,7 @@ func meshSideHarness(t *testing.T, runner *meshSideRunner, builders ...implsidea
 			t.Error("manager did not drain")
 		}
 	})
-	return orch, meshStore, b, mgr
+	return orch, meshStore
 }
 
 func newSideMeshOrch(t *testing.T) (*implorchestrator.Orchestrator, *implstate.Store) {
