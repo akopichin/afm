@@ -147,7 +147,7 @@ func TestRunMain_ExitErrorSilentSuppressesPrinting(t *testing.T) {
 func TestRunExitError_InterruptIsNotAUsageError(t *testing.T) {
 	interrupted, cancel := context.WithCancel(context.Background())
 	cancel()
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if err := runExitError(interrupted, context.Canceled, ""); !errors.As(err, &exitErr) || !exitErr.Silent || exitErr.Code != interruptedExitCode {
 		t.Fatalf("interrupted run error = %v, want a silent ExitError with code %d", err, interruptedExitCode)
 	}

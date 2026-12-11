@@ -13,10 +13,6 @@ import (
 	orchestrator "github.com/akopichin/afm/contracts/control"
 )
 
-// ExitError is a generic exit-code transport for RunE: returning one makes main terminate the process with
-// Code, without any RunE calling os.Exit itself.
-type ExitError = host.ExitError
-
 // interruptedExitCode is the conventional exit code of a process stopped by SIGINT (128 + 2).
 const interruptedExitCode = 130
 
@@ -30,11 +26,11 @@ func runExitError(signalCtx context.Context, runErr error, runDir string) error 
 	if errors.As(runErr, &failed) {
 		fmt.Fprintf(os.Stderr, "afm: %s (run dir: %s)\n", singleLineRunError(failed.Error()), singleLineRunError(runDir))
 		printAdditionalRunErrors(runErr)
-		return &ExitError{Code: 1, Silent: true}
+		return &host.ExitError{Code: 1, Silent: true}
 	}
 	if signalCtx.Err() != nil && errors.Is(runErr, context.Canceled) {
 		fmt.Fprintln(os.Stderr, "afm: interrupted — run `afm run` again to resume")
-		return &ExitError{Code: interruptedExitCode, Silent: true}
+		return &host.ExitError{Code: interruptedExitCode, Silent: true}
 	}
 	return fmt.Errorf("run: %w", runErr)
 }
@@ -46,7 +42,7 @@ func preparationError(ctx context.Context, err error) error {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "afm: interrupted before the run started")
-	return &ExitError{Code: interruptedExitCode, Silent: true}
+	return &host.ExitError{Code: interruptedExitCode, Silent: true}
 }
 
 // Keep joined persistence errors visible without repeating the primary failure or cancellation.

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/akopichin/afm-engine/engine"
+	"github.com/akopichin/afm-engine/host"
 )
 
 const runIDFlag = "run-id"
@@ -98,7 +99,7 @@ func withStdinNote(cmd *cobra.Command, lines []string) []string {
 // refuseOffline prints the reason the command changed nothing and exits without the usage text.
 func refuseOffline(cmd *cobra.Command, reason string) error {
 	cmd.PrintErrln(cmd.ErrPrefix(), reason)
-	return &ExitError{Code: 1, Silent: true}
+	return &host.ExitError{Code: 1, Silent: true}
 }
 
 // invalidRunIDGiven: --run-id was given and cannot name a run directory, so the engine refused it.

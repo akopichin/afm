@@ -14,6 +14,7 @@ import (
 	"time"
 
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/browser"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
@@ -314,7 +315,7 @@ func TestRepeatLoop_FailedCycleStopsWithError(t *testing.T) {
 	if err == nil {
 		t.Fatal("failed cycle in repeat mode must give a non-zero exit")
 	}
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if errors.As(err, &exitErr) && exitErr.Code == interruptedExitCode {
 		t.Fatalf("a failed cycle is not an interruption: %v", err)
 	}
@@ -415,7 +416,7 @@ func TestRepeatLoop_InterruptedCycleDoesNotRepeat(t *testing.T) {
 	waitFor(t, "stage start", func() bool { return fx.ticks() == 1 })
 	cancel()
 
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if err := <-done; !errors.As(err, &exitErr) || exitErr.Code != interruptedExitCode {
 		t.Fatalf("interrupted cycle error = %v, want exit code %d", err, interruptedExitCode)
 	}
@@ -445,7 +446,7 @@ func TestRepeatLoop_CancelDuringDrainDoesNotCreateRun(t *testing.T) {
 	waitFor(t, "first cycle to finish", func() bool { return len(fx.eventTypes()) == 2 })
 	cancel()
 
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if err := <-done; !errors.As(err, &exitErr) || exitErr.Code != interruptedExitCode {
 		t.Fatalf("cancel during drain error = %v, want exit code %d", err, interruptedExitCode)
 	}
@@ -1021,7 +1022,7 @@ func TestRepeatLoop_CancelDuringFinalDrainInterrupts(t *testing.T) {
 	}
 	cancel()
 
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if err := <-done; !errors.As(err, &exitErr) || exitErr.Code != interruptedExitCode {
 		t.Fatalf("cancel during final drain error = %v, want exit code %d", err, interruptedExitCode)
 	}

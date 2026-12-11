@@ -115,7 +115,7 @@ func runMain(args []string) int {
 		return subprocessErr.Code
 	}
 
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if errors.As(err, &exitErr) {
 		if !exitErr.Silent {
 			cmd.PrintErrln(cmd.ErrPrefix(), err.Error())

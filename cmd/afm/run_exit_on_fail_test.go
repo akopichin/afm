@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/config"
 	orchestrator "github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/contracts/docker"
@@ -155,7 +156,7 @@ func TestExitOnFailSignal(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var got error
 			stderr := captureStderr(t, func() { got = runExitError(ctx, tc.err, "/run-dir") })
-			var exitErr *ExitError
+			var exitErr *host.ExitError
 			if !errors.As(got, &exitErr) || exitErr.Code != tc.code || !exitErr.Silent {
 				t.Fatalf("runExitError = %v, want silent exit %d", got, tc.code)
 			}
@@ -182,7 +183,7 @@ func TestExitOnFailJoinedError(t *testing.T) {
 			cancel()
 			var got error
 			stderr := captureStderr(t, func() { got = runExitError(ctx, tc.err, "/run-dir") })
-			var exitErr *ExitError
+			var exitErr *host.ExitError
 			if !errors.As(got, &exitErr) || exitErr.Code != 1 || !exitErr.Silent {
 				t.Fatalf("runExitError = %v, want silent exit 1", got)
 			}
@@ -200,7 +201,7 @@ func TestExitOnFailSingleLineReason(t *testing.T) {
 	failed := &orchestrator.StageFailedError{StageID: "build", Reason: reason, Seq: 8}
 	var got error
 	stderr := captureStderr(t, func() { got = runExitError(context.Background(), failed, "/run-dir") })
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if !errors.As(got, &exitErr) || exitErr.Code != 1 || !exitErr.Silent {
 		t.Fatalf("runExitError = %v, want silent exit 1", got)
 	}
@@ -238,7 +239,7 @@ func TestExitOnFailDashboardDrain(t *testing.T) {
 	loop.exitOnFail = true
 	var runErr error
 	stdout, _ := captureOutput(t, func() { _, runErr = loop.run(ctx, f, combineRunHooks(cfg, f)) })
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if !errors.As(runErr, &exitErr) || exitErr.Code != 1 {
 		t.Fatalf("dashboard run = %v, want exit 1", runErr)
 	}
@@ -271,7 +272,7 @@ func TestExitOnFailRepeat(t *testing.T) {
 		previousCycle := executeCycle
 		t.Cleanup(func() { executeCycle = previousCycle })
 		calls := 0
-		failure := &ExitError{Code: 1, Silent: true}
+		failure := &host.ExitError{Code: 1, Silent: true}
 		executeCycle = func(_ context.Context, _ *flow.Flow, _ config.Config, _ []lifecyclehooks.RegisteredHook, opts runOptions) (cycleResult, error) {
 			calls++
 			if !opts.exitOnFail {

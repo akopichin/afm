@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/pkg/runreport"
 	"github.com/akopichin/afm/pkg/usageview"
 	"github.com/spf13/cobra"
@@ -77,7 +78,7 @@ func newReportCmd() *cobra.Command {
 
 			if reason := runreport.Failure(src, mode); reason != "" {
 				fmt.Fprintln(os.Stderr, reason)
-				return &ExitError{Code: 3, Silent: true}
+				return &host.ExitError{Code: 3, Silent: true}
 			}
 			return nil
 		},

@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/skills"
 )
@@ -34,7 +35,7 @@ $CODEX_HOME/skills (default ~/.codex/skills).`,
 			if err != nil {
 				// Ошибка — не неверный вызов: печатаем её без справки по команде, которую добавил бы runMain.
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Error:", err)
-				return &ExitError{Code: 1, Silent: true}
+				return &host.ExitError{Code: 1, Silent: true}
 			}
 			return nil
 		},

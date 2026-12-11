@@ -20,6 +20,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/pkg/serve"
 )
 
@@ -71,7 +72,7 @@ func newMCPServeCmd() *cobra.Command {
 			// stdout carries protocol messages only; diagnostics go to stderr.
 			if err := serveMCPBridge(ctx, endpoint, http.DefaultTransport, os.Stdin, os.Stdout, os.Stderr); err != nil {
 				fmt.Fprintf(os.Stderr, "afm mcp: %v\n", err)
-				return &ExitError{Code: 1, Silent: true}
+				return &host.ExitError{Code: 1, Silent: true}
 			}
 			return nil
 		},

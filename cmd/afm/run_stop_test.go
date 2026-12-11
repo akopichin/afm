@@ -21,6 +21,7 @@ import (
 
 	"github.com/akopichin/afm-engine/engine"
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/config"
 	bus "github.com/akopichin/afm/contracts/events"
 	"github.com/akopichin/afm/contracts/flow"
@@ -758,8 +759,8 @@ func TestRetryPeriod_CtrlCDuringTheChoiceNeverLeavesALongRetryItCannotEnd(t *tes
 // обычная ошибка рана печатается сама.
 func TestWithStopError_KeepsTheRunsExitCode(t *testing.T) {
 	stopErr := &engine.NotDrainedError{Pending: []string{"assistant"}}
-	interrupted := &ExitError{Code: interruptedExitCode, Silent: true}
-	held := &ExitError{Code: budgetHeldExitCode, Silent: true}
+	interrupted := &host.ExitError{Code: interruptedExitCode, Silent: true}
+	held := &host.ExitError{Code: budgetHeldExitCode, Silent: true}
 	plain := errors.New("persist run completion: disk full")
 	cases := []struct {
 		name     string
@@ -788,7 +789,7 @@ func TestWithStopError_KeepsTheRunsExitCode(t *testing.T) {
 				}
 				return
 			}
-			var exitErr *ExitError
+			var exitErr *host.ExitError
 			if !errors.As(err, &exitErr) || exitErr.Code != c.wantCode || !exitErr.Silent {
 				t.Fatalf("withStopError = %v, want a silent exit %d", err, c.wantCode)
 			}
@@ -832,7 +833,7 @@ func TestRepeatLoop_StopThatDidNotDrainStartsNoNextCycle(t *testing.T) {
 
 			err := fx.run(ctx, testCycleConfig())
 
-			var exitErr *ExitError
+			var exitErr *host.ExitError
 			if !errors.As(err, &exitErr) || exitErr.Code != c.wantCode || !errors.Is(err, engine.ErrNotDrained) {
 				t.Fatalf("error = %v, want exit code %d with the stop's error", err, c.wantCode)
 			}
@@ -877,7 +878,7 @@ func TestRepeatLoop_StopThatDidNotDrainKeepsEveryRun(t *testing.T) {
 
 			err := fx.runWithTimeout(testCycleConfig())
 
-			var exitErr *ExitError
+			var exitErr *host.ExitError
 			if !errors.As(err, &exitErr) || exitErr.Code != 1 || !errors.Is(err, engine.ErrNotDrained) {
 				t.Fatalf("error = %v, want exit code 1 with the stop's error", err)
 			}

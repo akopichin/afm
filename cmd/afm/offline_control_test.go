@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	enginestate "github.com/akopichin/afm-engine/engine/inspection/state"
+	"github.com/akopichin/afm-engine/host"
 	implstate "github.com/akopichin/afm-engine/testkit/state"
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/spf13/cobra"
@@ -27,7 +28,7 @@ func runOffline(t *testing.T, cmd *cobra.Command, args ...string) (string, error
 	cmd.SetArgs(args)
 	var err error
 	out, stderr := captureOutput(t, func() { err = cmd.Execute() })
-	var exit *ExitError
+	var exit *host.ExitError
 	if errors.As(err, &exit) && exit.Silent {
 		err = errors.New(strings.TrimPrefix(strings.TrimSpace(stderr), "Error: "))
 	}

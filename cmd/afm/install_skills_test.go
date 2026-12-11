@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/assets"
 	"github.com/akopichin/afm/contracts/config"
 )
@@ -159,7 +160,7 @@ func TestInstallSkillsErrorWithoutUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := runInstallSkills(t)
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if !errors.As(err, &exitErr) || exitErr.Code != 1 || !exitErr.Silent {
 		t.Fatalf("want silent ExitError code 1, got %v", err)
 	}

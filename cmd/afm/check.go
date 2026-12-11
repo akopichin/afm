@@ -12,6 +12,7 @@ import (
 
 	implorchestrator "github.com/akopichin/afm-engine/engine/inspection/orchestrator"
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/state"
@@ -162,10 +163,10 @@ func newCheckCmd() *cobra.Command {
 			switch {
 			case loadErr != nil && errors.Is(loadErr, accounting.ErrCorruptUsage):
 				fmt.Fprintln(os.Stderr, "cost unavailable (ledger corrupt)")
-				return &ExitError{Code: 3, Silent: true}
+				return &host.ExitError{Code: 3, Silent: true}
 			case loadErr != nil:
 				fmt.Fprintf(os.Stderr, "cost unavailable (cannot read usage ledger): %v\n", loadErr)
-				return &ExitError{Code: 3, Silent: true}
+				return &host.ExitError{Code: 3, Silent: true}
 			case !hasUsage:
 				// Distinguish "accounting display off" (say nothing — the data may well exist on disk) from "display
 				// on but this run recorded no usage" (the informative note).

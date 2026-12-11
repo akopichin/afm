@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/akopichin/afm-engine/engine"
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/browser"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
@@ -630,12 +631,12 @@ func budgetHeldExit(ctx context.Context, run *engine.Run, flowPath string, packa
 	if packaged {
 		// The flow lives in an immutable package snapshot: there is no file to edit here.
 		fmt.Println("afm: the limit is part of the pipeline package; run with a dashboard port to raise it and continue")
-		return &ExitError{Code: budgetHeldExitCode, Silent: true}
+		return &host.ExitError{Code: budgetHeldExitCode, Silent: true}
 	}
 	file := "the flow file"
 	if flowPath != "" {
 		file = relativeToRoot(absRootDir(), flowPath)
 	}
 	fmt.Printf("afm: raise the limit in %s; a restarted run continues by itself, or run with a dashboard port to edit and continue\n", file)
-	return &ExitError{Code: budgetHeldExitCode, Silent: true}
+	return &host.ExitError{Code: budgetHeldExitCode, Silent: true}
 }

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/akopichin/afm-engine/host"
 )
 
 const testObjectSchema = `{"type":"object","required":["verdict"],"properties":{"verdict":{"enum":["pass","fail"]}}}`
@@ -32,7 +34,7 @@ func runSchemaValidate(t *testing.T, stdin string, args ...string) stageRun {
 	cmd.SetArgs(append([]string{"schema", "validate"}, args...))
 	err := cmd.Execute()
 	res := stageRun{stdout: out.String(), stderr: errOut.String()}
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	switch {
 	case err == nil:
 	case errors.As(err, &exitErr):

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/internal/testenv"
@@ -231,7 +232,7 @@ func TestRun_StopRequestedDuringPreparationStartsNothing(t *testing.T) {
 			var err error
 			_, stderr := captureOutput(t, func() { err = root.ExecuteContext(stopped) })
 
-			var exitErr *ExitError
+			var exitErr *host.ExitError
 			if !errors.As(err, &exitErr) || exitErr.Code != interruptedExitCode {
 				t.Fatalf("afm run = %v, want exit code %d; stderr:\n%s", err, interruptedExitCode, stderr)
 			}

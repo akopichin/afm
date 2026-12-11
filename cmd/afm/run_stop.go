@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/akopichin/afm-engine/engine"
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/internal/runstop"
 	"github.com/akopichin/afm/pkg/server"
 )
@@ -176,12 +177,12 @@ func withStopError(runErr, stopErr error, out io.Writer) error {
 	if stopErr == nil {
 		return runErr
 	}
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if !errors.As(runErr, &exitErr) {
 		if runErr != nil {
 			_, _ = fmt.Fprintf(out, "afm: %s\n", singleLineRunError(runErr.Error()))
 		}
-		runErr = errors.Join(&ExitError{Code: 1, Silent: true}, runErr)
+		runErr = errors.Join(&host.ExitError{Code: 1, Silent: true}, runErr)
 	}
 	return errors.Join(runErr, stopErr)
 }

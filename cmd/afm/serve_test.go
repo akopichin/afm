@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/pkg/serve"
 )
 
@@ -48,7 +49,7 @@ func TestServeRefusesASecondHost(t *testing.T) {
 	}
 
 	err := runServe(context.Background(), "--port", "0")
-	var exit *ExitError
+	var exit *host.ExitError
 	if !errors.As(err, &exit) || exit.Code != 1 {
 		t.Fatalf("second host error = %v, want exit code 1", err)
 	}

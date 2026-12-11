@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/agentjobs"
 	"github.com/akopichin/afm/contracts/state"
@@ -211,7 +212,7 @@ func TestReport_LoadErrorMatrix(t *testing.T) {
 		if err == nil {
 			return 0
 		}
-		var exitErr *ExitError
+		var exitErr *host.ExitError
 		if errors.As(err, &exitErr) {
 			return exitErr.Code
 		}
@@ -482,7 +483,7 @@ func exitCodeOf(t *testing.T, err error) int {
 	if err == nil {
 		return 0
 	}
-	var exit *ExitError
+	var exit *host.ExitError
 	if errors.As(err, &exit) {
 		return exit.Code
 	}

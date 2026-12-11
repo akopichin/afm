@@ -18,6 +18,7 @@ import (
 	"time"
 
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/contracts/flow"
@@ -255,7 +256,7 @@ func TestExecuteFlow_CoreExitOnFailDoesNotHold(t *testing.T) {
 		_, runErr = executeFlow(context.Background(), f, cfg, nil, runOptions{launch: launchCore, exitOnFail: true, runName: f.Name})
 	})
 
-	var exitErr *ExitError
+	var exitErr *host.ExitError
 	if !errors.As(runErr, &exitErr) || exitErr.Code != 1 {
 		t.Fatalf("executeFlow = %v, want ExitError{Code: 1}", runErr)
 	}
@@ -443,7 +444,7 @@ func TestCycleLoop_CancelBeforeEarlyDecision(t *testing.T) {
 				_, runErr = l.run(ctx, f, combineRunHooks(cfg, f))
 			})
 
-			var exitErr *ExitError
+			var exitErr *host.ExitError
 			switch {
 			case tc.want130 && (!errors.As(runErr, &exitErr) || exitErr.Code != interruptedExitCode):
 				t.Fatalf("run = %v, want ExitError{Code: %d}", runErr, interruptedExitCode)

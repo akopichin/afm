@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/pkg/serve"
 )
 
@@ -53,7 +54,7 @@ func newServeCmd() *cobra.Command {
 			var locked *serve.LockedError
 			if errors.As(err, &locked) {
 				fmt.Fprintf(os.Stderr, "afm serve: %v\n", locked)
-				return &ExitError{Code: 1, Silent: true}
+				return &host.ExitError{Code: 1, Silent: true}
 			}
 			if err != nil {
 				return err
