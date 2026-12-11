@@ -157,11 +157,12 @@ func buildCost(src *Sources, mode usageview.Mode, stageID string) *Cost {
 func splitRecords(recs []accounting.UsageRecord) (byStage map[string][]accounting.UsageRecord, overhead, unattributed []accounting.UsageRecord) {
 	byStage = map[string][]accounting.UsageRecord{}
 	for _, r := range recs {
-		switch {
-		case r.Scope == accounting.ScopeRunOverhead:
+		attr := accounting.AttributionOf(r)
+		switch attr.Kind {
+		case accounting.AttrRunOverhead:
 			overhead = append(overhead, r)
-		case r.StageID != "":
-			byStage[r.StageID] = append(byStage[r.StageID], r)
+		case accounting.AttrStage:
+			byStage[attr.StageID] = append(byStage[attr.StageID], r)
 		default:
 			unattributed = append(unattributed, r)
 		}
