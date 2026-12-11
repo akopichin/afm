@@ -232,7 +232,7 @@ func mismatches(recs []accounting.UsageRecord, mode usageview.Mode) []CostMismat
 		if !slices.Contains(r.Warnings, mismatchWarning) {
 			continue
 		}
-		item := CostMismatch{Attribution: attributionOf(r), Phase: r.Phase}
+		item := CostMismatch{Attribution: accounting.AttributionOf(r), Phase: r.Phase}
 		if mode.HasMoney() {
 			item.Money = &MismatchMoney{ReportedUSD: r.ReportedCostUSD, EstimatedUSD: r.EstimatedCostUSD}
 		}
@@ -245,18 +245,6 @@ func mismatches(recs []accounting.UsageRecord, mode usageview.Mode) []CostMismat
 		return strings.Compare(a.Phase, b.Phase)
 	})
 	return out
-}
-
-// attributionOf is the record's place in the ledger: run overhead first, then its stage (afm
-// contracts/accounting/present.go, attributionOf).
-func attributionOf(r accounting.UsageRecord) accounting.Attribution {
-	switch {
-	case r.Scope == accounting.ScopeRunOverhead:
-		return accounting.Attribution{Kind: accounting.AttrRunOverhead}
-	case r.StageID != "":
-		return accounting.Attribution{Kind: accounting.AttrStage, StageID: r.StageID}
-	}
-	return accounting.Attribution{Kind: accounting.AttrUnknown}
 }
 
 func sortedModels(models []string) []string {

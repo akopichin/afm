@@ -91,8 +91,9 @@ func DisplayCost(s Summary) string {
 	}
 }
 
-// attributionOf prefers run overhead, then a nonempty stage ID, otherwise unknown.
-func attributionOf(r UsageRecord) Attribution {
+// AttributionOf is the record's place in the ledger: run overhead first, then its stage when the stage ID is
+// nonempty, otherwise unknown.
+func AttributionOf(r UsageRecord) Attribution {
 	if r.Scope == ScopeRunOverhead {
 		return Attribution{Kind: AttrRunOverhead}
 	}
@@ -143,7 +144,7 @@ func aggregateIssues(recs []UsageRecord) []CoverageIssue {
 		}
 
 		// Get attribution
-		attr := attributionOf(r)
+		attr := AttributionOf(r)
 
 		// Build the issue key
 		key := issueKey{

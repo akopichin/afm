@@ -327,3 +327,21 @@ func contains(s, substr string) bool {
 	}
 	return false
 }
+
+func TestAttributionOf(t *testing.T) {
+	cases := []struct {
+		name string
+		rec  UsageRecord
+		want Attribution
+	}{
+		{"run overhead", UsageRecord{Scope: ScopeRunOverhead}, Attribution{Kind: AttrRunOverhead}},
+		{"run overhead wins over stage", UsageRecord{Scope: ScopeRunOverhead, StageID: "plan"}, Attribution{Kind: AttrRunOverhead}},
+		{"stage", UsageRecord{StageID: "plan"}, Attribution{Kind: AttrStage, StageID: "plan"}},
+		{"unknown", UsageRecord{}, Attribution{Kind: AttrUnknown}},
+	}
+	for _, c := range cases {
+		if got := AttributionOf(c.rec); got != c.want {
+			t.Errorf("%s: AttributionOf = %+v want %+v", c.name, got, c.want)
+		}
+	}
+}

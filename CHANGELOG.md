@@ -3,6 +3,12 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-11
+
+### Improvement:
+
+- Export `AttributionOf` from `contracts/accounting`: the record's place in the ledger (run overhead first, then its stage, otherwise unknown). `afm report` takes it from there instead of keeping a copy of the rule; its output is unchanged. Needs the next contracts tag, which this change does not pin yet.
+
 ## 2026-12-10
 
 ### Improvement:
