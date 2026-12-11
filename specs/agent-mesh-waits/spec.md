@@ -21,7 +21,7 @@ On-completion helper start rules — [`../helpers-lifecycle/spec.md`](../helpers
 ### MESH-R30 Wait never blocks
 `afm agent wait` registers a durable wait and returns at once: `ready` if the condition already holds, otherwise `yield` (end the turn). Conditions: `reply_to`, `reply_to_all`, `addressed_message`, `task_result`, `board_key`, `stage_status`; a missing parameter yields a hint naming the flag.
 
-Evidence: `afm:cmd/afm/agent_test.go` `TestAgentCLI_Wait_NeverBlocksAndReportsYieldOrReady`, `TestAgentWait_HelpExplainsOutcomes`; `engine:internal/orchestrator/agentcomm_wait_test.go` `TestMesh_WaitAlreadySatisfiedIsReadyImmediately`, `TestMesh_ReplyToWithoutAnyMessageIDKeepsTheConditionHint`; `engine:host/agent.go` `NewAgentWaitCmd`
+Evidence: `engine:host/agent_test.go` `TestAgentCLI_Wait_NeverBlocksAndReportsYieldOrReady`, `TestAgentWait_HelpExplainsOutcomes`; `engine:internal/orchestrator/agentcomm_wait_test.go` `TestMesh_WaitAlreadySatisfiedIsReadyImmediately`, `TestMesh_ReplyToWithoutAnyMessageIDKeepsTheConditionHint`; `engine:host/agent.go` `NewAgentWaitCmd`
 
 #### MESH-S30 Reply already there
 - GIVEN a request whose recipient already replied
@@ -71,7 +71,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_wait_completion_test.go` `Test
 ### MESH-R37 Batch waits (`reply_to_all`)
 A batch takes 1–16 distinct requests sent by the waiter; registration is all-or-nothing (malformed list rejected by the CLI before the service; foreign, unknown, unanswerable or cyclic item refuses the whole set naming it). Early replies count. The waiter resumes once, after every item answered, was cancelled or expired; `wait-status` reports `pending` / `expired` / otherwise `ready` with per-item reasons. A batch survives restart.
 
-Evidence: `engine:internal/orchestrator/agentcomm_wait_test.go` `TestMesh_BatchWaitRegistersEveryRequestAndCountsEarlyAnswers`, `TestMesh_BatchWaitWakesTheStageOnlyAfterTheLastAnswer`, `TestMesh_BatchWaitMixOfAnswersAndCancellationsWakesOnce`, `TestMesh_BatchWaitReceiptOfAnsweredAndExpiredItemsIsExpired`; `engine:internal/orchestrator/agentcomm_admission_test.go` `TestMeshBatchWait_UnknownOrForeignRequestRefusesTheWholeSet`, `TestMeshBatchWait_CycleRefusesTheWholeSet`; `afm:cmd/afm/agent_test.go` `TestAgentWait_ReplyToAllRefusesAMalformedBatchBeforeTheService`, `TestAgentWaitStatus_ListsBatchesOrOpensOne`; `engine:internal/orchestrator/agentcomm_recovery_test.go` `TestMesh_BatchWaitRecoveryResumesTheStageOnceAfterTheLastAnswer`
+Evidence: `engine:internal/orchestrator/agentcomm_wait_test.go` `TestMesh_BatchWaitRegistersEveryRequestAndCountsEarlyAnswers`, `TestMesh_BatchWaitWakesTheStageOnlyAfterTheLastAnswer`, `TestMesh_BatchWaitMixOfAnswersAndCancellationsWakesOnce`, `TestMesh_BatchWaitReceiptOfAnsweredAndExpiredItemsIsExpired`; `engine:internal/orchestrator/agentcomm_admission_test.go` `TestMeshBatchWait_UnknownOrForeignRequestRefusesTheWholeSet`, `TestMeshBatchWait_CycleRefusesTheWholeSet`; `engine:host/agent_test.go` `TestAgentWait_ReplyToAllRefusesAMalformedBatchBeforeTheService`, `TestAgentWaitStatus_ListsBatchesOrOpensOne`; `engine:internal/orchestrator/agentcomm_recovery_test.go` `TestMesh_BatchWaitRecoveryResumesTheStageOnceAfterTheLastAnswer`
 
 #### MESH-S33 Partial answers
 - GIVEN a stage parked on a batch of three requests
@@ -86,7 +86,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_wait_test.go` `TestMesh_Single
 ### MESH-R39 Duplicate single waits
 Repeating an equivalent pending single wait (same waiter and condition, any operation id) returns the original `wait_id`, `yield`, `already_pending: true`; it writes nothing and does not extend or arm a deadline. Concurrent equivalent registrations yield one wait. Batches are never merged.
 
-Evidence: `engine:internal/orchestrator/agentcomm_wait_dedup_test.go` `TestWait_EquivalentPendingWaitUnderAnotherOperationIsTheSameWait`, `TestWait_DuplicateNeverArmsADeadline`, `TestWait_ConcurrentEquivalentRegistrationsYieldOneWait`, `TestWait_SingleWaitNextToABatchOnTheSameMessageIsItsOwnWait`; `afm:cmd/afm/agent_test.go` `TestAgentWait_RepeatedSingleWaitReportsTheSameWaitAsAlreadyPending`
+Evidence: `engine:internal/orchestrator/agentcomm_wait_dedup_test.go` `TestWait_EquivalentPendingWaitUnderAnotherOperationIsTheSameWait`, `TestWait_DuplicateNeverArmsADeadline`, `TestWait_ConcurrentEquivalentRegistrationsYieldOneWait`, `TestWait_SingleWaitNextToABatchOnTheSameMessageIsItsOwnWait`; `engine:host/agent_test.go` `TestAgentWait_RepeatedSingleWaitReportsTheSameWaitAsAlreadyPending`
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
@@ -101,5 +101,5 @@ Evidence: `engine:internal/orchestrator/agentcomm_wait_dedup_test.go` `TestWait_
 | MESH-E37 | `board_key` in `assistants` mode | `feature_disabled` | `engine:internal/orchestrator/agentcomm_board_access_test.go` `TestBoardOperationsRefusedInAssistantsMode` |
 
 ## Coverage gaps and discrepancies
-- **MESH-G30** (code≠doc): the service knows no `reply_to_all` kind; the CLI maps it to `reply_to` + `message_ids`, and `reply_to --message-ids` is also a batch (`afm:cmd/afm/agent_test.go` `TestAgentWait_ReplyToWithMessageIDsIsABatchToo`); docs mention only `reply_to_all`.
+- **MESH-G30** (code≠doc): the service knows no `reply_to_all` kind; the CLI maps it to `reply_to` + `message_ids`, and `reply_to --message-ids` is also a batch (`engine:host/agent_test.go` `TestAgentWait_ReplyToWithMessageIDsIsABatchToo`); docs mention only `reply_to_all`.
 - **MESH-G31** (ambiguous): dedup is decided per waiter+condition; a retry of a dedup-answered operation id after the first wait ended registers a new wait (no event was written) — by design in `alreadyPendingWait`, not tested directly.

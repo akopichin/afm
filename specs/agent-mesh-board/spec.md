@@ -23,7 +23,7 @@ Helper attach from the feed — [`../helpers-lifecycle/spec.md`](../helpers-life
 ### MESH-R60 Board off in `assistants` mode
 In `assistants` mode every Board operation (read, publish, typed tasks, `board_key` waits, incl. retries of committed requests) is refused with `feature_disabled` "Board is unavailable in assistants mode" before reading or writing anything; HTTP routes answer 404 after authentication/origin checks, the CLI exits 1. Other waits and messaging still work; agent prompts omit Board instructions and notices.
 
-Evidence: `engine:internal/orchestrator/agentcomm_board_access_test.go` `TestBoardOperationsRefusedInAssistantsMode`, `TestBoardRetryOfCommittedRequestRefusedInAssistantsMode`, `TestNonBoardWaitsStillRegisterInAssistantsMode`; `afm:cmd/afm/run_board_assistants_test.go` `TestBoardRoutesRefusedInAssistantsMode`, `TestBoardRoutesKeepAuthenticationInAssistantsMode`, `TestAgentBoardCLIRefusedInAssistantsMode`, `TestAgentMailboxHidesBoardNoticeInAssistantsMode`
+Evidence: `engine:internal/orchestrator/agentcomm_board_access_test.go` `TestBoardOperationsRefusedInAssistantsMode`, `TestBoardRetryOfCommittedRequestRefusedInAssistantsMode`, `TestNonBoardWaitsStillRegisterInAssistantsMode`; `engine:integration/afm/board_assistants_test.go` `TestBoardRoutesRefusedInAssistantsMode`, `TestBoardRoutesKeepAuthenticationInAssistantsMode`; `engine:host/board_assistants_test.go` `TestAgentBoardCLIRefusedInAssistantsMode`, `TestAgentMailboxHidesBoardNoticeInAssistantsMode`
 
 ### MESH-R61 Board facts
 Publishing creates version 1 or updates with `--expected-version`; an older version is `stale_revision`, and only the key's author may update it. Publishing wakes pending `board_key` waits; retries under the same request id stay idempotent.
@@ -63,7 +63,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_board_tasks_messages_test.go` 
 ### MESH-R66 Retries and receipts
 Every task change needs a `request_id` (the CLI generates one); repeating it returns the original receipt even if the task changed or the alias moved; the same id with a different change is refused. Journal write or receipt-read failure ends the run.
 
-Evidence: `engine:internal/orchestrator/agentcomm_board_tasks_test.go` `TestBoardTaskRetryReturnsOriginalReceipt`, `TestBoardTaskRequiresRequestID`, `TestBoardTaskRetryAfterAliasMovedToAnotherParticipant`, `TestBoardTaskConcurrentDuplicateGetsTheReceipt`, `TestBoardTaskJournalWriteFailureEndsRun`; `afm:cmd/afm/agent_task_test.go` `TestAgentTaskCLI_MutationsMapFlags`, `TestAgentCLI_SendAndPublishTakeRequestID`
+Evidence: `engine:internal/orchestrator/agentcomm_board_tasks_test.go` `TestBoardTaskRetryReturnsOriginalReceipt`, `TestBoardTaskRequiresRequestID`, `TestBoardTaskRetryAfterAliasMovedToAnotherParticipant`, `TestBoardTaskConcurrentDuplicateGetsTheReceipt`, `TestBoardTaskJournalWriteFailureEndsRun`; `engine:host/agent_task_test.go` `TestAgentTaskCLI_MutationsMapFlags`, `TestAgentCLI_SendAndPublishTakeRequestID`
 
 ### MESH-R67 Tasks never complete by text
 Only `task done` completes an assignment; replies, acks and turn results never do. Release/reopen do not stop or message the executor. Board tasks never hold a stage or the run open.

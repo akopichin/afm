@@ -61,7 +61,7 @@ before any FSM change; a second answer conflicts and a rejected answer writes no
 
 Evidence: engine:internal/engine/commands_integration_test.go `TestCommands_AnswerRejectionsOnALiveQuestion`;
 engine:internal/engine/dialog_integration_test.go `TestCommands_LegacyRestrictedQuestionAcceptsFeedback`;
-afm:pkg/server/command_contract_test.go `TestCommandContract_DialogAnswer_AllowedOption`,
+engine:integration/afm/command_contract_test.go `TestCommandContract_DialogAnswer_AllowedOption`,
 `TestCommandContract_DialogAnswer_InteractiveOrdering`, `TestCommandContract_DialogAnswer_Duplicate`;
 engine:internal/engine/dialog.go `StageControl.Answer`
 
@@ -93,7 +93,7 @@ After an accepted answer the engine appends it to `<phase>.dialog.jsonl` (best e
 authoritative) and publishes a `dialog_answer` notice live and to `notices.jsonl`. If a review pause wins the
 race after the file was written, the answer file is removed and `flow_paused` is returned.
 
-Evidence: afm:pkg/server/command_contract_test.go `TestCommandContract_DialogAnswer_Success`,
+Evidence: engine:integration/afm/command_contract_test.go `TestCommandContract_DialogAnswer_Success`,
 `TestCommandContract_DialogAnswer_NotifyFailures`; engine:internal/engine/dialog.go `StageControl.Answer`
 
 ### DLG-R26 Non-interactive stages are auto-answered
@@ -132,7 +132,7 @@ engine:internal/orchestrator/dialog_poller_test.go `TestPollQuestions_ReusedIDAf
 `CancelDialog` of a stage in `awaiting_user_input` fails it with reason "cancelled by user" and runs the failure
 cascade; other statuses are rejected.
 
-Evidence: afm:pkg/server/command_contract_test.go `TestCommandContract_DialogCancel`;
+Evidence: engine:integration/afm/command_contract_test.go `TestCommandContract_DialogCancel`;
 engine:internal/orchestrator/control_api.go `CancelDialog`
 
 ### DLG-R30 Questions survive restart and retry
@@ -149,7 +149,7 @@ Evidence: engine:internal/orchestrator/orchestrator_test.go `TestResumeInteracti
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
 | DLG-E20 | Invalid phase, unsafe id, empty text | `KindInvalid` | `TestCommands_AnswerRejectionsOnALiveQuestion` |
-| DLG-E21 | Question file missing | `KindNotFound` | afm:pkg/server/command_contract_test.go `TestCommandContract_DialogAnswer_Rejections` |
+| DLG-E21 | Question file missing | `KindNotFound` | engine:integration/afm/command_contract_test.go `TestCommandContract_DialogAnswer_Rejections` |
 | DLG-E22 | Interactive answer to a non-current question | `KindConflict`, `answer_out_of_order` | `TestCommandContract_DialogAnswer_InteractiveOrdering` |
 | DLG-E23 | Question already answered | `KindConflict` | `TestCommandContract_DialogAnswer_Duplicate` |
 | DLG-E24 | Unparseable question file at answer time | `KindInternal` | `TestCommandContract_DialogAnswer_MalformedQuestionFile` |

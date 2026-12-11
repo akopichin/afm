@@ -38,7 +38,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_agent_send_test.go` `TestSendF
 ### MESH-R12 Inbox and delivery
 `inbox` returns only messages not yet handed unless `--all`; reading marks them delivered (not for the Assistant reader), and reading does not acknowledge. A turn is numbered and its handed messages journaled before the process starts; a turn cut short before its outcome is retried with the same messages, a failed start leaves them unseen. A delivery journal failure ends the run.
 
-Evidence: `engine:internal/orchestrator/agentcomm_delivery_test.go` `TestReadInbox_OnlyNewSkipsMessagesHandedInEarlierTurns`, `TestInboxDelivery_FailedStartKeepsMessagesUnseen`, `TestInboxDelivery_MessageArrivingAfterPromptIsNotMarked`; `engine:internal/orchestrator/agentcomm_inbox_test.go` `TestMesh_DeliveryJournalFailureEndsRun`; `engine:internal/orchestrator/agentcomm_messages_test.go` `TestMesh_AcknowledgeTransitionsReceiptAndReadingDoesNotAck`; `afm:cmd/afm/agent_test.go` `TestAgentCLI_Inbox_NewOnlyUnlessAll`; `engine:host/run_agent_mesh.go` `Inbox`
+Evidence: `engine:internal/orchestrator/agentcomm_delivery_test.go` `TestReadInbox_OnlyNewSkipsMessagesHandedInEarlierTurns`, `TestInboxDelivery_FailedStartKeepsMessagesUnseen`, `TestInboxDelivery_MessageArrivingAfterPromptIsNotMarked`; `engine:internal/orchestrator/agentcomm_inbox_test.go` `TestMesh_DeliveryJournalFailureEndsRun`; `engine:internal/orchestrator/agentcomm_messages_test.go` `TestMesh_AcknowledgeTransitionsReceiptAndReadingDoesNotAck`; `engine:host/agent_test.go` `TestAgentCLI_Inbox_NewOnlyUnlessAll`; `engine:host/run_agent_mesh.go` `Inbox`
 
 #### MESH-S04 Crash mid-delivery
 - GIVEN a turn whose messages were journaled and the process crashed before its outcome

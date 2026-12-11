@@ -33,12 +33,12 @@ Evidence: `afm:contracts/config/collaboration_test.go` `TestCollaboration_EnvZer
 ### MESH-R02 Collaboration mode
 `collaboration.mode` is `team` (default) or `assistants`, precedence flow > project > global; an invalid value in any layer stops config loading. The run resolves it once; `assistants` turns the Board off (MESH-R60) but keeps messages, waits, run agents and helpers.
 
-Evidence: `afm:contracts/config/collaboration_test.go` `TestCollaborationMode_InvalidLowerLayerRejectedEvenWhenOverridden`; `afm:cmd/afm/run_collaboration_test.go` `TestResolveCollaborationMode`; `afm:cmd/afm/run_board_assistants_test.go` `TestAgentSendWorksInAssistantsMode`; `afm:docs/collaboration.md`
+Evidence: `afm:contracts/config/collaboration_test.go` `TestCollaborationMode_InvalidLowerLayerRejectedEvenWhenOverridden`; `engine:internal/engine/collaboration_policy_test.go` `TestResolveCollaborationMode`; `engine:host/board_assistants_test.go` `TestAgentSendWorksInAssistantsMode`; `afm:docs/collaboration.md`
 
 ### MESH-R03 Side agent (Assistant) toggle
 The Assistant starts only if the host policy allows it and `flow.side_agent` > `AFM_SIDEAGENT` > config > default ON resolves true; it is independent of collaboration. A journal failure while starting it disables it with a warning, not the run.
 
-Evidence: `engine:internal/engine/assistant_test.go` `TestSideAgentEnabled_Precedence`; `afm:contracts/config/config_test.go` `TestSideAgent_EnvOverridesConfig`; `afm:cmd/afm/run_collaboration_test.go` `TestResolveCollaboration_IndependentFromSideAgent`; `engine:internal/engine/open.go`
+Evidence: `engine:internal/engine/assistant_test.go` `TestSideAgentEnabled_Precedence`; `afm:contracts/config/config_test.go` `TestSideAgent_EnvOverridesConfig`; `engine:internal/engine/collaboration_policy_test.go` `TestResolveCollaboration_IndependentFromSideAgent`; `engine:internal/engine/open.go`
 
 ### MESH-R04 Assistant participant and `@assistant`
 A freshly registered Assistant reserves `@assistant`; colliding stage/team/run-agent handles move to the first free `@assistant-N`. It keeps its stored alias on resume even when disabled, then shows unreachable and sends to it fail. Legacy `@side` is kept.
@@ -58,7 +58,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_test.go` `TestMesh_ListPartici
 ### MESH-R06 Declared team
 With collaboration on, `team:` members become idle run agents in declaration order before any stage starts. On resume, saved members (keyed by `id`) are reused, only new ids are added; changed definitions keep the saved version with a `team_warning`. An unavailable profile is skipped with a warning; a journal read/write failure stops startup.
 
-Evidence: `engine:internal/orchestrator/team_test.go` `TestInitTeam_CreatesIdleRunAgentsInDeclarationOrder`, `TestInitTeam_ResumeKeepsSavedAgents`, `TestInitTeam_UnknownProfileIsSkipped`, `TestInitTeam_StorageFailureOnAddStopsStartup`; `engine:internal/orchestrator/team_run_test.go` `TestTeam_SurvivesInterruptAndResume`; `afm:cmd/afm/run_collaboration_test.go` `TestCheckFlowTeam_UnknownProfileErrors`, `TestCheckFlowTeam_SavedMemberSkipsProfileCheck`
+Evidence: `engine:internal/orchestrator/team_test.go` `TestInitTeam_CreatesIdleRunAgentsInDeclarationOrder`, `TestInitTeam_ResumeKeepsSavedAgents`, `TestInitTeam_UnknownProfileIsSkipped`, `TestInitTeam_StorageFailureOnAddStopsStartup`; `engine:internal/orchestrator/team_run_test.go` `TestTeam_SurvivesInterruptAndResume`; `engine:internal/engine/collaboration_policy_test.go` `TestCheckFlowTeam_UnknownProfileErrors`, `TestCheckFlowTeam_SavedMemberSkipsProfileCheck`
 
 #### MESH-S03 Resume after Ctrl+C
 - GIVEN a run that added team members `arch` and `qa`
@@ -73,7 +73,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_delivery_test.go` `TestShouldE
 ### MESH-R08 Token identity
 Each agent invocation gets a mesh token minted at start and revoked when it ends; the server derives the caller from the token, never from the request body. The CLI emits exactly one JSON object (stdout on success, `{error,message}` on stderr with exit 1).
 
-Evidence: `engine:internal/orchestrator/agentcomm_tokens_test.go` `TestMesh_TokenMintResolveRevoke`, `TestMesh_EndedInvocationsLeaveNoTokens`; `afm:cmd/afm/agent_test.go` `TestAgentCLI_Send_ReachesServiceWithTokenIdentity`, `TestAgentCLI_NoDescriptor_ClearError`; `engine:host/agent.go` `runAgentCmd`
+Evidence: `engine:internal/orchestrator/agentcomm_tokens_test.go` `TestMesh_TokenMintResolveRevoke`, `TestMesh_EndedInvocationsLeaveNoTokens`; `engine:host/agent_test.go` `TestAgentCLI_Send_ReachesServiceWithTokenIdentity`, `TestAgentCLI_NoDescriptor_ClearError`; `engine:host/agent.go` `runAgentCmd`
 
 ### MESH-R19 Agent jobs journal
 Every AI subprocess is a job in `agent-jobs.jsonl`, keyed by participant (verify steps as `verify:<stage>#<step>`, format repair under its owner). The file starts with a header written once; one writer; torn tails are cut on open; identical repeats are ignored and conflicting ones diagnosed; records carry no argv, env or message text. An unusable journal never fails the agent turn; an injected runner writes no jobs; a turn that yielded is `yielded`.

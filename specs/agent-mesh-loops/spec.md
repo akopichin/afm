@@ -19,7 +19,7 @@ Declared helper loops' attach rules and helper gates — [`../helpers-lifecycle/
 ### MESH-R80 Creating a loop
 Loops require collaboration. The target must already exist and be eligible (run agent or helper, not the stage's main agent, Assistant or a finished target); `every` ≥ 1s; prompt ≤ 15,872 bytes, redacted. The human must name exactly one target; an agent without `--to` targets itself. An `until_stage` already ended is rejected. Creation is idempotent per `request_id`; alias resolution is frozen at creation.
 
-Evidence: `engine:internal/orchestrator/agentcomm_loop_test.go` `TestLoop_UserCreatesForRunAgent`, `TestLoop_AgentWithoutTargetLoopsItself`, `TestLoop_UserNeedsOneExplicitTarget`, `TestLoop_RejectsIneligibleTargets`, `TestLoop_RejectsAnEndedStageBound`, `TestLoop_RejectsBadInput`, `TestLoop_PromptIsRedacted`, `TestLoop_CreateIsIdempotent`, `TestLoop_RejectedWhenAssistantsDisabled`; `afm:cmd/afm/agent_loop_test.go` `TestAgentLoopCLI_AddWithoutTargetSchedulesSelf`, `TestAgentLoopCLI_InvalidFlagsNeverReachTheService`; `afm:cmd/afm/run_mesh_loop_test.go` `TestLoopAdapters_RetryOverHTTPMakesOneLoop`
+Evidence: `engine:internal/orchestrator/agentcomm_loop_test.go` `TestLoop_UserCreatesForRunAgent`, `TestLoop_AgentWithoutTargetLoopsItself`, `TestLoop_UserNeedsOneExplicitTarget`, `TestLoop_RejectsIneligibleTargets`, `TestLoop_RejectsAnEndedStageBound`, `TestLoop_RejectsBadInput`, `TestLoop_PromptIsRedacted`, `TestLoop_CreateIsIdempotent`, `TestLoop_RejectedWhenAssistantsDisabled`; `engine:host/agent_loop_test.go` `TestAgentLoopCLI_AddWithoutTargetSchedulesSelf`, `TestAgentLoopCLI_InvalidFlagsNeverReachTheService`; `afm:cmd/afm/run_mesh_loop_test.go` `TestLoopAdapters_RetryOverHTTPMakesOneLoop`
 
 #### MESH-S80 Agent self-loop
 - GIVEN an agent invocation
@@ -29,7 +29,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_loop_test.go` `TestLoop_UserCr
 ### MESH-R81 Identity and origin
 The caller is the token's participant (body never names the actor); an agent's origin stage is derived server-side, the CLI never sends one; the dashboard sends its Feed's `origin_stage`. Prompts may come from a file or stdin.
 
-Evidence: `afm:cmd/afm/agent_loop_test.go` `TestAgentLoopCLI_TokenIdentifiesTheCaller`, `TestAgentLoopCLI_AddNeverSendsOriginStage`, `TestAgentLoopCLI_PromptFromFileAndStdin`; `afm:cmd/afm/run_mesh_loop_test.go` `TestLoopAdapters_BothSurfacesReachOneService`; `engine:host/run_agent_mesh.go` `ApplyLoopCommand`
+Evidence: `engine:host/agent_loop_test.go` `TestAgentLoopCLI_TokenIdentifiesTheCaller`, `TestAgentLoopCLI_AddNeverSendsOriginStage`, `TestAgentLoopCLI_PromptFromFileAndStdin`; `afm:cmd/afm/run_mesh_loop_test.go` `TestLoopAdapters_BothSurfacesReachOneService`; `engine:host/run_agent_mesh.go` `ApplyLoopCommand`
 
 ### MESH-R82 Active limit
 At most 16 active loops per run; reversibly ended (suspended) loops keep their slot until stopped; ended loops free it. Short IDs are never reused in a run.

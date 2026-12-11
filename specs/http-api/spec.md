@@ -142,7 +142,7 @@ Evidence: `afm:pkg/server/stageview_test.go` `TestBuildStageViews_OrdersAndCompu
 (case-sensitive) and the stage must be `awaiting_approval` or `running` and not a script. The engine resolves
 the prompt from the runtime registry and delivers it via Revise; if Revise is not applied the API answers 409.
 
-Evidence: `afm:pkg/server/command_contract_test.go` `TestCommandContract_Button`; `engine:internal/orchestrator/button_test.go`
+Evidence: `engine:integration/afm/command_contract_test.go` `TestCommandContract_Button`; `engine:internal/orchestrator/button_test.go`
 `TestButton_DeliversPromptViaRevise`, `TestButton_UnknownNameIsNoOp`; `engine:internal/orchestrator/control_api.go` `Button`
 
 #### API-S09 unknown label
@@ -154,7 +154,7 @@ Evidence: `afm:pkg/server/command_contract_test.go` `TestCommandContract_Button`
 `POST /api/stages/{id}/note` writes `prenote.md` for a pending stage; whitespace clears it idempotently; a
 non-pending stage gets 400.
 
-Evidence: `afm:pkg/server/command_contract_test.go` `TestCommandContract_PreNote`
+Evidence: `engine:integration/afm/command_contract_test.go` `TestCommandContract_PreNote`
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |

@@ -25,7 +25,7 @@ engine:internal/engine/stage_control.go `StageControl.Revise`
 resolved from the flow by the engine and delivered through Revise. A Revise that does not apply is a conflict.
 
 Evidence: engine:internal/orchestrator/button_test.go `TestButton_DeliversPromptViaRevise`,
-`TestButton_UnknownNameIsNoOp`; afm:pkg/server/command_contract_test.go `TestCommandContract_Button`;
+`TestButton_UnknownNameIsNoOp`; engine:integration/afm/command_contract_test.go `TestCommandContract_Button`;
 engine:internal/engine/stage_control.go `StageControl.Button`
 
 ### DLG-R10 Pre-note for a pending stage
@@ -48,7 +48,7 @@ Evidence: afm:docs/dashboard.md; engine:docs/dialog.md; engine:internal/engine/d
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
 | DLG-E08 | Revise/Button: wrong status, script stage, empty text, unknown button | `KindInvalid` | engine:internal/engine/commands_integration_test.go `TestCommands_RejectedInTheWrongStatus` |
-| DLG-E09 | Revise/Button not applied (lost race) | `KindConflict` "stage no longer accepts …" | afm:pkg/server/command_contract_test.go `TestCommandContract_Revise` |
+| DLG-E09 | Revise/Button not applied (lost race) | `KindConflict` "stage no longer accepts …" | engine:integration/afm/command_contract_test.go `TestCommandContract_Revise` |
 | DLG-E10 | Pre-note on non-pending or script stage / stage started during save | `KindInvalid` / `KindConflict` | `TestCommands_PreNoteLifecycle`, `TestCommands_PreNoteRacingStageStartConflicts` |
 
 ## Coverage gaps and discrepancies

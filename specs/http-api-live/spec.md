@@ -24,7 +24,7 @@ If the engine refuses because the flow is review-paused, answer, dialog history 
 and the API answers 409 `flow_paused` (an error body as in [http-api-errors](../http-api-errors/spec.md)). On any other notify error the answer stays durable and the API answers
 500. Interactive stages accept answers only for the current (oldest open) question.
 
-Evidence: `afm:pkg/server/command_contract_test.go` `TestCommandContract_DialogAnswer_Success`,
+Evidence: `engine:integration/afm/command_contract_test.go` `TestCommandContract_DialogAnswer_Success`,
 `TestCommandContract_DialogAnswer_NotifyFailures`, `TestCommandContract_DialogAnswer_InteractiveOrdering`,
 `TestCommandContract_DialogAnswer_Duplicate`; `afm:AGENTS.md` (State persistence)
 
@@ -42,7 +42,7 @@ Evidence: `afm:pkg/server/command_contract_test.go` `TestCommandContract_DialogA
 Stage commands go through engine CAS. When the stage left the decided status (e.g. a concurrent Pause won),
 the engine returns `ErrNotApplied` and the API answers 409; nothing is executed twice.
 
-Evidence: `afm:pkg/server/command_contract_test.go` `actionErrorCases`, `TestCommandContract_StageCommands`;
+Evidence: `engine:integration/afm/command_contract_test.go` `actionErrorCases`, `TestCommandContract_StageCommands`;
 `engine:internal/orchestrator/control_api.go` `ErrNotApplied`
 
 ### API-R17 Conditional approval is strict and revision-fenced
