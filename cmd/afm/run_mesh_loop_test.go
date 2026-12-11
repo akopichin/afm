@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/agentcomm"
 	orchestrator "github.com/akopichin/afm/contracts/control"
 	"github.com/akopichin/afm/internal/testenv"
@@ -17,7 +18,7 @@ import (
 
 // loopAdapterFixture is the two mesh adapters over one orchestrator, and the run agent ("Standing QA") whose
 // token the agent adapter is called with.
-func loopAdapterFixture(t *testing.T) (human meshActions, agent agentMeshActions, qa string) {
+func loopAdapterFixture(t *testing.T) (human meshActions, agent host.MeshActions, qa string) {
 	t.Helper()
 	human, _ = newMeshAdapterTestActions(t, "impl", "docs")
 	res, err := human.AttachAndSend(context.Background(), "req-qa", server.MeshAttachAndSendRequest{
@@ -26,7 +27,7 @@ func loopAdapterFixture(t *testing.T) (human meshActions, agent agentMeshActions
 	if err != nil {
 		t.Fatalf("AttachAndSend: %v", err)
 	}
-	return human, agentMeshActions{Mesh: human.orch}, res.ParticipantID
+	return human, host.MeshActions{Mesh: human.orch}, res.ParticipantID
 }
 
 // The human adds a loop for an agent from a Feed; the agent adds its own for itself. Each caller is the loop's

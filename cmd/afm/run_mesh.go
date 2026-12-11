@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/akopichin/afm-engine/engine"
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/agentcomm"
 	"github.com/akopichin/afm/contracts/assistants"
 	orchestrator "github.com/akopichin/afm/contracts/control"
@@ -50,7 +51,7 @@ func (a meshActions) Threads(ctx context.Context) (orchestrator.ThreadPage, erro
 // operator cannot send into would make the UI's own composer useless, and ensureParticipantEffects
 // (pkg/orchestrator/agentcomm_roster.go) already treats "user" as always resolvable.
 func (a meshActions) OpenThread(ctx context.Context, requestID string, req server.MeshOpenThreadRequest) (agentcomm.Thread, error) {
-	members := toParticipantIDs(req.Members)
+	members := host.ToParticipantIDs(req.Members)
 	if !slices.Contains(members, meshUIParticipant) {
 		members = append([]agentcomm.ParticipantID{meshUIParticipant}, members...)
 	}
@@ -89,7 +90,7 @@ func (a meshActions) Send(ctx context.Context, requestID string, req server.Mesh
 	}
 	receipt, err := a.orch.SendFromAgent(ctx, orchestrator.SendRequest{
 		OperationID: requestID, ThreadID: agentcomm.ThreadID(req.ThreadID), Sender: meshUIParticipant,
-		Recipients: toParticipantIDs(req.Recipients), Kind: kind, InReplyTo: inReplyTo,
+		Recipients: host.ToParticipantIDs(req.Recipients), Kind: kind, InReplyTo: inReplyTo,
 		Body: req.Body, ArtifactRefs: req.ArtifactRefs, OriginStage: req.OriginStage, Actor: meshUIActor,
 	})
 	if err != nil {
@@ -105,7 +106,7 @@ func (a meshActions) Thread(ctx context.Context, threadID string, cursor uint64,
 	if err != nil {
 		return server.MeshMessagePage{}, err
 	}
-	view := toMeshMessagePage(page)
+	view := host.ToMeshMessagePage(page)
 	view.SideAgentFailedIDs = a.sideAgentFailures(page.Messages)
 	return view, nil
 }
@@ -117,7 +118,7 @@ func (a meshActions) Inbox(ctx context.Context, cursor uint64, limit int) (serve
 	if err != nil {
 		return server.MeshMessagePage{}, err
 	}
-	return toMeshMessagePage(page), nil
+	return host.ToMeshMessagePage(page), nil
 }
 
 // StageMessages is the stage feed's conversation page; empty lists, never null, for the dashboard.
@@ -168,7 +169,7 @@ func (a meshActions) Board(ctx context.Context, key string) ([]agentcomm.BoardEn
 func (a meshActions) PublishBoard(ctx context.Context, requestID string, req server.MeshBoardPublishRequest) (agentcomm.BoardEntry, error) {
 	return a.orch.Publish(ctx, orchestrator.PublishRequest{
 		OperationID: requestID, Author: meshUIParticipant, Key: req.Key, Status: req.Status,
-		ArtifactRefs: req.ArtifactRefs, ExpectedVersion: req.ExpectedVersion, Notify: toParticipantIDs(req.Notify),
+		ArtifactRefs: req.ArtifactRefs, ExpectedVersion: req.ExpectedVersion, Notify: host.ToParticipantIDs(req.Notify),
 		Actor: meshUIActor,
 	})
 }
@@ -181,14 +182,14 @@ func (a meshActions) BoardTasks(ctx context.Context, key string) ([]agentcomm.Bo
 
 // BoardTask makes a board task change as the human operator (meshUIParticipant).
 func (a meshActions) BoardTask(ctx context.Context, requestID string, req server.MeshBoardTaskRequest) (orchestrator.BoardTaskReceipt, error) {
-	return a.orch.BoardTask(ctx, boardTaskRequest(requestID, meshUIParticipant, req))
+	return a.orch.BoardTask(ctx, host.BoardTaskRequest(requestID, meshUIParticipant, req))
 }
 
 func (a meshActions) AttachAndSend(ctx context.Context, requestID string, req server.MeshAttachAndSendRequest) (server.MeshAttachAndSendResult, error) {
 	result, err := a.orch.AttachAndSend(ctx, orchestrator.AttachAndSendRequest{
 		OperationID: requestID, ProfileID: assistants.ProfileID(req.ProfileID), Scope: assistants.Scope(req.Scope),
 		StageID: req.StageID, Mode: assistants.Mode(req.Mode), Title: req.Title, Instruction: req.Instruction,
-		FirstMessage: req.FirstMessage, Recipients: toParticipantIDs(req.Recipients), OriginStage: req.OriginStage, Actor: meshUIActor,
+		FirstMessage: req.FirstMessage, Recipients: host.ToParticipantIDs(req.Recipients), OriginStage: req.OriginStage, Actor: meshUIActor,
 	})
 	if err != nil {
 		return server.MeshAttachAndSendResult{}, err
@@ -224,7 +225,7 @@ func (a meshActions) Loops(ctx context.Context) (orchestrator.LoopPage, error) {
 
 // Loop adds or stops a loop as the human operator; origin_stage is the Feed it is created from.
 func (a meshActions) Loop(ctx context.Context, requestID string, cmd server.MeshLoopCommand) (orchestrator.LoopView, error) {
-	return applyLoopCommand(ctx, a.orch, requestID, meshUIActor, cmd)
+	return host.ApplyLoopCommand(ctx, a.orch, requestID, meshUIActor, cmd)
 }
 
 // ownerWaitActions adapts the orchestrator to server.OwnerWaitActions; the server has already authenticated the

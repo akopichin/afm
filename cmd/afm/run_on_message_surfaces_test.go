@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm-engine/testkit/engine"
 	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/config"
@@ -101,7 +102,7 @@ func TestOnMessage_AttachAndSpawnSurfacesOverTheRealStack(t *testing.T) {
 	if code := postAttachStatus(t, handler, stageID, attach); code != http.StatusOK {
 		t.Fatalf("attach to a running stage: HTTP %d, want 200", code)
 	}
-	spawned, err := agentMeshActions{Mesh: engine.MeshOf(orch)}.Spawn(ctx, "req-spawn", "stage:"+stageID, server.MeshSpawnRequest{
+	spawned, err := host.MeshActions{Mesh: engine.MeshOf(orch)}.Spawn(ctx, "req-spawn", "stage:"+stageID, server.MeshSpawnRequest{
 		ProfileID: "reviewer", Title: "Spawned Q&A", Instruction: "Answer questions.", Trigger: "on_message",
 	})
 	if err != nil {
@@ -131,7 +132,7 @@ func TestOnMessage_AttachAndSpawnSurfacesOverTheRealStack(t *testing.T) {
 		}
 	}
 
-	_, err = agentMeshActions{Mesh: engine.MeshOf(orch)}.Spawn(ctx, "req-bad", "stage:"+stageID, server.MeshSpawnRequest{
+	_, err = host.MeshActions{Mesh: engine.MeshOf(orch)}.Spawn(ctx, "req-bad", "stage:"+stageID, server.MeshSpawnRequest{
 		ProfileID: "reviewer", Title: "T", Instruction: "I", Trigger: "checkpoints",
 	})
 	var rejected *state.OperationRejectedError

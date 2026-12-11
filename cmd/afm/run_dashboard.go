@@ -18,6 +18,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/akopichin/afm-engine/engine"
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/assistants"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
@@ -122,7 +123,7 @@ func wireRunActions(sc *server.Config, cfg config.Config, mesh engine.Mesh, grap
 	if cfg.AddStage.IsEnabled() {
 		sc.GraphActions = graph
 	}
-	sc.AgentMesh = agentMeshServerActions(mesh)
+	sc.AgentMesh = host.AgentActions(mesh)
 	sc.Mesh = meshServerActions(mesh)
 	if sc.OwnerToken != "" {
 		sc.OwnerWaits = ownerWaitActions{mesh}

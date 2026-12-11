@@ -161,13 +161,13 @@ func newRootCmd() *cobra.Command {
 		newListCmd(),
 		newInstallSkillsCmd(),
 		newMemoryCmd(),
-		newBrowserCmd(),
-		newAgentCmd(),
-		newStageCmd(),
+		host.NewBrowserCommand(),
+		host.NewAgentCommand(),
+		host.NewStageCommand(),
 		newMCPCmd(),
 		newServeCmd(),
-		newSchemaCmd(),
-		newStopHookCmd(),
+		host.NewSchemaCmd(),
+		host.NewStopHookCmd(),
 	)
 	return root
 }
