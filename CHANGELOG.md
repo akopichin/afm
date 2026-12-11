@@ -7,7 +7,7 @@ older ones further down. Dates follow the commits that shipped each change.
 
 ### Improvement:
 
-- Export `AttributionOf` from `contracts/accounting`: the record's place in the ledger (run overhead first, then its stage, otherwise unknown). `afm report` takes it from there instead of keeping a copy of the rule; its output is unchanged. Needs the next contracts tag, which this change does not pin yet.
+- Export `AttributionOf` from `contracts/accounting`: the record's place in the ledger (run overhead first, then its stage, otherwise unknown). `afm report` takes it from there instead of keeping a copy of the rule; its output is unchanged. Needs contracts v0.4.3.
 - Move the tests of engine behavior to afm-engine, next to the code they check: the `afm agent` commands (messages, waits, helpers, loops, board and tasks), collaboration settings and the helper and team checks before a run, the board in assistants mode, the Assistant on the agent mesh, and the HTTP contract of stage and dialog commands with the dialog answer feed. The HTTP tests run there against afm's server in a workspace with afm (build tag `afmintegration`). afm keeps the tests of its own code, and `cmd/afm` now calls the engine's `host` package directly instead of through local aliases. The `afm` binary is unchanged.
 
 ## 2026-12-10
