@@ -238,6 +238,41 @@ func TestWriteValidFlow_SaveFailureOffersAnotherName(t *testing.T) {
 	}
 }
 
+// A save that fails leaves no directory behind, and input ending at the menu that follows still writes nothing.
+func TestWriteValidFlow_FailedSaveThenEndOfInputWritesNothing(t *testing.T) {
+	chdirTemp(t)
+	root := t.TempDir()
+	prev := rootDir
+	rootDir = root
+	t.Cleanup(func() { rootDir = prev })
+	// Most file systems refuse a 260-byte file name, so the save fails after the flows directory could be made.
+	name := strings.Repeat("a", 255)
+	validFlow := &flow.Flow{Name: name, Stages: []flow.Stage{
+		{ID: "a", Description: "d", Agents: []flow.AgentType{flow.AgentPlanning, flow.AgentImplementation}},
+	}}
+
+	var err error
+	captureStdoutValue(t, func() (int, int, int) {
+		defer func() {
+			if recover() == errInputEnded {
+				err = errInputEnded
+			}
+		}()
+		_, _, err = writeValidFlow(bufio.NewScanner(strings.NewReader("")), validFlow, filepath.Join(flowsDir(), name+".yaml"))
+		return 0, 0, 0
+	})
+
+	if !errors.Is(err, errInputEnded) {
+		t.Fatalf("error = %v, want %v", err, errInputEnded)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, ".afm")); statErr == nil {
+		t.Error("a failed save left the .afm directory behind")
+	}
+	if leftovers := draftPaths(t); len(leftovers) != 0 {
+		t.Errorf("drafts left behind: %v", leftovers)
+	}
+}
+
 func TestInitCmd_GitignoreGoesToTheAfmRoot(t *testing.T) {
 	cwd := chdirTemp(t)
 	root := t.TempDir()

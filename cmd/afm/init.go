@@ -27,19 +27,45 @@ func renderFlow(f *flow.Flow) ([]byte, error) {
 	return append([]byte(flowSchemaLine), body...), nil
 }
 
-// saveDraft copies the draft file to outPath as it is.
-func saveDraft(draftPath, outPath string) error {
+// saveDraft copies the draft file to outPath as it is. Directories made by a failed attempt are removed again.
+func saveDraft(draftPath, outPath string) (err error) {
 	data, err := os.ReadFile(draftPath)
 	if err != nil {
 		return fmt.Errorf("read draft: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+	flowsDir := filepath.Dir(outPath)
+	created := missingDirs(flowsDir)
+	defer func() {
+		if err != nil {
+			for _, dir := range created {
+				_ = os.Remove(dir) // fails, and keeps the directory, unless it is empty
+			}
+		}
+	}()
+	if err := os.MkdirAll(flowsDir, 0o755); err != nil {
 		return fmt.Errorf("create flows dir: %w", err)
 	}
 	if err := os.WriteFile(outPath, data, 0o644); err != nil {
 		return fmt.Errorf("write flow file: %w", err)
 	}
 	return nil
+}
+
+// missingDirs lists dir and its ancestors that do not exist yet, deepest first. A dangling symlink exists:
+// it is not ours to remove.
+func missingDirs(dir string) []string {
+	var missing []string
+	for {
+		if _, err := os.Lstat(dir); err == nil {
+			return missing
+		}
+		missing = append(missing, dir)
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return missing
+		}
+		dir = parent
+	}
 }
 
 // writeDraft renders f into the draft file.
