@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -78,4 +79,20 @@ func TestRunTask_RepeatCarriesTask(t *testing.T) {
 	if err != nil || len(matches) != 2 {
 		t.Errorf("task files = %v, %v; want one per cycle", matches, err)
 	}
+}
+
+// Файл задачи, в который никто не пишет (FIFO), ждёт писателя уже при открытии; сигнал остановки заканчивает это
+// ожидание так же, как ожидание stdin.
+func TestLoadTask_StopRequestEndsTheWaitForAFIFO(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "task.fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A writer lets the abandoned open finish, so the test leaves no blocked goroutine behind.
+	t.Cleanup(func() {
+		if w, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = w.Close()
+		}
+	})
+	requireStopEndsTaskWait(t, "@"+fifo, nil)
 }

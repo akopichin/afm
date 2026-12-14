@@ -333,10 +333,16 @@ func TestRunTask_RunDirKeepsSuppliedText(t *testing.T) {
 func TestLoadTask_StopRequestEndsTheWaitForStdin(t *testing.T) {
 	stdin, writer := io.Pipe()
 	t.Cleanup(func() { _ = writer.Close() })
+	requireStopEndsTaskWait(t, "@-", stdin)
+}
+
+// requireStopEndsTaskWait checks that loadTask(value) gives up its wait for the task on the stop request.
+func requireStopEndsTaskWait(t *testing.T, value string, stdin io.Reader) {
+	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
 	result := make(chan error, 1)
 	go func() {
-		_, err := loadTask(ctx, "@-", stdin)
+		_, err := loadTask(ctx, value, stdin)
 		result <- err
 	}()
 
@@ -345,10 +351,10 @@ func TestLoadTask_StopRequestEndsTheWaitForStdin(t *testing.T) {
 	select {
 	case err := <-result:
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("loadTask = %v, want the stop request", err)
+			t.Fatalf("loadTask(%q) = %v, want the stop request", value, err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("loadTask still waits for stdin after the stop request")
+		t.Fatalf("loadTask(%q) still waits for the task after the stop request", value)
 	}
 }
 

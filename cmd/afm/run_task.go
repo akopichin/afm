@@ -34,9 +34,9 @@ func loadTask(ctx context.Context, value string, stdin io.Reader) (string, error
 	var err error
 	switch {
 	case value == "@-":
-		text, err = readStdin(ctx, stdin)
+		text, err = readUntilStopped(ctx, func() (string, error) { return readLimited(stdin) })
 	case strings.HasPrefix(value, "@"):
-		text, err = readTaskFile(strings.TrimPrefix(value, "@"))
+		text, err = readUntilStopped(ctx, func() (string, error) { return readTaskFile(strings.TrimPrefix(value, "@")) })
 	case strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://"):
 		text, err = fetchTask(ctx, value)
 	default:
@@ -72,16 +72,16 @@ func readLimited(r io.Reader) (string, error) {
 	return string(data), nil
 }
 
-// readStdin stops waiting on a stop request: afm catches the signal, so a terminal nobody types into would hold it.
-// The read itself cannot be cancelled and is left to end with the process.
-func readStdin(ctx context.Context, stdin io.Reader) (string, error) {
+// readUntilStopped stops waiting on a stop request: afm catches the signal, so a terminal nobody types into or a FIFO
+// nobody writes to would hold it. The read itself cannot be cancelled and is left to end with the process.
+func readUntilStopped(ctx context.Context, read func() (string, error)) (string, error) {
 	type result struct {
 		text string
 		err  error
 	}
 	done := make(chan result, 1)
 	go func() {
-		text, err := readLimited(stdin)
+		text, err := read()
 		done <- result{text, err}
 	}()
 	select {
