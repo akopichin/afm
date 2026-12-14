@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -72,7 +73,7 @@ func TestIsolate_TestStubsComeFirst(t *testing.T) {
 	}
 }
 
-// Temp files of the test and of the processes it starts, and the go build cache, stay inside the isolated root.
+// Temp files, the go build cache and the user cache and config directories stay inside the isolated root.
 func TestIsolate_TempFilesStayInside(t *testing.T) {
 	root := isolatedRoot() + string(filepath.Separator)
 	if tmp := os.TempDir(); !strings.HasPrefix(tmp+string(filepath.Separator), root) {
@@ -80,6 +81,11 @@ func TestIsolate_TempFilesStayInside(t *testing.T) {
 	}
 	if cache := os.Getenv("GOCACHE"); !strings.HasPrefix(cache, root) {
 		t.Errorf("GOCACHE = %q, want it inside %s", cache, root)
+	}
+	for name, dir := range map[string]func() (string, error){"cache": os.UserCacheDir, "config": os.UserConfigDir} {
+		if got, err := dir(); err != nil || !strings.HasPrefix(got+string(filepath.Separator), root) {
+			t.Errorf("user %s directory = %q (err %v), want it inside %s", name, got, err, root)
+		}
 	}
 	if mod := os.Getenv("GOMODCACHE"); mod == "" || strings.HasPrefix(mod, root) {
 		t.Errorf("GOMODCACHE = %q, want the shared module cache outside %s", mod, root)
@@ -157,6 +163,41 @@ func TestProcessStartingPackagesAreIsolated(t *testing.T) {
 		if !isolated {
 			t.Errorf("%s: its TestMain must call testenv.Isolate", pkg)
 		}
+	}
+}
+
+// The isolated HOME sits in the temp root, so a temp root inside a repository must not expose it to that repository.
+func TestGitCommand_StopsAboveIsolatedHome(t *testing.T) {
+	repo := t.TempDir()
+	Git(t, repo, "init", "-q")
+	root := filepath.Join(repo, "root")
+	home := filepath.Join(root, "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", root)
+	if out, err := GitCommand(home, "rev-parse", "--show-toplevel").Output(); err == nil {
+		t.Fatalf("git found the enclosing repository %s from the isolated home", out)
+	}
+}
+
+// The go command run before isolation must leave the developer's config directory alone and keep its env file.
+func TestGoEnvironment_LeavesUserConfigUntouched(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the go telemetry directory follows XDG_CONFIG_HOME only on Linux")
+	}
+	userConfig := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", userConfig)
+	t.Setenv("GOENV", "")
+
+	env := goEnvironment(t.TempDir())
+
+	if entries, err := os.ReadDir(userConfig); err != nil || len(entries) != 0 {
+		t.Errorf("go env left %v (err %v) in the user config directory", entries, err)
+	}
+	want := "GOENV=" + filepath.Join(userConfig, "go", "env")
+	if !slices.Contains(env, want) {
+		t.Errorf("pinned env %v lacks %s", env, want)
 	}
 }
 

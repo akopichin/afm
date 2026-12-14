@@ -81,17 +81,6 @@ func TestWriteValidFlow_ValidFlowIsWritten(t *testing.T) {
 	}
 }
 
-func TestValidateDraft_ReportsInvalidFlow(t *testing.T) {
-	data, err := renderFlow(invalidDependsOnFlow())
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = validateDraft(data)
-	if err == nil || !strings.Contains(err.Error(), "unknown stage") {
-		t.Errorf("error = %v, want one about an unknown stage", err)
-	}
-}
-
 // editOnRead is a stdin that is "1\n" (the manual-edit choice) and then, when the scanner asks for the next
 // line, runs edit and answers Enter: the way a user fixes the file while the prompt waits.
 type editOnRead struct {
@@ -119,12 +108,26 @@ func invalidDependsOnFlow() *flow.Flow {
 	}}
 }
 
-func TestWriteValidFlow_ManualEditIsNotOverwritten(t *testing.T) {
+// draftPaths lists the draft files writeValidFlow keeps while the user repairs a flow.
+func draftPaths(t *testing.T) []string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(os.TempDir(), "afm-flow-draft-*", "flow.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return paths
+}
+
+func TestWriteValidFlow_ManualEditOfTheDraftIsSaved(t *testing.T) {
 	root := chdirTemp(t)
 	outPath := filepath.Join(root, "test-flow.yaml")
 	fixed := flowSchemaLine + "name: test-flow\nstages:\n  - id: a\n    description: fixed by hand\n    agents: [planning, implementation]\n"
 	in := &editOnRead{choice: strings.NewReader("1\n"), edit: func() {
-		if err := os.WriteFile(outPath, []byte(fixed), 0o644); err != nil {
+		drafts := draftPaths(t)
+		if len(drafts) != 1 {
+			t.Fatalf("drafts while the user edits = %v, want one", drafts)
+		}
+		if err := os.WriteFile(drafts[0], []byte(fixed), 0o644); err != nil {
 			t.Error(err)
 		}
 	}}
@@ -137,7 +140,10 @@ func TestWriteValidFlow_ManualEditIsNotOverwritten(t *testing.T) {
 	}
 	data, _ := os.ReadFile(outPath)
 	if string(data) != fixed {
-		t.Errorf("the user's edit was overwritten:\n%s", data)
+		t.Errorf("the saved flow is not the user's edit:\n%s", data)
+	}
+	if drafts := draftPaths(t); len(drafts) != 0 {
+		t.Errorf("draft files left behind: %v", drafts)
 	}
 	if f.Stages[0].Description != "fixed by hand" {
 		t.Errorf("flow is not the edited file: %+v", f.Stages[0])
@@ -168,9 +174,9 @@ func TestWriteValidFlow_EndOfInputIsAnError(t *testing.T) {
 	}
 }
 
-// An invalid flow stays off the disk until the user chooses to edit or exit: input that ends at the menu must
-// neither replace a flow that already exists nor leave a broken new one.
-func TestWriteValidFlow_EndOfInputAtMenuWritesNothing(t *testing.T) {
+// An invalid flow stays in the draft until the user chooses to exit: input that ends at the menu, or after
+// choosing to edit, must neither replace a flow that already exists nor leave a broken new one.
+func TestWriteValidFlow_EndOfInputWritesNothing(t *testing.T) {
 	root := chdirTemp(t)
 	existing := filepath.Join(root, "test-flow.yaml")
 	const original = "name: test-flow\n"
@@ -179,24 +185,56 @@ func TestWriteValidFlow_EndOfInputAtMenuWritesNothing(t *testing.T) {
 	}
 	fresh := filepath.Join(root, "fresh.yaml")
 
-	for _, outPath := range []string{existing, fresh} {
-		_, _, err := captureStdoutValue(t, func() (f *flow.Flow, path string, err error) {
-			defer func() {
-				if recover() == errInputEnded {
-					err = errInputEnded
-				}
-			}()
-			return writeValidFlow(bufio.NewScanner(strings.NewReader("")), invalidDependsOnFlow(), outPath)
-		})
-		if !errors.Is(err, errInputEnded) {
-			t.Fatalf("%s: error = %v, want %v", outPath, err, errInputEnded)
+	for name, typed := range map[string]string{"at the menu": "", "after choosing to edit": "1\n"} {
+		for _, outPath := range []string{existing, fresh} {
+			_, _, err := captureStdoutValue(t, func() (f *flow.Flow, path string, err error) {
+				defer func() {
+					if recover() == errInputEnded {
+						err = errInputEnded
+					}
+				}()
+				return writeValidFlow(bufio.NewScanner(strings.NewReader(typed)), invalidDependsOnFlow(), outPath)
+			})
+			if err == nil {
+				t.Fatalf("%s, %s: writeValidFlow succeeded at the end of input", name, outPath)
+			}
+		}
+		if data, _ := os.ReadFile(existing); string(data) != original {
+			t.Errorf("%s: existing flow was changed:\n%s", name, data)
+		}
+		if _, err := os.Stat(fresh); err == nil {
+			t.Errorf("%s: an invalid new flow was left on disk", name)
 		}
 	}
-	if data, _ := os.ReadFile(existing); string(data) != original {
-		t.Errorf("existing flow was changed:\n%s", data)
+}
+
+// A flow that cannot be saved is not lost: the menu offers to start over under another name.
+func TestWriteValidFlow_SaveFailureOffersAnotherName(t *testing.T) {
+	cwd := chdirTemp(t)
+	root := t.TempDir()
+	prev := rootDir
+	rootDir = root
+	t.Cleanup(func() { rootDir = prev })
+	blocker := filepath.Join(cwd, "blocker")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(fresh); err == nil {
-		t.Error("an invalid new flow was left on disk")
+	validFlow := &flow.Flow{Name: "blocked", Stages: []flow.Stage{
+		{ID: "a", Description: "d", Agents: []flow.AgentType{flow.AgentPlanning, flow.AgentImplementation}},
+	}}
+	restart := "2\nmy-feature\ndoes a thing\n\n\n\n\nship it\n\n\nn\n"
+
+	f, outPath, err := captureStdoutValue(t, func() (*flow.Flow, string, error) {
+		return writeValidFlow(bufio.NewScanner(strings.NewReader(restart)), validFlow, filepath.Join(blocker, "blocked.yaml"))
+	})
+	if err != nil {
+		t.Fatalf("writeValidFlow: %v", err)
+	}
+	if want := filepath.Join(flowsDir(), "my-feature.yaml"); outPath != want || f.Name != "my-feature" {
+		t.Errorf("saved %q as %q, want my-feature as %q", f.Name, outPath, want)
+	}
+	if _, err := os.Stat(outPath); err != nil {
+		t.Errorf("flow not saved: %v", err)
 	}
 }
 

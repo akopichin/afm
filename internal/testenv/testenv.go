@@ -28,12 +28,12 @@ var stubbedTools = []string{
 // Isolate must run in TestMain before m.Run and after any dispatch of child modes that read their own AFM_*
 // variables. It returns the cleanup that removes the temporary home.
 func Isolate() (cleanup func()) {
-	// Resolved before HOME moves: its defaults would point nested go commands at an empty module cache.
-	goEnv := goEnvironment()
 	root, err := os.MkdirTemp("", "afm-test-env-")
 	if err != nil {
 		panic(err)
 	}
+	// Resolved before HOME moves: its defaults would point nested go commands at an empty module cache.
+	goEnv := goEnvironment(root)
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "AFM_") {
@@ -44,8 +44,7 @@ func Isolate() (cleanup func()) {
 	}
 	home := filepath.Join(root, "home")
 	bin := filepath.Join(root, "bin")
-	tmp := filepath.Join(root, "tmp")
-	for _, dir := range []string{home, bin, tmp} {
+	for _, dir := range []string{home, bin} {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			panic(err)
 		}
@@ -64,25 +63,34 @@ func Isolate() (cleanup func()) {
 			}
 		}
 	}
-	// Temp files stay inside root. The go caches are shared: tests here build the afm binary, and a cold build
-	// cache would recompile it for every run.
+	// Temp files stay inside root, which is also the ceiling for git's search for a repository. The go caches
+	// are shared: tests here build the afm binary, and a cold build cache would recompile it for every run.
 	setEnv("HOME="+home,
 		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
-		"TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp,
+		"XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
+		"TMPDIR="+root, "TMP="+root, "TEMP="+root,
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	setEnv(append(gitIsolation(), goEnv...)...)
 	return func() { _ = os.RemoveAll(root) }
 }
 
-// gitIsolation keeps git off the developer's config and out of any repository enclosing the temp root.
+// gitIsolation keeps git off the developer's config and out of any repository enclosing the temp root, which
+// holds the isolated HOME as well.
 func gitIsolation() []string {
 	return []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CEILING_DIRECTORIES=" + os.TempDir()}
 }
 
-// goEnvironment pins the go settings that HOME decides by default: both caches (private modules cannot be
-// downloaded) and the go env file.
-func goEnvironment() []string {
-	out, err := exec.Command(GoTool(), "env", "-json", "GOMODCACHE", "GOCACHE", "GOENV").Output()
+// goEnvironment pins the go settings that HOME decides by default: both caches and the go env file. Go writes
+// telemetry to the user config directory, so it moves into root for this call; GOENV keeps the original.
+func goEnvironment(root string) []string {
+	cmd := exec.Command(GoTool(), "env", "-json", "GOMODCACHE", "GOCACHE", "GOENV")
+	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+filepath.Join(root, "go-config"))
+	if os.Getenv("GOENV") == "" {
+		if configDir, err := os.UserConfigDir(); err == nil {
+			cmd.Env = append(cmd.Env, "GOENV="+filepath.Join(configDir, "go", "env"))
+		}
+	}
+	out, err := cmd.Output()
 	if err != nil {
 		panic(fmt.Errorf("go env: %w", err))
 	}

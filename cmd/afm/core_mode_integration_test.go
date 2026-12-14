@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -101,16 +103,6 @@ func readTestdata(t *testing.T, rel string) string {
 		t.Fatal(err)
 	}
 	return string(raw)
-}
-
-func writeFile(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // test fixture directory
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil { //nolint:gosec // test fixture file
-		t.Fatal(err)
-	}
 }
 
 // useAfmBinary собирает afm во временный каталог: фейковые агенты question/board вызывают `afm stage|agent`.

@@ -1,8 +1,9 @@
+//go:build unix
+
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -22,7 +24,6 @@ import (
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
-	"github.com/akopichin/afm/contracts/state"
 	"github.com/gorilla/websocket"
 )
 
@@ -101,69 +102,6 @@ func requirePortFree(t *testing.T, port int) {
 		t.Fatalf("port %d is still held after exit: %v", port, err)
 	}
 	_ = l.Close()
-}
-
-// backgroundFlow — executeFlow в горутине, которую владелец обязан остановить до восстановления os.Stdout,
-// иначе startServerOn пишет в уже подменённый файл.
-type backgroundFlow struct {
-	finished chan struct{}
-	err      error // результат executeFlow, виден после закрытия finished
-}
-
-func startBackgroundFlow(ctx context.Context, f *flow.Flow, cfg config.Config, opts runOptions) *backgroundFlow {
-	b := &backgroundFlow{finished: make(chan struct{})}
-	go func() {
-		defer close(b.finished)
-		_, b.err = executeFlow(ctx, f, cfg, nil, opts)
-	}()
-	return b
-}
-
-// stop отменяет контекст и ждёт возврата executeFlow; вызывай через defer, чтобы это шло и при Fatal.
-func (b *backgroundFlow) stop(t *testing.T, cancel context.CancelFunc) {
-	t.Helper()
-	cancel()
-	select {
-	case <-b.finished:
-	case <-time.After(loopTestTimeout):
-		t.Error("executeFlow did not return after cancel")
-	}
-}
-
-// eventsSoFar читает журнал, который ран ещё пишет: нет файла, пустой или оборванный хвост — не ошибка.
-func eventsSoFar(runDir string) []state.Transition {
-	data, err := os.ReadFile(filepath.Join(runDir, "events.jsonl"))
-	if err != nil {
-		return nil
-	}
-	var out []state.Transition
-	for _, line := range strings.Split(string(data), "\n") {
-		var tr state.Transition
-		if json.Unmarshal([]byte(line), &tr) == nil {
-			out = append(out, tr)
-		}
-	}
-	return out
-}
-
-// lastRunLevelEvent возвращает последнее событие уровня рана (не стадии) из завершённого журнала.
-func lastRunLevelEvent(t *testing.T, runDir string) string {
-	t.Helper()
-	readEvents(t, runDir) // журнал обязан читаться целиком
-	return runLevelEventSoFar(runDir)
-}
-
-// runLevelEventSoFar — то же для журнала, который ран ещё пишет.
-func runLevelEventSoFar(runDir string) string {
-	last := ""
-	for _, tr := range eventsSoFar(runDir) {
-		switch tr.Event {
-		case "run_started", "run_finished", "run_failed", "run_interrupted":
-			last = tr.Event
-		default:
-		}
-	}
-	return last
 }
 
 // --- core держит результат до отмены ---
@@ -324,7 +262,7 @@ func TestCoreChild_InterruptDrainsActiveAssistantTurn(t *testing.T) {
 		pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
 		return err == nil
 	})
-	t.Cleanup(func() { _ = killProcess(pid) })
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 
 	if code := child.interrupt(t); code != 0 {
 		t.Fatalf("exit code = %d, want 0; output:\n%s", code, child.out.String())
@@ -337,8 +275,8 @@ func TestCoreChild_InterruptDrainsActiveAssistantTurn(t *testing.T) {
 	if got := lastRunLevelEvent(t, fx.runDir(runID)); got != "run_finished" {
 		t.Errorf("last run-level event = %q, want run_finished", got)
 	}
-	if processExists(pid) {
-		t.Errorf("Assistant process %d is still alive after exit", pid)
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("Assistant process %d is still alive after exit (kill -0: %v)", pid, err)
 	}
 }
 

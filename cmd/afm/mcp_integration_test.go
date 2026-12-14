@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -662,27 +664,6 @@ func TestMCPIntegrationShutdownWithActiveWait(t *testing.T) {
 	if len(readEvents(t, fx.runDir(runID))) == 0 {
 		t.Error("the journal of the interrupted run is empty")
 	}
-}
-
-// goJoined runs fn on a goroutine with its own context, which cleanup cancels and then joins, so the goroutine
-// ends on every path, including an early failure of the test.
-func goJoined(parent context.Context, t *testing.T, fn func(ctx context.Context)) (context.Context, context.CancelFunc) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(parent)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		fn(ctx)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(loopTestTimeout):
-			t.Error("a test goroutine did not end after its cancellation")
-		}
-	})
-	return ctx, cancel
 }
 
 // mcpWaitSlots mirrors the server's limit of simultaneous afm_run_wait calls.

@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -12,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -179,13 +182,13 @@ func (fx *serveFixture) stopRuns() {
 		if !pidAlive(rec.PID) {
 			continue
 		}
-		interruptProcess(rec.PID)
+		_ = syscall.Kill(rec.PID, syscall.SIGINT)
 		deadline := time.Now().Add(serveStopWait)
 		for pidAlive(rec.PID) && time.Now().Before(deadline) {
 			time.Sleep(50 * time.Millisecond)
 		}
 		if pidAlive(rec.PID) {
-			_ = killProcess(rec.PID)
+			_ = syscall.Kill(rec.PID, syscall.SIGKILL)
 			fx.t.Errorf("run %d ignored SIGINT", rec.PID)
 		}
 	}
@@ -391,9 +394,6 @@ func buildServeBinary(t *testing.T) string {
 
 // TestServe runs every scenario against one built binary; each scenario has its own HOME, projects and host.
 func TestServe(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("afm serve needs POSIX process control")
-	}
 	bin := buildServeBinary(t)
 	scenarios := []struct {
 		name string
@@ -667,7 +667,7 @@ func serveRunKilled(t *testing.T, fx *serveFixture) {
 	if err != nil || len(records) != 1 || records[0].InstanceID != row.InstanceID {
 		t.Fatalf("test process: %+v, %v", records, err)
 	}
-	if err := killProcess(records[0].PID); err != nil {
+	if err := syscall.Kill(records[0].PID, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
 	stopped := waitRow(t, session, "killed launch to exit", launchExited(launch.LaunchID))

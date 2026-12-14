@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -928,11 +931,11 @@ func (a *heldAssistant) startTurn(t *testing.T, base string) {
 		pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
 		return err == nil
 	})
-	pgid, err := processGroupOf(pid)
+	pgid, err := syscall.Getpgid(pid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { killGroup(pgid) })
+	t.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
 }
 
 func (a *heldAssistant) release(t *testing.T) {
@@ -990,10 +993,6 @@ func runtimeState(t *testing.T, base string) (runID string, ready bool) {
 }
 
 const retryAfterCtrlC = "afm: shutdown: assistant still running; waiting up to 30s more\n"
-
-// afmRunTestRequestedDrainEnv задаёт дочернему afm срок после Ctrl+C (см. TestMain): ход Assistant после SIGINT движок
-// добивает SIGKILL через 15 s, и «не кончается» он только при сроке короче этого.
-const afmRunTestRequestedDrainEnv = "AFM_RUN_TEST_REQUESTED_DRAIN_PERIOD"
 
 // childRequestedDrain — короткий срок после Ctrl+C у дочернего afm: короче 5 s, которые движок ждёт прерванный ход
 // Assistant за один вызов Shutdown, поэтому повтор кончается, пока этот вызов ещё ждёт.
