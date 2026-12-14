@@ -30,8 +30,7 @@ var facadeBypasses = map[string]map[string]bool{
 // facadeExceptions lists the exact operations a transport file may still use outside the run
 // directory (flow templates, .gitignore, the controlling terminal). Anything else in the file is checked.
 var facadeExceptions = map[string]map[string]bool{
-	// A flow written by afm init is replaced through a temporary file, so a failed save keeps the old flow.
-	"cmd/afm/init.go":          {"os.WriteFile": true, "os.OpenFile": true, "os.Rename": true},
+	"cmd/afm/init.go":          {"os.WriteFile": true, "os.OpenFile": true},
 	"cmd/afm/run_dashboard.go": {"os.OpenFile": true},
 	// The flow file lives outside the run directory; the budget export replaces it atomically.
 	"cmd/afm/run_budget_export.go": {"os.Rename": true},

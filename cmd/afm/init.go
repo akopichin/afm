@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,92 +27,19 @@ func renderFlow(f *flow.Flow) ([]byte, error) {
 	return append([]byte(flowSchemaLine), body...), nil
 }
 
-// saveDraft copies the draft file to outPath as it is. The flow is replaced only once it is fully written, so a
-// failed save leaves the previous flow intact; directories made by a failed attempt are removed again.
-func saveDraft(draftPath, outPath string) (err error) {
+// saveDraft copies the draft file to outPath as it is.
+func saveDraft(draftPath, outPath string) error {
 	data, err := os.ReadFile(draftPath)
 	if err != nil {
 		return fmt.Errorf("read draft: %w", err)
 	}
-	created, err := makeDirs(filepath.Dir(outPath))
-	defer func() {
-		if err == nil {
-			return
-		}
-		for i := len(created) - 1; i >= 0; i-- {
-			_ = os.Remove(created[i]) // fails, and keeps the directory, unless it is empty
-		}
-	}()
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return fmt.Errorf("create flows dir: %w", err)
 	}
-	err = replaceFile(outPath, func(w io.Writer) error {
-		_, writeErr := w.Write(data)
-		return writeErr
-	})
-	if err != nil {
+	if err := os.WriteFile(outPath, data, 0o644); err != nil {
 		return fmt.Errorf("write flow file: %w", err)
 	}
 	return nil
-}
-
-// makeDirs creates dir and its missing ancestors and returns only the directories this call made, shallowest
-// first: a directory that appears meanwhile (another process, a symlink) is not ours to remove.
-func makeDirs(dir string) ([]string, error) {
-	if _, err := os.Stat(dir); err == nil {
-		return nil, nil
-	}
-	var created []string
-	if parent := filepath.Dir(dir); parent != dir {
-		var err error
-		if created, err = makeDirs(parent); err != nil {
-			return created, err
-		}
-	}
-	err := os.Mkdir(dir, 0o755)
-	if err == nil {
-		return append(created, dir), nil
-	}
-	if errors.Is(err, fs.ErrExist) {
-		return created, nil
-	}
-	return created, err
-}
-
-// replaceFile writes path through a temporary file next to it and renames that over path, so an interrupted
-// write never truncates the old content. A symlink at path keeps pointing at the file it updates, and an
-// existing file keeps its mode; a new one gets 0644 minus the umask.
-func replaceFile(path string, write func(io.Writer) error) (err error) {
-	if resolved, evalErr := filepath.EvalSymlinks(path); evalErr == nil {
-		path = resolved
-	}
-	perm := os.FileMode(0o644)
-	info, statErr := os.Stat(path)
-	if statErr == nil {
-		perm = info.Mode().Perm()
-	}
-	tmpPath := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
-	_ = os.Remove(tmpPath) // a leftover of an earlier crash with the same pid
-	tmp, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	err = write(tmp)
-	if err == nil && statErr == nil {
-		err = tmp.Chmod(perm) // the umask must not narrow the mode of an existing flow
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmpPath, path)
 }
 
 // writeDraft renders f into the draft file.
