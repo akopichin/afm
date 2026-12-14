@@ -82,10 +82,10 @@ func gitIsolation() []string {
 }
 
 // goEnvironment pins the go settings that HOME decides by default: the module cache and the go env file. Go
-// writes telemetry to the user config directory, so it moves into root for this call; GOENV keeps the original.
+// writes telemetry under the user's home, so its directory moves into root for this call; GOENV keeps the original.
 func goEnvironment(root string) []string {
 	cmd := exec.Command(GoTool(), "env", "-json", "GOMODCACHE", "GOENV")
-	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+filepath.Join(root, "go-config"))
+	cmd.Env = append(os.Environ(), "TEST_TELEMETRY_DIR="+filepath.Join(root, "go-telemetry"))
 	if os.Getenv("GOENV") == "" {
 		if configDir, err := os.UserConfigDir(); err == nil {
 			cmd.Env = append(cmd.Env, "GOENV="+filepath.Join(configDir, "go", "env"))

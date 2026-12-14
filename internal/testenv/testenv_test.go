@@ -3,11 +3,11 @@
 package testenv
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -19,12 +19,58 @@ var realHome = os.Getenv("HOME")
 // isolatedRoot is the directory Isolate made for this test binary; HOME, PATH stubs and temp files live in it.
 func isolatedRoot() string { return filepath.Dir(os.Getenv("HOME")) }
 
+// childEnv switches the test binary into isolateReport mode; AFM_ and GIT_ names would be cleared by Isolate.
+const childEnv = "TESTENV_CHILD"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(childEnv) != "" {
+		isolateReport()
+		return
+	}
 	_ = os.Setenv("AFM_TESTENV_PROBE", "1")
 	_ = os.Setenv("GIT_DIR", "/nonexistent")
 	cleanup := Isolate()
 	defer cleanup()
 	m.Run()
+}
+
+// isolateReportData is what a child test binary tells its parent about the environment Isolate gave it.
+type isolateReportData struct {
+	Home, CacheDir, GoEnv string
+	GitFoundRepository    bool
+}
+
+// isolateReport runs the real Isolate in the environment the parent chose and prints what it did.
+func isolateReport() {
+	cleanup := Isolate()
+	defer cleanup()
+	report := isolateReportData{Home: os.Getenv("HOME"), GoEnv: os.Getenv("GOENV")}
+	if cacheDir, err := os.UserCacheDir(); err == nil {
+		report.CacheDir = cacheDir
+		_ = os.MkdirAll(cacheDir, 0o755)
+		_ = os.WriteFile(filepath.Join(cacheDir, "probe"), nil, 0o644)
+	}
+	_, err := GitCommand(report.Home, "rev-parse", "--show-toplevel").Output()
+	report.GitFoundRepository = err == nil
+	if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
+		panic(err)
+	}
+}
+
+// isolateInChild runs Isolate in a fresh test binary whose environment is the test's own plus env.
+func isolateInChild(t *testing.T, env ...string) isolateReportData {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^$") //nolint:gosec // G702: os.Args[0] here is the test binary itself
+	cmd.Env = append(append(os.Environ(), childEnv+"=1"), env...)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("child Isolate: %v\n%s", err, out)
+	}
+	var report isolateReportData
+	if err := json.Unmarshal(out, &report); err != nil {
+		t.Fatalf("child Isolate printed %q: %v", out, err)
+	}
+	return report
 }
 
 func TestIsolate_ClearsAmbientVariables(t *testing.T) {
@@ -175,38 +221,62 @@ func TestProcessStartingPackagesAreIsolated(t *testing.T) {
 	}
 }
 
-// The isolated HOME sits in the temp root, so a temp root inside a repository must not expose it to that repository.
-func TestGitCommand_StopsAboveIsolatedHome(t *testing.T) {
+// The isolated HOME sits in the temp root, so a temp root made inside a repository must not expose it to that
+// repository.
+func TestIsolate_HomeIsHiddenFromEnclosingRepository(t *testing.T) {
 	repo := t.TempDir()
 	Git(t, repo, "init", "-q")
-	root := filepath.Join(repo, "root")
-	home := filepath.Join(root, "home")
-	if err := os.MkdirAll(home, 0o755); err != nil {
+	tmp := filepath.Join(repo, "tmp")
+	if err := os.Mkdir(tmp, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TMPDIR", root)
-	if out, err := GitCommand(home, "rev-parse", "--show-toplevel").Output(); err == nil {
-		t.Fatalf("git found the enclosing repository %s from the isolated home", out)
+
+	report := isolateInChild(t, "TMPDIR="+tmp)
+
+	if !strings.HasPrefix(report.Home, tmp+string(filepath.Separator)) {
+		t.Fatalf("HOME = %q, want it inside the repository's %s", report.Home, tmp)
+	}
+	if report.GitFoundRepository {
+		t.Fatalf("git found the enclosing repository %s from the isolated home", repo)
 	}
 }
 
-// The go command run before isolation must leave the developer's config directory alone and keep its env file.
-func TestGoEnvironment_LeavesUserConfigUntouched(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the go telemetry directory follows XDG_CONFIG_HOME only on Linux")
+// A user cache directory set before Isolate must not receive what tests write to their cache directory.
+func TestIsolate_UserCacheIsNotTheOuterOne(t *testing.T) {
+	outer := t.TempDir()
+
+	report := isolateInChild(t, "XDG_CACHE_HOME="+outer)
+
+	if entries, err := os.ReadDir(outer); err != nil || len(entries) != 0 {
+		t.Errorf("the outer cache directory holds %v (err %v)", entries, err)
 	}
-	userConfig := t.TempDir()
+	if !strings.HasPrefix(report.CacheDir, report.Home+string(filepath.Separator)) {
+		t.Errorf("user cache directory = %q, want it inside HOME %q", report.CacheDir, report.Home)
+	}
+}
+
+// The go command run before isolation must leave the user's home and config directory alone and keep the go
+// env file they point to.
+func TestIsolate_FirstGoCommandLeavesUserDirectoriesUntouched(t *testing.T) {
+	userHome, userConfig := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", userHome)
 	t.Setenv("XDG_CONFIG_HOME", userConfig)
 	t.Setenv("GOENV", "")
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	env := goEnvironment(t.TempDir())
+	report := isolateInChild(t)
 
+	if entries, err := os.ReadDir(userHome); err != nil || len(entries) != 0 {
+		t.Errorf("go env left %v (err %v) in the user home", entries, err)
+	}
 	if entries, err := os.ReadDir(userConfig); err != nil || len(entries) != 0 {
 		t.Errorf("go env left %v (err %v) in the user config directory", entries, err)
 	}
-	want := "GOENV=" + filepath.Join(userConfig, "go", "env")
-	if !slices.Contains(env, want) {
-		t.Errorf("pinned env %v lacks %s", env, want)
+	if want := filepath.Join(configDir, "go", "env"); report.GoEnv != want {
+		t.Errorf("GOENV = %q, want %q", report.GoEnv, want)
 	}
 }
 
