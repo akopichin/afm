@@ -104,6 +104,20 @@ func (e *parityEnv) waitStatus(t *testing.T, stageID string, want state.StageSta
 	t.Fatalf("stage %s did not reach %v, last status %v", stageID, want, got)
 }
 
+// waitAgentStarted waits until the stage's agent process has run. The journal says "planning" a moment before the
+// agent owns the stage, and a pause taken in that gap queues the stage instead of owning it.
+func (e *parityEnv) waitAgentStarted(t *testing.T, runsLog, stageID string) {
+	t.Helper()
+	deadline := time.Now().Add(parityDeadline)
+	for time.Now().Before(deadline) {
+		if e.footprint(t, runsLog, stageID).Runs > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the agent of stage %s did not start", stageID)
+}
+
 // waitQuestionNotices waits until the stage has published n dialog_question notices. The status stays
 // awaiting_user_input between two questions, so it cannot tell that the next question was already announced.
 func (e *parityEnv) waitQuestionNotices(t *testing.T, stageID string, n int) {
@@ -625,8 +639,11 @@ func (c flowRefusal) wantRefusal(t *testing.T, env *parityEnv) {
 func TestEngineParity_FlowAndGraphRefusals(t *testing.T) {
 	releaseDir := t.TempDir()
 	t.Setenv("AFM_IT_RELEASE_DIR", releaseDir)
+	runsLog := filepath.Join(t.TempDir(), "runs.log")
+	t.Setenv("AFM_IT_RUNS_LOG", runsLog)
 	env := newParityEnv(t, parityAgent(t, "work", "agent.sh"), flow.Stage{ID: "tail", Name: "tail", Script: "true", DependsOn: []string{"work"}})
 	env.waitStatus(t, "work", state.StatusPlanning)
+	env.waitAgentStarted(t, runsLog, "work")
 	ctx := context.Background()
 	review, stages := env.run.Flow(), env.run.Graph()
 	const draftBody = `{"kind":"%s","id":"late","command":"claude","prompt":"p"%s}`
