@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,11 +89,25 @@ func TestLoadTask_StopRequestEndsTheWaitForAFIFO(t *testing.T) {
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A writer lets the abandoned open finish, so the test leaves no blocked goroutine behind.
-	t.Cleanup(func() {
-		if w, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
-			_ = w.Close()
-		}
-	})
+	t.Cleanup(func() { releaseFIFOReader(t, fifo) })
 	requireStopEndsTaskWait(t, "@"+fifo, nil)
+}
+
+// releaseFIFOReader lets the read the stopped wait abandoned finish: a non-blocking writer opens only while a reader
+// holds the FIFO, even one still in open(2), so the reader got its end of input once the writer fails again.
+func releaseFIFOReader(t *testing.T, fifo string) {
+	t.Helper()
+	released := false
+	waitFor(t, "the abandoned reader of the FIFO to finish", func() bool {
+		w, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if errors.Is(err, syscall.ENXIO) {
+			return released // no reader: not in open(2) yet, or gone after its release
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		released = true
+		_ = w.Close()
+		return false
+	})
 }

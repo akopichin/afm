@@ -208,15 +208,18 @@ func TestRunChild_StopDuringPipelinePreparationEndsTheFetch(t *testing.T) {
 }
 
 // startDockerHostChild starts `afm run --task` of fx as the host of a Docker run, with script as the docker command,
-// and returns it with its HOME.
-func startDockerHostChild(t *testing.T, fx *coreFixture, script string, env ...string) (*afmChild, string) {
+// and returns it with its HOME and the directory of the fake docker; the space in it keeps the script's quoting honest.
+func startDockerHostChild(t *testing.T, fx *coreFixture, script string, env ...string) (child *afmChild, home, bin string) {
 	t.Helper()
-	bin := t.TempDir()
+	bin = filepath.Join(t.TempDir(), "fake bin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil { //nolint:gosec // test fixture: an executable fake docker
 		t.Fatal(err)
 	}
-	home := t.TempDir()
-	child := fx.startCore(t, append([]string{
+	home = t.TempDir()
+	child = fx.startCore(t, append([]string{
 		"HOME=" + home,
 		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"TMPDIR=" + t.TempDir(),
@@ -224,7 +227,7 @@ func startDockerHostChild(t *testing.T, fx *coreFixture, script string, env ...s
 		"ANTHROPIC_API_KEY=test-key",
 		afmRunTestHostEnv + "=1",
 	}, env...), "--task", "the task")
-	return child, home
+	return child, home, bin
 }
 
 func requireNoTaskSnapshots(t *testing.T, fx *coreFixture) {
@@ -239,17 +242,21 @@ func requireNoTaskSnapshots(t *testing.T, fx *coreFixture) {
 func TestRunChild_StopBeforeTheContainerStartsCleansUp(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
-	state := t.TempDir()
-	probePID, started := filepath.Join(state, "probe.pid"), filepath.Join(state, "container.started")
-	chrome := filepath.Join(state, "chrome")                                           // the preflight only checks for an executable; nothing launches it
+	chrome := filepath.Join(t.TempDir(), "chrome")                                     // the preflight only checks for an executable; nothing launches it
 	if err := os.WriteFile(chrome, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // test fixture: an executable stub
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n*protocol-version*) echo $$ > %s; exec sleep 600 ;;\nesac\ntouch %s\n", probePID, started)
-	child, home := startDockerHostChild(t, fx, script,
+	const script = `#!/bin/sh
+state=$(dirname "$0")
+case "$*" in
+*protocol-version*) echo $$ > "$state/probe.pid"; exec sleep 600 ;;
+esac
+touch "$state/container.started"
+`
+	child, home, bin := startDockerHostChild(t, fx, script,
 		"AFM_BROWSER=", // auto: an image the probe cannot check would only disable the browser
 		chromeExecutableEnv+"="+chrome)
-	probe := watchAgentPID(t, probePID)
+	probe := watchAgentPID(t, filepath.Join(bin, "probe.pid"))
 
 	if err := child.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -262,7 +269,7 @@ func TestRunChild_StopBeforeTheContainerStartsCleansUp(t *testing.T) {
 	requireNoRegistryRecord(t, home)
 	requireStoppedBeforeTheRun(t, fx, child)
 	requireNoTaskSnapshots(t, fx)
-	if _, err := os.Stat(started); err == nil {
+	if _, err := os.Stat(filepath.Join(bin, "container.started")); err == nil {
 		t.Error("docker run started the container after the stop request")
 	}
 	if strings.Contains(child.out.String(), "browser disabled") {
@@ -275,15 +282,31 @@ func TestRunChild_StopBeforeTheContainerStartsCleansUp(t *testing.T) {
 func TestRunChild_StopAfterTheContainerStartedReachesItOnce(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
-	state := t.TempDir()
-	dockerPID, signals := filepath.Join(state, "docker.pid"), filepath.Join(state, "signals")
-	// After the first TERM docker waits a little longer, so a repeated signal would be recorded too.
-	script := fmt.Sprintf("#!/bin/sh\ntrap 'echo TERM >> %s; stopping=1' TERM\necho $$ > %s\n"+
-		"for i in $(seq 1 1200); do sleep 0.05; [ -n \"$stopping\" ] && sleep 0.5 && exit 42; done\n", signals, dockerPID)
-	child, home := startDockerHostChild(t, fx, script)
-	container := watchAgentPID(t, dockerPID)
+	// docker records every TERM and ends only when the test releases it.
+	const script = `#!/bin/sh
+state=$(dirname "$0")
+trap 'echo TERM >> "$state/signals"' TERM
+echo $$ > "$state/docker.pid"
+until [ -e "$state/release" ]; do sleep 0.05; done
+exit 42
+`
+	child, home, bin := startDockerHostChild(t, fx, script)
+	signals := filepath.Join(bin, "signals")
+	container := watchAgentPID(t, filepath.Join(bin, "docker.pid"))
 
 	if err := child.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "docker run to receive the forwarded signal", func() bool {
+		got, _ := os.ReadFile(signals)
+		return len(got) > 0
+	})
+	select {
+	case <-child.done:
+		t.Fatalf("afm exited before its container: %v\n%s", child.err, child.out.String())
+	default:
+	}
+	if err := os.WriteFile(filepath.Join(bin, "release"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 

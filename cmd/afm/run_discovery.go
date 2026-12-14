@@ -214,9 +214,8 @@ func containerRuntimePoller(reg *runRegistrar, apiURL string, answered *atomic.B
 	}
 }
 
-// reexecWithRetry запускает docker run и повторяет его при сбое самого docker (код 125), пока контейнер не
-// ответил: после ответа повтор поднял бы второй контейнер того же рана. Стоп до попытки или в паузе перед ней
-// завершает команду без контейнера; сигналы запущенному контейнеру пересылает docker.ReExec.
+// reexecWithRetry повторяет docker run при сбое самого docker (код 125), пока контейнер не ответил: после ответа повтор
+// поднял бы второй контейнер рана. Стоп до ответа контейнера — остановка до запуска, на любой попытке.
 func reexecWithRetry(ctx context.Context, rc docker.ReExecConfig, started func() bool) error {
 	for attempt := 1; ; attempt++ {
 		if err := preparationError(ctx, ctx.Err()); err != nil {
@@ -224,8 +223,11 @@ func reexecWithRetry(ctx context.Context, rc docker.ReExecConfig, started func()
 		}
 		err := docker.ReExec(rc)
 		var exitErr *docker.SubprocessExitError
-		if attempt >= dockerStartAttempts || !errors.As(err, &exitErr) || exitErr.Code != dockerRunFailureCode || started() {
+		if !errors.As(err, &exitErr) || exitErr.Code != dockerRunFailureCode || started() {
 			return err
+		}
+		if attempt >= dockerStartAttempts {
+			return preparationError(ctx, err)
 		}
 		select {
 		case <-ctx.Done():

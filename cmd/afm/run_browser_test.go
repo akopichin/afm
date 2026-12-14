@@ -251,32 +251,43 @@ func TestReexecFlow_OpensNoTabWhenTheBrowserPreflightFails(t *testing.T) {
 	}
 }
 
-// A run stopped before its container starts opens no dashboard tab and starts no container.
-func TestReexecFlow_StoppedRunOpensNoTab(t *testing.T) {
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "test")
-	stubBrowserPreflight(t, config.BrowserStatus{}, nil)
-	var opened []int
-	prev := hostBrowserOpener
-	hostBrowserOpener = func(port int) { opened = append(opened, port) }
-	t.Cleanup(func() { hostBrowserOpener = prev })
-	dockerStarted := false
-	docker.SetExecFunc(func(string, []string, []string) error {
-		dockerStarted = true
-		return nil
-	})
-	t.Cleanup(docker.ResetExecFunc)
-	cfg := config.Config{Server: config.ServerConfig{Port: new(8901), OpenBrowser: new(true)}}
-	f := &flow.Flow{Name: "f", Stages: []flow.Stage{{ID: "s", Agents: []flow.AgentType{flow.AgentAuto}}}}
-	stopped, stop := context.WithCancel(context.Background())
-	stop()
+// A run stopped before its container starts ends as a stop even when a preparation step refused it meanwhile, and
+// opens no dashboard tab and starts no container.
+func TestReexecFlow_StoppedRunEndsAsAStop(t *testing.T) {
+	for _, tc := range []struct{ name, token string }{
+		{name: "preparation succeeds", token: "test"},
+		{name: "preparation refused", token: ""}, // claude in Docker needs an auth env var
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, key := range config.ClaudeAuthEnvVars {
+				t.Setenv(key, "")
+			}
+			t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", tc.token)
+			stubBrowserPreflight(t, config.BrowserStatus{}, nil)
+			var opened []int
+			prev := hostBrowserOpener
+			hostBrowserOpener = func(port int) { opened = append(opened, port) }
+			t.Cleanup(func() { hostBrowserOpener = prev })
+			dockerStarted := false
+			docker.SetExecFunc(func(string, []string, []string) error {
+				dockerStarted = true
+				return nil
+			})
+			t.Cleanup(docker.ResetExecFunc)
+			cfg := config.Config{Server: config.ServerConfig{Port: new(8901), OpenBrowser: new(true)}}
+			f := &flow.Flow{Name: "f", Stages: []flow.Stage{{ID: "s", Agents: []flow.AgentType{flow.AgentAuto}}}}
+			stopped, stop := context.WithCancel(context.Background())
+			stop()
 
-	err := reexecFlow(stopped, t.TempDir(), f, cfg, nil, "", nil, launchDashboard, nil, func() bool { return false })
+			err := reexecFlow(stopped, t.TempDir(), f, cfg, nil, "", nil, launchDashboard, nil, func() bool { return false })
 
-	var exitErr *host.ExitError
-	if !errors.As(err, &exitErr) || exitErr.Code != interruptedExitCode {
-		t.Fatalf("err = %v, want exit code %d", err, interruptedExitCode)
-	}
-	if len(opened) != 0 || dockerStarted {
-		t.Errorf("tabs opened = %v, docker started = %t; want neither after the stop", opened, dockerStarted)
+			var exitErr *host.ExitError
+			if !errors.As(err, &exitErr) || exitErr.Code != interruptedExitCode {
+				t.Fatalf("err = %v, want exit code %d", err, interruptedExitCode)
+			}
+			if len(opened) != 0 || dockerStarted {
+				t.Errorf("tabs opened = %v, docker started = %t; want neither after the stop", opened, dockerStarted)
+			}
+		})
 	}
 }

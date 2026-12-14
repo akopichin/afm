@@ -68,48 +68,29 @@ func flagValueCount(f *pflag.Flag) int {
 	return 1
 }
 
-// ctx is the stop request: afm catches the signal until docker.ReExec returns, so a stop before the container starts
-// ends the command with its cleanups, and docker.ReExec forwards a later one to the container.
-// saved is the run this start would resume (nil for a new run): its frozen skill libraries need mounts too, and its
-// unfinished helper tasks their commands. hostArgs are the arguments to forward to the container (the host's command line, flow path made absolute). extraArgs follow them, so they win over a repeated flag. containerStarted tells whether the
-// container already answered: a failed `docker run` is retried only before that.
+// reexecFlow runs the flow in a Docker container. afm catches the stop signal until docker.ReExec returns: a stop
+// before the container starts ends the command with its cleanups, a later one docker.ReExec forwards to the container.
 func reexecFlow(ctx context.Context, afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, launch launchMode, hostArgs []string, containerStarted func() bool, extraArgs ...string) error {
-	absDir, err := filepath.Abs(afmRoot)
+	rc, err := dockerRunConfig(afmRoot, f, cfg, hooks, worktreeDir, saved, hostArgs, extraArgs)
 	if err != nil {
-		return fmt.Errorf("resolve project dir: %w", err)
+		return preparationError(ctx, err)
 	}
-	if err := docker.CheckClaudeDockerAuth(cfg.Client.Command); err != nil {
-		return err
-	}
-	proj, err := engine.ProjectDocker(f, cfg, engine.ResumeTaskCommands(saved, f, cfg))
-	if err != nil {
-		return err
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("resolve home dir: %w", err)
-	}
-	// Checked here, before docker -v could create a missing source as an empty root-owned directory.
-	skillMounts, skillLibraries, err := engine.PrepareSkillMounts(absDir, worktreeDir, home, f, cfg, saved)
-	if err != nil {
-		return err
-	}
-	browserEnabled := cfg.Docker.FileBrowser.IsEnabled()
-	var fileRoots docker.FileRootManifest
-	if browserEnabled {
-		fileRoots, err = docker.BuildFileRootManifest(absDir, cfg.Docker.ExtraMounts)
-		if err != nil {
-			return fmt.Errorf("build file root manifest: %w", err)
-		}
-	}
-	port := cfg.Server.GetPort()
 	// Managed browser capability: start the host-side manager NOW (it must be
 	// serving while `docker run` blocks) and forward the transport to the container.
-	browserDesc, browserCleanup, berr := startBrowser(ctx, cfg, browser.BrowserModeDocker)
-	if berr != nil {
-		return preparationError(ctx, berr)
+	browserDesc, browserCleanup, err := startBrowser(ctx, cfg, browser.BrowserModeDocker)
+	if err != nil {
+		return preparationError(ctx, err)
 	}
 	defer browserCleanup()
+	if browserDesc != nil {
+		rc.BrowserEnabled = true
+		rc.BrowserToken = browserDesc.Token
+		rc.BrowserEndpoint = browserDesc.Endpoint
+		rc.BrowserEpoch = browserDesc.Epoch
+		rc.BrowserAppURL = browserDesc.AppURL
+		rc.BrowserAppContainerPort = cfg.Browser.GetAppPort()
+		rc.BrowserAppHostPort = portFromURL(browserDesc.AppURL)
+	}
 
 	// A separate host process survives re-exec and opens the container dashboard; started after the last step
 	// that can fail, so a refused or stopped run opens no tab.
@@ -117,16 +98,49 @@ func reexecFlow(ctx context.Context, afmRoot string, f *flow.Flow, cfg config.Co
 		return err
 	}
 	if opensHostBrowser(cfg, launch) {
-		hostBrowserOpener(port)
+		hostBrowserOpener(rc.DashboardPort)
 	}
+	return reexecWithRetry(ctx, rc, containerStarted)
+}
 
+// dockerRunConfig checks and prepares what `docker run` needs; saved, the run being resumed (nil for a new one), adds
+// its frozen skill libraries and unfinished helper task commands. extraArgs win over a repeated flag of hostArgs.
+func dockerRunConfig(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, hostArgs, extraArgs []string) (docker.ReExecConfig, error) {
+	absDir, err := filepath.Abs(afmRoot)
+	if err != nil {
+		return docker.ReExecConfig{}, fmt.Errorf("resolve project dir: %w", err)
+	}
+	if err := docker.CheckClaudeDockerAuth(cfg.Client.Command); err != nil {
+		return docker.ReExecConfig{}, err
+	}
+	proj, err := engine.ProjectDocker(f, cfg, engine.ResumeTaskCommands(saved, f, cfg))
+	if err != nil {
+		return docker.ReExecConfig{}, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return docker.ReExecConfig{}, fmt.Errorf("resolve home dir: %w", err)
+	}
+	// Checked here, before docker -v could create a missing source as an empty root-owned directory.
+	skillMounts, skillLibraries, err := engine.PrepareSkillMounts(absDir, worktreeDir, home, f, cfg, saved)
+	if err != nil {
+		return docker.ReExecConfig{}, err
+	}
+	browserEnabled := cfg.Docker.FileBrowser.IsEnabled()
+	var fileRoots docker.FileRootManifest
+	if browserEnabled {
+		fileRoots, err = docker.BuildFileRootManifest(absDir, cfg.Docker.ExtraMounts)
+		if err != nil {
+			return docker.ReExecConfig{}, fmt.Errorf("build file root manifest: %w", err)
+		}
+	}
 	// Helper profile and saved task commands are prepared for Docker alongside the stage commands: a profile
 	// configured after this scan has no mount and stays unavailable until the next run.
-	rc := docker.ReExecConfig{
+	return docker.ReExecConfig{
 		Image:         cfg.Docker.GetImage(),
 		ProjectDir:    absDir,
 		Commands:      docker.ScanCommandsWithExtra(f, cfg.Client.Command, proj.Generated, proj.Extra),
-		DashboardPort: port,
+		DashboardPort: cfg.Server.GetPort(),
 		ExtraMounts:   slices.Concat(cfg.Docker.ExtraMounts, skillMounts),
 		// The absolute, final --dir wins over a user's relative flag inside Docker.
 		ExtraArgs:          slices.Concat(withoutTaskArg(hostArgs), []string{"--dir=" + absDir}, extraArgs),
@@ -139,15 +153,5 @@ func reexecFlow(ctx context.Context, afmRoot string, f *flow.Flow, cfg config.Co
 		FileRoots:          fileRoots,
 		WorktreeDir:        worktreeDir,
 		SkillLibraries:     skillLibraries,
-	}
-	if browserDesc != nil {
-		rc.BrowserEnabled = true
-		rc.BrowserToken = browserDesc.Token
-		rc.BrowserEndpoint = browserDesc.Endpoint
-		rc.BrowserEpoch = browserDesc.Epoch
-		rc.BrowserAppURL = browserDesc.AppURL
-		rc.BrowserAppContainerPort = cfg.Browser.GetAppPort()
-		rc.BrowserAppHostPort = portFromURL(browserDesc.AppURL)
-	}
-	return reexecWithRetry(ctx, rc, containerStarted)
+	}, nil
 }
