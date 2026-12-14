@@ -266,10 +266,9 @@ func TestRetentionRemovesNothingWhileTheRegistryIsUnreadable(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := app.startRetention(ctx, 10*time.Millisecond)
-	line := lines.next(t)
-	cancel()
-	<-done
+	defer func() { cancel(); <-done }()
 
+	line := lines.next(t)
 	if !strings.HasPrefix(line, "kept every ended launch") {
 		t.Errorf("the pass logged %q, want it to keep every ended launch", line)
 	}
