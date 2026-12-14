@@ -108,6 +108,15 @@ func invalidDependsOnFlow() *flow.Flow {
 	}}
 }
 
+// ownTempDir points the temp directory at this test's own one, so drafts of other tests never show up.
+func ownTempDir(t *testing.T) {
+	t.Helper()
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+}
+
 // draftPaths lists the draft files writeValidFlow keeps while the user repairs a flow.
 func draftPaths(t *testing.T) []string {
 	t.Helper()
@@ -119,6 +128,7 @@ func draftPaths(t *testing.T) []string {
 }
 
 func TestWriteValidFlow_ManualEditOfTheDraftIsSaved(t *testing.T) {
+	ownTempDir(t)
 	root := chdirTemp(t)
 	outPath := filepath.Join(root, "test-flow.yaml")
 	fixed := flowSchemaLine + "name: test-flow\nstages:\n  - id: a\n    description: fixed by hand\n    agents: [planning, implementation]\n"
@@ -240,6 +250,7 @@ func TestWriteValidFlow_SaveFailureOffersAnotherName(t *testing.T) {
 
 // A save that fails leaves no directory behind, and input ending at the menu that follows still writes nothing.
 func TestWriteValidFlow_FailedSaveThenEndOfInputWritesNothing(t *testing.T) {
+	ownTempDir(t)
 	chdirTemp(t)
 	root := t.TempDir()
 	prev := rootDir
