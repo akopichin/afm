@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
@@ -415,6 +416,50 @@ func TestReExec_BuildsDockerArgs(t *testing.T) {
 		if !strings.Contains(argsStr, check) {
 			t.Errorf("args missing %q\nfull args: %s", check, argsStr)
 		}
+	}
+}
+
+// docker stop ждёт контейнер только его период остановки (по умолчанию у Docker 10 с), потом убивает: период
+// задаёт вызывающий в целых секундах с округлением вверх, а без него argv прежний.
+func TestReExec_StopTimeout(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		want    []string // the stop flags of the argv
+	}{
+		{name: "unset keeps the argv", timeout: 0},
+		{name: "whole seconds", timeout: 125 * time.Second, want: []string{"--stop-timeout=125"}},
+		{name: "a fraction rounds up", timeout: 110*time.Second + time.Millisecond, want: []string{"--stop-timeout=111"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var argv []string
+			docker.SetExecFunc(func(_ string, args, _ []string) error {
+				argv = args
+				return nil
+			})
+			t.Cleanup(docker.ResetExecFunc)
+			err := docker.ReExec(docker.ReExecConfig{Image: "img", ProjectDir: dir, ExtraArgs: []string{"run"}, StopTimeout: tc.timeout})
+			if err != nil {
+				t.Fatalf("ReExec: %v", err)
+			}
+			var got []string
+			for _, arg := range argv {
+				if strings.HasPrefix(arg, "--stop-timeout") {
+					got = append(got, arg)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("stop flags = %q, want %q; argv: %v", got, tc.want, argv)
+			}
+			if !slices.Equal(argv[:4], []string{"docker", "run", "--rm", "--init"}) {
+				t.Errorf("argv does not start with docker run --rm --init: %v", argv)
+			}
+		})
 	}
 }
 

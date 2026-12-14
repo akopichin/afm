@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 
@@ -53,6 +54,10 @@ type ReExecConfig struct {
 	Recipes         map[string]config.AgentRecipe // autoShim: команды с recipe → генерируются, секрет → transient env
 	SecretsFile     string                        // опц. override для default-слоёв secrets.env
 	MountCodexState bool                          // codex использует ~/.codex (OAuth) → монтировать read-only в /tmp/host-codex (entrypoint копирует в $HOME/.codex, см. UsesCodex)
+
+	// StopTimeout — сколько `docker stop` ждёт контейнер до SIGKILL (целые секунды, с округлением вверх); 0 —
+	// срок Docker по умолчанию, 10 с.
+	StopTimeout time.Duration
 
 	// FileBrowserEnabled — включён ли встроенный файловый браузер проекта.
 	FileBrowserEnabled bool
@@ -339,6 +344,9 @@ func ReExec(cfg ReExecConfig) error {
 	// PID 1) never waits for them, so they would stay zombies. tini forwards signals to afm and exits with its
 	// exit code, so Ctrl-C, docker stop and SubprocessExitError work as before.
 	args := []string{"docker", "run", "--rm", "--init"}
+	if cfg.StopTimeout > 0 {
+		args = append(args, fmt.Sprintf("--stop-timeout=%d", (cfg.StopTimeout+time.Second-1)/time.Second))
+	}
 
 	if isTTY() {
 		args = append(args, "-it")

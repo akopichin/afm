@@ -14,6 +14,8 @@ wrappers, hook secrets и file-root manifest. Маркер чужого конт
 `docker run` идёт с `--init`: PID 1 — tini, он reap'ает осиротевших потомков
 агентов. afm не ждёт процессы, которых не запускал; без `--init` убитые в конце
 хода потомки копились бы зомби. tini пробрасывает сигналы и код выхода afm.
+`ReExecConfig.StopTimeout` даёт `--stop-timeout`: без него `docker stop` убивает
+контейнер через 10 с, раньше, чем afm в нём успевает остановиться.
 
 ## Mounts and wrappers
 
