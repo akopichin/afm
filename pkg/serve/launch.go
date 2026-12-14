@@ -496,7 +496,8 @@ func (l *Launcher) reap(launchID string, cmd *exec.Cmd) {
 // once the container is gone too.
 func (l *Launcher) reaped(launchID string, code int, waitErr error) {
 	based, obs, found := l.lastLook(launchID)
-	outlives := found && obs.Record.Docker && obs.Liveness == LiveActiveOrphaned
+	// A probe cut short by Close proves no container gone; the next host looks again.
+	outlives := found && obs.Record.Docker && (obs.Liveness == LiveActiveOrphaned || l.ctx.Err() != nil)
 	l.finish(launchID, func(r *Receipt) {
 		if found {
 			r.mergeObserved(obs.Record, obs.Runtime, based)
@@ -640,6 +641,10 @@ func (l *Launcher) observe(launchID string) bool {
 	var obs Observation
 	if haveRecord {
 		obs = l.cfg.Discovery.Classify(l.ctx, rec)
+		// A probe cut short by Close looks like a silent endpoint: it proves neither life nor exit.
+		if l.ctx.Err() != nil {
+			return false
+		}
 	}
 	alive := obs.Liveness == LiveActive || obs.Liveness == LiveActiveOrphaned
 	// A record that has no endpoint yet (the child is still preparing its pipeline) still proves the process.

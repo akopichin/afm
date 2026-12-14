@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -246,4 +247,58 @@ func TestRetentionForgetsLaunchesWithoutReleaseAfter(t *testing.T) {
 		_, err := app.host.Receipt(id)
 		return errors.Is(err, os.ErrNotExist)
 	})
+}
+
+// While the run registry cannot be read, a retention pass removes nothing, not even a launch that ended long ago.
+func TestRetentionRemovesNothingWhileTheRegistryIsUnreadable(t *testing.T) {
+	e := newAppEnv(t)
+	lines := make(logLines, 16)
+	e.opts.Log = lines
+	app := e.open(t)
+	defer app.Close()
+	id := endLaunch(t, app.host, "req", longEnded(), exitedLaunch)
+	// A file in place of the directory fails the read for every user, root too.
+	if err := os.RemoveAll(e.opts.RegistryDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.opts.RegistryDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := app.startRetention(ctx, 10*time.Millisecond)
+	line := lines.next(t)
+	cancel()
+	<-done
+
+	if !strings.HasPrefix(line, "kept every ended launch") {
+		t.Errorf("the pass logged %q, want it to keep every ended launch", line)
+	}
+	if _, err := app.host.Receipt(id); err != nil {
+		t.Errorf("receipt: %v, want kept", err)
+	}
+	if _, err := os.Stat(app.host.LogPath(id)); err != nil {
+		t.Errorf("log: %v, want kept", err)
+	}
+}
+
+// logLines hands the host's log lines to a test; lines past its buffer are dropped.
+type logLines chan string
+
+func (l logLines) Write(p []byte) (int, error) {
+	select {
+	case l <- string(p):
+	default:
+	}
+	return len(p), nil
+}
+
+func (l logLines) next(t *testing.T) string {
+	t.Helper()
+	select {
+	case line := <-l:
+		return line
+	case <-time.After(10 * time.Second):
+		t.Fatal("the host logged nothing")
+		return ""
+	}
 }

@@ -527,6 +527,48 @@ func TestPruneKeepsADockerRunWhoseContainerOutlivedItsProcess(t *testing.T) {
 	}
 }
 
+// A probe that Close cut short proves nothing: a Docker run whose host-side process is gone keeps its slot, receipt
+// and log, whether the watcher or the reaper of that process was probing its container.
+func TestProbeCutShortByCloseEndsNoDockerRun(t *testing.T) {
+	looks := map[string]func(*Launcher, string){
+		"watcher": func(l *Launcher, id string) { l.watch(id) },
+		"reaper":  func(l *Launcher, id string) { l.reaped(id, 0, nil) },
+	}
+	for name, look := range looks {
+		t.Run(name, func(t *testing.T) {
+			// No process markers: the host-side process is gone, only the container may run.
+			inv, h, regDir := newInventory(t, &fakeWorld{})
+			id := endLaunch(t, h, "req", now0, func(r *Receipt) { r.State, r.PID, r.ProcessStart = StateReady, 100, "m1" })
+			publish(t, regDir, func(r *runregistry.Record) { ofLaunch("req")(r); r.Docker = true })
+			probing := make(chan struct{}, 1)
+			inv.Discovery.Probe = func(ctx context.Context, _ string) (Runtime, error) {
+				select {
+				case probing <- struct{}{}:
+				default:
+				}
+				<-ctx.Done()
+				return Runtime{}, ctx.Err()
+			}
+			l := NewLauncher(LauncherConfig{Host: h, Discovery: inv.Discovery, Now: func() time.Time { return now0 }})
+			looked := make(chan struct{})
+			go func() { defer close(looked); look(l, id) }()
+			<-probing
+			l.Close()
+			<-looked
+
+			if r, err := h.Receipt(id); err != nil || !r.holdsRuntime() || r.ProcessGone {
+				t.Errorf("receipt %+v, %v; want it holding its slot", r, err)
+			}
+			if pruned, err := h.pruneEndedLaunches(now0.Add(30 * 24 * time.Hour)); err != nil || len(pruned) != 0 {
+				t.Errorf("pruned %v, %v; want the run kept", pruned, err)
+			}
+			if _, err := os.Stat(h.LogPath(id)); err != nil {
+				t.Errorf("log: %v, want kept", err)
+			}
+		})
+	}
+}
+
 // exitedLongAgo records a launch of requestID that ended long before now0 and the record its process, pid 100, left.
 func exitedLongAgo(t *testing.T, h *Host, regDir, requestID string) (Receipt, runregistry.Record) {
 	t.Helper()

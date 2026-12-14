@@ -219,7 +219,12 @@ func (a *App) startRetention(ctx context.Context, every time.Duration) <-chan st
 }
 
 // forgetEndedLaunches removes the receipts and logs of launches that ended long ago; what fails is tried again later.
+// A pass that cannot read the run registry removes nothing.
 func (a *App) forgetEndedLaunches() {
+	if _, err := runregistry.List(a.opts.RegistryDir); err != nil {
+		a.logf("kept every ended launch: the run registry is unreadable: %v\n", err)
+		return
+	}
 	pruned, err := a.host.pruneEndedLaunches(time.Now())
 	for _, launchID := range pruned {
 		a.logf("forgot launch %s, which ended long ago\n", launchID)
