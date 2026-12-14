@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/akopichin/afm/contracts/flow"
-	"github.com/akopichin/afm/contracts/fsutil"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -28,14 +27,15 @@ func renderFlow(f *flow.Flow) ([]byte, error) {
 	return append([]byte(flowSchemaLine), body...), nil
 }
 
-// saveDraft copies the draft file to outPath as it is. The file is replaced atomically, so a failed write never
-// leaves a flow truncated; directories created by a failed attempt are removed again.
+// saveDraft copies the draft file to outPath as it is, keeping the mode of an existing file and following a
+// symlink to its target. Directories made by a failed attempt are removed again.
 func saveDraft(draftPath, outPath string) (err error) {
 	data, err := os.ReadFile(draftPath)
 	if err != nil {
 		return fmt.Errorf("read draft: %w", err)
 	}
-	created := missingDirs(filepath.Dir(outPath))
+	flowsDir := filepath.Dir(outPath)
+	created := missingDirs(flowsDir)
 	defer func() {
 		if err != nil {
 			for _, dir := range created {
@@ -43,17 +43,21 @@ func saveDraft(draftPath, outPath string) (err error) {
 			}
 		}
 	}()
-	if err := fsutil.AtomicWriteFile(outPath, data, 0o644); err != nil {
+	if err := os.MkdirAll(flowsDir, 0o755); err != nil {
+		return fmt.Errorf("create flows dir: %w", err)
+	}
+	if err := os.WriteFile(outPath, data, 0o644); err != nil {
 		return fmt.Errorf("write flow file: %w", err)
 	}
 	return nil
 }
 
-// missingDirs lists dir and its ancestors that do not exist yet, deepest first.
+// missingDirs lists dir and its ancestors that do not exist yet, deepest first. A dangling symlink exists:
+// it is not ours to remove.
 func missingDirs(dir string) []string {
 	var missing []string
 	for {
-		if _, err := os.Stat(dir); err == nil {
+		if _, err := os.Lstat(dir); err == nil {
 			return missing
 		}
 		missing = append(missing, dir)
