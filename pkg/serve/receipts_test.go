@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/akopichin/afm/pkg/runregistry"
 )
 
 var baseParams = LaunchParams{Project: "app", Pipeline: "dev", Mode: "dashboard", MCPAllow: []string{"read", "runs"}}
@@ -252,7 +254,7 @@ func endLaunch(t *testing.T, h *Host, requestID string, at time.Time, end func(*
 }
 
 // The receipt and log of a launch that ended more than endedLaunchKept ago go; a launch whose process may still
-// run, that ended later, or whose registry record remains, keeps both.
+// run, or that ended later, keeps both.
 func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 	h, _ := acquire(t)
 	now := t0.Add(30 * 24 * time.Hour)
@@ -271,8 +273,6 @@ func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 		{"failed-but-alive", old, func(r *Receipt) { r.State, r.PID = StateFailed, 7 }, false},
 		// A listing found the process of a lost launch: nothing proved that it exited.
 		{"lost-found-later", old, func(r *Receipt) { r.State, r.PID = StateLost, 7 }, false},
-		// Its record would make a new launch under the same request_id take the old process for its own.
-		{"recorded", old, exitedLaunch, false},
 	}
 	var want []string
 	for _, l := range launches {
@@ -282,7 +282,7 @@ func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 		}
 	}
 
-	pruned, err := h.pruneEndedLaunches(now, map[string]bool{LaunchID("recorded"): true})
+	pruned, err := h.pruneEndedLaunches(now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,10 +322,42 @@ func TestPruneCountsFromTheEndOfTheLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			pruned, err := h.pruneEndedLaunches(now, nil)
+			pruned, err := h.pruneEndedLaunches(now)
 			if err != nil || !slices.Equal(pruned, []string{id}) {
 				t.Errorf("pruned %v, %v; want the launch that ended long ago", pruned, err)
 			}
 		})
+	}
+}
+
+// Each acceptance of a request_id names its own child, and a receipt accepted by a host that did not save that name
+// still knows its child by the start of its launch id.
+func TestRecordOfLaunchKnowsTheChildOfEachAcceptance(t *testing.T) {
+	h, _ := acquire(t)
+	r, _, err := h.CreateReceipt("req", baseParams, LaunchIdentity{}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := instanceIDFor(r.LaunchID, t0.Add(endedLaunchKept))
+	legacy := r
+	legacy.InstanceID = ""
+	for _, tc := range []struct {
+		name     string
+		receipt  Receipt
+		instance string
+		want     bool
+	}{
+		{"its own child", r, r.InstanceID, true},
+		{"the child of a later acceptance", r, again, false},
+		{"the child of an older host's launch", legacy, r.LaunchID[:32], true},
+		{"another child of an older host's launch", legacy, r.InstanceID, false},
+	} {
+		rec := runregistry.Record{InstanceID: tc.instance, LaunchID: r.LaunchID, PID: 100}
+		if got := recordOfLaunch(tc.receipt, rec); got != tc.want || !runregistry.ValidInstanceID(tc.instance) {
+			t.Errorf("%s: recordOfLaunch = %v, want %v (instance %q)", tc.name, got, tc.want, tc.instance)
+		}
+	}
+	if again == r.InstanceID {
+		t.Error("a later acceptance of the same request_id got the same instance id")
 	}
 }

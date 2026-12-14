@@ -139,6 +139,22 @@ func (r Receipt) sameLaunch(other Receipt) bool {
 	return r.LaunchID == other.LaunchID && r.CreatedAt.Equal(other.CreatedAt)
 }
 
+// instanceIDFor is the process id the host gives the child of a launch accepted at acceptedAt, so the child can be
+// recognised before it reports anything; a launch accepted again under its request_id is another process.
+func instanceIDFor(launchID string, acceptedAt time.Time) string {
+	sum := sha256.Sum256([]byte(launchID + " " + acceptedAt.UTC().Format(time.RFC3339Nano)))
+	return hex.EncodeToString(sum[:16])
+}
+
+// childInstanceID is the instance id the launch's child was given; a host that did not save it at acceptance gave
+// every launch of a request_id the start of its launch id.
+func (r Receipt) childInstanceID() string {
+	if r.InstanceID == "" {
+		return r.LaunchID[:32]
+	}
+	return r.InstanceID
+}
+
 // LaunchID is the stable child identity derived from the client's request_id.
 func LaunchID(requestID string) string {
 	sum := sha256.Sum256([]byte(requestID))
@@ -178,6 +194,7 @@ func (h *Host) CreateReceipt(requestID string, params LaunchParams, identity Lau
 		ParamsHash:    ParamsHash(params),
 		Params:        params,
 		Identity:      identity,
+		InstanceID:    instanceIDFor(launchID, now),
 		State:         StateAccepted,
 		CreatedAt:     now,
 		UpdatedAt:     now,
@@ -260,9 +277,8 @@ func (h *Host) Receipts() ([]Receipt, error) {
 // endedLaunchKept is how long the receipt and log of an ended launch stay; after that its request_id starts anew.
 const endedLaunchKept = 7 * 24 * time.Hour
 
-// pruneEndedLaunches removes the receipt and log of every launch that ended endedLaunchKept before now, but not of one
-// recorded names: a new launch under its request_id would take that record for its own process.
-func (h *Host) pruneEndedLaunches(now time.Time, recorded map[string]bool) (pruned []string, err error) {
+// pruneEndedLaunches removes the receipt and log of every launch that ended endedLaunchKept before now.
+func (h *Host) pruneEndedLaunches(now time.Time) (pruned []string, err error) {
 	if err := h.lockWriter(); err != nil {
 		return nil, err
 	}
@@ -275,7 +291,7 @@ func (h *Host) pruneEndedLaunches(now time.Time, recorded map[string]bool) (prun
 	for _, id := range ids {
 		r, err := h.readReceipt(id)
 		// An unreadable receipt stays: nothing proves that its launch ended.
-		if err != nil || !r.ended() || recorded[id] || now.Sub(r.endedAt()) <= endedLaunchKept {
+		if err != nil || !r.ended() || now.Sub(r.endedAt()) <= endedLaunchKept {
 			continue
 		}
 		// The log goes first: after a crash in between, the receipt leads the next sweep to it.
@@ -433,7 +449,7 @@ func recordBinding(rec runregistry.Record, runtime *Runtime) runBinding {
 // recordOfLaunch reports whether a registry record belongs to the launch's own process: the launch and instance
 // ids must match, and so must the process once the receipt knows it.
 func recordOfLaunch(r Receipt, rec runregistry.Record) bool {
-	if rec.LaunchID != r.LaunchID || rec.InstanceID != InstanceIDFor(r.LaunchID) {
+	if rec.LaunchID != r.LaunchID || rec.InstanceID != r.childInstanceID() {
 		return false
 	}
 	return r.PID == 0 || (rec.PID == r.PID && (r.ProcessStart == "" || rec.ProcessStart == r.ProcessStart))

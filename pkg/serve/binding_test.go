@@ -67,7 +67,7 @@ func managedAt(t *testing.T, h *Host, requestID, runID string) string {
 	}
 	launchID := LaunchID(requestID)
 	if _, err := h.UpdateReceipt(launchID, now0, func(r *Receipt) {
-		r.State, r.RunID, r.PID, r.ProcessStart, r.InstanceID = StateReady, runID, 100, "m1", InstanceIDFor(launchID)
+		r.State, r.RunID, r.PID, r.ProcessStart = StateReady, runID, 100, "m1"
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -394,12 +394,12 @@ func TestARacingObservationKeepsTheNewerRunAndItsOwn(t *testing.T) {
 	}
 	registered := func(*runregistry.Record) {}
 	producers := map[string]producer{
-		"listing a launch": {InstanceIDFor(LaunchID("req")), ofLaunch("req"), func(t *testing.T, inv *Inventory, h *Host, regDir string) (func() runBinding, func() error) {
+		"listing a launch": {launchInstance("req"), ofLaunch("req"), func(t *testing.T, inv *Inventory, h *Host, regDir string) (func() runBinding, func() error) {
 			launchID := managedAt(t, h, "req", "run-1")
 			publish(t, regDir, ofLaunch("req"))
 			return managed(h, launchID), list(inv)
 		}},
-		"watching a launch": {InstanceIDFor(LaunchID("req")), ofLaunch("req"), func(t *testing.T, inv *Inventory, h *Host, regDir string) (func() runBinding, func() error) {
+		"watching a launch": {launchInstance("req"), ofLaunch("req"), func(t *testing.T, inv *Inventory, h *Host, regDir string) (func() runBinding, func() error) {
 			launchID := managedAt(t, h, "req", "run-1")
 			publish(t, regDir, ofLaunch("req"))
 			l := NewLauncher(LauncherConfig{Host: h, Discovery: inv.Discovery, Now: func() time.Time { return now0 }})
@@ -453,7 +453,7 @@ func TestARacingObservationKeepsTheNewerRunAndItsOwn(t *testing.T) {
 // makes it current again instead of leaving the binding behind for good.
 func TestTheNextAnswerRepairsARunFiledAsEarlier(t *testing.T) {
 	inv, h, regDir := newInventory(t, &fakeWorld{markers: map[int]string{100: "m1"}})
-	probes := &probeScript{instance: InstanceIDFor(LaunchID("req")), runID: "run-1"}
+	probes := &probeScript{instance: launchInstance("req"), runID: "run-1"}
 	inv.Discovery.Probe = probes.probe
 	launchID := managedAt(t, h, "req", "run-1")
 	publish(t, regDir, ofLaunch("req"))
@@ -478,7 +478,7 @@ func TestTheNextAnswerRepairsARunFiledAsEarlier(t *testing.T) {
 // the launch stays over.
 func TestAnObservationOvertakenByTheExitKeepsItsRun(t *testing.T) {
 	inv, h, regDir := newInventory(t, &fakeWorld{markers: map[int]string{100: "m1"}})
-	instance := InstanceIDFor(LaunchID("req"))
+	instance := launchInstance("req")
 	probes := &probeScript{instance: instance, runID: "run-1"}
 	inv.Discovery.Probe = probes.probe
 	launchID := managedAt(t, h, "req", "run-1")

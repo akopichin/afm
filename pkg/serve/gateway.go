@@ -106,7 +106,7 @@ func NewGateway(cfg GatewayConfig) *Gateway {
 		KeepAliveFailureThreshold: math.MaxInt,
 	})
 	g.server.AddReceivingMiddleware(g.recordSubscribers)
-	g.server.AddSendingMiddleware(g.endWithClose)
+	g.server.AddSendingMiddleware(endWith(g.closing))
 	cfg.Sessions.Updated = g.resourceUpdated
 	g.registerHostTools()
 	g.registerForwardedTools()
@@ -130,15 +130,17 @@ func (g *Gateway) Close() {
 	}
 }
 
-// endWithClose ties what the gateway sends a client to its Close: closing a session waits for them, and a ping the
-// client never answers would otherwise hold it for half the keep-alive period.
-func (g *Gateway) endWithClose(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
-	return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		stop := context.AfterFunc(g.closing, cancel)
-		defer stop()
-		return next(ctx, method, req)
+// endWith ends every request a session sends once done ends: closing a session waits for them, and a ping the peer
+// never answers would otherwise hold the close for half the keep-alive period.
+func endWith(done context.Context) sdkmcp.Middleware {
+	return func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			stop := context.AfterFunc(done, cancel)
+			defer stop()
+			return next(ctx, method, req)
+		}
 	}
 }
 

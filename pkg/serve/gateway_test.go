@@ -55,12 +55,14 @@ type fakeChild struct {
 // then answered by a broken connection instead, with refuse by an error response of the run.
 type callGate struct {
 	entered, release chan struct{}
-	fail, refuse     bool
+	// abandoned closes when the caller gave up the held call: its request ended before the release.
+	abandoned    chan struct{}
+	fail, refuse bool
 }
 
 // gate holds the next call of method; the returned gate reports when it arrived.
 func (c *fakeChild) gate(method string, fail bool) *callGate {
-	g := &callGate{entered: make(chan struct{}), release: make(chan struct{}), fail: fail}
+	g := &callGate{entered: make(chan struct{}), release: make(chan struct{}), abandoned: make(chan struct{}), fail: fail}
 	c.mu.Lock()
 	if c.gates == nil {
 		c.gates = map[string]*callGate{}
@@ -188,6 +190,7 @@ func (c *fakeChild) serveMCP(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-g.release:
 		case <-r.Context().Done():
+			close(g.abandoned)
 			return
 		}
 		if g.fail {
@@ -293,11 +296,12 @@ func (f *hostFixture) connectNotifying(updates chan string) *sdkmcp.ClientSessio
 // managed makes the child a launch of this host: it answers under the instance id the host gives that launch.
 func (f *hostFixture) managed(c *fakeChild, requestID string) {
 	f.t.Helper()
-	if _, _, err := f.host.CreateReceipt(requestID, baseParams, LaunchIdentity{}, time.Now()); err != nil {
+	r, _, err := f.host.CreateReceipt(requestID, baseParams, LaunchIdentity{}, time.Now())
+	if err != nil {
 		f.t.Fatal(err)
 	}
 	c.mu.Lock()
-	c.instance = InstanceIDFor(LaunchID(requestID))
+	c.instance = r.InstanceID
 	c.mu.Unlock()
 	c.publish(f.regDir, LaunchID(requestID))
 }
@@ -886,6 +890,28 @@ func TestReportReadsAFinishedRunFromItsFiles(t *testing.T) {
 	body, isErr = f.call(toolReport, map[string]any{"run_id": "../../etc"})
 	if !isErr {
 		t.Errorf("a path-like run_id must be refused: %v", body)
+	}
+}
+
+// A run_id that cannot name a run directory, empty included, is refused before anything is probed: an empty one
+// would ask every process the host knows, even with an instance_id.
+func TestReportRefusesARunIDThatNamesNoRunBeforeAnyProbe(t *testing.T) {
+	f := newHostFixture(t, AllHostGroups())
+	child := newFakeChild(t, testInstance, "run-1")
+	f.managed(child, "req")
+	var probes atomic.Int32
+	f.inv.Discovery.Probe = func(ctx context.Context, endpoint string) (Runtime, error) {
+		probes.Add(1)
+		return ProbeRuntime(ctx, endpoint)
+	}
+	for _, runID := range []string{"", "../../etc"} {
+		body, isErr := f.call(toolReport, map[string]any{"run_id": runID, "instance_id": instanceOf(f.host, "req")})
+		if !isErr {
+			t.Errorf("report of run_id %q = %v, want refused", runID, body)
+		}
+	}
+	if n := probes.Load(); n != 0 {
+		t.Errorf("%d probes for a run_id that names no run, want none", n)
 	}
 }
 

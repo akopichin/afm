@@ -321,6 +321,10 @@ func refusalOf(v RunView) error {
 // findReportRun finds the owned run whose files hold runID; a report reads only files, so only the processes that
 // the host's records name for runID, and instanceID when set, are probed.
 func (inv *Inventory) findReportRun(ctx context.Context, runID, instanceID string) (RunView, error) {
+	// No run directory has such a name, and an empty run_id would ask every process.
+	if !namePattern.MatchString(runID) {
+		return RunView{}, ErrRunNotFound
+	}
 	views, err := inv.listFor(ctx, runQuery{RunID: runID, Report: true, InstanceID: instanceID})
 	if err != nil {
 		return RunView{}, err

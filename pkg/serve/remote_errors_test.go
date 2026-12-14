@@ -71,7 +71,7 @@ func TestAttachHidesTransportErrors(t *testing.T) {
 // The endpoint may answer /api/runtime correctly and fail only when the MCP session is opened.
 func TestSessionFailuresHideTransportErrors(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
-	instance := InstanceIDFor(LaunchID("req"))
+	instance := launchInstance("req")
 	srv := redirectingRun(t, instance)
 	if _, _, err := f.host.CreateReceipt("req", baseParams, LaunchIdentity{}, now0); err != nil {
 		t.Fatal(err)

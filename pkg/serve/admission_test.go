@@ -279,7 +279,7 @@ func TestDockerOrphanHoldsItsSlotUntilTheContainerIsGone(t *testing.T) {
 			if !answering.Load() {
 				return Runtime{}, errors.New("connection refused")
 			}
-			return Runtime{ProtocolVersion: 1, RunID: "fake-1", Ready: true, InstanceID: InstanceIDFor(LaunchID("orphan"))}, nil
+			return Runtime{ProtocolVersion: 1, RunID: "fake-1", Ready: true, InstanceID: instanceOf(c.Host, "orphan")}, nil
 		}
 	})
 	first, err := e.Start(devRequest("orphan"))

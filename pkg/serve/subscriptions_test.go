@@ -341,7 +341,7 @@ func TestUnsubscribeWaitsForTheSubscribeItMeets(t *testing.T) {
 	}
 
 	f.sessions.mu.Lock()
-	members := len(f.sessions.subs[InstanceIDFor(LaunchID("req"))][run1Status])
+	members := len(f.sessions.subs[instanceOf(f.host, "req")][run1Status])
 	f.sessions.mu.Unlock()
 	var routed atomic.Int32
 	f.gw.server.AddSendingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
@@ -602,6 +602,35 @@ func TestClientWithoutANotificationStreamKeepsItsSession(t *testing.T) {
 		if err := cs.Ping(context.Background(), nil); err != nil {
 			t.Fatalf("after failed ping %d the session ended: %v", i+1, err)
 		}
+	}
+}
+
+// The host's own session to a run sends pings too: one the run never answers must not outlive the host's close, nor
+// hold it for half the keep-alive period.
+func TestCloseEndsAnUnansweredPingToARun(t *testing.T) {
+	const keepAlive = 2 * time.Second
+	f := newIdleHostFixture(t, AllHostGroups(), 5*keepAlive)
+	child := newFakeChild(t, testInstance, "run-1")
+	f.managed(child, "req")
+	held := child.gate("ping", false)
+	if err := f.client.Subscribe(context.Background(), &sdkmcp.SubscribeParams{URI: run1Status}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-held.entered:
+	case <-time.After(5 * keepAlive):
+		t.Fatal("the host never pinged the run")
+	}
+
+	start := time.Now()
+	f.gw.Close()
+	if took := time.Since(start); took > keepAlive/4 {
+		t.Errorf("Close took %s with a ping to the run unanswered, want it at once", took)
+	}
+	select {
+	case <-held.abandoned:
+	case <-time.After(keepAlive / 4):
+		t.Error("the ping request to the run is still open after Close")
 	}
 }
 

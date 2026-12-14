@@ -211,7 +211,7 @@ func TestOpenForgetsALaunchWhoseRecordAddsACycle(t *testing.T) {
 	}
 	h.Close()
 	rec := runregistry.Record{
-		InstanceID: InstanceIDFor(id), LaunchID: id, PID: r.PID, ProcessStart: "gone", RunID: "run-2",
+		InstanceID: r.InstanceID, LaunchID: id, PID: r.PID, ProcessStart: "gone", RunID: "run-2",
 		PreviousRunIDs: []string{"run-1"}, UpdatedAt: time.Now(),
 	}
 	if err := runregistry.Publish(e.opts.RegistryDir, rec); err != nil {
@@ -225,12 +225,19 @@ func TestOpenForgetsALaunchWhoseRecordAddsACycle(t *testing.T) {
 	}
 }
 
-// The retention ticker forgets ended launches even when the host releases no finished runs.
+// The retention ticker forgets ended launches even when the host releases no finished runs and nobody lists them,
+// also when the killed process left its registry record behind.
 func TestRetentionForgetsLaunchesWithoutReleaseAfter(t *testing.T) {
 	e := newAppEnv(t)
 	app := e.open(t)
 	defer app.Close()
 	id := endLaunch(t, app.host, "req", longEnded(), exitedLaunch)
+	r, _ := app.host.Receipt(id)
+	if err := runregistry.Publish(e.opts.RegistryDir, runregistry.Record{
+		InstanceID: r.InstanceID, LaunchID: id, PID: r.PID, ProcessStart: "killed", RunID: "run-1", UpdatedAt: longEnded(),
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := app.startRetention(ctx, 10*time.Millisecond)
 	defer func() { cancel(); <-done }()

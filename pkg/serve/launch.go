@@ -140,10 +140,6 @@ func (l *Launcher) Close() {
 	l.wg.Wait()
 }
 
-// InstanceIDFor is the process id the host gives a launch's child, so the child can be recognised before it
-// reports anything.
-func InstanceIDFor(launchID string) string { return launchID[:32] }
-
 func terminalState(status string) bool {
 	return status == StateFailed || status == StateLost || status == StateExited
 }
@@ -254,7 +250,7 @@ func (l *Launcher) prepare(req StartRequest, params LaunchParams) ([]string, err
 	launchID := LaunchID(req.RequestID)
 	argv := []string{
 		"run", "--dir", project.Path, "--mode", req.Mode, "--listen-any-port",
-		"--instance-id", InstanceIDFor(launchID), "--launch-id", launchID,
+		"--launch-id", launchID,
 		"--mcp-allow", strings.Join(params.MCPAllow, ","),
 	}
 	if req.Task != "" {
@@ -451,7 +447,8 @@ func (l *Launcher) spawn(receipt Receipt, argv []string, dir string) (Receipt, e
 	}
 	defer logFile.Close()
 	// exec.Command, not CommandContext: the child outlives the request that asked for it.
-	cmd := exec.Command(l.cfg.Binary, argv...)
+	// The receipt names the instance: a request_id accepted again is another process.
+	cmd := exec.Command(l.cfg.Binary, slices.Insert(argv, 1, "--instance-id", receipt.InstanceID)...)
 	cmd.Dir = dir
 	cmd.Env = childenv.ForAFMChild(l.cfg.Env)
 	if receipt.Params.MatchingImage {
@@ -465,7 +462,7 @@ func (l *Launcher) spawn(receipt Receipt, argv []string, dir string) (Receipt, e
 	pid := cmd.Process.Pid
 	marker, _ := runregistry.ProcessStart(pid) // empty on platforms without markers; control then refuses to signal
 	updated, err := l.cfg.Host.UpdateReceipt(receipt.LaunchID, l.cfg.Now(), func(r *Receipt) {
-		r.State, r.PID, r.ProcessStart, r.InstanceID = StateStarting, pid, marker, InstanceIDFor(r.LaunchID)
+		r.State, r.PID, r.ProcessStart = StateStarting, pid, marker
 	})
 	// Close does not wait for reapers: the child is meant to outlive the host.
 	l.reapers.Go(func() { l.reap(receipt.LaunchID, cmd) })
@@ -606,6 +603,20 @@ func (l *Launcher) Recover() error {
 	return nil
 }
 
+// observeUnwatched looks once at every launch whose end is not proven although no watch follows it: a lost launch
+// whose process a listing found later.
+func (l *Launcher) observeUnwatched() {
+	receipts, err := l.cfg.Host.Receipts()
+	if err != nil {
+		return
+	}
+	for _, r := range receipts {
+		if !r.holdsRuntime() && !r.ended() {
+			l.observe(r.LaunchID)
+		}
+	}
+}
+
 // removeOrphanTasks deletes prompt files whose request never got a receipt.
 func (l *Launcher) removeOrphanTasks(receipts []Receipt) {
 	entries, _ := os.ReadDir(filepath.Join(l.cfg.Host.dir, tasksDirName))
@@ -636,7 +647,7 @@ func (l *Launcher) watch(launchID string) {
 // launch is over: ended and its process gone. A failed launch is followed until its process exits.
 func (l *Launcher) observe(launchID string) bool {
 	r, err := l.cfg.Host.Receipt(launchID)
-	if err != nil || !r.holdsRuntime() {
+	if err != nil || r.ended() {
 		return true
 	}
 	rec, haveRecord := l.recordOf(r)

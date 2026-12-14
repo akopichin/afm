@@ -112,6 +112,17 @@ func (l *Launcher) resolve(req StartRequest) (LaunchParams, []string, error) {
 	return params, argv, err
 }
 
+// instanceOf is the instance id the host gave the launch accepted for requestID.
+func instanceOf(h *Host, requestID string) string {
+	r, _ := h.Receipt(LaunchID(requestID))
+	return r.InstanceID
+}
+
+// childArgs is the argv the launcher gives the child of the launch accepted for requestID; argv is what resolve built.
+func childArgs(h *Host, requestID string, argv []string) []string {
+	return slices.Insert(slices.Clone(argv), 1, "--instance-id", instanceOf(h, requestID))
+}
+
 func devRequest(id string) StartRequest {
 	return StartRequest{RequestID: id, Project: "app", Pipeline: "dev", Mode: ModeCore}
 }
@@ -127,7 +138,7 @@ func TestStartSpawnsADetachedChildWithTypedArgv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipt.State != StateStarting || receipt.PID == 0 || receipt.InstanceID != InstanceIDFor(receipt.LaunchID) {
+	if receipt.State != StateStarting || receipt.PID == 0 || !runregistry.ValidInstanceID(receipt.InstanceID) {
 		t.Fatalf("receipt right after start = %+v", receipt)
 	}
 	ready := e.waitState(t, receipt.LaunchID, StateReady)
@@ -141,9 +152,8 @@ func TestStartSpawnsADetachedChildWithTypedArgv(t *testing.T) {
 	}
 	rep := reports[0]
 	wantArgs := []string{
-		"run", "--dir", e.project, "--mode", "core", "--listen-any-port",
-		"--instance-id", receipt.InstanceID, "--launch-id", receipt.LaunchID,
-		"--mcp-allow", "reply,stages",
+		"run", "--instance-id", receipt.InstanceID, "--dir", e.project, "--mode", "core", "--listen-any-port",
+		"--launch-id", receipt.LaunchID, "--mcp-allow", "reply,stages",
 		"--task", "@" + e.host.TaskPath(receipt.LaunchID), "--worktree", "feat-1",
 		"--pipeline", "/pipelines/dev",
 	}
@@ -446,7 +456,7 @@ func TestRecoverAdoptsAnUncertainLaunchThroughItsEarlyRecord(t *testing.T) {
 
 	// The child had been spawned by the dead host after all and now reports itself.
 	_, argv, _ := e.resolve(req)
-	cmd := exec.Command(os.Args[0], argv...) //nolint:gosec // the test binary is the fake afm
+	cmd := exec.Command(os.Args[0], childArgs(e.host, req.RequestID, argv)...) //nolint:gosec // the test binary is the fake afm
 	cmd.Env = e.env("hold")
 	cmd.Dir = e.project
 	if err := cmd.Start(); err != nil {
@@ -467,13 +477,6 @@ func TestRecoverFollowsRunningLaunchesAndEndsDeadOnes(t *testing.T) {
 	e := newLaunchEnv(t, "hold", nil)
 	live := devRequest("live")
 	params, argv, _ := e.resolve(live)
-	cmd := exec.Command(os.Args[0], argv...) //nolint:gosec // the test binary is the fake afm
-	cmd.Env, cmd.Dir = e.env("hold"), e.project
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	marker, _ := runregistry.ProcessStart(cmd.Process.Pid)
 	mustReceipt := func(id string, mutate func(*Receipt)) {
 		t.Helper()
 		p := params
@@ -485,9 +488,19 @@ func TestRecoverFollowsRunningLaunchesAndEndsDeadOnes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mustReceipt("live", func(r *Receipt) {
-		r.State, r.PID, r.ProcessStart, r.InstanceID = StateStarting, cmd.Process.Pid, marker, InstanceIDFor(r.LaunchID)
-	})
+	mustReceipt("live", func(*Receipt) {})
+	cmd := exec.Command(os.Args[0], childArgs(e.host, "live", argv)...) //nolint:gosec // the test binary is the fake afm
+	cmd.Env, cmd.Dir = e.env("hold"), e.project
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	marker, _ := runregistry.ProcessStart(cmd.Process.Pid)
+	if _, err := e.host.UpdateReceipt(LaunchID("live"), time.Now(), func(r *Receipt) {
+		r.State, r.PID, r.ProcessStart = StateStarting, cmd.Process.Pid, marker
+	}); err != nil {
+		t.Fatal(err)
+	}
 	// A launch recorded as starting whose process is gone, and one recorded as ready whose process is gone.
 	gone := exec.Command("true")
 	_ = gone.Run()
@@ -686,7 +699,7 @@ func TestRecoverAdoptsALiveEarlyRecordWithoutEndpoint(t *testing.T) {
 	if _, _, err := e.host.CreateReceipt(req.RequestID, params, e.identityOf(params), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(os.Args[0], argv...) //nolint:gosec // the test binary is the fake afm
+	cmd := exec.Command(os.Args[0], childArgs(e.host, req.RequestID, argv)...) //nolint:gosec // the test binary is the fake afm
 	cmd.Env = e.env("early")
 	cmd.Dir = e.project
 	if err := cmd.Start(); err != nil {
@@ -735,7 +748,7 @@ func TestAdoptKeepsEarlierRunsOnTheReceipt(t *testing.T) {
 	current.Store("run-1")
 	e := newLaunchEnv(t, "hold", func(c *LauncherConfig) {
 		c.Discovery.Probe = func(_ context.Context, _ string) (Runtime, error) {
-			return Runtime{ProtocolVersion: 1, RunID: current.Load().(string), Ready: true, InstanceID: InstanceIDFor(LaunchID("hist"))}, nil
+			return Runtime{ProtocolVersion: 1, RunID: current.Load().(string), Ready: true, InstanceID: instanceOf(c.Host, "hist")}, nil
 		}
 	})
 	req := devRequest("hist")
@@ -751,7 +764,7 @@ func TestAdoptKeepsEarlierRunsOnTheReceipt(t *testing.T) {
 	t.Cleanup(func() { _ = sleeper.Process.Kill(); _ = sleeper.Wait() })
 	marker, _ := runregistry.ProcessStart(sleeper.Process.Pid)
 	rec := runregistry.Record{
-		InstanceID: InstanceIDFor(launchID), LaunchID: launchID, PID: sleeper.Process.Pid, ProcessStart: marker,
+		InstanceID: instanceOf(e.host, req.RequestID), LaunchID: launchID, PID: sleeper.Process.Pid, ProcessStart: marker,
 		APIURL: "http://127.0.0.1:1", RunID: "run-1", Ready: true, StartedAt: time.Now(), UpdatedAt: time.Now(),
 	}
 	if err := runregistry.Publish(e.regDir, rec); err != nil {
@@ -787,12 +800,12 @@ func TestExitedLaunchKeepsTheRunsItsRecordKnew(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.host.UpdateReceipt(launchID, time.Now(), func(r *Receipt) {
-		r.State, r.RunID, r.PID, r.ProcessStart, r.InstanceID = StateReady, "run-1", gone.Process.Pid, "old-marker", InstanceIDFor(launchID)
+		r.State, r.RunID, r.PID, r.ProcessStart = StateReady, "run-1", gone.Process.Pid, "old-marker"
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := runregistry.Publish(e.regDir, runregistry.Record{
-		InstanceID: InstanceIDFor(launchID), LaunchID: launchID, PID: gone.Process.Pid, ProcessStart: "old-marker",
+		InstanceID: instanceOf(e.host, req.RequestID), LaunchID: launchID, PID: gone.Process.Pid, ProcessStart: "old-marker",
 		RunID: "run-3", PreviousRunIDs: []string{"run-1", "run-2"}, RunsDir: "/work/.afm/runs", StartedAt: time.Now(), UpdatedAt: time.Now(),
 	}); err != nil {
 		t.Fatal(err)

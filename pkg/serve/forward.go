@@ -236,6 +236,7 @@ func (s *Sessions) dial(ctx context.Context, v RunView) (*childSession, error) {
 		// The run would close a session that only carries its notifications, and their updates would be lost.
 		KeepAlive: cmp.Or(s.KeepAlive, mcpserver.KeepAliveEvery),
 	})
+	client.AddSendingMiddleware(endWith(s.rootContext()))
 	cs, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: v.Endpoint + childMCPPath, HTTPClient: noTimeoutClient}, nil)
 	if err != nil {
 		return nil, remoteFailure("connect to the run", err)
