@@ -503,6 +503,29 @@ func TestRefusedReplayLeavesNoSubscriberWithoutTheRun(t *testing.T) {
 	wantUpdate(t, updates, run1Status)
 }
 
+// pingLog notes when a client received the last ping from the host.
+type pingLog struct {
+	mu   sync.Mutex
+	last time.Time
+}
+
+func (l *pingLog) observe(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+	return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+		if method == "ping" {
+			l.mu.Lock()
+			l.last = time.Now()
+			l.mu.Unlock()
+		}
+		return next(ctx, method, req)
+	}
+}
+
+func (l *pingLog) since(t time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.last.After(t)
+}
+
 // A client that subscribed and then only listens keeps hearing the run past every idle timeout: the SDK counts only
 // POSTs as activity, so the host pings its client sessions and its own session to the run.
 func TestListeningSubscriberOutlivesTheIdleTimeouts(t *testing.T) {
@@ -510,15 +533,30 @@ func TestListeningSubscriberOutlivesTheIdleTimeouts(t *testing.T) {
 	f := newIdleHostFixture(t, AllHostGroups(), idle)
 	child := newIdleFakeChild(t, testInstance, "run-1", idle)
 	f.managed(child, "req")
-	if err := f.client.Subscribe(context.Background(), &sdkmcp.SubscribeParams{URI: run1Status}); err != nil {
+	var pings pingLog
+	updates := make(chan string, 8)
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "listener", Version: "1"}, &sdkmcp.ClientOptions{
+		ResourceUpdatedHandler: func(_ context.Context, req *sdkmcp.ResourceUpdatedNotificationRequest) { updates <- req.Params.URI },
+	})
+	client.AddReceivingMiddleware(pings.observe)
+	cs, err := client.Connect(context.Background(), &sdkmcp.StreamableClientTransport{Endpoint: f.srv.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	if err := cs.Subscribe(context.Background(), &sdkmcp.SubscribeParams{URI: run1Status}); err != nil {
 		t.Fatal(err)
 	}
 	upstream := liveSession(f)
 
-	time.Sleep(3 * idle)
+	// Pings on both sessions well past the moment either would have expired without them.
+	beyond := time.Now().Add(2 * idle)
+	eventually(t, "pings on both sessions past the idle timeouts", func() bool {
+		return pings.since(beyond) && child.lastCall("ping").After(beyond)
+	})
 
 	select {
-	case got := <-f.updates:
+	case got := <-updates:
 		t.Fatalf("an update for %s while nothing changed: the host lost its session to the run", got)
 	default:
 	}
@@ -526,9 +564,9 @@ func TestListeningSubscriberOutlivesTheIdleTimeouts(t *testing.T) {
 		t.Fatal("the host's session to the run was replaced while the client listened")
 	}
 	child.setStatus(state.RunStatusFinished)
-	wantUpdate(t, f.updates, run1Status)
-	if body, isErr := f.call(toolRunsList, nil); isErr {
-		t.Fatalf("the listening client's session is unusable: %v", body)
+	wantUpdate(t, updates, run1Status)
+	if _, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: toolRunsList}); err != nil {
+		t.Fatalf("the listening client's session is unusable: %v", err)
 	}
 }
 
@@ -543,10 +581,63 @@ func TestClientWithoutANotificationStreamKeepsItsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-
-	for end := time.Now().Add(3 * idle); time.Now().Before(end); time.Sleep(idle / 4) {
-		if err := cs.Ping(context.Background(), nil); err != nil {
-			t.Fatalf("the session of an active client without a notification stream ended: %v", err)
+	failed := make(chan struct{}, 8)
+	f.gw.server.AddSendingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+			res, err := next(ctx, method, req)
+			if method == "ping" && err != nil && req.GetSession().ID() == cs.ID() {
+				failed <- struct{}{}
+			}
+			return res, err
 		}
+	})
+
+	// After the first failure the SDK would close the session at once; only a session kept open sees a second ping.
+	for i := range 2 {
+		select {
+		case <-failed:
+		case <-time.After(10 * idle):
+			t.Fatalf("no failed ping %d reached the client's session: it was closed", i+1)
+		}
+		if err := cs.Ping(context.Background(), nil); err != nil {
+			t.Fatalf("after failed ping %d the session ended: %v", i+1, err)
+		}
+	}
+}
+
+// A ping a client received but never answered holds the gateway's close of that session for half the keep-alive
+// period, unless the gateway ends its own outgoing calls first.
+func TestCloseDoesNotWaitForAnUnansweredPing(t *testing.T) {
+	const keepAlive = 2 * time.Second
+	f := newIdleHostFixture(t, AllHostGroups(), 5*keepAlive)
+	pinged, release := make(chan struct{}, 1), make(chan struct{})
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "silent", Version: "1"}, nil)
+	client.AddReceivingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+			if method == "ping" {
+				select {
+				case pinged <- struct{}{}:
+				default:
+				}
+				<-release
+			}
+			return next(ctx, method, req)
+		}
+	})
+	cs, err := client.Connect(context.Background(), &sdkmcp.StreamableClientTransport{Endpoint: f.srv.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { close(release); _ = cs.Close() })
+	select {
+	case <-pinged:
+	case <-time.After(5 * keepAlive):
+		t.Fatal("the host never pinged the client")
+	}
+
+	start := time.Now()
+	f.gw.Close()
+	if took := time.Since(start); took > keepAlive/4 {
+		t.Errorf("Close took %s with a ping unanswered, want it at once", took)
 	}
 }

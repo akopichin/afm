@@ -77,6 +77,8 @@ type Receipt struct {
 	Error          string    `json:"error,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	// EndedAt is when the launch ended; zero while it may run, and in a receipt written before the host kept it.
+	EndedAt time.Time `json:"ended_at,omitzero"`
 }
 
 func (r Receipt) outcomeFor(runID string) string {
@@ -115,6 +117,26 @@ func (r Receipt) holdsRuntime() bool {
 	default:
 		return false
 	}
+}
+
+// ended reports whether the launch's process is proven gone or was never seen: only such a launch may be forgotten.
+// A lost launch whose process a listing found later may still run.
+func (r Receipt) ended() bool {
+	return !r.holdsRuntime() && (r.PID == 0 || r.ProcessGone)
+}
+
+// endedAt is when the launch ended; a receipt written before the host kept that moment ended by its last update.
+func (r Receipt) endedAt() time.Time {
+	if r.EndedAt.IsZero() {
+		return r.UpdatedAt
+	}
+	return r.EndedAt
+}
+
+// sameLaunch reports whether two reads of a receipt are of one launch: a request_id used again after the host forgot
+// its launch makes a new launch under the same id.
+func (r Receipt) sameLaunch(other Receipt) bool {
+	return r.LaunchID == other.LaunchID && r.CreatedAt.Equal(other.CreatedAt)
 }
 
 // LaunchID is the stable child identity derived from the client's request_id.
@@ -177,7 +199,8 @@ func (h *Host) CreateReceipt(requestID string, params LaunchParams, identity Lau
 	return existing, false, nil
 }
 
-// UpdateReceipt applies fn to a receipt and rewrites it atomically.
+// UpdateReceipt applies fn to a receipt and rewrites it atomically. The moment the launch ended is kept here, for
+// every change: a later change to an ended launch, such as more run history, does not move it.
 func (h *Host) UpdateReceipt(launchID string, now time.Time, fn func(*Receipt)) (Receipt, error) {
 	if err := h.lockWriter(); err != nil {
 		return Receipt{}, err
@@ -193,6 +216,14 @@ func (h *Host) UpdateReceipt(launchID string, now time.Time, fn func(*Receipt)) 
 		return r, nil
 	}
 	r.UpdatedAt = now
+	switch {
+	case !r.ended():
+		r.EndedAt = time.Time{}
+	case before.ended():
+		r.EndedAt = before.endedAt()
+	default:
+		r.EndedAt = now
+	}
 	if err := writeJSON(h.receiptPath(launchID), r); err != nil {
 		return Receipt{}, err
 	}
@@ -229,9 +260,9 @@ func (h *Host) Receipts() ([]Receipt, error) {
 // endedLaunchKept is how long the receipt and log of an ended launch stay; after that its request_id starts anew.
 const endedLaunchKept = 7 * 24 * time.Hour
 
-// pruneEndedLaunches removes the receipt and log of every launch whose process is gone and whose receipt last changed
-// more than endedLaunchKept before now. The log goes first, so a crash in between leaves a receipt the next sweep finds.
-func (h *Host) pruneEndedLaunches(now time.Time) (pruned []string, err error) {
+// pruneEndedLaunches removes the receipt and log of every launch that ended endedLaunchKept before now, but not of one
+// recorded names: a new launch under its request_id would take that record for its own process.
+func (h *Host) pruneEndedLaunches(now time.Time, recorded map[string]bool) (pruned []string, err error) {
 	if err := h.lockWriter(); err != nil {
 		return nil, err
 	}
@@ -244,9 +275,10 @@ func (h *Host) pruneEndedLaunches(now time.Time) (pruned []string, err error) {
 	for _, id := range ids {
 		r, err := h.readReceipt(id)
 		// An unreadable receipt stays: nothing proves that its launch ended.
-		if err != nil || r.holdsRuntime() || now.Sub(r.UpdatedAt) <= endedLaunchKept {
+		if err != nil || !r.ended() || recorded[id] || now.Sub(r.endedAt()) <= endedLaunchKept {
 			continue
 		}
+		// The log goes first: after a crash in between, the receipt leads the next sweep to it.
 		if err := os.Remove(h.LogPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 			continue

@@ -46,6 +46,7 @@ type fakeChild struct {
 	// dropTool names a tool whose call is applied and then answered with a broken connection, once.
 	dropTool string
 	counts   map[string]int
+	lastAt   map[string]time.Time // when a request of each JSON-RPC method last arrived
 	pauses   atomic.Int32
 	gates    map[string]*callGate
 }
@@ -77,7 +78,7 @@ func newFakeChild(t *testing.T, instance, runID string) *fakeChild {
 // newIdleFakeChild is a fakeChild whose MCP sessions end after idle without a POST.
 func newIdleFakeChild(t *testing.T, instance, runID string, idle time.Duration) *fakeChild {
 	t.Helper()
-	c := &fakeChild{t: t, instance: instance, runID: runID, status: state.RunStatusRunning, runsDir: t.TempDir(), counts: map[string]int{}, idle: idle}
+	c := &fakeChild{t: t, instance: instance, runID: runID, status: state.RunStatusRunning, runsDir: t.TempDir(), counts: map[string]int{}, lastAt: map[string]time.Time{}, idle: idle}
 	c.svc = c.newService(runID)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/runtime", func(w http.ResponseWriter, _ *http.Request) {
@@ -147,6 +148,12 @@ func (c *fakeChild) setStatus(s state.RunStatus) { c.mu.Lock(); c.status = s; c.
 
 func (c *fakeChild) count(key string) int { c.mu.Lock(); defer c.mu.Unlock(); return c.counts[key] }
 
+func (c *fakeChild) lastCall(method string) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lastAt[method]
+}
+
 // rpcCall is the part of a JSON-RPC request the fake run counts.
 type rpcCall struct {
 	ID     json.RawMessage `json:"id"`
@@ -164,6 +171,7 @@ func (c *fakeChild) serveMCP(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(body, &rpc)
 	c.mu.Lock()
 	c.counts[rpc.Method]++
+	c.lastAt[rpc.Method] = time.Now()
 	if rpc.Method == "tools/call" {
 		c.counts["tool:"+rpc.Params.Name]++
 	}

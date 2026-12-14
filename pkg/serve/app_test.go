@@ -175,8 +175,6 @@ func TestEndpointIsPublishedInHostJSON(t *testing.T) {
 // longEnded is when a launch ended so long ago that the host forgets it.
 func longEnded() time.Time { return time.Now().Add(-endedLaunchKept - time.Hour) }
 
-func exitedLaunch(r *Receipt) { r.State, r.PID, r.ProcessGone = StateExited, 7, true }
-
 func TestOpenForgetsLaunchesThatEndedLongAgo(t *testing.T) {
 	e := newAppEnv(t)
 	h, err := AcquireHost(e.opts.StateDir, 1, time.Now())
@@ -193,6 +191,37 @@ func TestOpenForgetsLaunchesThatEndedLongAgo(t *testing.T) {
 	}
 	if _, err := os.Stat(app.host.LogPath(id)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("log after Open: %v, want removed", err)
+	}
+}
+
+// At start the host saves on the receipt the cycles a gone process's record names, then removes the record: that
+// save must not restart the seven days of a launch that ended long ago.
+func TestOpenForgetsALaunchWhoseRecordAddsACycle(t *testing.T) {
+	e := newAppEnv(t)
+	h, err := AcquireHost(e.opts.StateDir, 1, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := endLaunch(t, h, "req", longEnded(), func(r *Receipt) { exitedLaunch(r); r.RunID = "run-1" })
+	// Written before receipts kept the moment a launch ended.
+	r, _ := h.Receipt(id)
+	r.EndedAt = time.Time{}
+	if err := writeJSON(h.receiptPath(id), r); err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+	rec := runregistry.Record{
+		InstanceID: InstanceIDFor(id), LaunchID: id, PID: r.PID, ProcessStart: "gone", RunID: "run-2",
+		PreviousRunIDs: []string{"run-1"}, UpdatedAt: time.Now(),
+	}
+	if err := runregistry.Publish(e.opts.RegistryDir, rec); err != nil {
+		t.Fatal(err)
+	}
+
+	app := e.open(t)
+	defer app.Close()
+	if r, err := app.host.Receipt(id); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("receipt after Open: %+v, %v; want removed", r, err)
 	}
 }
 

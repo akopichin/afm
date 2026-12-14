@@ -33,7 +33,7 @@ type emptyInput struct{}
 
 type startInput struct {
 	MatchingImage bool     `json:"matching_image,omitempty" jsonschema:"use the Desktop host matching image for this launch"`
-	RequestID     string   `json:"request_id" jsonschema:"your idempotency key: repeating it with the same parameters returns the same launch, with other parameters it is refused"`
+	RequestID     string   `json:"request_id" jsonschema:"your idempotency key: while the host keeps the launch, repeating it with the same parameters returns that launch and with other parameters is refused; once the host forgot an ended launch, the key starts a new one"`
 	Project       string   `json:"project" jsonschema:"project id from serve.yaml"`
 	Pipeline      string   `json:"pipeline,omitempty" jsonschema:"pipeline id from serve.yaml; give this or flow"`
 	Flow          string   `json:"flow,omitempty" jsonschema:"flow file name inside the project's .afm/flows; give this or pipeline"`
@@ -131,8 +131,9 @@ func (g *Gateway) registerHostTools() {
 	}
 	g.registerRuntime()
 	sdkmcp.AddTool(s, &sdkmcp.Tool{Name: toolRunStart, Annotations: idempotentRuns, Description: "Start a run from a project and a " +
-		"pipeline or flow that serve.yaml allows. Returns at once with the launch (state starting); follow it with afm_runs_list. The same " +
-		"request_id returns the same launch and never starts a second run. Needs group runs."},
+		"pipeline or flow that serve.yaml allows. Returns at once with the launch (state starting); follow it with afm_runs_list. While " +
+		"the host keeps the launch, the same request_id returns it and starts no second run; the host forgets a launch " +
+		fmt.Sprintf("%d days after it ended, and the same request_id then starts a new run. Needs group runs.", endedLaunchKept/(24*time.Hour))},
 		func(_ context.Context, _ *sdkmcp.CallToolRequest, in startInput) (*sdkmcp.CallToolResult, any, error) {
 			if !g.cfg.Groups.Runs {
 				return notAllowed(toolRunStart), nil, nil

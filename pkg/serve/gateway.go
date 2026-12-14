@@ -2,6 +2,7 @@ package serve
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,6 +79,9 @@ type Gateway struct {
 	cfg    GatewayConfig
 	server *sdkmcp.Server
 	http   *sdkmcp.StreamableHTTPHandler
+	// closing ends with Close, and with it every request the gateway sends its clients.
+	closing   context.Context
+	stopSends context.CancelFunc
 
 	mu      sync.Mutex
 	watched map[*sdkmcp.ServerSession]bool // host sessions whose disconnect releases their subscriptions
@@ -92,6 +96,7 @@ type Gateway struct {
 // NewGateway registers the tools and resources.
 func NewGateway(cfg GatewayConfig) *Gateway {
 	g := &Gateway{cfg: cfg}
+	g.closing, g.stopSends = context.WithCancel(context.Background())
 	g.server = sdkmcp.NewServer(&sdkmcp.Implementation{Name: "afm-serve", Version: cfg.Version}, &sdkmcp.ServerOptions{
 		SubscribeHandler:   g.subscribe,
 		UnsubscribeHandler: g.unsubscribe,
@@ -101,6 +106,7 @@ func NewGateway(cfg GatewayConfig) *Gateway {
 		KeepAliveFailureThreshold: math.MaxInt,
 	})
 	g.server.AddReceivingMiddleware(g.recordSubscribers)
+	g.server.AddSendingMiddleware(g.endWithClose)
 	cfg.Sessions.Updated = g.resourceUpdated
 	g.registerHostTools()
 	g.registerForwardedTools()
@@ -117,9 +123,22 @@ func (g *Gateway) Handler() http.Handler { return server.LocalGuard(g.http) }
 // sessions go first: closing a host session waits for its running calls, and a forwarded wait only ends when
 // its run session does.
 func (g *Gateway) Close() {
+	g.stopSends()
 	g.cfg.Sessions.Close()
 	for ss := range g.server.Sessions() {
 		_ = ss.Close()
+	}
+}
+
+// endWithClose ties what the gateway sends a client to its Close: closing a session waits for them, and a ping the
+// client never answers would otherwise hold it for half the keep-alive period.
+func (g *Gateway) endWithClose(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+	return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(g.closing, cancel)
+		defer stop()
+		return next(ctx, method, req)
 	}
 }
 

@@ -196,15 +196,19 @@ type attachedDoc struct {
 }
 
 // removeStaleTmp drops the temp files a crash left before their link or rename, in every state directory; the lock
-// makes this safe.
+// makes this safe. Only names are matched: the path of the state directory may hold glob characters.
 func (h *Host) removeStaleTmp() error {
 	for _, sub := range stateDirs {
-		stale, err := filepath.Glob(filepath.Join(h.dir, sub, staleTmpGlobName))
+		dir := filepath.Join(h.dir, sub)
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
-		for _, p := range stale {
-			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		for _, e := range entries {
+			if stale, _ := filepath.Match(staleTmpGlobName, e.Name()); !stale {
+				continue
+			}
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("remove stale temp: %w", err)
 			}
 		}

@@ -177,3 +177,30 @@ func TestAcquireRemovesTempLeftoversInEveryStateDirectory(t *testing.T) {
 		}
 	}
 }
+
+// The temp sweep reads the names in its own directories: a state directory whose path holds glob characters must
+// neither miss its own leftovers nor reach into a neighbour that another host may own.
+func TestAcquireSweepsOnlyItsOwnDirectoryWhoseNameLooksLikeAPattern(t *testing.T) {
+	root := t.TempDir()
+	own, neighbour := filepath.Join(root, "serve[1]"), filepath.Join(root, "serve1")
+	ownTemp, neighbourTemp := filepath.Join(own, tasksDirName, "a.md.tmp-1"), filepath.Join(neighbour, tasksDirName, "a.md.tmp-1")
+	for _, p := range []string{ownTemp, neighbourTemp} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := AcquireHost(own, 1, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if _, err := os.Stat(ownTemp); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("own leftover %s: %v, want removed", ownTemp, err)
+	}
+	if _, err := os.Stat(neighbourTemp); err != nil {
+		t.Errorf("the neighbour's file must stay: %v", err)
+	}
+}

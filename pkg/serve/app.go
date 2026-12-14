@@ -220,7 +220,15 @@ func (a *App) startRetention(ctx context.Context, every time.Duration) <-chan st
 
 // forgetEndedLaunches removes the receipts and logs of launches that ended long ago; what fails is tried again later.
 func (a *App) forgetEndedLaunches() {
-	pruned, err := a.host.pruneEndedLaunches(time.Now())
+	records, err := runregistry.List(a.inventory.Discovery.RegistryDir)
+	if err != nil {
+		return // it could hide a record that keeps a launch; listings report the error
+	}
+	recorded := map[string]bool{}
+	for _, rec := range records {
+		recorded[rec.LaunchID] = true
+	}
+	pruned, err := a.host.pruneEndedLaunches(time.Now(), recorded)
 	for _, launchID := range pruned {
 		a.logf("forgot launch %s, which ended long ago\n", launchID)
 	}

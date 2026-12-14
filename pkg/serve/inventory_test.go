@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -408,12 +410,14 @@ func TestListProbesSideBySideWithinABound(t *testing.T) {
 		inFlight, most int
 	)
 	full := make(chan struct{})
+	// Once: after the first probes leave, the later ones may fill every slot again.
+	fill := sync.OnceFunc(func() { close(full) })
 	inv.Discovery.Probe = func(context.Context, string) (Runtime, error) {
 		mu.Lock()
 		inFlight++
 		most = max(most, inFlight)
 		if inFlight == maxParallelProbes {
-			close(full)
+			fill()
 		}
 		mu.Unlock()
 		// One after another, the first probe would wait here alone until the guard.
@@ -443,14 +447,23 @@ func TestListProbesSideBySideWithinABound(t *testing.T) {
 	}
 }
 
-// A report reads only files, so finding its run probes only the processes that may serve it.
+// A report reads only saved files, so finding its run probes only the processes that may serve it: not an attached
+// endpoint without a record whose saved runs do not name it, and with an instance_id no other process.
 func TestReportFindProbesOnlyTheProcessesOfTheRun(t *testing.T) {
+	const strangerInstance = "00000000000000000000000000000003"
 	w := &fakeWorld{markers: map[int]string{100: "m1", 200: "m2"}}
-	inv, _, regDir := newInventory(t, w)
+	inv, h, regDir := newInventory(t, w)
 	target := publish(t, regDir, nil)
-	publish(t, regDir, func(r *runregistry.Record) {
+	// An earlier cycle of another process had the same run id.
+	other := publish(t, regDir, func(r *runregistry.Record) {
 		r.InstanceID, r.PID, r.ProcessStart, r.APIURL, r.RunID = otherInstance, 200, "m2", "http://127.0.0.1:9002", "run-2"
+		r.PreviousRunIDs = []string{"run-1"}
 	})
+	if err := h.UpdateAttached(func([]Attached) []Attached {
+		return []Attached{{Endpoint: "http://127.0.0.1:9003", RunID: "run-3", InstanceID: strangerInstance}}
+	}); err != nil {
+		t.Fatal(err)
+	}
 	w.runtimes = answering(target)
 	var (
 		mu     sync.Mutex
@@ -464,10 +477,156 @@ func TestReportFindProbesOnlyTheProcessesOfTheRun(t *testing.T) {
 		return probe(ctx, endpoint)
 	}
 
-	if _, err := inv.findReportRun(context.Background(), "run-1", ""); err != nil {
+	for _, tc := range []struct {
+		instance string
+		want     []string
+	}{
+		{"", []string{target.APIURL, other.APIURL}},
+		{target.InstanceID, []string{target.APIURL}},
+	} {
+		probed = nil
+		if _, err := inv.findReportRun(context.Background(), "run-1", tc.instance); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(probed)
+		if !slices.Equal(probed, tc.want) {
+			t.Errorf("instance %q: probed %v, want %v", tc.instance, probed, tc.want)
+		}
+	}
+}
+
+// A listing found the process of a launch after the host had called it lost: the host keeps that launch while
+// nothing proves its process exited.
+func TestLostLaunchWhoseProcessWasFoundIsKept(t *testing.T) {
+	w := &fakeWorld{markers: map[int]string{100: "m1"}}
+	inv, h, regDir := newInventory(t, w)
+	if _, _, err := h.CreateReceipt("req", baseParams, LaunchIdentity{}, now0); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(probed, []string{target.APIURL}) {
-		t.Errorf("probed %v, want only the endpoint of run-1", probed)
+	id := LaunchID("req")
+	if _, err := h.UpdateReceipt(id, now0, func(r *Receipt) { r.State = StateLost }); err != nil {
+		t.Fatal(err)
+	}
+	w.runtimes = answering(publish(t, regDir, ofLaunch("req")))
+	if _, err := inv.List(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := h.Receipt(id); r.State != StateLost || r.PID != 100 {
+		t.Fatalf("receipt %+v, want the lost launch bound to its process", r)
+	}
+
+	if pruned, err := h.pruneEndedLaunches(now0.Add(30*24*time.Hour), nil); err != nil || len(pruned) != 0 {
+		t.Errorf("pruned %v, %v; want the launch whose process may run kept", pruned, err)
+	}
+}
+
+// exitedLongAgo records a launch of requestID that ended long before now0, bound to the process of rec.
+func exitedLongAgo(t *testing.T, h *Host, requestID string, rec runregistry.Record) Receipt {
+	t.Helper()
+	id := endLaunch(t, h, requestID, now0.Add(-30*24*time.Hour), func(r *Receipt) {
+		exitedLaunch(r)
+		r.PID, r.ProcessStart, r.InstanceID, r.RunID = rec.PID, rec.ProcessStart, rec.InstanceID, rec.RunID
+	})
+	r, err := h.Receipt(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// forget prunes the launch as the retention ticker does once its record is gone; again, when set, then reuses its
+// request_id for a new launch.
+func forget(t *testing.T, h *Host, regDir string, r Receipt, again bool) {
+	t.Helper()
+	if err := runregistry.Remove(regDir, r.InstanceID); err != nil {
+		t.Fatal(err)
+	}
+	if pruned, err := h.pruneEndedLaunches(now0, nil); err != nil || !slices.Equal(pruned, []string{r.LaunchID}) {
+		t.Fatalf("pruned %v, %v", pruned, err)
+	}
+	if again {
+		if _, created, err := h.CreateReceipt(r.RequestID, baseParams, LaunchIdentity{}, now0); err != nil || !created {
+			t.Fatalf("a new launch: %v %v", created, err)
+		}
+	}
+}
+
+// What a probe saw of a launch the host forgot while it waited, or whose request_id a new launch took, is of a
+// process the host no longer owns: the listing still succeeds and the new launch's receipt is left alone.
+func TestProbeOfAForgottenLaunchChangesNoReceipt(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reused=%v", again), func(t *testing.T) {
+			w := &fakeWorld{markers: map[int]string{100: "m1"}}
+			inv, h, regDir := newInventory(t, w)
+			rec := publish(t, regDir, func(r *runregistry.Record) {
+				ofLaunch("req")(r)
+				r.RunID, r.PreviousRunIDs = "run-2", []string{"run-1"}
+			})
+			r := exitedLongAgo(t, h, "req", rec)
+			entered, release := make(chan struct{}), make(chan struct{})
+			inv.Discovery.Probe = func(context.Context, string) (Runtime, error) {
+				close(entered)
+				<-release
+				return Runtime{ProtocolVersion: 1, RunID: "run-2", InstanceID: rec.InstanceID}, nil
+			}
+			type listing struct {
+				views []RunView
+				err   error
+			}
+			listed := make(chan listing, 1)
+			go func() {
+				views, err := inv.List(context.Background())
+				listed <- listing{views, err}
+			}()
+			<-entered
+			forget(t, h, regDir, r, again)
+			before, _ := h.Receipt(r.LaunchID)
+			close(release)
+
+			got := <-listed
+			if got.err != nil {
+				t.Fatalf("listing: %v", got.err)
+			}
+			for _, v := range got.views {
+				if v.InstanceID == rec.InstanceID && v.Launch != nil && v.Launch.CreatedAt.Equal(r.CreatedAt) {
+					t.Errorf("view %+v still shows the forgotten launch", v)
+				}
+			}
+			after, err := h.Receipt(r.LaunchID)
+			if again && (err != nil || !reflect.DeepEqual(after, before)) {
+				t.Errorf("the new launch's receipt changed: %+v, %v; want %+v", after, err, before)
+			}
+			if !again && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("receipt %+v, %v; want none", after, err)
+			}
+		})
+	}
+}
+
+// Saving what a recheck observed skips a launch forgotten, or replaced by a new launch, since its receipt was read.
+func TestKeepObservedSkipsAForgottenLaunch(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reused=%v", again), func(t *testing.T) {
+			w := &fakeWorld{markers: map[int]string{100: "m1"}}
+			inv, h, regDir := newInventory(t, w)
+			rec := publish(t, regDir, func(r *runregistry.Record) {
+				ofLaunch("req")(r)
+				r.RunID, r.PreviousRunIDs = "run-2", []string{"run-1"}
+			})
+			r := exitedLongAgo(t, h, "req", rec)
+			forget(t, h, regDir, r, again)
+			before, _ := h.Receipt(r.LaunchID)
+
+			if err := inv.keepObserved(Observation{Record: rec, Liveness: LiveExited}, []Receipt{r}, nil); err != nil {
+				t.Fatalf("keepObserved: %v", err)
+			}
+			after, err := h.Receipt(r.LaunchID)
+			if again && (err != nil || !reflect.DeepEqual(after, before)) {
+				t.Errorf("the new launch's receipt changed: %+v, %v; want %+v", after, err, before)
+			}
+			if !again && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("receipt %+v, %v; want none", after, err)
+			}
+		})
 	}
 }

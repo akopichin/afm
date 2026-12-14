@@ -2,6 +2,7 @@ package serve
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -232,6 +233,8 @@ func TestReceiptOutcomeIsBoundToTheObservedRun(t *testing.T) {
 	}
 }
 
+func exitedLaunch(r *Receipt) { r.State, r.PID, r.ProcessGone = StateExited, 7, true }
+
 // endLaunch records a launch that reached its last state at the given time, with its log.
 func endLaunch(t *testing.T, h *Host, requestID string, at time.Time, end func(*Receipt)) string {
 	t.Helper()
@@ -249,7 +252,7 @@ func endLaunch(t *testing.T, h *Host, requestID string, at time.Time, end func(*
 }
 
 // The receipt and log of a launch that ended more than endedLaunchKept ago go; a launch whose process may still
-// run, or that ended later, keeps both.
+// run, that ended later, or whose registry record remains, keeps both.
 func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 	h, _ := acquire(t)
 	now := t0.Add(30 * 24 * time.Hour)
@@ -260,12 +263,16 @@ func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 		end     func(*Receipt)
 		pruned  bool
 	}{
-		{"exited-long-ago", old, func(r *Receipt) { r.State, r.PID, r.ProcessGone = StateExited, 7, true }, true},
+		{"exited-long-ago", old, exitedLaunch, true},
 		{"never-started", old, func(r *Receipt) { r.State = StateFailed }, true},
 		{"lost", old, func(r *Receipt) { r.State = StateLost }, true},
-		{"exited-recently", recent, func(r *Receipt) { r.State, r.PID, r.ProcessGone = StateExited, 7, true }, false},
+		{"exited-recently", recent, exitedLaunch, false},
 		{"still-running", old, func(r *Receipt) { r.State, r.PID = StateReady, 7 }, false},
 		{"failed-but-alive", old, func(r *Receipt) { r.State, r.PID = StateFailed, 7 }, false},
+		// A listing found the process of a lost launch: nothing proved that it exited.
+		{"lost-found-later", old, func(r *Receipt) { r.State, r.PID = StateLost, 7 }, false},
+		// Its record would make a new launch under the same request_id take the old process for its own.
+		{"recorded", old, exitedLaunch, false},
 	}
 	var want []string
 	for _, l := range launches {
@@ -275,7 +282,7 @@ func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 		}
 	}
 
-	pruned, err := h.pruneEndedLaunches(now)
+	pruned, err := h.pruneEndedLaunches(now, map[string]bool{LaunchID("recorded"): true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,8 +295,37 @@ func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 		id := LaunchID(l.request)
 		_, receiptErr := h.Receipt(id)
 		_, logErr := os.Stat(h.LogPath(id))
-		if gone := errors.Is(receiptErr, os.ErrNotExist) && errors.Is(logErr, os.ErrNotExist); gone != l.pruned {
-			t.Errorf("%s: receipt %v, log %v; want removed = %v", l.request, receiptErr, logErr, l.pruned)
+		for what, err := range map[string]error{"receipt": receiptErr, "log": logErr} {
+			if gone := errors.Is(err, os.ErrNotExist); gone != l.pruned || (!gone && err != nil) {
+				t.Errorf("%s: %s %v, want removed = %v", l.request, what, err, l.pruned)
+			}
 		}
+	}
+}
+
+// The seven days count from the end of a launch: what a later look adds to its runs does not restart them, also for
+// a receipt written before the host kept that moment.
+func TestPruneCountsFromTheEndOfTheLaunch(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%v", legacy), func(t *testing.T) {
+			h, _ := acquire(t)
+			now := t0.Add(30 * 24 * time.Hour)
+			id := endLaunch(t, h, "req", now.Add(-endedLaunchKept-time.Hour), exitedLaunch)
+			if legacy {
+				r, _ := h.Receipt(id)
+				r.EndedAt = time.Time{}
+				if err := writeJSON(h.receiptPath(id), r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := h.UpdateReceipt(id, now, func(r *Receipt) { r.PreviousRunIDs = append(r.PreviousRunIDs, "run-0") }); err != nil {
+				t.Fatal(err)
+			}
+
+			pruned, err := h.pruneEndedLaunches(now, nil)
+			if err != nil || !slices.Equal(pruned, []string{id}) {
+				t.Errorf("pruned %v, %v; want the launch that ended long ago", pruned, err)
+			}
+		})
 	}
 }

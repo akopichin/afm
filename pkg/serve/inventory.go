@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -81,12 +82,41 @@ type Inventory struct {
 // record or an endpoint says about a managed or attached process's runs is saved before it is shown: the record
 // may be gone by the next listing.
 func (inv *Inventory) List(ctx context.Context) ([]RunView, error) {
-	return inv.listFor(ctx, "")
+	return inv.listFor(ctx, runQuery{})
 }
 
-// listFor is List; a runID limits the probes to the processes whose record or saved binding names it, so a process
-// that does not answer delays only the calls about its own runs.
-func (inv *Inventory) listFor(ctx context.Context, runID string) ([]RunView, error) {
+// runQuery limits a listing's probes to the processes that may serve RunID, so a process that does not answer delays
+// only the calls about its own runs; the zero value asks every process.
+type runQuery struct {
+	RunID string
+	// Report reads only saved files: it also skips the attached endpoints without a record whose saved runs do not
+	// name RunID, and with InstanceID every other process.
+	Report     bool
+	InstanceID string
+}
+
+// asks reports whether the listing probes the process of rec, saved on the receipt r or the attachment a.
+func (q runQuery) asks(rec runregistry.Record, r *Receipt, a *Attached) bool {
+	switch {
+	case q.RunID == "":
+		return true
+	case q.InstanceID != "" && rec.InstanceID != q.InstanceID:
+		return false
+	}
+	return mayServe(q.RunID, rec, r, a)
+}
+
+// asksAttached reports whether the listing probes an attached endpoint without a record. Only its answer tells a
+// repeat cycle the host has not seen, so a forwarded call asks every such endpoint.
+func (q runQuery) asksAttached(a Attached) bool {
+	if q.RunID == "" || !q.Report {
+		return true
+	}
+	return (q.InstanceID == "" || a.InstanceID == q.InstanceID) && a.binding().names(q.RunID)
+}
+
+// listFor is List limited to what q may need.
+func (inv *Inventory) listFor(ctx context.Context, q runQuery) ([]RunView, error) {
 	// Read before the probes, so a slower probe that raced with a newer listing cannot move a binding back.
 	receipts, err := inv.Host.Receipts()
 	if err != nil {
@@ -114,7 +144,7 @@ func (inv *Inventory) listFor(ctx context.Context, runID string) ([]RunView, err
 		if r != nil {
 			seenLaunch[r.LaunchID] = true
 		}
-		if runID != "" && !mayServe(runID, rec, r, a) {
+		if !q.asks(rec, r, a) {
 			continue
 		}
 		looks = append(looks, func() (RunView, error) { return inv.recordView(ctx, rec, r, a, receipts, attached) })
@@ -125,7 +155,7 @@ func (inv *Inventory) listFor(ctx context.Context, runID string) ([]RunView, err
 		}
 	}
 	for _, a := range attached {
-		if a.InstanceID == "" || !seenInstance[a.InstanceID] {
+		if (a.InstanceID == "" || !seenInstance[a.InstanceID]) && q.asksAttached(a) {
 			looks = append(looks, func() (RunView, error) { return inv.attachedView(ctx, a) })
 		}
 	}
@@ -146,12 +176,14 @@ func (inv *Inventory) recordView(ctx context.Context, rec runregistry.Record, r 
 	obs := inv.Discovery.Classify(ctx, rec)
 	view := viewOf(obs)
 	if r != nil {
-		bound, err := inv.Host.UpdateReceipt(r.LaunchID, inv.Now(), func(cur *Receipt) { cur.bindRecord(obs.Record, obs.Runtime, r.RunID) })
+		bound, owned, err := inv.bindLaunch(*r, obs)
 		if err != nil {
 			return RunView{}, err
 		}
-		view.Ownership, view.Launch = OwnershipManaged, &bound
-		view.RunID, view.PreviousRunIDs, view.RunsDir = bound.RunID, bound.PreviousRunIDs, bound.RunsDir
+		if owned {
+			view.Ownership, view.Launch = OwnershipManaged, &bound
+			view.RunID, view.PreviousRunIDs, view.RunsDir = bound.RunID, bound.PreviousRunIDs, bound.RunsDir
+		}
 	} else if a != nil {
 		bound, err := inv.rebind(*a, a.RunID, recordBinding(obs.Record, obs.Runtime))
 		if err != nil {
@@ -190,7 +222,7 @@ func mayServe(runID string, rec runregistry.Record, r *Receipt, a *Attached) boo
 func (inv *Inventory) keepObserved(obs Observation, receipts []Receipt, attached []Attached) error {
 	rec := obs.Record
 	if r := receiptFor(receipts, rec.LaunchID); r != nil && recordOfLaunch(*r, rec) {
-		_, err := inv.Host.UpdateReceipt(r.LaunchID, inv.Now(), func(cur *Receipt) { cur.bindRecord(rec, obs.Runtime, r.RunID) })
+		_, _, err := inv.bindLaunch(*r, obs)
 		return err
 	}
 	if cur := attachedFor(attached, rec.InstanceID); cur != nil {
@@ -198,6 +230,23 @@ func (inv *Inventory) keepObserved(obs Observation, receipts []Receipt, attached
 		return err
 	}
 	return nil
+}
+
+// bindLaunch saves what obs shows on the receipt of the launch r was read from. owned is false when the host forgot
+// that launch since, or a new launch took its request_id: obs is then of a process the host no longer owns.
+func (inv *Inventory) bindLaunch(r Receipt, obs Observation) (bound Receipt, owned bool, err error) {
+	bound, err = inv.Host.UpdateReceipt(r.LaunchID, inv.Now(), func(cur *Receipt) {
+		if cur.sameLaunch(r) {
+			cur.bindRecord(obs.Record, obs.Runtime, r.RunID)
+		}
+	})
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return Receipt{}, false, nil
+	case err != nil:
+		return Receipt{}, false, err
+	}
+	return bound, bound.sameLaunch(r), nil
 }
 
 func attachedFor(list []Attached, instanceID string) *Attached {
@@ -229,7 +278,7 @@ func (inv *Inventory) rebind(a Attached, based string, observed runBinding) (run
 // Resolve finds the run to control or forward to: a live owned match wins, since a dead process may name the run too.
 // An earlier run of a repeating process is not answered with the current run's data: the caller sees run_changed.
 func (inv *Inventory) Resolve(ctx context.Context, runID string) (RunView, error) {
-	views, err := inv.listFor(ctx, runID)
+	views, err := inv.listFor(ctx, runQuery{RunID: runID})
 	if err != nil {
 		return RunView{}, err
 	}
@@ -270,9 +319,9 @@ func refusalOf(v RunView) error {
 }
 
 // findReportRun finds the owned run whose files hold runID; a report reads only files, so only the processes that
-// may serve runID are probed.
+// the host's records name for runID, and instanceID when set, are probed.
 func (inv *Inventory) findReportRun(ctx context.Context, runID, instanceID string) (RunView, error) {
-	views, err := inv.listFor(ctx, runID)
+	views, err := inv.listFor(ctx, runQuery{RunID: runID, Report: true, InstanceID: instanceID})
 	if err != nil {
 		return RunView{}, err
 	}
