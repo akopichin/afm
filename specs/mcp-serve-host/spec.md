@@ -34,12 +34,13 @@ every run running; a restarted host adopts them. The only foreign deletion is a 
 before removal; each observation is saved before the record is removed, at startup and in every listing or lookup by
 `run_id` (`Discovery.Reap`). A call its client gave up on (context ended) removes nothing: a probe that failed only
 because of it could otherwise take a running Docker container's record for an exited one. Startup also removes the
-`<name>.tmp-*` leftovers of an interrupted receipt rewrite in `launches/`.
+`<name>.tmp-*` leftovers of an interrupted rewrite in every state directory (root, `launches/`, `logs/`, `tasks/`),
+matched by file name only. Old launches are forgotten by MCP-R37.
 
 Evidence: `afm:pkg/serve/app_test.go` `TestShutdownLeavesRunsRunningAndARestartAdoptsThem`, `TestOpenRemovesRecordsOfExitedProcessesOnly`;
 `afm:pkg/serve/discovery_test.go` `TestReapRemovesOnlyProvenExit`, `TestReapKeepsARecordThatChangedMeanwhile`;
 `afm:pkg/serve/binding_test.go` `TestStartupReapSavesTheExitedRecordsRunsFirst`, `TestStartupReapKeepsARecordItCouldNotSave`;
-`afm:pkg/serve/inventory_test.go` `TestGivenUpCallKeepsTheRecordOfARunningContainer`; `afm:pkg/serve/receipts_test.go` `TestAcquireRemovesTheTempOfAnInterruptedRewrite`;
+`afm:pkg/serve/inventory_test.go` `TestGivenUpCallKeepsTheRecordOfARunningContainer`; `afm:pkg/serve/receipts_test.go` `afm:pkg/serve/state_test.go` `TestAcquireRemovesTempLeftoversInEveryStateDirectory`, `TestAcquireSweepsOnlyItsOwnDirectoryWhoseNameLooksLikeAPattern`;
 `afm:cmd/afm/serve_integration_test.go` `TestServe` ("host shutdown leaves the run", "host SIGKILL and restart reconnects")
 
 #### MCP-S20 host restart
@@ -115,10 +116,15 @@ Evidence: `afm:pkg/serve/config_test.go` `TestParseConfigFull`, `TestParseConfig
 `run_id` — by the record (`RunID`/`PreviousRunIDs`) or by the saved binding of their receipt/attachment — so a hung
 process of another run adds nothing to the call; an attachment without a registry record is still probed. When a dead
 record and a live process name the same `run_id` (a continued run directory), the live owned process wins;
-`run_unavailable` is answered only when no live candidate exists. `afm_runs_list` and `afm_run_report` still probe all.
+`run_unavailable` is answered only when no live candidate exists. `afm_runs_list` probes all runs, side by side through
+`inParallel` (at most 8 at once, rows in the original order), so within each phase (records, then run statuses) a hung run costs one
+check of one record per queue of 8; one probe request takes up to 3 s, and a check of a record with an expired lease, no answer and an unknown process state repeats it after a 1 s pause (up to 7 s); an exited record is classified once more before it is reaped. No bound is promised for the whole call. `afm_run_report`
+probes only the processes of the requested `run_id` (`runQuery.Report`): an attachment without a registry record only when
+its saved runs name it, and a `run_id` that cannot be a run directory name is answered `no such run` before any probe.
 
 Evidence: `afm:pkg/serve/inventory_test.go` `TestResolvePrefersTheLiveProcessOfARun`,
-`TestResolveProbesOnlyTheProcessesOfTheRun`, `TestTheNextAnswerRepairsARunFiledAsEarlier`;
+`TestResolveProbesOnlyTheProcessesOfTheRun`, `TestListProbesSideBySideWithinABound`, `TestReportFindProbesOnlyTheProcessesOfTheRun`;
+`afm:pkg/serve/gateway_test.go` `TestRunsListAsksTheRunsSideBySide`, `TestReportRefusesARunIDThatNamesNoRunBeforeAnyProbe`; `TestTheNextAnswerRepairsARunFiledAsEarlier`;
 `afm:pkg/serve/inventory.go` `Resolve`
 
 ### MCP-R36 A hung connection delays only its own run

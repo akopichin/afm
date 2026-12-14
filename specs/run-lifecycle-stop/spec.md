@@ -3,10 +3,11 @@
 > Baseline: afm `462bd5d4` · afm-engine `v1.2.1` (`11bddf2c`). Status: draft baseline; updated for afm engine `v1.3.0`.
 
 ## Scope
-- What ends an `afm run` pass (`afm:cmd/afm/run_stop.go`): the stop signal that starts at the beginning of the command,
-  the drain with one retry, the bounded server stop, and who closes the workspace.
+- What ends an `afm run` pass (`afm:cmd/afm/run_stop.go`): the drain with one retry, the bounded server stop, and who
+  closes the workspace; the stop signal is caught from the start of the command (RUN-R50, split out).
 - Split from [run-lifecycle-cli](../run-lifecycle-cli/spec.md), which keeps validation, composition, holds and exit
-  codes; it shares the `RUN` prefix and uses `RUN-R47`, `RUN-R50`–`RUN-R59` here.
+  codes; it shares the `RUN` prefix and uses `RUN-R47`, `RUN-R51` here; the stop request itself (`RUN-R50`) is in
+  [run-lifecycle-stop-signal](../run-lifecycle-stop-signal/spec.md).
 - Out of scope: engine `Shutdown`/`Close` semantics ([run-lifecycle](../run-lifecycle/spec.md)), HTTP routes
   ([http-api](../http-api/spec.md)), the host that stops a run ([mcp-serve-host](../mcp-serve-host/spec.md)).
 
@@ -91,32 +92,6 @@ Evidence: `afm:cmd/afm/run_stop_test.go` `TestStopRun_DrainedRunStopsTheServerTh
 - THEN afm prints `afm: shutdown: assistant did not finish; stopping without a drain` and
   ``afm: interrupted — run `afm run` again to resume``, starts no next cycle, exits 130 and releases the port.
 
-### RUN-R50 The stop request is caught from the start of the command
-`afm run` installs the SIGINT/SIGTERM context first in `RunE`; task loading (including the wait for stdin with
-`--task @-`), pipeline preparation and worktree creation all run under it and one context serves every repeat
-cycle. A request that ends such a step makes the command exit 130 with `afm: interrupted before the run started`;
-a request that arrived during a step without a context is checked before the run and before the Docker re-exec.
-No run, container or registry record is left, deferred cleanups run, and `git worktree add` and the package fetch
-end with the context. Before the Docker re-exec the handler is released so that the Docker re-exec forwards signals
-to the container. SIGTERM (`docker stop`, `kill`, a supervisor) therefore drains the run like Ctrl+C and exits 130
-(0 in the final core hold).
-
-Evidence: `afm:cmd/afm/run_signal_test.go` `TestCoreChild_SIGTERMStopsTheRunLikeCtrlC`,
-`TestRunChild_StopDuringTaskFetchCleansUp`, `TestRunChild_StopDuringWorktreeCreationEndsGit`,
-`TestRunChild_StopDuringPipelinePreparationEndsTheFetch`, `TestRun_StopRequestedDuringPreparationStartsNothing`;
-`afm:cmd/afm/run_task_test.go` `TestLoadTask_StopRequestEndsTheWaitForStdin`;
-`afm:cmd/afm/run.go` `signal.NotifyContext`; `afm:cmd/afm/exit.go` `preparationError`.
-
-#### RUN-S47 SIGTERM during the run
-- GIVEN a core run with a running stage agent
-- WHEN the process receives SIGTERM
-- THEN it drains like Ctrl+C: the agent ends, the port is free and the process exits 130.
-
-#### RUN-S48 A request during task loading
-- GIVEN `afm run --task <URL>` whose server does not answer
-- WHEN SIGINT arrives
-- THEN the command exits 130 well before the fetch timeout, creates no run and leaves no registry record.
-
 ### RUN-R51 One owner closes the workspace
 `executeFlow` closes `Config.Workspace` with one `defer` registered before the stop, so it runs after the run's
 `Close` on every path (`engine.Open` failure included); the HTTP server's `Shutdown` and `Close` never close it.
@@ -129,14 +104,9 @@ Evidence: `afm:cmd/afm/run_workspace_owner_test.go` `TestExecuteFlow_ClosesTheWo
 |----|-----------|-------------------|----------|
 | RUN-E46 | run not drained when the one retry ends | connections dropped at once, WebSockets included, the work the engine reported last named, no next cycle and no `keep_runs` cleanup, exit 1 unless the cycle set a code (130 after a stop request between cycles) | `TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne`, `TestCoreChild_InterruptBetweenCyclesWithAStuckWorkerExits130` |
 | RUN-E47 | server requests still open after the server stop period | `afm: server shutdown: requests still open after 15s, their connections dropped: …`, exit code not 0, `Close` still runs | `TestStopRun_StalledClientCannotHoldTheServerStopAfterADrain` |
-| RUN-E50 | stop request before the run started | `afm: interrupted before the run started`, exit 130, nothing created | `TestRun_StopRequestedDuringPreparationStartsNothing` |
 
 ## Coverage gaps and discrepancies
-- **RUN-G40** (resolved): SIGTERM now is a clean stop like SIGINT (RUN-R50); `afm:docs/core-mode.md` states it.
 - **RUN-G41** (resolved by RUN-R47): the composition order (Shutdown before server shutdown, Close last) is pinned by
   `TestStopRun_*`, and the core child tests observe the server during the drain.
 - **RUN-G43** (resolved): `runstop.Interrupted` is built from the engine's exported stop periods, so an engine
   upgrade moves it; `TestInterrupted_IsTheSumOfTheStopPhasesTheEngineAndAfmGive` pins it for the docs.
-- **RUN-G44** (untested): a signal between releasing the handler and the start of `docker run` still kills the host
-  process without deferred cleanups (the task snapshot and pipeline run file may remain).
-- **RUN-G45** (untested): `--task @file` pointing at a FIFO blocks without reacting to a stop request.

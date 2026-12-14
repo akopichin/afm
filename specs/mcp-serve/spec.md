@@ -102,7 +102,7 @@ Evidence: `afm:pkg/mcpserver/artifacts_test.go` `TestArtifactAllowlistRejectsEve
 `TestArtifactRedactionSetsFlagAndSurvivesPageSplit`, `TestArtifactPlanResourceNeedsCurrentRevision`
 
 ### MCP-R12 Sessions are bounded and `Close` drains everything
-At most 16 sessions (concurrent creations respect it), idle sessions expire after 30 min (the stdio bridge pings its own session, MCP-R41). `Close` is idempotent,
+At most 16 sessions (concurrent creations respect it), idle sessions expire after 30 min (the stdio bridge and the host `afm serve` ping their sessions, MCP-R41, MCP-R43). `Close` is idempotent,
 rejects new requests (`mcp_closed`), ends SSE streams, interrupts blocked body reads and writes, and returns only after
 every handler finished.
 
@@ -133,8 +133,8 @@ Evidence: `afm:pkg/mcpserver/events_test.go` `TestEventsPageBySeq`, `TestEventsL
 - **MCP-G01** (doc-only): `revise` is not idempotent (repeated feedback sent twice); stated in `docs/mcp.md`, no test.
 - **MCP-G02** (ambiguous): permission groups are not a security boundary; the run's own agents can reach `/mcp` with all
   groups by default (`docs/mcp.md` Local access). Behavior by design, no test asserts agent access.
-- **MCP-G04** (untested): the host's own MCP sessions to runs (`pkg/serve` forward client) send no ping; after 30 idle
-  minutes the host notices the lost session only at the next call (it reconnects on `ErrSessionMissing`).
+- **MCP-G04** (resolved by MCP-R43): the host's own MCP sessions to runs ping every 5 min. A forward session whose ping
+  goes unanswered for 2.5 min is closed (the default failure threshold of 1), and the host reconnects at the next call.
 - **MCP-G05** (resolved): a manual Continue of a budget-held stage that a client calls directly is refused with code
   `budget_held` (kind `conflict`), REST 409; MCP still does not offer it. `TestMCPIntegrationContinueOfAHeldStageIsBudgetHeld`.
 - **MCP-G03** (untested): image limits (10 MiB, 8192 px, 20 per stage, 50 declared) are doc/code only beyond

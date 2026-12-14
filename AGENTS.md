@@ -35,7 +35,8 @@
 | Область | Проверка |
 |---|---|
 | Бинарник и встроенный dashboard | `make build` (сначала собирает web-assets) |
-| Go | `make test` (`-race`), `make lint` (применяет исправления) |
+| Go | `make test` (`-race`), `make lint` (применяет исправления; линтит и модуль `contracts`) |
+| CI-линт | `make lint-ci`: без исправлений, плюс `contracts-lint-ci` и `GOOS=windows go vet` корня и `contracts` |
 | Dashboard | `make web-test web-typecheck`; Vite build их не заменяет |
 | Список статусов | `make generate-check`; TS-файл генерируется из `state.AllStatuses` |
 | YAML-конфигурация и схемы | `make schema-check` |

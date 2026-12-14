@@ -251,8 +251,8 @@ advertises `resources.subscribe`.
 - One endpoint serves one run. [`afm serve`](serve.md) forwards these tools for many runs.
 - Only status and cost resources are subscribable; plans and artifacts are read
   on demand.
-- Sessions idle for 30 minutes expire (the [stdio bridge](#stdio-bridge-afm-mcp-serve) keeps its own session
-  alive with a ping); at most 16 are open at once; at most 8
+- Sessions idle for 30 minutes expire (the [stdio bridge](#stdio-bridge-afm-mcp-serve) and the
+  [`afm serve`](serve.md#mcp-keep-alive) host keep their own sessions alive with a ping); at most 16 are open at once; at most 8
   `afm_run_wait` calls run in parallel.
 - Every mutating route of the HTTP API, `/api/stages/*` included, follows the same
   [Origin rule](core-mode.md#security): an `Origin` that does not match `Host` is refused.

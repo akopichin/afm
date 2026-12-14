@@ -86,10 +86,20 @@ integration stage, or fully custom stage-by-stage — then asks per-stage questi
 (agent mode, plan vs. planning agent, which phases to run, and optional
 artifacts/inputs/verify/interactive/custom-command settings). The result is
 validated before the wizard reports success and written to `.afm/flows/<name>.yaml`
-(the wizard prints the exact path). If you choose to edit the file by hand, afm only
-re-reads and validates what you saved and never overwrites it; end of input at that
-question is an error. `.gitignore` is updated in the afm directory (`--dir`), not in
-the current directory. Or write `flow.yaml` by hand — see the
+(the wizard prints the exact path). While the flow is invalid it lives in a temporary
+draft instead of the flows directory, so a flow you already have under that name is not
+touched until the draft validates or you choose Exit. The menu then offers three choices: edit the draft (the wizard prints its path,
+then re-reads and validates what you saved and never overwrites it), start the wizard
+again, or exit, which saves the draft to the flow path as it is, even if it is still invalid, and so replaces a flow that is already there. A failed write of a draft that validated, for
+example into an unwritable directory, brings you back to the same menu. Exit makes one last attempt to write and ends the command with an error if it fails.
+
+If the input ends, because stdin was closed or piped from a file that ran out, the wizard
+stops with the error `input ended before the wizard finished` (or `…before the draft was
+fixed` at the manual-edit question) and writes nothing; no half-built flow is left behind.
+An empty flow name is asked for again. `.gitignore` is updated in the afm directory
+(`--dir`), not in the current directory.
+
+Or write `flow.yaml` by hand — see the
 [flow.yaml reference](flow-reference.md).
 
 ```bash

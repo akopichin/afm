@@ -15,8 +15,15 @@ opening a pull request.
 ```bash
 make build        # build the binary into bin/afm
 make test         # run the full test suite with -race
-make lint         # golangci-lint (must be clean)
+make lint         # golangci-lint for the host, Linux and the contracts module (must be clean)
+make lint-ci      # what CI runs: lint without --fix, generate-check, plus `go vet` for Windows
 ```
+
+`make lint` applies fixes and also lints the separate `contracts` module. `make lint-ci`
+runs golangci-lint without `--fix` and fails on any finding; its `generate-check` step regenerates the
+status list and the schemas and fails if that changes a tracked file. It adds `contracts-lint-ci` and
+`GOOS=windows go vet` of the main module and of `contracts`, so a test that only builds on
+Unix needs the `//go:build unix` constraint.
 
 Full AFM 3.x builds require read access to the private `github.com/akopichin/afm-engine`
 module. Configure Git authentication and `GOPRIVATE=github.com/akopichin/afm-engine`

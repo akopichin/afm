@@ -211,10 +211,19 @@ finished. Only then does it stop the server and close the run.
   [budget hold](#budget-holds)). A repeated flow starts no further cycle and
   removes no old runs. The next `afm run` resumes the run as after an
   interruption.
-- A signal that arrives while afm is still preparing the run (loading `--task`,
-  including waiting for `--task @-` on stdin, preparing a `--pipeline` package,
-  creating the worktree) cancels that step, runs the usual cleanup and exits with
-  code `130` and `afm: interrupted before the run started`. No run or container is
-  started.
+- A signal that arrives while afm is still preparing the run ends the preparation, runs
+  the usual cleanup and exits with code `130` and `afm: interrupted before the run
+  started`. No run or container is started. Waiting steps end at once: loading `--task`
+  (including waiting for `--task @-` on stdin and for `--task @file`, even a named pipe
+  nobody writes to), preparing a `--pipeline` package, creating the worktree and, in
+  [Docker mode](docker.md), the browser image probe and the pause between `docker run`
+  retries. The credential check, the skill mounts, the file browser manifest and the
+  creation of the managed browser are short synchronous steps that do not watch for the
+  stop, so they may still run after it; afm checks for the stop before it opens the
+  dashboard tab and before each `docker run` attempt. Once the container is running, afm forwards the signal to
+  it once and waits for its exit.
 - A host that interrupts `afm run` (the [`afm serve`](serve.md#cancel-and-release) cancel)
   waits for all these periods, 110 seconds in total, before it kills the process.
+  `docker stop` on a running container must wait as long: `docker stop -t 120
+  <container>` (any value above 110); without `-t` Docker kills the container after 10
+  seconds.

@@ -68,11 +68,12 @@ connection dropping.
   `docker stop`, a process supervisor or a CI cancellation) drains the run, stops
   the server and closes the run like `Ctrl+C`, and the command exits with code
   `130` (`0` while core is holding the final state). Inside Docker, `docker stop`
-  sends `SIGTERM` to afm, which drains the run; its default 10 seconds before
-  `SIGKILL` is shorter than the drain, so give the container a longer stop timeout
-  (for example `docker stop -t 60`) if the run must drain. A signal that arrives
-  while afm is still preparing the run ends the command with `130` before any
-  run starts.
+  sends `SIGTERM` to afm, which drains the run. Docker's default 10 seconds before
+  `SIGKILL` is shorter than the drain: afm may need up to 110 seconds
+  ([Stopping afm run](stage-lifecycle.md#stopping-afm-run)). Stop the container with
+  `docker stop -t 120 <container>` (any value above 110) if the run must drain. A
+  signal that arrives while afm is still preparing the run, on the host or before
+  the container has started, ends the command with `130` before any run starts.
 
 Restarting `afm run --mode core` on the same flow resumes the run as usual; see
 [Stage lifecycle](stage-lifecycle.md).
@@ -98,6 +99,9 @@ afm run --task https://example.com/task.txt flow.yaml
   A URL with credentials is refused, and errors never print the query string.
 - At most 1 MiB of valid UTF-8; an empty or whitespace-only task is refused. Any refusal happens
   before a run, worktree or container is created.
+- Waiting for the task source ends on a stop signal (`Ctrl+C`, `SIGTERM`): the command exits
+  `130` for `@-`, for `@file` (a named pipe nobody writes to included) and for a URL, and
+  starts nothing.
 - A task always starts a **new** run. It is saved as `task.md` (mode `0600`) in the run
   directory, so a later `afm run` that resumes this run, and every
   [repeat](flow-reference.md#repeat-run-successful-flows-again) cycle, keep it without `--task`.

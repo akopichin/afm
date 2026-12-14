@@ -264,9 +264,24 @@ change budgets. Use `--mcp-allow read` or `--mcp-off` if they must not; see
 The afm process on the host (before the re-exec) registers the run in `~/.afm/active-runs/`, so
 [`afm serve`](serve.md) lists it. The host stops a Docker run gracefully only (`SIGINT`); it never
 kills the container, and it does not stop a container whose afm process is gone
-(`active_orphaned`): stop it with `docker stop`. Inside the container `docker stop` sends
-`SIGTERM`, which afm treats like `Ctrl+C` and drains the run, but a drain can outlast
-Docker's default 10 seconds before `SIGKILL`; see [Core mode](core-mode.md#lifetime).
+(`active_orphaned`): stop it with `docker stop -t 120 <container>`. Inside the container `docker stop` sends
+`SIGTERM`, which afm treats like `Ctrl+C` and drains the run. The stop can take up to 110
+seconds, and Docker's default is 10 seconds before `SIGKILL`, so use
+`docker stop -t 120 <container>` (any value above 110); see
+[Core mode](core-mode.md#lifetime) and [Stopping afm run](stage-lifecycle.md#stopping-afm-run).
+
+A stop signal (`Ctrl+C`, `SIGTERM`) that reaches the host afm **before the container has
+started** is an ordinary stop of the preparation: the command exits `130` with
+`afm: interrupted before the run started`. A stop ends at once what afm
+waits for: the browser image probe (it no longer waits for its 5-minute limit) and the pause
+between `docker run` retries after Docker itself failed. The credential check, the skill mounts,
+the file browser manifest and the creation of the managed browser are short synchronous steps that
+do not watch for the stop, so they may still run after it; afm checks for the stop before it opens
+the dashboard tab and before each `docker run` attempt. The task file, the managed browser and the run registry record are removed, and no
+container or dashboard tab is opened. Once the container is running, the signal is forwarded
+to it once and afm waits for the container's own exit code. A signal that arrives while
+the container is being launched, before the forwarding is set up, does not kill afm but does not
+reach the container either: press `Ctrl+C` again or use `docker stop -t 120 <container>`.
 
 ## Project file browser
 

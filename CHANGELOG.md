@@ -3,6 +3,24 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-14
+
+### Improvement:
+
+- Make `afm serve` ask runs side by side, at most 8 at a time, in `afm_runs_list` and in the registry listing, keeping the order of the rows: a hung run now costs one check of one record per queue of 8 runs, in each phase of the call, instead of one per run. `afm_run_report` asks only the processes that can serve the requested `run_id`, and answers `no such run` without any probe for a `run_id` that cannot be a run directory name. See [Serve](docs/serve.md#how-the-host-finds-runs).
+- Make `afm serve` forget finished launches: it removes the receipt and the log in `~/.afm/serve` of a launch that is `exited` or `failed`, whose process exit the host itself saw, whose process ID is known, and which ended more than 7 days ago, at startup and every 30 seconds, with or without `retention.release_after`. `lost` and `uncertain` launches, launches without a process ID and Docker runs whose container still answers are kept, and a pass removes nothing when a receipt or the run registry cannot be read. A `request_id` stays taken while its receipt exists, so it can start a new launch only after the receipt was removed, no earlier than 7 days after the launch ended (never automatically for launches that are kept). Every acceptance of a `request_id` now has its own `instance_id`. Leftover `*.tmp-*` files are now removed from every directory of `~/.afm/serve`, not only `launches/`. See [Serve](docs/serve.md#lifetime).
+- Draft the flow in `afm init` in a temporary file until it validates: an invalid flow, or input that ends while you repair it, no longer touches a flow that is already in `.afm/flows/`; the draft reaches the flow path once it validates, or when you choose Exit, which saves it as it is and can replace an existing flow with an invalid draft. A failed write of a validated draft returns to the "What next?" menu; Exit makes one last attempt and ends the command with an error if it fails. See [Getting started](docs/getting-started.md#1-create-a-flow).
+- Run `make lint` on the `contracts` module as well, and `make lint-ci` additionally runs `GOOS=windows go vet` for both modules, so a test that builds only on Unix is caught in CI. The tests of nine packages (`contracts/{adapters,docker,browser,agentcomm,assistants,budget,config}`, `pkg/runregistry`, `pkg/schemacheck`) now run in an isolated home, user cache (`XDG_CACHE_HOME`) and temporary directory. See [Contributing](CONTRIBUTING.md#build-and-test).
+- Add `ReExecConfig.StopTimeout` to `contracts/docker`: when set, `docker run` gets `--stop-timeout`, so a plain `docker stop` waits for afm's stop of up to 110 seconds instead of killing the container after 10. afm does not set it yet: it takes effect after contracts v0.4.4 is published and afm pins it. Until then stop a Docker run with `docker stop -t 120 <container>`; the docs now say so. See [Core mode](docs/core-mode.md#lifetime) and [Docker](docs/docker.md#mcp-in-docker).
+
+### Fix:
+
+- Stop `afm init` from writing `.afm/flows/.yaml` when stdin closes in the middle of the wizard: it now ends with `input ended before the wizard finished` and writes nothing, and an empty flow name is asked for again.
+- Treat a stop signal (`Ctrl+C`, `SIGTERM`) that arrives before the Docker container starts as an ordinary stop of the preparation: exit code `130`, `afm: interrupted before the run started`, and the task file, the managed browser and the run registry record are removed. It used to kill afm without cleanup while it probed the browser image (up to 5 minutes) or retried `docker run`; the short credential check, skill mounts and creation of the managed browser finish first, then afm stops. A signal after the container started is still forwarded to it once. See [Docker](docs/docker.md#mcp-in-docker) and [Stopping afm run](docs/stage-lifecycle.md#stopping-afm-run).
+- End the wait for `--task @file` on a stop signal, as `--task @-` already did: a named pipe nobody writes to no longer hangs the command.
+- Keep MCP sessions of `afm serve` alive: the host pings the sessions of its clients and its own sessions to the runs every 5 minutes (the same interval as the stdio bridge), so a client that listens on a notification stream, and a subscription that only listens, no longer lose the session after 30 idle minutes. Stopping the host does not wait for an unanswered ping. See [Serve](docs/serve.md#mcp-keep-alive) and [MCP](docs/mcp.md#limits-of-this-stage).
+- Correct the stop period in the docs: `docker stop -t 60` (Core mode) and plain `docker stop` (Serve, Docker) are shorter than the up to 110 seconds afm needs to stop.
+
 ## 2026-12-11
 
 ### Improvement:

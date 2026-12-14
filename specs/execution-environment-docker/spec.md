@@ -46,11 +46,13 @@ dashboard port is published on `127.0.0.1` only. Non-secret toggles (`AFM_DEBUG`
 by value and only when the host set them. `docker` missing from `PATH` is an error. The flow argument reaches the
 container as an absolute path even when `afm run` started in a subdirectory: the host finds the positional argument
 as cobra does (command names, flag values, `--`) and replaces only that one, so a flag value such as
-`--worktree flow.yaml` or a file named `run` is not touched.
+`--worktree flow.yaml` or a file named `run` is not touched. `ReExecConfig.StopTimeout`, when set, adds
+`--stop-timeout=<seconds, rounded up>`; zero leaves the argv unchanged. afm does not set it yet (contracts v0.4.3), so
+`docker stop` without `-t` kills the container after 10 s, before afm's stop of up to 110 s (`runstop.Interrupted`).
 
 Evidence: `afm:cmd/afm/run_task_test.go` `TestWithAbsoluteFlowArg`
 
-Evidence: `afm:contracts/docker/launcher_test.go` `TestReExec_BuildsDockerArgs`, `TestReExec_DashboardAlwaysLoopback`, `TestReExec_ExtraMountPathResolution`, `TestReExec_CodexStateMount_SkippedWhenDirMissing`, `TestReExec_ForwardsSideAgentEnv`, `TestReExec_DockerNotFound`; `afm:contracts/docker/launcher.go` `ReExec`
+Evidence: `afm:contracts/docker/launcher_test.go` `TestReExec_BuildsDockerArgs`, `TestReExec_DashboardAlwaysLoopback`, `TestReExec_ExtraMountPathResolution`, `TestReExec_CodexStateMount_SkippedWhenDirMissing`, `TestReExec_ForwardsSideAgentEnv`, `TestReExec_StopTimeout`, `TestReExec_DockerNotFound`; `afm:contracts/docker/launcher.go` `ReExec`
 
 ### EXE-R42 Secrets cross only as bare `-e NAME`
 Claude auth variables and `ANTHROPIC_BASE_URL` are forwarded bare when set. Recipe secrets

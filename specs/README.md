@@ -31,8 +31,9 @@ new behavior is introduced only through deltas.
 | RUN | | [run-lifecycle-offline](run-lifecycle-offline/spec.md) | Offline approve/retry/revise, `--run-id`, active-run refusal, CLI error output |
 | RUN | | [run-lifecycle-offline-lookup](run-lifecycle-offline-lookup/spec.md) | Which run an offline command picks when given only a stage (RUN-R28) |
 | RUN | | [run-lifecycle-cli](run-lifecycle-cli/spec.md) | `afm run` composition, modes, hold after result, exit codes, exit-on-fail, `--task`, process-wide listener and owner token, `keep_runs` |
-| RUN | | [run-lifecycle-stop](run-lifecycle-stop/spec.md) | Stop request (SIGINT/SIGTERM) from the start of the command, drain with one retry, bounded server stop, workspace owner (RUN-R47, RUN-R50–R51) |
-| RUN | | [run-lifecycle-init](run-lifecycle-init/spec.md) | `afm init`: manual edit kept, end of input, `.gitignore` in the afm-root (RUN-R52) |
+| RUN | | [run-lifecycle-stop](run-lifecycle-stop/spec.md) | Drain with one retry, bounded server stop, workspace owner (RUN-R47, RUN-R51) |
+| RUN | | [run-lifecycle-stop-signal](run-lifecycle-stop-signal/spec.md) | Stop request (SIGINT/SIGTERM) from the start of the command: task loading, Docker preparation before the container starts (RUN-R50) |
+| RUN | | [run-lifecycle-init](run-lifecycle-init/spec.md) | `afm init`: draft file, manual edit kept, end of input writes nothing, `.gitignore` in the afm-root (RUN-R52) |
 | LOG | Event journal | [event-journal](event-journal/spec.md) | `events.jsonl` source of truth, fsync, lock, read-only replay, corruption, timers, legacy |
 | LOG | | [event-journal-commit](event-journal-commit/spec.md) | CAS transitions, fences, durable intent, storage-fatal, `notices.jsonl`, redaction |
 | STG | Stage lifecycle | [stage-lifecycle](stage-lifecycle/spec.md) | Status FSM, durable CAS, turn ownership, dependencies, command slots, Pause/Continue, cascade |
@@ -89,11 +90,11 @@ new behavior is introduced only through deltas.
 | API | | [http-api-live](http-api-live/spec.md) | Durable answers/commands, CAS → 409, run-scoped work, `/ws`, reconnect, SDK contract |
 | MCP | MCP and serve | [mcp-serve](mcp-serve/spec.md) | `/mcp` endpoint: catalog, run binding, approve, artifacts, sessions |
 | MCP | | [mcp-serve-attention](mcp-serve-attention/spec.md) | `afm_run_status` attention model (budget holds, paused stages), `afm_run_wait`, subscriptions |
-| MCP | | [mcp-serve-bridge](mcp-serve-bridge/spec.md) | Stdio bridge `afm mcp serve --connect`: forwarding, keep-alive ping, request ID spaces |
+| MCP | | [mcp-serve-bridge](mcp-serve-bridge/spec.md) | Stdio bridge `afm mcp serve --connect`: forwarding, keep-alive ping, request ID spaces; the host's own keep-alive (MCP-R43) |
 | MCP | | [mcp-serve-host](mcp-serve-host/spec.md) | Host `afm serve`: registry, identity, run lookup, attach, gateway, allowlist |
-| MCP | | [mcp-serve-host-launch](mcp-serve-host-launch/spec.md) | Host launch: receipts, detached children, admission |
+| MCP | | [mcp-serve-host-launch](mcp-serve-host-launch/spec.md) | Host launch: receipts, detached children, admission, forgetting ended launches after 7 days (MCP-R37) |
 | MCP | | [mcp-serve-host-control](mcp-serve-host-control/spec.md) | Host cancel/release, stop grace, orphaned Docker runs, run outcomes |
-| MCP | | [mcp-serve-run](mcp-serve-run/spec.md) | `active-runs` registry record, `--task` sources |
+| MCP | | [mcp-serve-run](mcp-serve-run/spec.md) | `active-runs` registry record, `--task` sources, stop request while waiting for a task source |
 | MCP | | [mcp-serve-status](mcp-serve-status/spec.md) | `afm_run_status` stage list reads one stage-configuration snapshot |
 | DASH | Dashboard | [dashboard](dashboard/spec.md) | Stage focus mode: ends only on Exit focus, **F** or **Escape**; views open inside it; **View in Feed** in the Stage failed banner |
 | DS | Desktop | [desktop](desktop/spec.md) | AFM Desktop acceptance rows DS-27, DS-26, DS-25, DS-01–DS-06, keyboard contract, visual references |

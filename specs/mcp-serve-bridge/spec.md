@@ -51,6 +51,16 @@ Evidence: `afm:cmd/afm/mcp_test.go` `TestMCPBridgeClientCallMayTakeThePingID`,
 - WHEN the client sends a call with ID `afm-bridge-keepalive-1`
 - THEN the server sees a different ID, the client gets only its own answer under its own ID, and cancelling it does not touch the ping
 
+### MCP-R43 The host pings its own sessions with the same interval
+`mcpserver.KeepAliveEvery` (`sessionIdleTimeout / 6`, 5 min) is the one interval of the bridge, of the host gateway's sessions to
+its clients and of the host's sessions to runs. The SDK idle timer counts POSTs only, so a client with a notification stream that
+answers the ping keeps its session past 30 min; a client without a stream gets no ping and still expires, because the gateway does
+not close a session on a failed ping (`KeepAliveFailureThreshold: math.MaxInt`). A run that does not answer within 2.5 min loses
+the host's session and subscribers get one "may have changed". `Gateway.Close` cuts every outgoing ping short.
+
+Evidence: `afm:pkg/serve/subscriptions_test.go` `TestListeningSubscriberOutlivesTheIdleTimeouts`,
+`TestClientWithoutANotificationStreamKeepsItsSession`; `TestCloseDoesNotWaitForAnUnansweredPing`, `TestCloseEndsAnUnansweredPingToARun`; `afm:pkg/mcpserver/service.go` `KeepAliveEvery`
+
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|

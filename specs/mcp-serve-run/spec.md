@@ -27,11 +27,11 @@ Evidence: `afm:pkg/runregistry/store_test.go` `TestPublishRoundTripAndPermission
 ### MCP-R33 `--task` adds a task to a new run, validated before anything is created
 `--task` takes text, `@file`, `@-` or an `http(s)` URL answering 200 `text/*`. Empty/blank, missing file, > 1 MiB, invalid UTF-8,
 URL with userinfo, non-text, HTTP error or redirect to a file are refused before a run, worktree or container exists; fetch errors
-mask the query. The task always starts a new run, reaches every agent prompt, is saved as `task.md` (0600) and kept by resume and
+mask the query. A stop request ends the wait for `@-`, `@file` (a FIFO without a writer included) and a URL with exit 130 and nothing created (RUN-R50). The task always starts a new run, reaches every agent prompt, is saved as `task.md` (0600) and kept by resume and
 repeat cycles.
 
 Evidence: `afm:cmd/afm/run_task_test.go` `TestLoadTask_Sources`, `TestLoadTask_Refusals`, `TestLoadTask_URLErrorsMaskQuery`,
-`TestRunTask_RefusalsCreateNothing`, `TestRunTask_ReachesAgentAndRunDir`, `TestRunTask_ResumeKeepsTask`, `TestRunTask_RepeatCarriesTask`;
+`TestRunTask_RefusalsCreateNothing`, `TestLoadTask_StopRequestEndsTheWaitForAFIFO`, `TestRunTask_ReachesAgentAndRunDir`, `TestRunTask_ResumeKeepsTask`, `TestRunTask_RepeatCarriesTask`;
 `TestServe` ("start with a task, duplicates and admission")
 
 #### MCP-S23 resume keeps the task

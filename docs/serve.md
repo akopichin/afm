@@ -55,14 +55,27 @@ controlled. Runs of a restarted host are found again from the registry and the h
 - A call that names a `run_id` picks the live process that serves that run. If a dead record
   and a live process (one that continued the same run directory) both name it, the live one
   wins; `run_unavailable` comes only when no live candidate is left. Such a call probes only
-  the processes of that run, so a hung unrelated process does not slow it down; `afm_runs_list`
-  still probes them all.
+  the processes of that run, so a hung unrelated process does not slow it down, with one exception:
+  an explicitly attached endpoint without a registry record is always asked, because only its answer
+  shows a repeat cycle the host has not seen yet. `afm_runs_list` probes them all.
 - The host removes the registry record of a process that is proven gone, in `afm_runs_list` and
   in any call by `run_id`, not only at startup. Afterwards a managed launch shows only
   `launch.state: exited`, an explicitly attached run shows `unreachable` instead of `exited`,
   and a run found only through the registry disappears from the list. A call that the client
   cancelled while probing never removes a record. At startup the host also removes the
-  temporary files of an interrupted rewrite (`<name>.tmp-*`) from `~/.afm/serve/launches/`.
+  temporary files of an interrupted rewrite (`<name>.tmp-*`) from every directory of
+  `~/.afm/serve` (the root, `launches/`, `logs/` and `tasks/`).
+- `afm_runs_list`, and the calls that look a run up, ask the runs side by side, at most 8 at a
+  time, and keep the order of the rows. Within each phase a hung run delays the call by one check
+  of one record for each queue of 8, not for each run. One request to an endpoint takes up to 3 seconds. A check of a record whose lease has expired, whose
+  endpoint did not answer and whose process state is unknown takes up to 7 seconds: it asks again after
+  a 1-second pause, 3 seconds each. Before the host removes the record of an exited process it classifies
+  the record once more, without a pause. `afm_runs_list` has a second phase, the run statuses, with
+  its own timeout, so the whole call is not bounded by these numbers. `afm_run_report` asks only the processes that can serve the
+  requested `run_id`; an attached endpoint without a registry record is asked only if its saved
+  runs name that `run_id`, and a `run_id` that cannot be a run directory name is answered
+  `no such run` without any probe. For an attached process without a registry record, the saved binding must already name the requested
+  `run_id`; `afm_runs_list`, a call by `run_id` or attaching the URL again updates the binding.
 - A run whose MCP `initialize` hangs delays only the calls to that run; a second call to it
   gives up on its own timeout (`connect to the run: the request timed out`).
 
@@ -120,7 +133,15 @@ Here the host observed the process exit before the workflow recorded a final res
 
 - Repeating a `request_id` with the same parameters returns the same launch and never starts a
   second run; with other parameters it fails with `request_conflict`. A failed start also spends
-  its `request_id`.
+  its `request_id`. The key stays taken for as long as the host keeps the launch's receipt: a launch
+  that qualifies for [cleanup](#lifetime) is forgotten no earlier than 7 days after it ended, and
+  one that never qualifies (for example `failed` before its process started, or `lost`) keeps its
+  `request_id` until you delete its receipt. Only then does a repeated `request_id` start a new launch.
+- Every acceptance gets its own `instance_id`, saved in the receipt and shown in the `afm_run_start`
+  answer and the run listing before the process reports anything. A `request_id` accepted again
+  after its launch was forgotten is a new process with a new `instance_id`, so `afm_run_report`
+  with the old `instance_id` never returns the new launch. A launch accepted by an older host
+  keeps the `instance_id` it was started with (the start of its launch id).
 - The host starts `afm run` as its own child in a new session, with stdin closed, a filtered
   environment and the task passed as a file, never in argv.
 - A second launch of the same flow in the same checkout is refused with `conflict` until the
@@ -136,7 +157,8 @@ Here the host observed the process exit before the workflow recorded a final res
 - A run with liveness `active_orphaned` (a Docker container whose afm process on the host is gone)
   offers neither `cancel` nor `release`: both calls fail with `orphaned_container` (kind `conflict`),
   record no cancel request, and the retention sweep leaves the run alone. Stop the container
-  yourself (`docker ps`, `docker stop`).
+  yourself (`docker ps`, then `docker stop -t 120 <container>`: afm inside the container may need up
+  to 110 seconds to stop, and Docker's default is 10).
 - `afm_run_release` ends a finished run that [core mode](core-mode.md#lifetime) keeps alive. It also
   ends the whole [repeat](flow-reference.md#repeat-run-successful-flows-again) series.
 - Neither works on an attached run: a failed call says `not_managed`.
@@ -170,6 +192,43 @@ or `limit_starting`.
 Stopping the host (`SIGINT`, `SIGTERM`) leaves every run running. A restarted host finds them again,
 including the runs it started. Host state lives in `~/.afm/serve`; the host never deletes your
 projects or run directories.
+
+The host removes the receipt (`launches/<launch_id>.json`) and the log (`logs/<launch_id>.log`)
+of a launch at startup and every 30 seconds, whether or not `retention.release_after` is set, but
+only when all of this holds: the launch is `exited` or `failed`, the host itself saw its process
+exit, the process ID is known, and the exit was more than **7 days** ago. The 7 days are counted
+from the `ended_at` field of the receipt (from `updated_at` for a receipt written by an older host).
+Never removed:
+
+- `lost` and `uncertain` launches, a launch that failed before its process started, and a launch
+  whose process ID was not recorded: they stay in `~/.afm/serve` until you delete them.
+- A Docker run whose container still answered when the host afm process exited: it keeps its slot
+  until the host sees the container gone. A host that stops while probing such a run does not count
+  the probe as an end either; the next host looks at the container again. A container that did not
+  answer at that moment counts as ended, and its launch is removed like any other after the 7 days.
+
+If any receipt cannot be read, or the run registry `~/.afm/active-runs` cannot be read, that pass
+removes nothing and writes the reason to the host log. A removed launch disappears from
+`afm_runs_list` and the host loses the binding that the receipt held; `afm_run_report` still finds
+the run if the host has another matching binding (an attachment, or a process that continued the same
+run directory), and a repeated `request_id` starts a new launch. Run directories are never touched. `retention.release_after`
+still only controls the release of finished runs.
+
+## MCP keep-alive
+
+An MCP session closes after 30 minutes without a POST (the notification stream does not count), so the
+host pings every 5 minutes:
+
+- the sessions of its clients, on the host's `/mcp`: a client that keeps a notification stream open and
+  answers the ping keeps its session for longer than 30 minutes. A client without a notification stream
+  cannot receive the ping, so its session still expires after 30 minutes without a POST; a failed ping
+  never closes a client's session by itself;
+- its own sessions to the runs, so a subscription that only listens still receives updates after 30
+  minutes. A run that does not answer a ping within 2.5 minutes loses the session, and subscribers get
+  one "may have changed" notification.
+
+The [stdio bridge](mcp.md#stdio-bridge-afm-mcp-serve) pings every 5 minutes too, with the same interval.
+Stopping the host does not wait for an unanswered ping.
 
 ## Limits
 
