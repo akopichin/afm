@@ -415,7 +415,7 @@ const maxExactFloatInt = 1 << 53
 // 1.5 is not. yaml.v3 would silently truncate 1.5 to 1 when decoding into an int, so the tag is checked.
 func decodeInteger(node *yaml.Node) (int, error) {
 	switch node.ShortTag() {
-	case "!!int":
+	case yamlIntTag:
 		var n int
 		if err := node.Decode(&n); err != nil {
 			return 0, err

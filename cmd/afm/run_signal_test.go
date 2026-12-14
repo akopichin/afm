@@ -37,14 +37,14 @@ func watchAgentPID(t *testing.T, pidFile string) int {
 		pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
 		return err == nil
 	})
-	pgid, err := syscall.Getpgid(pid)
+	pgid, err := processGroupOf(pid)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A pid freed and reused by an unrelated process belongs to another group, so the pair is checked first.
 	t.Cleanup(func() {
-		if got, err := syscall.Getpgid(pid); err == nil && got == pgid {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+		if got, err := processGroupOf(pid); err == nil && got == pgid {
+			_ = killProcess(pid)
 		}
 	})
 	return pid

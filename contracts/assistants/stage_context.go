@@ -3,6 +3,7 @@ package assistants
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -15,11 +16,13 @@ type StageContext struct {
 	Inputs []string `yaml:"inputs" json:"inputs"`
 }
 
+const stageContextInputsKey = "inputs"
+
 var stageInputRef = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
 
 func (s StageContext) validate() error {
 	if s.Inputs == nil {
-		return fmt.Errorf("stage_context.inputs must be a list, including [] to select no inputs")
+		return errors.New("stage_context.inputs must be a list, including [] to select no inputs")
 	}
 	for _, ref := range s.Inputs {
 		if !stageInputRef.MatchString(ref) {
@@ -35,34 +38,34 @@ func (s *StageContext) UnmarshalYAML(node *yaml.Node) error {
 		node = node.Alias
 	}
 	if node.Kind != yaml.MappingNode {
-		return fmt.Errorf("stage_context must be a mapping with inputs")
+		return errors.New("stage_context must be a mapping with inputs")
 	}
 	var fields map[string]yaml.Node
 	if err := node.Decode(&fields); err != nil {
 		return err
 	}
 	for key := range fields {
-		if key != "inputs" {
+		if key != stageContextInputsKey {
 			return fmt.Errorf("stage_context: unknown field %q", key)
 		}
 	}
-	inputs, ok := fields["inputs"]
+	inputs, ok := fields[stageContextInputsKey]
 	if !ok {
-		return fmt.Errorf("stage_context.inputs is required")
+		return errors.New("stage_context.inputs is required")
 	}
 	for inputs.Kind == yaml.AliasNode {
 		inputs = *inputs.Alias
 	}
 	if inputs.Kind != yaml.SequenceNode {
-		return fmt.Errorf("stage_context.inputs must be a list")
+		return errors.New("stage_context.inputs must be a list")
 	}
 	out := StageContext{Inputs: make([]string, 0, len(inputs.Content))}
 	for _, n := range inputs.Content {
 		for n.Kind == yaml.AliasNode {
 			n = n.Alias
 		}
-		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
-			return fmt.Errorf("stage_context.inputs must contain strings")
+		if n.Kind != yaml.ScalarNode || n.ShortTag() != yamlStringTag {
+			return errors.New("stage_context.inputs must contain strings")
 		}
 		out.Inputs = append(out.Inputs, n.Value)
 	}
@@ -78,7 +81,7 @@ func (s *StageContext) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	tok, err := dec.Token()
 	if err != nil || tok != json.Delim('{') {
-		return fmt.Errorf("stage_context must be an object with inputs")
+		return errors.New("stage_context must be an object with inputs")
 	}
 	var out StageContext
 	seen := false
@@ -87,11 +90,11 @@ func (s *StageContext) UnmarshalJSON(data []byte) error {
 		if err != nil {
 			return err
 		}
-		if key != "inputs" {
+		if key != stageContextInputsKey {
 			return fmt.Errorf("stage_context: unknown field %q", key)
 		}
 		if seen {
-			return fmt.Errorf("stage_context.inputs is duplicated")
+			return errors.New("stage_context.inputs is duplicated")
 		}
 		seen = true
 		if err := dec.Decode(&out.Inputs); err != nil {
@@ -116,7 +119,7 @@ func RejectNullStageContext(data []byte, key string) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	tok, err := dec.Token()
 	if err != nil || tok != json.Delim('{') {
-		return fmt.Errorf("profile must be an object")
+		return errors.New("profile must be an object")
 	}
 	seen := false
 	for dec.More() {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,40 @@ func TestIsolate_StubsExternalTools(t *testing.T) {
 	}
 }
 
+// A per-test PATH prepend still wins over the stubs.
+func TestIsolate_TestStubsComeFirst(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho fake\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := exec.Command("claude").Output(); err != nil || strings.TrimSpace(string(out)) != "fake" {
+		t.Fatalf("claude = %q, %v; want the test's own fake", out, err)
+	}
+}
+
+// Nested go commands keep the module cache: HOME no longer leads to it, and downloads may be unavailable.
+func TestIsolate_GoModuleCacheSurvives(t *testing.T) {
+	cmd := exec.Command(GoTool(), "list", "-mod=readonly", "-find", "gopkg.in/yaml.v3")
+	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("module lookup with isolated HOME and downloads disabled: %v\n%s", err, out)
+	}
+}
+
+// A go first on PATH is not the toolchain that built the test.
+func TestListDeps_IgnoresGoOnPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	deps := ListDeps(t, ".")
+	if !slices.Contains(deps, "github.com/akopichin/afm/contracts/gitcmd") {
+		t.Fatalf("deps of testenv = %v, want contracts/gitcmd among them", deps)
+	}
+}
+
 // The helper must not trust the process environment: a hook's GIT_DIR would redirect it to another repository.
 func TestGit_IgnoresAmbientGitVariables(t *testing.T) {
 	other := t.TempDir()
@@ -71,8 +106,10 @@ func TestGit_IgnoresAmbientGitVariables(t *testing.T) {
 	}
 }
 
-// The packages whose tests start git.
-var processStartingPackages = []string{"worktree", "memory", "gitcmd"}
+// The packages whose tests start processes: git, go, shell scripts or the test binary itself.
+var processStartingPackages = []string{
+	"worktree", "memory", "gitcmd", "adapters", "docker", "browser", "agentcomm", "assistants", "budget", "config",
+}
 
 func TestProcessStartingPackagesAreIsolated(t *testing.T) {
 	for _, pkg := range processStartingPackages {

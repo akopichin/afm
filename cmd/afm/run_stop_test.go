@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -929,11 +928,11 @@ func (a *heldAssistant) startTurn(t *testing.T, base string) {
 		pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
 		return err == nil
 	})
-	pgid, err := syscall.Getpgid(pid)
+	pgid, err := processGroupOf(pid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+	t.Cleanup(func() { killGroup(pgid) })
 }
 
 func (a *heldAssistant) release(t *testing.T) {

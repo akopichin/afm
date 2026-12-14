@@ -19,6 +19,18 @@ func TestPromptLine_ReturnsTrimmedInput(t *testing.T) {
 	}
 }
 
+func TestPromptLine_PanicsAtEndOfInput(t *testing.T) {
+	scanner := bufio.NewScanner(strings.NewReader(""))
+	var out bytes.Buffer
+	defer func() {
+		if r := recover(); r != errInputEnded {
+			t.Errorf("promptLine panicked with %v, want %v", r, errInputEnded)
+		}
+	}()
+	promptLine(scanner, &out, "Name: ")
+	t.Error("promptLine returned at the end of input")
+}
+
 func TestPromptChoice_DefaultOnEmptyInput(t *testing.T) {
 	scanner := bufio.NewScanner(strings.NewReader("\n"))
 	var out bytes.Buffer

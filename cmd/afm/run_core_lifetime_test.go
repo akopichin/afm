@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -325,7 +324,7 @@ func TestCoreChild_InterruptDrainsActiveAssistantTurn(t *testing.T) {
 		pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
 		return err == nil
 	})
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	t.Cleanup(func() { _ = killProcess(pid) })
 
 	if code := child.interrupt(t); code != 0 {
 		t.Fatalf("exit code = %d, want 0; output:\n%s", code, child.out.String())
@@ -338,8 +337,8 @@ func TestCoreChild_InterruptDrainsActiveAssistantTurn(t *testing.T) {
 	if got := lastRunLevelEvent(t, fx.runDir(runID)); got != "run_finished" {
 		t.Errorf("last run-level event = %q, want run_finished", got)
 	}
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Errorf("Assistant process %d is still alive after exit (kill -0: %v)", pid, err)
+	if processExists(pid) {
+		t.Errorf("Assistant process %d is still alive after exit", pid)
 	}
 }
 

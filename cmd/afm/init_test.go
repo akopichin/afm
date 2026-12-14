@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -155,7 +156,12 @@ func TestWriteValidFlow_EndOfInputIsAnError(t *testing.T) {
 	root := chdirTemp(t)
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := captureStdoutValue(t, func() (*flow.Flow, string, error) {
+		_, _, err := captureStdoutValue(t, func() (f *flow.Flow, path string, err error) {
+			defer func() { // the prompts end the wizard by panic; createFlow turns it into an error
+				if recover() == errInputEnded {
+					err = errInputEnded
+				}
+			}()
 			return writeValidFlow(bufio.NewScanner(strings.NewReader("")), invalidDependsOnFlow(), filepath.Join(root, "f.yaml"))
 		})
 		done <- err
@@ -177,20 +183,7 @@ func TestInitCmd_GitignoreGoesToTheAfmRoot(t *testing.T) {
 	rootDir = root
 	t.Cleanup(func() { rootDir = prev })
 
-	wizard := "my-feature\ndoes a thing\n\n\n\n\nship it\n\n\nn\n"
-	stdin, err := os.CreateTemp(t.TempDir(), "stdin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stdin.WriteString(wizard); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stdin.Seek(0, io.SeekStart); err != nil {
-		t.Fatal(err)
-	}
-	origStdin := os.Stdin
-	os.Stdin = stdin
-	t.Cleanup(func() { os.Stdin = origStdin })
+	setStdin(t, "my-feature\ndoes a thing\n\n\n\n\nship it\n\n\nn\n")
 
 	captureStdout(t, func() {
 		if err := newInitCmd().RunE(newInitCmd(), nil); err != nil {
@@ -204,6 +197,69 @@ func TestInitCmd_GitignoreGoesToTheAfmRoot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cwd, ".gitignore")); err == nil {
 		t.Error(".gitignore was written to the working directory")
 	}
+}
+
+func TestInitCmd_EndOfInputWritesNothing(t *testing.T) {
+	for name, wizard := range map[string]string{
+		"no input":         "",
+		"inside the stage": "my-feature\ndoes a thing\n\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			chdirTemp(t)
+			root := t.TempDir()
+			prev := rootDir
+			rootDir = root
+			t.Cleanup(func() { rootDir = prev })
+			setStdin(t, wizard)
+
+			captureStdout(t, func() {
+				if err := newInitCmd().RunE(newInitCmd(), nil); !errors.Is(err, errInputEnded) {
+					t.Fatalf("init error = %v, want %v", err, errInputEnded)
+				}
+			})
+
+			entries, err := os.ReadDir(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 0 {
+				t.Errorf("init wrote %d entries into the afm root, want none", len(entries))
+			}
+		})
+	}
+}
+
+func TestRunInitWizard_EmptyFlowNameIsAskedAgain(t *testing.T) {
+	lines := []string{"", "   ", "my-feature", "", "", "", "", "", "", "", "", "n"}
+	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
+	var out bytes.Buffer
+
+	f := runInitWizard(scanner, &out)
+
+	if f.Name != "my-feature" {
+		t.Errorf("name = %q, want my-feature", f.Name)
+	}
+	if got := strings.Count(out.String(), "Flow name cannot be empty"); got != 2 {
+		t.Errorf("empty name was refused %d times, want 2:\n%s", got, out.String())
+	}
+}
+
+// setStdin makes the next reads of os.Stdin return content, then end of input.
+func setStdin(t *testing.T, content string) {
+	t.Helper()
+	stdin, err := os.CreateTemp(t.TempDir(), "stdin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stdin.WriteString(content); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stdin.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	origStdin := os.Stdin
+	os.Stdin = stdin
+	t.Cleanup(func() { os.Stdin = origStdin })
 }
 
 // captureStdoutValue silences the prompts of fn and returns its results.

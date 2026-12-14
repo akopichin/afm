@@ -435,7 +435,7 @@ func TestCollaborationMode_KeyAliasValid(t *testing.T) {
 // selfReferentialMergeEnv включает режим «краш-хелпера»: тест-бинарник, перезапущенный как подпроцесс,
 // вызывает LoadFrom на конфиге с самоссылающимся merge key. Переполнение стека в Go фатально и не
 // перехватывается recover, поэтому проверять его можно только в отдельном процессе.
-const selfReferentialMergeEnv = "AFM_TEST_SELF_REFERENTIAL_MERGE"
+const selfReferentialMergeEnv = "CONFIG_TEST_SELF_REFERENTIAL_MERGE"
 
 func TestSelfReferentialMergeKeyHelper(t *testing.T) {
 	if os.Getenv(selfReferentialMergeEnv) != "1" {

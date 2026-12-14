@@ -4,10 +4,12 @@ package testenv
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -26,6 +28,8 @@ var stubbedTools = []string{
 // Isolate must run in TestMain before m.Run and after any dispatch of child modes that read their own AFM_*
 // variables. It returns the cleanup that removes the temporary home.
 func Isolate() (cleanup func()) {
+	// Resolved before HOME moves: its defaults would point nested go commands at an empty cache.
+	goEnv := goEnvironment()
 	root, err := os.MkdirTemp("", "afm-test-env-")
 	if err != nil {
 		panic(err)
@@ -55,7 +59,7 @@ func Isolate() (cleanup func()) {
 		"HOME="+home,
 		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for _, kv := range vars {
+	for _, kv := range append(vars, goEnv...) {
 		name, value, _ := strings.Cut(kv, "=")
 		if err := os.Setenv(name, value); err != nil {
 			panic(err)
@@ -67,6 +71,42 @@ func Isolate() (cleanup func()) {
 // gitIsolation keeps git off the developer's config and out of any repository enclosing the temp root.
 func gitIsolation() []string {
 	return []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CEILING_DIRECTORIES=" + os.TempDir()}
+}
+
+// goEnvironment pins the go settings that HOME decides by default, including private-module access.
+func goEnvironment() []string {
+	out, err := exec.Command(GoTool(), "env", "-json", "GOMODCACHE", "GOCACHE", "GOENV").Output()
+	if err != nil {
+		panic(fmt.Errorf("go env: %w", err))
+	}
+	var values map[string]string
+	if err := json.Unmarshal(out, &values); err != nil {
+		panic(fmt.Errorf("go env: %w", err))
+	}
+	var env []string
+	for name, value := range values {
+		env = append(env, name+"="+value)
+	}
+	return env
+}
+
+// GoTool is the go command of the toolchain that built the test, never a go found on PATH. runtime.GOROOT is
+// deprecated only for binaries copied to another machine; a test binary runs where it was built.
+func GoTool() string {
+	return filepath.Join(runtime.GOROOT(), "bin", "go")
+}
+
+// ListDeps returns `go list -deps` of the patterns, resolved from the test's working directory.
+func ListDeps(t testing.TB, patterns ...string) []string {
+	t.Helper()
+	var stderr bytes.Buffer
+	cmd := exec.Command(GoTool(), append([]string{"list", "-deps"}, patterns...)...)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list -deps %v: %v\n%s", patterns, err, stderr.Bytes())
+	}
+	return strings.Fields(string(out))
 }
 
 // GitCommand prepares git in dir with an environment built from scratch rather than trusted: an ambient GIT_DIR

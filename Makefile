@@ -72,15 +72,17 @@ generate-check: generate
 	git diff --exit-code -- pkg/web/dashboard/src/types/stage-status.generated.ts schema/
 
 # Lint host and Linux code so build-tagged files are checked on macOS too.
-lint: $(GOLANGCI_BIN)
+lint: $(GOLANGCI_BIN) contracts-lint
 	$(GOENV) $(GOLANGCI_BIN) run --fix ./...
 	GOOS=linux $(GOENV) $(GOLANGCI_BIN) run --fix ./...
 
 # lint-ci — то же самое, но без --fix: CI должен падать явно на проблемах,
 # а не молча их чинить и зеленеть.
 .PHONY: lint-ci
-lint-ci: $(GOLANGCI_BIN) generate-check
+lint-ci: $(GOLANGCI_BIN) generate-check contracts-lint-ci
 	$(GOENV) $(GOLANGCI_BIN) run ./...
+	GOOS=windows GOWORK=off go vet ./...
+	cd contracts && GOOS=windows GOWORK=off go vet ./...
 
 clean:
 	rm -rf $(LOCAL_BIN)/
@@ -164,7 +166,7 @@ endif
 $(RELEASE_TARGETS):
 	./scripts/release.sh $(subst -, ,$(patsubst release-%,%,$@)) $(if $(RELEASE_BRANCH),--branch $(RELEASE_BRANCH))
 
-.PHONY: sdk-test sdk-test-integration sdk-lint
+.PHONY: sdk-test sdk-test-integration sdk-lint contracts-lint contracts-lint-ci
 
 sdk-test:
 	cd sdk && GOWORK=off go test ./... -v -race
@@ -175,6 +177,13 @@ sdk-test-integration: build
 
 sdk-lint: $(GOLANGCI_BIN)
 	cd sdk && GOWORK=off $(GOLANGCI_BIN) run ./...
+
+# contracts — отдельный Go-модуль: корневой `./...` его не линтит.
+contracts-lint: $(GOLANGCI_BIN)
+	cd contracts && GOWORK=off $(GOLANGCI_BIN) run --fix ./...
+
+contracts-lint-ci: $(GOLANGCI_BIN)
+	cd contracts && GOWORK=off $(GOLANGCI_BIN) run ./...
 
 .PHONY: mesh-smoke
 

@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"errors"
 	"fmt"
 
 	"gopkg.in/yaml.v3"
@@ -21,14 +22,14 @@ func (s *PreCompletionSpec) CorrectionLimit() int {
 
 func (s *PreCompletionSpec) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.MappingNode {
-		return fmt.Errorf("pre_completion must be a mapping")
+		return errors.New("pre_completion must be a mapping")
 	}
 	for i := 0; i < len(n.Content); i += 2 {
 		if n.Content[i].Value != "max_failures" {
 			return fmt.Errorf("pre_completion: unknown field %q", n.Content[i].Value)
 		}
-		if n.Content[i+1].ShortTag() != "!!int" {
-			return fmt.Errorf("pre_completion.max_failures must be an integer")
+		if n.Content[i+1].ShortTag() != yamlIntTag {
+			return errors.New("pre_completion.max_failures must be an integer")
 		}
 	}
 	type plain PreCompletionSpec

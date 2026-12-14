@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -180,13 +179,13 @@ func (fx *serveFixture) stopRuns() {
 		if !pidAlive(rec.PID) {
 			continue
 		}
-		_ = syscall.Kill(rec.PID, syscall.SIGINT)
+		interruptProcess(rec.PID)
 		deadline := time.Now().Add(serveStopWait)
 		for pidAlive(rec.PID) && time.Now().Before(deadline) {
 			time.Sleep(50 * time.Millisecond)
 		}
 		if pidAlive(rec.PID) {
-			_ = syscall.Kill(rec.PID, syscall.SIGKILL)
+			_ = killProcess(rec.PID)
 			fx.t.Errorf("run %d ignored SIGINT", rec.PID)
 		}
 	}
@@ -668,7 +667,7 @@ func serveRunKilled(t *testing.T, fx *serveFixture) {
 	if err != nil || len(records) != 1 || records[0].InstanceID != row.InstanceID {
 		t.Fatalf("test process: %+v, %v", records, err)
 	}
-	if err := syscall.Kill(records[0].PID, syscall.SIGKILL); err != nil {
+	if err := killProcess(records[0].PID); err != nil {
 		t.Fatal(err)
 	}
 	stopped := waitRow(t, session, "killed launch to exit", launchExited(launch.LaunchID))

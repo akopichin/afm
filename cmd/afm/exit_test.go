@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -205,7 +204,7 @@ func startAfmChildWithFiles(t *testing.T, dir string, env []string, files []*os.
 	// os.Args[0] is the test binary itself, not user input — the standard os/exec "helper process" pattern.
 	cmd := exec.Command(os.Args[0]) //nolint:gosec // G702: os.Args[0] here is the test binary itself
 	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	inOwnProcessGroup(cmd)
 	cmd.Env = append([]string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + t.TempDir(),
@@ -254,9 +253,9 @@ func (c *afmChild) kill(t *testing.T) {
 	t.Helper()
 	pid := c.cmd.Process.Pid
 	// SIGSTOP on the group keeps the unreaped child's pid (and so its group id) from being reused.
-	_ = syscall.Kill(-pid, syscall.SIGSTOP)
+	freezeGroup(pid)
 	killChildGroups(t, pid)
-	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	killGroup(pid)
 	<-c.done
 }
 
@@ -276,8 +275,8 @@ func killChildGroups(t *testing.T, parent int) {
 		}
 		ppid, _ := strconv.Atoi(fields[1])
 		pgid, _ := strconv.Atoi(fields[2])
-		if ppid == parent && pgid > 1 && pgid != parent && pgid != syscall.Getpgrp() {
-			_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		if ppid == parent && pgid > 1 && pgid != parent && pgid != testProcessGroup() {
+			killGroup(pgid)
 		}
 	}
 }
@@ -341,15 +340,15 @@ func TestAfmChildKill_StopsAnchoredAgent(t *testing.T) {
 		agentPID, err = strconv.Atoi(strings.TrimSpace(string(raw)))
 		return err == nil
 	})
-	pgid, err := syscall.Getpgid(agentPID)
+	pgid, err := processGroupOf(agentPID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Safety net for a failing run: the agent must not outlive the test. A pid freed and reused by an unrelated
 	// process belongs to another group, so the pair is checked before the signal.
 	t.Cleanup(func() {
-		if got, err := syscall.Getpgid(agentPID); err == nil && got == pgid {
-			_ = syscall.Kill(agentPID, syscall.SIGKILL)
+		if got, err := processGroupOf(agentPID); err == nil && got == pgid {
+			_ = killProcess(agentPID)
 		}
 	})
 	if pgid == child.cmd.Process.Pid {
@@ -357,7 +356,7 @@ func TestAfmChildKill_StopsAnchoredAgent(t *testing.T) {
 	}
 
 	// A stopped afm cannot handle SIGINT, like a hung one.
-	if err := syscall.Kill(child.cmd.Process.Pid, syscall.SIGSTOP); err != nil {
+	if err := freezeProcess(child.cmd.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
 	child.kill(t)

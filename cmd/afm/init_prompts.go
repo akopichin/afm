@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -13,10 +14,17 @@ const (
 	noString  = "no"
 )
 
-// promptLine prints label to w, reads one line from scanner, trims whitespace.
+// errInputEnded: stdin closed before the wizard got its answers.
+var errInputEnded = errors.New("input ended before the wizard finished")
+
+// promptLine prints label to w, reads one line from scanner, trims whitespace. At the end of input it
+// panics with errInputEnded, which createFlow turns into an error: every wizard prompt would
+// otherwise take "" as its answer and write a flow nobody described.
 func promptLine(scanner *bufio.Scanner, w io.Writer, label string) string {
 	_, _ = fmt.Fprint(w, label)
-	scanner.Scan()
+	if !scanner.Scan() {
+		panic(errInputEnded)
+	}
 	return strings.TrimSpace(scanner.Text())
 }
 

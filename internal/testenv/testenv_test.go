@@ -119,7 +119,8 @@ func TestGit_IgnoresAmbientGitVariables(t *testing.T) {
 
 // The packages whose tests start processes: git, go, the test binary as a fake afm, agent or anchor.
 var processStartingPackages = []string{
-	"cmd/afm", "pkg/server", "pkg/server/workspace", "pkg/serve", "pkg/pipeline", "pkg/mcpserver",
+	"cmd/afm", "pkg/server", "pkg/server/workspace", "pkg/serve", "pkg/pipeline", "pkg/mcpserver", "pkg/runregistry",
+	"pkg/schemacheck",
 }
 
 func TestProcessStartingPackagesAreIsolated(t *testing.T) {

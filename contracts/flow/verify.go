@@ -178,6 +178,9 @@ func verifyStepFromMapping(node *yaml.Node) (VerifyStep, error) {
 // yamlStringTag — тег YAML-строки: числа, bool и null получают другие теги.
 const yamlStringTag = "!!str"
 
+// yamlIntTag — тег YAML-целого числа.
+const yamlIntTag = "!!int"
+
 // verifyStepName требует непустую строку: yaml.v3 иначе молча превратил бы 123 или null в текст имени.
 func verifyStepName(node *yaml.Node) (string, error) {
 	if node.Kind != yaml.ScalarNode || node.ShortTag() != yamlStringTag {

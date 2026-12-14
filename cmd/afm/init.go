@@ -43,8 +43,7 @@ func newInitCmd() *cobra.Command {
 		Short: "Create a flow.yaml interactively",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			scanner := bufio.NewScanner(os.Stdin)
-			f := runInitWizard(scanner, os.Stdout)
-			f, outPath, err := writeValidFlow(scanner, f, filepath.Join(flowsDir(), f.Name+".yaml"))
+			f, outPath, err := createFlow(scanner)
 			if err != nil {
 				return err
 			}
@@ -58,6 +57,20 @@ func newInitCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// createFlow runs the wizard and writes the flow it built. Nothing is written when input ends mid-wizard.
+func createFlow(scanner *bufio.Scanner) (f *flow.Flow, outPath string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if r != errInputEnded {
+				panic(r)
+			}
+			err = errInputEnded
+		}
+	}()
+	f = runInitWizard(scanner, os.Stdout)
+	return writeValidFlow(scanner, f, filepath.Join(flowsDir(), f.Name+".yaml"))
 }
 
 // writeValidFlow writes f to outPath and, while the file is invalid, asks what to do. Editing by hand only
@@ -130,6 +143,9 @@ func ensureGitignoreEntry(repoDir, entry string) error {
 // per-stage questions. Returns the fully built Flow — nothing is written to disk yet.
 func runInitWizard(scanner *bufio.Scanner, w io.Writer) *flow.Flow {
 	name := promptLine(scanner, w, "Flow name (e.g. my-feature): ")
+	for name == "" {
+		name = promptLine(scanner, w, "Flow name cannot be empty: ")
+	}
 	description := promptLine(scanner, w, "Flow description: ")
 
 	archetype := promptChoice(scanner, w, "\nWhat kind of flow are you building?", archetypeOptions, archetypeSingleChange)
