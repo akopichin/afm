@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/akopichin/afm-engine/host"
+	"github.com/akopichin/afm/pkg/mcpserver"
 	"github.com/akopichin/afm/pkg/serve"
 )
 
@@ -41,8 +42,8 @@ const (
 	mcpBridgeIDPrefix = "afm-bridge-"
 )
 
-// mcpKeepAliveEvery spaces the bridge's pings well inside the endpoint's 30-minute idle timeout; tests shorten it.
-var mcpKeepAliveEvery = 5 * time.Minute
+// mcpKeepAliveEvery spaces the bridge's pings inside the endpoint's idle timeout; tests shorten it.
+var mcpKeepAliveEvery = mcpserver.KeepAliveEvery
 
 func newMCPCmd() *cobra.Command {
 	cmd := &cobra.Command{

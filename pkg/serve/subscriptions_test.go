@@ -502,3 +502,51 @@ func TestRefusedReplayLeavesNoSubscriberWithoutTheRun(t *testing.T) {
 	child.setStatus(state.RunStatusFinished)
 	wantUpdate(t, updates, run1Status)
 }
+
+// A client that subscribed and then only listens keeps hearing the run past every idle timeout: the SDK counts only
+// POSTs as activity, so the host pings its client sessions and its own session to the run.
+func TestListeningSubscriberOutlivesTheIdleTimeouts(t *testing.T) {
+	const idle = time.Second
+	f := newIdleHostFixture(t, AllHostGroups(), idle)
+	child := newIdleFakeChild(t, testInstance, "run-1", idle)
+	f.managed(child, "req")
+	if err := f.client.Subscribe(context.Background(), &sdkmcp.SubscribeParams{URI: run1Status}); err != nil {
+		t.Fatal(err)
+	}
+	upstream := liveSession(f)
+
+	time.Sleep(3 * idle)
+
+	select {
+	case got := <-f.updates:
+		t.Fatalf("an update for %s while nothing changed: the host lost its session to the run", got)
+	default:
+	}
+	if liveSession(f) != upstream {
+		t.Fatal("the host's session to the run was replaced while the client listened")
+	}
+	child.setStatus(state.RunStatusFinished)
+	wantUpdate(t, f.updates, run1Status)
+	if body, isErr := f.call(toolRunsList, nil); isErr {
+		t.Fatalf("the listening client's session is unusable: %v", body)
+	}
+}
+
+// A client without a notification stream cannot receive the host's pings, so their failure must not close its
+// session while it keeps calling: only the idle timeout ends a session.
+func TestClientWithoutANotificationStreamKeepsItsSession(t *testing.T) {
+	const idle = time.Second
+	f := newIdleHostFixture(t, AllHostGroups(), idle)
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "post-only", Version: "1"}, nil)
+	cs, err := client.Connect(context.Background(), &sdkmcp.StreamableClientTransport{Endpoint: f.srv.URL, DisableStandaloneSSE: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+
+	for end := time.Now().Add(3 * idle); time.Now().Before(end); time.Sleep(idle / 4) {
+		if err := cs.Ping(context.Background(), nil); err != nil {
+			t.Fatalf("the session of an active client without a notification stream ended: %v", err)
+		}
+	}
+}

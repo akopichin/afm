@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/akopichin/afm/pkg/mcpserver"
 )
 
 const (
@@ -54,6 +57,9 @@ type Sessions struct {
 	Updated func(uri string)
 	// Probe asks an endpoint for its identity when a session is established; nil means ProbeRuntime.
 	Probe func(ctx context.Context, endpoint string) (Runtime, error)
+	// KeepAlive spaces the pings that keep each run's session past the run's idle timeout; zero means
+	// mcpserver.KeepAliveEvery.
+	KeepAlive time.Duration
 
 	mu sync.Mutex
 	// connecting holds one lock per session key, kept for the host's life: one connect at a time keeps the cache of
@@ -227,6 +233,8 @@ func (s *Sessions) dial(ctx context.Context, v RunView) (*childSession, error) {
 				s.Updated(req.Params.URI)
 			}
 		},
+		// The run would close a session that only carries its notifications, and their updates would be lost.
+		KeepAlive: cmp.Or(s.KeepAlive, mcpserver.KeepAliveEvery),
 	})
 	cs, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: v.Endpoint + childMCPPath, HTTPClient: noTimeoutClient}, nil)
 	if err != nil {

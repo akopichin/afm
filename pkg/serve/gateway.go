@@ -1,9 +1,11 @@
 package serve
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -64,6 +66,10 @@ type GatewayConfig struct {
 	Sessions   *Sessions
 	Groups     HostGroups
 	Version    string
+	// SessionTimeout ends a client session that no POST reached for so long, and KeepAlive spaces the pings that keep
+	// a listening client's session alive; zero means 30 minutes and mcpserver.KeepAliveEvery.
+	SessionTimeout time.Duration
+	KeepAlive      time.Duration
 }
 
 // Gateway is the host's MCP endpoint: its own run-management tools plus the tools and resources of every
@@ -89,6 +95,10 @@ func NewGateway(cfg GatewayConfig) *Gateway {
 	g.server = sdkmcp.NewServer(&sdkmcp.Implementation{Name: "afm-serve", Version: cfg.Version}, &sdkmcp.ServerOptions{
 		SubscribeHandler:   g.subscribe,
 		UnsubscribeHandler: g.unsubscribe,
+		// A client's answer to a ping is a POST and keeps a listening session; a failed ping closes nothing, since a
+		// client without a notification stream cannot receive pings at all: the idle timeout decides.
+		KeepAlive:                 cmp.Or(cfg.KeepAlive, mcpserver.KeepAliveEvery),
+		KeepAliveFailureThreshold: math.MaxInt,
 	})
 	g.server.AddReceivingMiddleware(g.recordSubscribers)
 	cfg.Sessions.Updated = g.resourceUpdated
@@ -96,7 +106,7 @@ func NewGateway(cfg GatewayConfig) *Gateway {
 	g.registerForwardedTools()
 	g.registerResources()
 	g.http = sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return g.server },
-		&sdkmcp.StreamableHTTPOptions{SessionTimeout: hostSessionTimeout})
+		&sdkmcp.StreamableHTTPOptions{SessionTimeout: cmp.Or(cfg.SessionTimeout, hostSessionTimeout)})
 	return g
 }
 

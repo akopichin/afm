@@ -24,6 +24,10 @@ const (
 	maxSessions        = 16
 )
 
+// KeepAliveEvery spaces the pings that keep a quiet session open, well inside the idle timeout: the SDK counts only
+// POSTs as activity, not an open notification stream.
+const KeepAliveEvery = sessionIdleTimeout / 6
+
 // StageCommands is the part of the engine's stage control MCP may call. Legacy Approve is left out on purpose:
 // approval goes through Approval.ApproveExpected only.
 type StageCommands interface {

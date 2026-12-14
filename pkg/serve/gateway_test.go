@@ -35,6 +35,8 @@ type fakeChild struct {
 	srv      *httptest.Server
 	instance string
 	runsDir  string
+	// idle ends an MCP session that no POST reached for so long; zero keeps the service's default.
+	idle time.Duration
 
 	mu     sync.Mutex
 	svc    *mcpserver.Service
@@ -69,7 +71,13 @@ func (c *fakeChild) gate(method string, fail bool) *callGate {
 
 func newFakeChild(t *testing.T, instance, runID string) *fakeChild {
 	t.Helper()
-	c := &fakeChild{t: t, instance: instance, runID: runID, status: state.RunStatusRunning, runsDir: t.TempDir(), counts: map[string]int{}}
+	return newIdleFakeChild(t, instance, runID, 0)
+}
+
+// newIdleFakeChild is a fakeChild whose MCP sessions end after idle without a POST.
+func newIdleFakeChild(t *testing.T, instance, runID string, idle time.Duration) *fakeChild {
+	t.Helper()
+	c := &fakeChild{t: t, instance: instance, runID: runID, status: state.RunStatusRunning, runsDir: t.TempDir(), counts: map[string]int{}, idle: idle}
 	c.svc = c.newService(runID)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/runtime", func(w http.ResponseWriter, _ *http.Request) {
@@ -116,7 +124,7 @@ func (childCommands) Answer(string, string, string, string, bool) error {
 
 func (c *fakeChild) newService(runID string) *mcpserver.Service {
 	svc, err := mcpserver.New(mcpserver.Config{
-		RunID: runID, Reader: childReader{c}, Commands: childCommands{c}, Groups: mcpserver.AllGroups(),
+		RunID: runID, Reader: childReader{c}, Commands: childCommands{c}, Groups: mcpserver.AllGroups(), SessionTimeout: c.idle,
 	})
 	if err != nil {
 		c.t.Fatal(err)
@@ -230,14 +238,24 @@ type hostFixture struct {
 
 func newHostFixture(t *testing.T, groups HostGroups) *hostFixture {
 	t.Helper()
+	return newIdleHostFixture(t, groups, 0)
+}
+
+// newIdleHostFixture ends the host's client sessions after idle without a POST and keeps them, and the host's own
+// sessions to the runs, alive five times as often; zero keeps the defaults.
+func newIdleHostFixture(t *testing.T, groups HostGroups, idle time.Duration) *hostFixture {
+	t.Helper()
 	host, _ := acquire(t)
 	f := &hostFixture{t: t, host: host, regDir: t.TempDir(), updates: make(chan string, 64)}
 	disc := &Discovery{RegistryDir: f.regDir, Now: time.Now}
 	f.inv = &Inventory{Host: host, Discovery: disc, Now: time.Now}
-	f.sessions = &Sessions{}
+	f.sessions = &Sessions{KeepAlive: idle / 5}
 	f.launcher = NewLauncher(LauncherConfig{Host: host, Config: Config{Limits: Limits{MaxRunning: 4, MaxStarting: 2}}, Discovery: disc})
 	f.ctl = &Controller{Host: host, Runs: f.inv, Status: f.sessions, Grace: 200 * time.Millisecond}
-	f.gw = NewGateway(GatewayConfig{Inventory: f.inv, Launcher: f.launcher, Controller: f.ctl, Sessions: f.sessions, Groups: groups, Version: "test"})
+	f.gw = NewGateway(GatewayConfig{
+		Inventory: f.inv, Launcher: f.launcher, Controller: f.ctl, Sessions: f.sessions, Groups: groups, Version: "test",
+		SessionTimeout: idle, KeepAlive: idle / 5,
+	})
 	f.srv = httptest.NewServer(f.gw.Handler())
 	f.client = f.connect()
 	t.Cleanup(func() {
