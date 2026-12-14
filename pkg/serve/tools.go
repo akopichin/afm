@@ -113,10 +113,8 @@ func (g *Gateway) registerHostTools() {
 			if err != nil {
 				return failure(err), nil, nil
 			}
-			rows := make([]runEntry, 0, len(views))
-			for _, v := range views {
-				rows = append(rows, g.entry(ctx, v))
-			}
+			rows := make([]runEntry, len(views))
+			inParallel(len(views), func(i int) { rows[i] = g.entry(ctx, views[i]) })
 			return ok(map[string]any{"runs": rows}), nil, nil
 		})
 	sdkmcp.AddTool(s, &sdkmcp.Tool{Name: toolReport, Annotations: readAnnotations, Description: "Usage, cost and stage-time report of a run " +

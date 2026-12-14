@@ -21,7 +21,6 @@ type fakeWorld struct {
 	runtimes map[string]Runtime // by endpoint; absent means connection refused
 	markers  map[int]string     // by pid; absent means no such process
 	unknown  bool               // process lookup is unsupported
-	probes   int
 	now      time.Time
 }
 
@@ -29,7 +28,6 @@ func (w *fakeWorld) discovery(dir string) *Discovery {
 	return &Discovery{
 		RegistryDir: dir,
 		Probe: func(_ context.Context, endpoint string) (Runtime, error) {
-			w.probes++
 			if rt, ok := w.runtimes[endpoint]; ok {
 				return rt, nil
 			}

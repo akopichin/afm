@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/akopichin/afm/pkg/runregistry"
@@ -66,6 +67,9 @@ func (e *RunUnavailableError) Error() string {
 	return fmt.Sprintf("run %s is %s", e.RunID, e.Liveness)
 }
 
+// maxParallelProbes bounds the runs asked at once: hung runs then cost one probe timeout, not one each.
+const maxParallelProbes = 8
+
 // Inventory joins the process registry with what the host owns: receipts of its launches and attached endpoints.
 type Inventory struct {
 	Host      *Host
@@ -96,7 +100,8 @@ func (inv *Inventory) listFor(ctx context.Context, runID string) ([]RunView, err
 	if err != nil {
 		return nil, err
 	}
-	var views []RunView
+	// One look per view, in the order shown; the looks probe side by side.
+	var looks []func() (RunView, error)
 	seenLaunch := map[string]bool{}
 	seenInstance := map[string]bool{}
 	for _, rec := range records {
@@ -112,42 +117,66 @@ func (inv *Inventory) listFor(ctx context.Context, runID string) ([]RunView, err
 		if runID != "" && !mayServe(runID, rec, r, a) {
 			continue
 		}
-		obs := inv.Discovery.Classify(ctx, rec)
-		view := viewOf(obs)
-		if r != nil {
-			bound, err := inv.Host.UpdateReceipt(r.LaunchID, inv.Now(), func(cur *Receipt) { cur.bindRecord(obs.Record, obs.Runtime, r.RunID) })
-			if err != nil {
-				return nil, err
-			}
-			view.Ownership, view.Launch = OwnershipManaged, &bound
-			view.RunID, view.PreviousRunIDs, view.RunsDir = bound.RunID, bound.PreviousRunIDs, bound.RunsDir
-		} else if a != nil {
-			bound, err := inv.rebind(*a, a.RunID, recordBinding(obs.Record, obs.Runtime))
-			if err != nil {
-				return nil, err
-			}
-			view.Ownership = OwnershipAttached
-			view.RunID, view.PreviousRunIDs, view.RunsDir = bound.RunID, bound.PreviousRunIDs, bound.RunsDir
-		}
-		views = append(views, view)
-		// The record of a process proven gone would pile up; a failed reap leaves it for the next look.
-		_, _ = inv.Discovery.Reap(ctx, obs, func(again Observation) error { return inv.keepObserved(again, receipts, attached) })
+		looks = append(looks, func() (RunView, error) { return inv.recordView(ctx, rec, r, a, receipts, attached) })
 	}
 	for i := range receipts {
 		if !seenLaunch[receipts[i].LaunchID] {
-			views = append(views, launchOnlyView(&receipts[i]))
+			looks = append(looks, func() (RunView, error) { return launchOnlyView(&receipts[i]), nil })
 		}
 	}
 	for _, a := range attached {
 		if a.InstanceID == "" || !seenInstance[a.InstanceID] {
-			view, err := inv.attachedView(ctx, a)
-			if err != nil {
-				return nil, err
-			}
-			views = append(views, view)
+			looks = append(looks, func() (RunView, error) { return inv.attachedView(ctx, a) })
+		}
+	}
+	views := make([]RunView, len(looks))
+	errs := make([]error, len(looks))
+	inParallel(len(looks), func(i int) { views[i], errs[i] = looks[i]() })
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
 		}
 	}
 	return views, nil
+}
+
+// recordView judges one registry record and saves what it shows on the receipt r of its launch or on its attachment
+// a; receipts and attached are what the host knew before it observed.
+func (inv *Inventory) recordView(ctx context.Context, rec runregistry.Record, r *Receipt, a *Attached, receipts []Receipt, attached []Attached) (RunView, error) {
+	obs := inv.Discovery.Classify(ctx, rec)
+	view := viewOf(obs)
+	if r != nil {
+		bound, err := inv.Host.UpdateReceipt(r.LaunchID, inv.Now(), func(cur *Receipt) { cur.bindRecord(obs.Record, obs.Runtime, r.RunID) })
+		if err != nil {
+			return RunView{}, err
+		}
+		view.Ownership, view.Launch = OwnershipManaged, &bound
+		view.RunID, view.PreviousRunIDs, view.RunsDir = bound.RunID, bound.PreviousRunIDs, bound.RunsDir
+	} else if a != nil {
+		bound, err := inv.rebind(*a, a.RunID, recordBinding(obs.Record, obs.Runtime))
+		if err != nil {
+			return RunView{}, err
+		}
+		view.Ownership = OwnershipAttached
+		view.RunID, view.PreviousRunIDs, view.RunsDir = bound.RunID, bound.PreviousRunIDs, bound.RunsDir
+	}
+	// The record of a process proven gone would pile up; a failed reap leaves it for the next look.
+	_, _ = inv.Discovery.Reap(ctx, obs, func(again Observation) error { return inv.keepObserved(again, receipts, attached) })
+	return view, nil
+}
+
+// inParallel calls fn for every index below n, at most maxParallelProbes at a time, and returns when all are done.
+func inParallel(n int, fn func(i int)) {
+	slots := make(chan struct{}, maxParallelProbes)
+	var wg sync.WaitGroup
+	for i := range n {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			fn(i)
+		})
+	}
+	wg.Wait()
 }
 
 // mayServe reports whether the process of rec may serve runID: its record names the run, or so does what the host
@@ -240,8 +269,10 @@ func refusalOf(v RunView) error {
 	return nil
 }
 
+// findReportRun finds the owned run whose files hold runID; a report reads only files, so only the processes that
+// may serve runID are probed.
 func (inv *Inventory) findReportRun(ctx context.Context, runID, instanceID string) (RunView, error) {
-	views, err := inv.List(ctx)
+	views, err := inv.listFor(ctx, runID)
 	if err != nil {
 		return RunView{}, err
 	}

@@ -1101,3 +1101,74 @@ func TestSessionIsRefusedForAnotherInstanceOfTheSameRun(t *testing.T) {
 		t.Errorf("the right instance: %v", err)
 	}
 }
+
+// afm_runs_list asks the runs for their status side by side and keeps the order of the listing: runs that hang
+// cost one status timeout together, not one each.
+func TestRunsListAsksTheRunsSideBySide(t *testing.T) {
+	f := newHostFixture(t, AllHostGroups())
+	var gates []*callGate
+	for _, run := range []string{"run-1", "run-2", "run-3"} {
+		child := newFakeChild(t, testInstance, run)
+		f.managed(child, "req-"+run)
+		// The host's first call to a run is the status that verifies its session.
+		gates = append(gates, child.gate("tools/call", false))
+	}
+	views, err := f.inv.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, v := range views {
+		want = append(want, v.RunID)
+	}
+	type answer struct {
+		res *sdkmcp.CallToolResult
+		err error
+	}
+	listed := make(chan answer, 1)
+	go func() {
+		res, err := f.client.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: toolRunsList})
+		listed <- answer{res, err}
+	}()
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			for _, g := range gates {
+				close(g.release)
+			}
+		}
+	}
+	defer release()
+	// Inside the status timeout: asked one after another, the second run would hear nothing before the first gave up.
+	guard := time.After(statusTimeout * 2 / 3)
+	for i, g := range gates {
+		select {
+		case <-g.entered:
+		case <-guard:
+			t.Fatalf("run %d of %d was not asked while the others were held", i+1, len(gates))
+		}
+	}
+	release()
+	a := <-listed
+	if a.err != nil || a.res.IsError {
+		t.Fatalf("%s: %v %+v", toolRunsList, a.err, a.res)
+	}
+	var body struct {
+		Runs []map[string]any `json:"runs"`
+	}
+	raw, _ := json.Marshal(a.res.StructuredContent)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, row := range body.Runs {
+		got = append(got, row["run_id"].(string))
+		if row["run_status"] != "running" {
+			t.Errorf("row %v has no status", row)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("rows %v, want the listing's order %v", got, want)
+	}
+}

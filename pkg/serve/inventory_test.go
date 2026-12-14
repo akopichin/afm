@@ -3,7 +3,9 @@ package serve
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -368,5 +370,104 @@ func TestGivenUpCallKeepsTheRecordOfARunningContainer(t *testing.T) {
 		if err != nil || v.Liveness != LiveActiveOrphaned {
 			t.Errorf("Resolve after a given-up %s = %+v, %v; want the orphaned container", name, v, err)
 		}
+	}
+}
+
+// Listing asks the processes and attached endpoints side by side, never more than maxParallelProbes at once, and
+// keeps the order of the records and of attached.json: N hung runs cost one probe timeout, not N.
+func TestListProbesSideBySideWithinABound(t *testing.T) {
+	w := &fakeWorld{markers: map[int]string{}}
+	inv, h, regDir := newInventory(t, w)
+	const records, endpoints = maxParallelProbes / 2, maxParallelProbes/2 + 2
+	var want []string
+	for i := range records {
+		runID := fmt.Sprintf("run-%d", i)
+		pid := 100 + i
+		w.markers[pid] = "m"
+		// Instance ids are the file names of the records, so the registry lists them in this order.
+		publish(t, regDir, func(r *runregistry.Record) {
+			r.InstanceID = fmt.Sprintf("%032d", i)
+			r.PID, r.ProcessStart, r.RunID = pid, "m", runID
+			r.APIURL = fmt.Sprintf("http://127.0.0.1:%d", 9100+i)
+		})
+		want = append(want, runID)
+	}
+	if err := h.UpdateAttached(func([]Attached) []Attached {
+		var list []Attached
+		for i := range endpoints {
+			runID := fmt.Sprintf("attached-%d", i)
+			list = append(list, Attached{Endpoint: fmt.Sprintf("http://127.0.0.1:%d", 9200+i), RunID: runID})
+			want = append(want, runID)
+		}
+		return list
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var (
+		mu             sync.Mutex
+		inFlight, most int
+	)
+	full := make(chan struct{})
+	inv.Discovery.Probe = func(context.Context, string) (Runtime, error) {
+		mu.Lock()
+		inFlight++
+		most = max(most, inFlight)
+		if inFlight == maxParallelProbes {
+			close(full)
+		}
+		mu.Unlock()
+		// One after another, the first probe would wait here alone until the guard.
+		select {
+		case <-full:
+		case <-time.After(2 * time.Second):
+		}
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+		return Runtime{}, errors.New("connection refused")
+	}
+
+	views, err := inv.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, v := range views {
+		got = append(got, v.RunID)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("listed %v, want %v", got, want)
+	}
+	if most != maxParallelProbes {
+		t.Errorf("at most %d probes were in flight, want %d", most, maxParallelProbes)
+	}
+}
+
+// A report reads only files, so finding its run probes only the processes that may serve it.
+func TestReportFindProbesOnlyTheProcessesOfTheRun(t *testing.T) {
+	w := &fakeWorld{markers: map[int]string{100: "m1", 200: "m2"}}
+	inv, _, regDir := newInventory(t, w)
+	target := publish(t, regDir, nil)
+	publish(t, regDir, func(r *runregistry.Record) {
+		r.InstanceID, r.PID, r.ProcessStart, r.APIURL, r.RunID = otherInstance, 200, "m2", "http://127.0.0.1:9002", "run-2"
+	})
+	w.runtimes = answering(target)
+	var (
+		mu     sync.Mutex
+		probed []string
+	)
+	probe := inv.Discovery.Probe
+	inv.Discovery.Probe = func(ctx context.Context, endpoint string) (Runtime, error) {
+		mu.Lock()
+		probed = append(probed, endpoint)
+		mu.Unlock()
+		return probe(ctx, endpoint)
+	}
+
+	if _, err := inv.findReportRun(context.Background(), "run-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(probed, []string{target.APIURL}) {
+		t.Errorf("probed %v, want only the endpoint of run-1", probed)
 	}
 }
