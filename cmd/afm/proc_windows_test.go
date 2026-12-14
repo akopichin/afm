@@ -3,7 +3,17 @@ package main
 import (
 	"errors"
 	"os/exec"
+	"testing"
 )
+
+// Windows has no process groups or POSIX signals. Every test that drives a child afm starts it through
+// startAfmChildWithFiles, which skips first, so none of the stubs below ever runs; they only keep the tests
+// compiling for go vet.
+
+func requireProcessGroups(t *testing.T) {
+	t.Helper()
+	t.Skip("needs POSIX process groups and signals")
+}
 
 var errNoProcessGroups = errors.New("process groups are not available on Windows")
 

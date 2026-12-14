@@ -6,10 +6,14 @@ import (
 	"errors"
 	"os/exec"
 	"syscall"
+	"testing"
 )
 
 // The tests that start an afm child manage its process groups; Windows has no such calls, so they sit behind
 // these helpers and proc_windows_test.go only keeps the package compiling there.
+
+// requireProcessGroups skips tests that signal child afm processes where the platform cannot.
+func requireProcessGroups(*testing.T) {}
 
 // inOwnProcessGroup makes cmd the leader of a new process group.
 func inOwnProcessGroup(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }

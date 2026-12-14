@@ -197,6 +197,7 @@ func startAfmChild(t *testing.T, dir string, env []string, args ...string) *afmC
 // startAfmChildWithFiles is startAfmChild that also hands the child files as descriptors 3, 4, …
 func startAfmChildWithFiles(t *testing.T, dir string, env []string, files []*os.File, args ...string) *afmChild {
 	t.Helper()
+	requireProcessGroups(t)
 	raw, err := json.Marshal(args)
 	if err != nil {
 		t.Fatal(err)

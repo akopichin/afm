@@ -59,9 +59,9 @@ func TestRunInitWizard_SingleChangeArchetype(t *testing.T) {
 	parseGeneratedFlow(t, f)
 }
 
-func TestGenerateAndValidateFlow_ValidFlowWritesAndValidates(t *testing.T) {
-	dir := t.TempDir()
-	outPath := filepath.Join(dir, "flow.yaml")
+func TestWriteValidFlow_ValidFlowIsWritten(t *testing.T) {
+	root := chdirTemp(t)
+	outPath := filepath.Join(root, "flows", "flow.yaml")
 	f := &flow.Flow{
 		Name:        "test-flow",
 		Description: "desc",
@@ -70,7 +70,10 @@ func TestGenerateAndValidateFlow_ValidFlowWritesAndValidates(t *testing.T) {
 				Agents: []flow.AgentType{flow.AgentPlanning, flow.AgentImplementation}},
 		},
 	}
-	if _, err := generateAndValidateFlow(f, outPath); err != nil {
+	_, _, err := captureStdoutValue(t, func() (*flow.Flow, string, error) {
+		return writeValidFlow(bufio.NewScanner(strings.NewReader("")), f, outPath)
+	})
+	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if _, statErr := os.Stat(outPath); statErr != nil {
@@ -78,25 +81,14 @@ func TestGenerateAndValidateFlow_ValidFlowWritesAndValidates(t *testing.T) {
 	}
 }
 
-func TestGenerateAndValidateFlow_InvalidDependsOnReturnsErrorButStillWritesFile(t *testing.T) {
-	dir := t.TempDir()
-	outPath := filepath.Join(dir, "flow.yaml")
-	f := &flow.Flow{
-		Name: "test-flow",
-		Stages: []flow.Stage{
-			{ID: "a", Description: "d", Agents: []flow.AgentType{flow.AgentPlanning, flow.AgentImplementation},
-				DependsOn: []string{"nonexistent"}},
-		},
+func TestValidateDraft_ReportsInvalidFlow(t *testing.T) {
+	data, err := renderFlow(invalidDependsOnFlow())
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err := generateAndValidateFlow(f, outPath)
-	if err == nil {
-		t.Fatal("expected error for bad depends_on")
-	}
-	if !strings.Contains(err.Error(), "unknown stage") {
-		t.Errorf("error = %v", err)
-	}
-	if _, statErr := os.Stat(outPath); statErr != nil {
-		t.Errorf("file should still be written even when invalid, for manual repair: %v", statErr)
+	err = validateDraft(data)
+	if err == nil || !strings.Contains(err.Error(), "unknown stage") {
+		t.Errorf("error = %v, want one about an unknown stage", err)
 	}
 }
 
@@ -176,6 +168,38 @@ func TestWriteValidFlow_EndOfInputIsAnError(t *testing.T) {
 	}
 }
 
+// An invalid flow stays off the disk until the user chooses to edit or exit: input that ends at the menu must
+// neither replace a flow that already exists nor leave a broken new one.
+func TestWriteValidFlow_EndOfInputAtMenuWritesNothing(t *testing.T) {
+	root := chdirTemp(t)
+	existing := filepath.Join(root, "test-flow.yaml")
+	const original = "name: test-flow\n"
+	if err := os.WriteFile(existing, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fresh := filepath.Join(root, "fresh.yaml")
+
+	for _, outPath := range []string{existing, fresh} {
+		_, _, err := captureStdoutValue(t, func() (f *flow.Flow, path string, err error) {
+			defer func() {
+				if recover() == errInputEnded {
+					err = errInputEnded
+				}
+			}()
+			return writeValidFlow(bufio.NewScanner(strings.NewReader("")), invalidDependsOnFlow(), outPath)
+		})
+		if !errors.Is(err, errInputEnded) {
+			t.Fatalf("%s: error = %v, want %v", outPath, err, errInputEnded)
+		}
+	}
+	if data, _ := os.ReadFile(existing); string(data) != original {
+		t.Errorf("existing flow was changed:\n%s", data)
+	}
+	if _, err := os.Stat(fresh); err == nil {
+		t.Error("an invalid new flow was left on disk")
+	}
+}
+
 func TestInitCmd_GitignoreGoesToTheAfmRoot(t *testing.T) {
 	cwd := chdirTemp(t)
 	root := t.TempDir()
@@ -251,6 +275,7 @@ func setStdin(t *testing.T, content string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = stdin.Close() })
 	if _, err := stdin.WriteString(content); err != nil {
 		t.Fatal(err)
 	}

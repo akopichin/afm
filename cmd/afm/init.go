@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,26 +16,43 @@ import (
 
 const cmdInit = "init"
 
-// generateAndValidateFlow marshals f to YAML, writes it to outPath, and validates the result via
-// flow.ParseFile.
 const flowSchemaLine = "# yaml-language-server: $schema=https://raw.githubusercontent.com/akopichin/afm/main/schema/flow.schema.json\n"
 
-func generateAndValidateFlow(f *flow.Flow, outPath string) (string, error) {
+// renderFlow marshals f into the text of a flow file.
+func renderFlow(f *flow.Flow) ([]byte, error) {
 	body, err := yaml.Marshal(f)
 	if err != nil {
-		return "", fmt.Errorf("render flow.yaml: %w", err)
+		return nil, fmt.Errorf("render flow.yaml: %w", err)
 	}
-	data := append([]byte(flowSchemaLine), body...)
+	return append([]byte(flowSchemaLine), body...), nil
+}
+
+// validateDraft checks flow text through a scratch file, so a flow that is not valid yet never reaches the
+// flows directory (and never replaces a flow already there).
+func validateDraft(data []byte) error {
+	scratch, err := os.CreateTemp("", "afm-flow-draft-*.yaml")
+	if err != nil {
+		return fmt.Errorf("create draft: %w", err)
+	}
+	defer func() { _ = os.Remove(scratch.Name()) }()
+	_, writeErr := scratch.Write(data)
+	if err := errors.Join(writeErr, scratch.Close()); err != nil {
+		return fmt.Errorf("write draft: %w", err)
+	}
+	if _, err := flow.ParseFile(scratch.Name()); err != nil {
+		return fmt.Errorf("invalid flow.yaml: %w", err)
+	}
+	return nil
+}
+
+func saveFlow(outPath string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
-		return "", fmt.Errorf("create flows dir: %w", err)
+		return fmt.Errorf("create flows dir: %w", err)
 	}
 	if err := os.WriteFile(outPath, data, 0644); err != nil {
-		return "", fmt.Errorf("write flow file: %w", err)
+		return fmt.Errorf("write flow file: %w", err)
 	}
-	if _, err := flow.ParseFile(outPath); err != nil {
-		return string(data), fmt.Errorf("invalid flow.yaml: %w", err)
-	}
-	return string(data), nil
+	return nil
 }
 
 func newInitCmd() *cobra.Command {
@@ -73,33 +91,60 @@ func createFlow(scanner *bufio.Scanner) (f *flow.Flow, outPath string, err error
 	return writeValidFlow(scanner, f, filepath.Join(flowsDir(), f.Name+".yaml"))
 }
 
-// writeValidFlow writes f to outPath and, while the file is invalid, asks what to do. Editing by hand only
-// re-reads the file, so the user's fix is never overwritten by the wizard's flow.
+// writeValidFlow writes f to outPath once it is valid. An invalid flow reaches the disk only when the user
+// picks "edit" or "exit", and a manual edit is never overwritten by the wizard's flow.
 func writeValidFlow(scanner *bufio.Scanner, f *flow.Flow, outPath string) (*flow.Flow, string, error) {
-	_, err := generateAndValidateFlow(f, outPath)
-	for err != nil {
+	data, err := renderFlow(f)
+	if err != nil {
+		return nil, "", err
+	}
+	invalid := validateDraft(data)
+	if invalid == nil {
+		return f, outPath, saveFlow(outPath, data)
+	}
+	return repairFlow(scanner, data, outPath, invalid)
+}
+
+// repairFlow asks what to do with an invalid draft until the flow on disk is valid or the user gives up.
+func repairFlow(scanner *bufio.Scanner, data []byte, outPath string, err error) (*flow.Flow, string, error) {
+	onDisk := false
+	for {
 		fmt.Printf("\n✗ %s — %v\n", outPath, err)
 		choice := promptChoice(scanner, os.Stdout, "What next?", []string{
 			"Edit the file manually, then re-validate",
 			"Restart the wizard from scratch",
 			"Exit (file stays on disk, but invalid)",
 		}, 0)
+		if choice != 1 && !onDisk {
+			if err := saveFlow(outPath, data); err != nil {
+				return nil, "", err
+			}
+			onDisk = true
+		}
 		switch choice {
 		case 0:
 			fmt.Print("Press Enter once you've fixed the file: ")
 			if !scanner.Scan() {
 				return nil, "", fmt.Errorf("flow.yaml left invalid at %s: input ended before the file was fixed: %w", outPath, err)
 			}
-			f, err = flow.ParseFile(outPath)
+			var f *flow.Flow
+			if f, err = flow.ParseFile(outPath); err == nil {
+				return f, outPath, nil
+			}
 		case 1:
-			f = runInitWizard(scanner, os.Stdout)
+			f := runInitWizard(scanner, os.Stdout)
 			outPath = filepath.Join(flowsDir(), f.Name+".yaml")
-			_, err = generateAndValidateFlow(f, outPath)
+			if data, err = renderFlow(f); err != nil {
+				return nil, "", err
+			}
+			onDisk = false
+			if err = validateDraft(data); err == nil {
+				return f, outPath, saveFlow(outPath, data)
+			}
 		default:
 			return nil, "", fmt.Errorf("flow.yaml left invalid at %s: %w", outPath, err)
 		}
 	}
-	return f, outPath, nil
 }
 
 func splitComma(s string) []string {

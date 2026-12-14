@@ -28,7 +28,7 @@ var stubbedTools = []string{
 // Isolate must run in TestMain before m.Run and after any dispatch of child modes that read their own AFM_*
 // variables. It returns the cleanup that removes the temporary home.
 func Isolate() (cleanup func()) {
-	// Resolved before HOME moves: its defaults would point nested go commands at an empty cache.
+	// Resolved before HOME moves: its defaults would point nested go commands at an empty module cache.
 	goEnv := goEnvironment()
 	root, err := os.MkdirTemp("", "afm-test-env-")
 	if err != nil {
@@ -44,7 +44,8 @@ func Isolate() (cleanup func()) {
 	}
 	home := filepath.Join(root, "home")
 	bin := filepath.Join(root, "bin")
-	for _, dir := range []string{home, bin} {
+	tmp := filepath.Join(root, "tmp")
+	for _, dir := range []string{home, bin, tmp} {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			panic(err)
 		}
@@ -55,16 +56,21 @@ func Isolate() (cleanup func()) {
 			panic(err)
 		}
 	}
-	vars := append(gitIsolation(),
-		"HOME="+home,
-		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
-		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for _, kv := range append(vars, goEnv...) {
-		name, value, _ := strings.Cut(kv, "=")
-		if err := os.Setenv(name, value); err != nil {
-			panic(err)
+	setEnv := func(vars ...string) {
+		for _, kv := range vars {
+			name, value, _ := strings.Cut(kv, "=")
+			if err := os.Setenv(name, value); err != nil {
+				panic(err)
+			}
 		}
 	}
+	// Temp files stay inside root. The go caches are shared: tests here build the afm binary, and a cold build
+	// cache would recompile it for every run.
+	setEnv("HOME="+home,
+		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
+		"TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp,
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setEnv(append(gitIsolation(), goEnv...)...)
 	return func() { _ = os.RemoveAll(root) }
 }
 
@@ -73,7 +79,8 @@ func gitIsolation() []string {
 	return []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CEILING_DIRECTORIES=" + os.TempDir()}
 }
 
-// goEnvironment pins the go settings that HOME decides by default, including private-module access.
+// goEnvironment pins the go settings that HOME decides by default: both caches (private modules cannot be
+// downloaded) and the go env file.
 func goEnvironment() []string {
 	out, err := exec.Command(GoTool(), "env", "-json", "GOMODCACHE", "GOCACHE", "GOENV").Output()
 	if err != nil {

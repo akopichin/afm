@@ -12,10 +12,13 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// smokeChromeEnv is read at package initialization: TestMain's isolation clears AFM_* before any test runs.
+var smokeChromeEnv = os.Getenv("AFM_BROWSER_CHROME")
+
 func smokeChromePath(t *testing.T) string {
 	t.Helper()
 	candidates := []string{
-		os.Getenv("AFM_BROWSER_CHROME"),
+		smokeChromeEnv,
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 		"/usr/bin/google-chrome",
 		"/usr/bin/chromium",

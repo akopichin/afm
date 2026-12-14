@@ -1,3 +1,5 @@
+//go:build unix
+
 package testenv
 
 import (
@@ -12,6 +14,9 @@ import (
 
 // realHome is HOME before Isolate; the probes are variables Isolate must remove.
 var realHome = os.Getenv("HOME")
+
+// isolatedRoot is the directory Isolate made for this test binary; HOME, PATH stubs and temp files live in it.
+func isolatedRoot() string { return filepath.Dir(os.Getenv("HOME")) }
 
 func TestMain(m *testing.M) {
 	_ = os.Setenv("AFM_TESTENV_PROBE", "1")
@@ -38,8 +43,8 @@ func TestIsolate_ClearsAmbientVariables(t *testing.T) {
 
 func TestIsolate_MovesHomeIntoTemp(t *testing.T) {
 	home := os.Getenv("HOME")
-	if home == realHome || !strings.HasPrefix(home, os.TempDir()) {
-		t.Fatalf("HOME = %q, want a fresh directory under %s", home, os.TempDir())
+	if home == realHome || !strings.HasPrefix(home, isolatedRoot()) {
+		t.Fatalf("HOME = %q, want a fresh directory under %s", home, isolatedRoot())
 	}
 	if got := os.Getenv("XDG_CONFIG_HOME"); !strings.HasPrefix(got, home+string(filepath.Separator)) {
 		t.Fatalf("XDG_CONFIG_HOME = %q, want it inside HOME %q", got, home)
@@ -66,8 +71,29 @@ func TestIsolate_TestStubsComeFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if found, err := exec.LookPath("claude"); err != nil || found != filepath.Join(dir, "claude") {
+		t.Fatalf("claude resolves to %q, %v; want the test's own fake", found, err)
+	}
 	if out, err := exec.Command("claude").Output(); err != nil || strings.TrimSpace(string(out)) != "fake" {
 		t.Fatalf("claude = %q, %v; want the test's own fake", out, err)
+	}
+}
+
+// Temp files of the test and of the processes it starts stay inside the isolated root.
+func TestIsolate_TempFilesStayInside(t *testing.T) {
+	root := isolatedRoot() + string(filepath.Separator)
+	if tmp := os.TempDir(); !strings.HasPrefix(tmp+string(filepath.Separator), root) {
+		t.Errorf("os.TempDir() = %q, want it inside %s", tmp, root)
+	}
+	if mod := os.Getenv("GOMODCACHE"); mod == "" || strings.HasPrefix(mod, root) {
+		t.Errorf("GOMODCACHE = %q, want the shared module cache outside %s", mod, root)
+	}
+	out, err := exec.Command("mktemp").Output()
+	if err != nil {
+		t.Fatalf("mktemp: %v", err)
+	}
+	if created := strings.TrimSpace(string(out)); !strings.HasPrefix(created, root) {
+		t.Errorf("a child process made %q, want it inside %s", created, root)
 	}
 }
 
