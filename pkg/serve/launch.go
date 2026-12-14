@@ -603,36 +603,6 @@ func (l *Launcher) Recover() error {
 	return nil
 }
 
-// forgetEnded removes the receipts and logs of launches that ended endedLaunchKept before now. The launches no watch
-// follows are looked at first; a pass that ctx interrupted forgets nothing, as one it skipped may still run.
-func (l *Launcher) forgetEnded(ctx context.Context, now time.Time) ([]string, error) {
-	l.observeUnwatched(ctx)
-	if ctx.Err() != nil {
-		return nil, nil
-	}
-	return l.cfg.Host.pruneEndedLaunches(now)
-}
-
-// observeUnwatched looks once at every launch in a final state whose process may still run, as no watch need follow
-// it: one whose end is not proven, or whose own record is still registered.
-func (l *Launcher) observeUnwatched(ctx context.Context) {
-	receipts, err := l.cfg.Host.Receipts()
-	if err != nil {
-		return
-	}
-	records, _ := runregistry.List(l.cfg.Discovery.RegistryDir) // unreadable: only the unproven ends are looked at
-	for _, r := range receipts {
-		registered := slices.ContainsFunc(records, func(rec runregistry.Record) bool { return recordOfLaunch(r, rec) })
-		// A failed launch may have a watch too: one more look changes nothing.
-		if terminalState(r.State) && (!r.ended() || registered) {
-			l.observe(ctx, r.LaunchID)
-		}
-		if ctx.Err() != nil {
-			return
-		}
-	}
-}
-
 // removeOrphanTasks deletes prompt files whose request never got a receipt.
 func (l *Launcher) removeOrphanTasks(receipts []Receipt) {
 	entries, _ := os.ReadDir(filepath.Join(l.cfg.Host.dir, tasksDirName))
@@ -649,7 +619,7 @@ func (l *Launcher) watch(launchID string) {
 	l.wg.Go(func() {
 		ticker := time.NewTicker(l.cfg.PollInterval)
 		defer ticker.Stop()
-		for !l.observe(l.ctx, launchID) {
+		for !l.observe(launchID) {
 			select {
 			case <-ticker.C:
 			case <-l.ctx.Done():
@@ -660,24 +630,16 @@ func (l *Launcher) watch(launchID string) {
 }
 
 // observe moves one launch forward from what the registry and the process table show; it reports whether the
-// launch is over: ended and its process gone. A failed launch is followed until its process exits, and an ended one
-// while its own record, which may show it running, is registered.
-func (l *Launcher) observe(ctx context.Context, launchID string) bool {
+// launch is over: ended and its process gone. A failed launch is followed until its process exits.
+func (l *Launcher) observe(launchID string) bool {
 	r, err := l.cfg.Host.Receipt(launchID)
-	if err != nil {
+	if err != nil || !r.holdsRuntime() {
 		return true
 	}
 	rec, haveRecord := l.recordOf(r)
-	if r.ended() && !haveRecord {
-		return true
-	}
 	var obs Observation
 	if haveRecord {
-		obs = l.cfg.Discovery.Classify(ctx, rec)
-		// A probe cut short looks like a silent endpoint: it proves neither life nor exit.
-		if ctx.Err() != nil {
-			return false
-		}
+		obs = l.cfg.Discovery.Classify(l.ctx, rec)
 	}
 	alive := obs.Liveness == LiveActive || obs.Liveness == LiveActiveOrphaned
 	// A record that has no endpoint yet (the child is still preparing its pipeline) still proves the process.
@@ -732,11 +694,6 @@ func (l *Launcher) expireUnready(launchID string) bool {
 func (l *Launcher) adopt(r Receipt, rec runregistry.Record, obs Observation) {
 	ready := obs.Runtime != nil && obs.Runtime.Ready
 	l.finish(r.LaunchID, func(cur *Receipt) {
-		if r.ended() && cur.sameLaunch(r) && cur.ended() {
-			// It proved alive after its end was recorded, so that end was wrong.
-			cur.revive(rec, obs.Runtime, r.RunID)
-			return
-		}
 		if !cur.holdsRuntime() {
 			// The process ended while it answered: the runs it named are still its runs, but its end stands.
 			cur.mergeObserved(rec, obs.Runtime, r.RunID)

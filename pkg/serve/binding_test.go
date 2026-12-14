@@ -403,7 +403,7 @@ func TestARacingObservationKeepsTheNewerRunAndItsOwn(t *testing.T) {
 			launchID := managedAt(t, h, "req", "run-1")
 			publish(t, regDir, ofLaunch("req"))
 			l := NewLauncher(LauncherConfig{Host: h, Discovery: inv.Discovery, Now: func() time.Time { return now0 }})
-			return managed(h, launchID), func() error { l.observe(context.Background(), launchID); return nil }
+			return managed(h, launchID), func() error { l.observe(launchID); return nil }
 		}},
 		"listing an attached process with a record": {testInstance, registered, func(t *testing.T, inv *Inventory, h *Host, regDir string) (func() runBinding, func() error) {
 			attachRegistered(t, inv, regDir)
@@ -487,7 +487,7 @@ func TestAnObservationOvertakenByTheExitKeepsItsRun(t *testing.T) {
 
 	held := probes.hold("run-2")
 	observed := make(chan struct{})
-	go func() { l.observe(context.Background(), launchID); close(observed) }()
+	go func() { l.observe(launchID); close(observed) }()
 	select {
 	case <-held.entered:
 	case <-time.After(10 * time.Second):
@@ -682,7 +682,7 @@ func TestUncertainExpiryKeepsAProcessFoundMeanwhile(t *testing.T) {
 	}})
 	defer l.Close()
 	expired := make(chan struct{})
-	go func() { l.observe(context.Background(), r.LaunchID); close(expired) }()
+	go func() { l.observe(r.LaunchID); close(expired) }()
 	select {
 	case <-entered:
 	case <-time.After(10 * time.Second):

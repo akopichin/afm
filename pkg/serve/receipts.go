@@ -77,7 +77,7 @@ type Receipt struct {
 	Error          string    `json:"error,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
-	// EndedAt is when the launch ended; zero while it may run, and in a receipt written before the host kept it.
+	// EndedAt is when the host proved the process gone; zero before, and in a receipt written before the host kept it.
 	EndedAt time.Time `json:"ended_at,omitzero"`
 }
 
@@ -119,13 +119,15 @@ func (r Receipt) holdsRuntime() bool {
 	}
 }
 
-// ended reports whether the launch's process is proven gone or was never seen: only such a launch may be forgotten.
-// A lost launch whose process was found later may still run.
-func (r Receipt) ended() bool {
-	return !r.holdsRuntime() && (r.PID == 0 || r.ProcessGone)
+// forgettable reports whether the host proved the launch's process gone more than endedLaunchKept before now. A Docker
+// run whose container answered at its afm's exit is not proven gone, nor is a lost launch or one without a pid.
+func (r Receipt) forgettable(now time.Time) bool {
+	provenGone := r.ProcessGone && r.PID != 0 && (r.State == StateExited || r.State == StateFailed)
+	return provenGone && now.Sub(r.endedAt()) > endedLaunchKept
 }
 
-// endedAt is when the launch ended; a receipt written before the host kept that moment ended by its last update.
+// endedAt is when the launch's process was proven gone; a receipt written before the host kept it ended by its last
+// update.
 func (r Receipt) endedAt() time.Time {
 	if r.EndedAt.IsZero() {
 		return r.UpdatedAt
@@ -216,8 +218,8 @@ func (h *Host) CreateReceipt(requestID string, params LaunchParams, identity Lau
 	return existing, false, nil
 }
 
-// UpdateReceipt applies fn to a receipt and rewrites it atomically. The moment the launch ended is kept here, for
-// every change: a later change to an ended launch, such as more run history, does not move it.
+// UpdateReceipt applies fn to a receipt and rewrites it atomically. It keeps the moment the process was proven gone:
+// a later change, such as more run history, does not move it.
 func (h *Host) UpdateReceipt(launchID string, now time.Time, fn func(*Receipt)) (Receipt, error) {
 	if err := h.lockWriter(); err != nil {
 		return Receipt{}, err
@@ -234,12 +236,12 @@ func (h *Host) UpdateReceipt(launchID string, now time.Time, fn func(*Receipt)) 
 	}
 	r.UpdatedAt = now
 	switch {
-	case !r.ended():
-		r.EndedAt = time.Time{}
-	case before.ended():
+	case before.ProcessGone:
 		r.EndedAt = before.endedAt()
-	default:
+	case r.ProcessGone:
 		r.EndedAt = now
+	default:
+		// The process is not proven gone: nothing ended yet.
 	}
 	if err := writeJSON(h.receiptPath(launchID), r); err != nil {
 		return Receipt{}, err
@@ -277,7 +279,8 @@ func (h *Host) Receipts() ([]Receipt, error) {
 // endedLaunchKept is how long the receipt and log of an ended launch stay; after that its request_id starts anew.
 const endedLaunchKept = 7 * 24 * time.Hour
 
-// pruneEndedLaunches removes the receipt and log of every launch that ended endedLaunchKept before now.
+// pruneEndedLaunches removes the receipt and log of every forgettable launch. A receipt it cannot read stops the pass
+// before anything is removed.
 func (h *Host) pruneEndedLaunches(now time.Time) (pruned []string, err error) {
 	if err := h.lockWriter(); err != nil {
 		return nil, err
@@ -287,13 +290,18 @@ func (h *Host) pruneEndedLaunches(now time.Time) (pruned []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	var errs []error
+	var forgettable []string
 	for _, id := range ids {
 		r, err := h.readReceipt(id)
-		// An unreadable receipt stays: nothing proves that its launch ended.
-		if err != nil || !r.ended() || now.Sub(r.endedAt()) <= endedLaunchKept {
-			continue
+		if err != nil {
+			return nil, err
 		}
+		if r.forgettable(now) {
+			forgettable = append(forgettable, id)
+		}
+	}
+	var errs []error
+	for _, id := range forgettable {
 		// The log goes first: after a crash in between, the receipt leads the next sweep to it.
 		if err := os.Remove(h.LogPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
@@ -461,13 +469,6 @@ func (r *Receipt) mergeObserved(rec runregistry.Record, runtime *Runtime, based 
 	if recordOfLaunch(*r, rec) {
 		r.setBinding(mergeRunBinding(r.binding(), based, recordBinding(rec, runtime)))
 	}
-}
-
-// revive undoes the recorded end of a launch whose own process proved alive after it: the exit, and the outcome taken
-// then, are proven again when the process is seen gone.
-func (r *Receipt) revive(rec runregistry.Record, runtime *Runtime, based string) {
-	r.bindRecord(rec, runtime, based)
-	r.ProcessGone, r.Outcome, r.OutcomeRunID = false, "", ""
 }
 
 // bindRecord merges what the launch's own record says into the receipt: its process, its runs directory and its

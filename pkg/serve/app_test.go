@@ -5,12 +5,9 @@ package serve
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -249,119 +246,4 @@ func TestRetentionForgetsLaunchesWithoutReleaseAfter(t *testing.T) {
 		_, err := app.host.Receipt(id)
 		return errors.Is(err, os.ErrNotExist)
 	})
-}
-
-// The retention ticker alone, with no listing, keeps a lost launch whose process published its record after the host
-// called it lost, and counts the seven days from the exit it then proves.
-func TestRetentionKeepsALostLaunchWhoseProcessRuns(t *testing.T) {
-	e := newAppEnv(t)
-	app := e.open(t)
-	defer app.Close()
-	id := endLaunch(t, app.host, "req", longEnded(), func(r *Receipt) { r.State = StateLost })
-	r, _ := app.host.Receipt(id)
-	const pid = 4242
-	if err := runregistry.Publish(e.opts.RegistryDir, runregistry.Record{
-		InstanceID: r.InstanceID, LaunchID: id, PID: pid, ProcessStart: "m1", APIURL: "http://127.0.0.1:9", RunID: "run-1",
-		UpdatedAt: time.Now(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var alive atomic.Bool
-	alive.Store(true)
-	d := app.inventory.Discovery
-	d.Probe = func(context.Context, string) (Runtime, error) {
-		if alive.Load() {
-			return Runtime{ProtocolVersion: 1, RunID: "run-1", InstanceID: r.InstanceID, Ready: true}, nil
-		}
-		return Runtime{}, errors.New("connection refused")
-	}
-	d.ProcessStart = func(p int) (string, error) {
-		if p == pid && alive.Load() {
-			return "m1", nil
-		}
-		return "", fs.ErrNotExist
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := app.startRetention(ctx, 10*time.Millisecond)
-	defer func() { cancel(); <-done }()
-
-	eventually(t, "the lost launch bound to its running process", func() bool {
-		r, err := app.host.Receipt(id)
-		if errors.Is(err, os.ErrNotExist) {
-			t.Fatal("the ticker forgot a launch whose process runs")
-		}
-		return err == nil && r.PID == pid && !r.ended()
-	})
-	alive.Store(false)
-	eventually(t, "the exit of its process proven", func() bool {
-		r, err := app.host.Receipt(id)
-		if errors.Is(err, os.ErrNotExist) {
-			t.Fatal("the ticker forgot the launch at its exit")
-		}
-		return err == nil && r.ProcessGone
-	})
-	if r, _ := app.host.Receipt(id); time.Since(r.EndedAt) > time.Minute {
-		t.Errorf("ended at %v, want the moment its exit was proven", r.EndedAt)
-	}
-}
-
-// Stopping the host ends a retention pass at once, even while it waits for a probe. The probe it cut short proves no
-// exit, and an interrupted pass forgets nothing: a launch it did not look at may be a run that still answers.
-func TestStoppingRetentionCutsItsProbeShort(t *testing.T) {
-	e := newAppEnv(t)
-	app := e.open(t)
-	defer app.Close()
-	// Docker runs whose host-side processes are gone: only their containers' answers keep them.
-	runs := []struct {
-		request string
-		end     func(*Receipt)
-	}{
-		{"answered-after-its-end", func(r *Receipt) { r.State, r.PID, r.ProcessStart = StateExited, 4242, "m1" }},
-		{"ended-long-ago", func(r *Receipt) { r.State, r.PID, r.ProcessStart, r.ProcessGone = StateExited, 4243, "m1", true }},
-	}
-	var ids []string
-	for i, run := range runs {
-		id := endLaunch(t, app.host, run.request, longEnded().Add(time.Duration(i)*time.Minute), run.end)
-		r, _ := app.host.Receipt(id)
-		if err := runregistry.Publish(e.opts.RegistryDir, runregistry.Record{
-			InstanceID: r.InstanceID, LaunchID: id, PID: r.PID, ProcessStart: "m1", Docker: true,
-			APIURL: fmt.Sprintf("http://127.0.0.1:%d", 9+i), RunID: "run-1", UpdatedAt: time.Now(),
-		}); err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, id)
-	}
-	var probes atomic.Int32
-	entered := make(chan struct{}, len(runs))
-	d := app.inventory.Discovery
-	d.Probe = func(ctx context.Context, _ string) (Runtime, error) {
-		probes.Add(1)
-		entered <- struct{}{}
-		<-ctx.Done()
-		return Runtime{}, ctx.Err()
-	}
-	d.ProcessStart = func(int) (string, error) { return "", fs.ErrNotExist }
-	ctx, cancel := context.WithCancel(context.Background())
-	done := app.startRetention(ctx, 10*time.Millisecond)
-	select {
-	case <-entered:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the retention pass never probed")
-	}
-
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the retention pass still waits for its probe after the stop")
-	}
-	if n := probes.Load(); n != 1 {
-		t.Errorf("%d probes, want the pass to end with the one it was waiting for", n)
-	}
-	if r, _ := app.host.Receipt(ids[0]); r.ProcessGone {
-		t.Errorf("receipt %+v: the probe cut short ended the launch", r)
-	}
-	if _, err := app.host.Receipt(ids[1]); err != nil {
-		t.Errorf("the interrupted pass forgot a launch it did not look at: %v", err)
-	}
 }

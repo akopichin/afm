@@ -253,8 +253,8 @@ func endLaunch(t *testing.T, h *Host, requestID string, at time.Time, end func(*
 	return launchID
 }
 
-// The receipt and log of a launch that ended more than endedLaunchKept ago go; a launch whose process may still
-// run, or that ended later, keeps both.
+// The receipt and log of a launch whose process the host proved gone more than endedLaunchKept ago go; a launch
+// whose process may still run, or was never known, or that ended later, keeps both.
 func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 	h, _ := acquire(t)
 	now := t0.Add(30 * 24 * time.Hour)
@@ -266,13 +266,17 @@ func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 		pruned  bool
 	}{
 		{"exited-long-ago", old, exitedLaunch, true},
-		{"never-started", old, func(r *Receipt) { r.State = StateFailed }, true},
-		{"lost", old, func(r *Receipt) { r.State = StateLost }, true},
+		{"failed-and-gone-long-ago", old, func(r *Receipt) { r.State, r.PID, r.ProcessGone = StateFailed, 7, true }, true},
 		{"exited-recently", recent, exitedLaunch, false},
 		{"still-running", old, func(r *Receipt) { r.State, r.PID = StateReady, 7 }, false},
 		{"failed-but-alive", old, func(r *Receipt) { r.State, r.PID = StateFailed, 7 }, false},
-		// A listing found the process of a lost launch: nothing proved that it exited.
+		{"never-started", old, func(r *Receipt) { r.State = StateFailed }, false},
+		// The child ran, but its pid never reached the receipt.
+		{"gone-without-pid", old, func(r *Receipt) { r.State, r.ProcessGone = StateFailed, true }, false},
+		{"uncertain", old, func(r *Receipt) { r.State = StateUncertain }, false},
+		{"lost", old, func(r *Receipt) { r.State = StateLost }, false},
 		{"lost-found-later", old, func(r *Receipt) { r.State, r.PID = StateLost, 7 }, false},
+		{"lost-and-gone", old, func(r *Receipt) { r.State, r.PID, r.ProcessGone = StateLost, 7, true }, false},
 	}
 	var want []string
 	for _, l := range launches {
@@ -300,6 +304,26 @@ func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 				t.Errorf("%s: %s %v, want removed = %v", l.request, what, err, l.pruned)
 			}
 		}
+	}
+}
+
+// A receipt the host cannot read stops the pass: nothing is removed, not even a launch that ended long ago.
+func TestPruneRemovesNothingWhenAReceiptIsUnreadable(t *testing.T) {
+	h, _ := acquire(t)
+	now := t0.Add(30 * 24 * time.Hour)
+	id := endLaunch(t, h, "req", now.Add(-endedLaunchKept-time.Hour), exitedLaunch)
+	if err := os.WriteFile(h.receiptPath(LaunchID("broken")), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if pruned, err := h.pruneEndedLaunches(now); err == nil || len(pruned) != 0 {
+		t.Errorf("pruned %v, %v; want an error and nothing removed", pruned, err)
+	}
+	if _, err := h.Receipt(id); err != nil {
+		t.Errorf("receipt: %v, want kept", err)
+	}
+	if _, err := os.Stat(h.LogPath(id)); err != nil {
+		t.Errorf("log: %v, want kept", err)
 	}
 }
 
