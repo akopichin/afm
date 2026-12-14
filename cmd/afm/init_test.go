@@ -60,6 +60,7 @@ func TestRunInitWizard_SingleChangeArchetype(t *testing.T) {
 }
 
 func TestWriteValidFlow_ValidFlowIsWritten(t *testing.T) {
+	ownTempDir(t)
 	root := chdirTemp(t)
 	outPath := filepath.Join(root, "flows", "flow.yaml")
 	f := &flow.Flow{
@@ -161,6 +162,7 @@ func TestWriteValidFlow_ManualEditOfTheDraftIsSaved(t *testing.T) {
 }
 
 func TestWriteValidFlow_EndOfInputIsAnError(t *testing.T) {
+	ownTempDir(t)
 	root := chdirTemp(t)
 	done := make(chan error, 1)
 	go func() {
@@ -187,6 +189,7 @@ func TestWriteValidFlow_EndOfInputIsAnError(t *testing.T) {
 // An invalid flow stays in the draft until the user chooses to exit: input that ends at the menu, or after
 // choosing to edit, must neither replace a flow that already exists nor leave a broken new one.
 func TestWriteValidFlow_EndOfInputWritesNothing(t *testing.T) {
+	ownTempDir(t)
 	root := chdirTemp(t)
 	existing := filepath.Join(root, "test-flow.yaml")
 	const original = "name: test-flow\n"
@@ -220,6 +223,7 @@ func TestWriteValidFlow_EndOfInputWritesNothing(t *testing.T) {
 
 // A flow that cannot be saved is not lost: the menu offers to start over under another name.
 func TestWriteValidFlow_SaveFailureOffersAnotherName(t *testing.T) {
+	ownTempDir(t)
 	cwd := chdirTemp(t)
 	root := t.TempDir()
 	prev := rootDir
@@ -285,6 +289,7 @@ func TestWriteValidFlow_FailedSaveThenEndOfInputWritesNothing(t *testing.T) {
 }
 
 func TestInitCmd_GitignoreGoesToTheAfmRoot(t *testing.T) {
+	ownTempDir(t)
 	cwd := chdirTemp(t)
 	root := t.TempDir()
 	prev := rootDir
@@ -313,6 +318,7 @@ func TestInitCmd_EndOfInputWritesNothing(t *testing.T) {
 		"inside the stage": "my-feature\ndoes a thing\n\n\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			ownTempDir(t)
 			chdirTemp(t)
 			root := t.TempDir()
 			prev := rootDir
