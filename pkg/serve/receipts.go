@@ -120,7 +120,7 @@ func (r Receipt) holdsRuntime() bool {
 }
 
 // ended reports whether the launch's process is proven gone or was never seen: only such a launch may be forgotten.
-// A lost launch whose process a listing found later may still run.
+// A lost launch whose process was found later may still run.
 func (r Receipt) ended() bool {
 	return !r.holdsRuntime() && (r.PID == 0 || r.ProcessGone)
 }
@@ -461,6 +461,13 @@ func (r *Receipt) mergeObserved(rec runregistry.Record, runtime *Runtime, based 
 	if recordOfLaunch(*r, rec) {
 		r.setBinding(mergeRunBinding(r.binding(), based, recordBinding(rec, runtime)))
 	}
+}
+
+// revive undoes the recorded end of a launch whose own process proved alive after it: the exit, and the outcome taken
+// then, are proven again when the process is seen gone.
+func (r *Receipt) revive(rec runregistry.Record, runtime *Runtime, based string) {
+	r.bindRecord(rec, runtime, based)
+	r.ProcessGone, r.Outcome, r.OutcomeRunID = false, "", ""
 }
 
 // bindRecord merges what the launch's own record says into the receipt: its process, its runs directory and its

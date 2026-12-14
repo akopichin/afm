@@ -500,11 +500,11 @@ func TestReportFindProbesOnlyTheProcessesOfTheRun(t *testing.T) {
 	}
 }
 
-// No watch follows a lost launch whose process a listing found later: the host keeps it while the process runs and
-// counts the seven days from the exit it proves, also when the process removed its record on the way out.
+// A lost launch whose process published its record later is kept while the process runs, listed or not, and is
+// forgotten seven days after the exit the host proves, also when the process removed its record on the way out.
 func TestLostLaunchWhoseProcessWasFoundIsKeptUntilItsExit(t *testing.T) {
-	for _, recordStays := range []bool{false, true} {
-		t.Run(fmt.Sprintf("record stays=%v", recordStays), func(t *testing.T) {
+	for _, tc := range []struct{ listed, recordStays bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
+		t.Run(fmt.Sprintf("listed=%v record stays=%v", tc.listed, tc.recordStays), func(t *testing.T) {
 			w := &fakeWorld{markers: map[int]string{100: "m1"}}
 			inv, h, regDir := newInventory(t, w)
 			if _, _, err := h.CreateReceipt("req", baseParams, LaunchIdentity{}, now0); err != nil {
@@ -516,42 +516,105 @@ func TestLostLaunchWhoseProcessWasFoundIsKeptUntilItsExit(t *testing.T) {
 			}
 			rec := publish(t, regDir, ofLaunch("req"))
 			w.runtimes = answering(rec)
-			if _, err := inv.List(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			if r, _ := h.Receipt(id); r.State != StateLost || r.PID != 100 {
-				t.Fatalf("receipt %+v, want the lost launch bound to its process", r)
+			if tc.listed {
+				if _, err := inv.List(context.Background()); err != nil {
+					t.Fatal(err)
+				}
 			}
 			exitAt := now0.Add(30 * 24 * time.Hour)
 			l := NewLauncher(LauncherConfig{Host: h, Discovery: inv.Discovery, Now: func() time.Time { return exitAt }})
 			defer l.Close()
-			sweep := func(now time.Time) []string {
+			forget := func(now time.Time) []string {
 				t.Helper()
-				l.observeUnwatched()
-				pruned, err := h.pruneEndedLaunches(now)
+				pruned, err := l.forgetEnded(context.Background(), now)
 				if err != nil {
 					t.Fatal(err)
 				}
 				return pruned
 			}
 
-			if pruned := sweep(exitAt); len(pruned) != 0 {
+			if pruned := forget(exitAt); len(pruned) != 0 {
 				t.Fatalf("pruned %v while the process runs", pruned)
 			}
+			if r, _ := h.Receipt(id); r.State != StateLost || r.PID != 100 || r.ended() {
+				t.Fatalf("receipt %+v, want the lost launch bound to its running process", r)
+			}
 			w.markers, w.runtimes = nil, nil
-			if !recordStays {
+			if !tc.recordStays {
 				if err := runregistry.Remove(regDir, rec.InstanceID); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if pruned := sweep(exitAt); len(pruned) != 0 {
+			if pruned := forget(exitAt); len(pruned) != 0 {
 				t.Fatalf("pruned %v at the exit, want it kept for seven days", pruned)
 			}
 			if r, _ := h.Receipt(id); !r.ProcessGone || !r.EndedAt.Equal(exitAt) {
 				t.Fatalf("receipt %+v, want the exit proven at %v", r, exitAt)
 			}
-			if pruned := sweep(exitAt.Add(endedLaunchKept + time.Minute)); !slices.Equal(pruned, []string{id}) {
+			if pruned := forget(exitAt.Add(endedLaunchKept + time.Minute)); !slices.Equal(pruned, []string{id}) {
 				t.Errorf("pruned %v seven days after the exit, want %s", pruned, id)
+			}
+		})
+	}
+}
+
+// A container silent when its host-side process exited, which answers later, undoes that end: the launch, a failed
+// one holding its slot again, stays while the container runs, and the seven days count from when it is seen gone.
+func TestContainerThatAnswersAfterItsEndIsKeptUntilItsExit(t *testing.T) {
+	for _, tc := range []struct{ from, ended string }{{StateReady, StateExited}, {StateStarting, StateFailed}} {
+		t.Run(tc.from, func(t *testing.T) {
+			w := &fakeWorld{markers: map[int]string{100: "m1"}}
+			inv, h, regDir := newInventory(t, w)
+			if _, _, err := h.CreateReceipt("req", baseParams, LaunchIdentity{}, now0); err != nil {
+				t.Fatal(err)
+			}
+			id := LaunchID("req")
+			if _, err := h.UpdateReceipt(id, now0, func(r *Receipt) { r.State, r.PID, r.ProcessStart = tc.from, 100, "m1" }); err != nil {
+				t.Fatal(err)
+			}
+			rec := publish(t, regDir, func(r *runregistry.Record) { ofLaunch("req")(r); r.Docker = true })
+			clock := now0
+			l := NewLauncher(LauncherConfig{Host: h, Discovery: inv.Discovery, Now: func() time.Time { return clock }})
+			defer l.Close()
+			forget := func() []string {
+				t.Helper()
+				pruned, err := l.forgetEnded(context.Background(), clock)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return pruned
+			}
+
+			// The host-side process exits while the container is silent.
+			w.markers = nil
+			l.reaped(id, 0, nil)
+			if r, _ := h.Receipt(id); r.State != tc.ended || !r.ProcessGone {
+				t.Fatalf("receipt %+v, want the launch ended when its host-side process exited", r)
+			}
+
+			w.runtimes = answering(rec)
+			for _, after := range []time.Duration{time.Hour, endedLaunchKept + time.Hour} {
+				clock = now0.Add(after)
+				if pruned := forget(); len(pruned) != 0 {
+					t.Fatalf("pruned %v while the container answers", pruned)
+				}
+				r, _ := h.Receipt(id)
+				if r.ended() || r.Outcome != "" || r.holdsRuntime() != (tc.ended == StateFailed) {
+					t.Fatalf("receipt %+v, want the end and its outcome undone while the container answers", r)
+				}
+			}
+
+			w.runtimes = nil
+			exitAt := clock
+			if pruned := forget(); len(pruned) != 0 {
+				t.Fatalf("pruned %v when the container was seen gone, want it kept for seven days", pruned)
+			}
+			if r, _ := h.Receipt(id); !r.ProcessGone || !r.EndedAt.Equal(exitAt) || r.State != tc.ended {
+				t.Fatalf("receipt %+v, want the end proven again at %v", r, exitAt)
+			}
+			clock = exitAt.Add(endedLaunchKept + time.Minute)
+			if pruned := forget(); !slices.Equal(pruned, []string{id}) {
+				t.Errorf("pruned %v seven days after the container was gone, want %s", pruned, id)
 			}
 		})
 	}

@@ -97,7 +97,7 @@ func (a *App) assemble() error {
 		return fmt.Errorf("scan registry: %w", err)
 	}
 	// Before Recover, which then removes the prompt files of the forgotten launches with the other orphans.
-	a.forgetEndedLaunches()
+	a.forgetEndedLaunches(context.Background())
 	if err := a.launcher.Recover(); err != nil {
 		return fmt.Errorf("recover launches: %w", err)
 	}
@@ -210,7 +210,7 @@ func (a *App) startRetention(ctx context.Context, every time.Duration) <-chan st
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				a.forgetEndedLaunches()
+				a.forgetEndedLaunches(ctx)
 				a.releaseFinished(ctx)
 			}
 		}
@@ -219,10 +219,8 @@ func (a *App) startRetention(ctx context.Context, every time.Duration) <-chan st
 }
 
 // forgetEndedLaunches removes the receipts and logs of launches that ended long ago; what fails is tried again later.
-// The launches no watch follows are looked at first, so their end can be proven and counted.
-func (a *App) forgetEndedLaunches() {
-	a.launcher.observeUnwatched()
-	pruned, err := a.host.pruneEndedLaunches(time.Now())
+func (a *App) forgetEndedLaunches(ctx context.Context) {
+	pruned, err := a.launcher.forgetEnded(ctx, time.Now())
 	for _, launchID := range pruned {
 		a.logf("forgot launch %s, which ended long ago\n", launchID)
 	}
