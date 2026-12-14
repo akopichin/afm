@@ -47,7 +47,7 @@ const chromeExecutableEnv = "AFM_CHROME_EXECUTABLE"
 
 // startBrowser builds and owns the managed browser Manager for a run. It generates its own random epoch
 // (never a run id).
-func startBrowser(cfg config.Config, mode browser.BrowserMode) (*browser.Descriptor, func(), error) {
+func startBrowser(ctx context.Context, cfg config.Config, mode browser.BrowserMode) (*browser.Descriptor, func(), error) {
 	noop := func() {}
 	if path := os.Getenv(chromeExecutableEnv); path != "" {
 		cfg.Browser.ExecutablePath = path
@@ -64,8 +64,9 @@ func startBrowser(cfg config.Config, mode browser.BrowserMode) (*browser.Descrip
 
 	// Docker: the pinned image's transport must match the host before we commit.
 	if mode == browser.BrowserModeDocker {
-		if perr := checkImageProtocol(cfg); perr != nil {
-			if enable == config.EnableOn {
+		if perr := checkImageProtocol(ctx, cfg); perr != nil {
+			// A probe the stop request ended says nothing about the image.
+			if enable == config.EnableOn || ctx.Err() != nil {
 				return nil, noop, perr
 			}
 			fmt.Fprintf(os.Stderr, "warning: browser disabled: %v\n", perr)
@@ -130,8 +131,8 @@ func browserEndpointAndAppURL(cfg config.Config, mode browser.BrowserMode, mgr *
 
 // checkImageProtocol probes the pinned image's transport protocol and compares it
 // to the host's compiled-in version.
-func checkImageProtocol(cfg config.Config) error {
-	v, err := probeImageBrowserProtocol(cfg.Docker.GetImage())
+func checkImageProtocol(ctx context.Context, cfg config.Config) error {
+	v, err := probeImageBrowserProtocol(ctx, cfg.Docker.GetImage())
 	if err != nil {
 		return err
 	}
@@ -143,10 +144,10 @@ func checkImageProtocol(cfg config.Config) error {
 
 // probeImageBrowserProtocol runs `docker run --rm <image> browser protocol-version` — ARGS ONLY, no
 // leading "afm": the image ENTRYPOINT already exec's /usr/local/bin/afm "$@".
-func probeImageBrowserProtocol(image string) (int, error) {
+func probeImageBrowserProtocol(ctx context.Context, image string) (int, error) {
 	// The output is captured, so nothing else shows that the first run after an image change is pulling it.
 	fmt.Fprintf(os.Stderr, "afm: checking the browser transport of image %s (a new image is pulled first)...\n", image)
-	ctx, cancel := context.WithTimeout(context.Background(), imageProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, imageProbeTimeout)
 	defer cancel()
 	out, code := dockerProtocolProbe(ctx, []string{"run", "--rm", image, "browser", "protocol-version"})
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {

@@ -207,6 +207,97 @@ func TestRunChild_StopDuringPipelinePreparationEndsTheFetch(t *testing.T) {
 	requireStoppedBeforeTheRun(t, fx, child)
 }
 
+// startDockerHostChild starts `afm run --task` of fx as the host of a Docker run, with script as the docker command,
+// and returns it with its HOME.
+func startDockerHostChild(t *testing.T, fx *coreFixture, script string, env ...string) (*afmChild, string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil { //nolint:gosec // test fixture: an executable fake docker
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	child := fx.startCore(t, append([]string{
+		"HOME=" + home,
+		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"TMPDIR=" + t.TempDir(),
+		"AFM_USE_DOCKER=1",
+		"ANTHROPIC_API_KEY=test-key",
+		afmRunTestHostEnv + "=1",
+	}, env...), "--task", "the task")
+	return child, home
+}
+
+func requireNoTaskSnapshots(t *testing.T, fx *coreFixture) {
+	t.Helper()
+	if tasks, _ := os.ReadDir(filepath.Join(fx.root, config.AfmDir, "tasks")); len(tasks) != 0 {
+		t.Errorf("task snapshots left after exit: %v", tasks)
+	}
+}
+
+// Сигнал во время подготовки Docker re-exec (здесь — проба образа браузера) — обычная остановка до запуска: проба
+// завершена, файл задачи и запись реестра удалены, `docker run` не запускался, код 130.
+func TestRunChild_StopBeforeTheContainerStartsCleansUp(t *testing.T) {
+	fx := newCoreFixture(t)
+	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
+	state := t.TempDir()
+	probePID, started := filepath.Join(state, "probe.pid"), filepath.Join(state, "container.started")
+	chrome := filepath.Join(state, "chrome")                                           // the preflight only checks for an executable; nothing launches it
+	if err := os.WriteFile(chrome, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // test fixture: an executable stub
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n*protocol-version*) echo $$ > %s; exec sleep 600 ;;\nesac\ntouch %s\n", probePID, started)
+	child, home := startDockerHostChild(t, fx, script,
+		"AFM_BROWSER=", // auto: an image the probe cannot check would only disable the browser
+		chromeExecutableEnv+"="+chrome)
+	probe := watchAgentPID(t, probePID)
+
+	if err := child.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := child.exitCode(t); code != interruptedExitCode {
+		t.Fatalf("exit code = %d, want %d; output:\n%s", code, interruptedExitCode, child.out.String())
+	}
+	requireProcessGone(t, probe, "the image probe")
+	requireNoRegistryRecord(t, home)
+	requireStoppedBeforeTheRun(t, fx, child)
+	requireNoTaskSnapshots(t, fx)
+	if _, err := os.Stat(started); err == nil {
+		t.Error("docker run started the container after the stop request")
+	}
+	if strings.Contains(child.out.String(), "browser disabled") {
+		t.Errorf("the stop is reported as a browser failure:\n%s", child.out.String())
+	}
+}
+
+// Сигнал после старта контейнера docker.ReExec пересылает ему один раз, хотя afm тоже его ловит; afm ждёт контейнер,
+// выходит с его кодом и выполняет очистки.
+func TestRunChild_StopAfterTheContainerStartedReachesItOnce(t *testing.T) {
+	fx := newCoreFixture(t)
+	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
+	state := t.TempDir()
+	dockerPID, signals := filepath.Join(state, "docker.pid"), filepath.Join(state, "signals")
+	// After the first TERM docker waits a little longer, so a repeated signal would be recorded too.
+	script := fmt.Sprintf("#!/bin/sh\ntrap 'echo TERM >> %s; stopping=1' TERM\necho $$ > %s\n"+
+		"for i in $(seq 1 1200); do sleep 0.05; [ -n \"$stopping\" ] && sleep 0.5 && exit 42; done\n", signals, dockerPID)
+	child, home := startDockerHostChild(t, fx, script)
+	container := watchAgentPID(t, dockerPID)
+
+	if err := child.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := child.exitCode(t); code != 42 {
+		t.Fatalf("exit code = %d, want the container's 42; output:\n%s", code, child.out.String())
+	}
+	requireProcessGone(t, container, "docker run")
+	if got, err := os.ReadFile(signals); err != nil || string(got) != "TERM\n" {
+		t.Errorf("signals docker run received = %q, %v; want one TERM", got, err)
+	}
+	requireNoRegistryRecord(t, home)
+	requireNoTaskSnapshots(t, fx)
+}
+
 // Стоп, который пришёл во время подготовки, но ни один её шаг не заметил, останавливает команду до запуска: нет ни
 // рана, ни контейнера, код 130.
 func TestRun_StopRequestedDuringPreparationStartsNothing(t *testing.T) {

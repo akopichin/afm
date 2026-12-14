@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -67,10 +68,12 @@ func flagValueCount(f *pflag.Flag) int {
 	return 1
 }
 
+// ctx is the stop request: afm catches the signal until docker.ReExec returns, so a stop before the container starts
+// ends the command with its cleanups, and docker.ReExec forwards a later one to the container.
 // saved is the run this start would resume (nil for a new run): its frozen skill libraries need mounts too, and its
 // unfinished helper tasks their commands. hostArgs are the arguments to forward to the container (the host's command line, flow path made absolute). extraArgs follow them, so they win over a repeated flag. containerStarted tells whether the
 // container already answered: a failed `docker run` is retried only before that.
-func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, launch launchMode, hostArgs []string, containerStarted func() bool, extraArgs ...string) error {
+func reexecFlow(ctx context.Context, afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, launch launchMode, hostArgs []string, containerStarted func() bool, extraArgs ...string) error {
 	absDir, err := filepath.Abs(afmRoot)
 	if err != nil {
 		return fmt.Errorf("resolve project dir: %w", err)
@@ -102,14 +105,17 @@ func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyc
 	port := cfg.Server.GetPort()
 	// Managed browser capability: start the host-side manager NOW (it must be
 	// serving while `docker run` blocks) and forward the transport to the container.
-	browserDesc, browserCleanup, berr := startBrowser(cfg, browser.BrowserModeDocker)
+	browserDesc, browserCleanup, berr := startBrowser(ctx, cfg, browser.BrowserModeDocker)
 	if berr != nil {
-		return berr
+		return preparationError(ctx, berr)
 	}
 	defer browserCleanup()
 
 	// A separate host process survives re-exec and opens the container dashboard; started after the last step
-	// that can fail, so a refused run opens no tab.
+	// that can fail, so a refused or stopped run opens no tab.
+	if err := preparationError(ctx, ctx.Err()); err != nil {
+		return err
+	}
 	if opensHostBrowser(cfg, launch) {
 		hostBrowserOpener(port)
 	}
@@ -143,5 +149,5 @@ func reexecFlow(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyc
 		rc.BrowserAppContainerPort = cfg.Browser.GetAppPort()
 		rc.BrowserAppHostPort = portFromURL(browserDesc.AppURL)
 	}
-	return reexecWithRetry(rc, containerStarted)
+	return reexecWithRetry(ctx, rc, containerStarted)
 }

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/pkg/runregistry"
@@ -200,7 +201,7 @@ func TestReexecWithRetry(t *testing.T) {
 			t.Cleanup(docker.ResetExecFunc)
 			started := func() bool { return tt.started != nil && tt.started(calls) }
 
-			err := reexecWithRetry(docker.ReExecConfig{Image: "img", ProjectDir: t.TempDir()}, started)
+			err := reexecWithRetry(context.Background(), docker.ReExecConfig{Image: "img", ProjectDir: t.TempDir()}, started)
 			var exitErr *docker.SubprocessExitError
 			if !errors.As(err, &exitErr) || exitErr.Code != tt.wantCode {
 				t.Fatalf("err = %v, want exit code %d", err, tt.wantCode)
@@ -209,6 +210,46 @@ func TestReexecWithRetry(t *testing.T) {
 				t.Errorf("docker run attempts = %d, want %d", calls, tt.wantCalls)
 			}
 		})
+	}
+}
+
+// Стоп после неудачного `docker run` не ждёт паузы до следующей попытки и не запускает её: контейнера ещё нет, значит
+// это остановка до запуска.
+func TestReexecWithRetry_StopEndsThePauseBeforeTheNextAttempt(t *testing.T) {
+	prevDelay := dockerRetryDelay
+	dockerRetryDelay = time.Hour
+	t.Cleanup(func() { dockerRetryDelay = prevDelay })
+	binDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(binDir, "docker"), []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec // test fixture: an executable stub
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	ctx, stop := context.WithCancel(context.Background())
+	calls := 0
+	docker.SetExecFunc(func(string, []string, []string) error {
+		calls++
+		stop() // the owner's signal arrives while docker fails to start the container
+		return &docker.SubprocessExitError{Code: dockerRunFailureCode}
+	})
+	t.Cleanup(docker.ResetExecFunc)
+
+	result := make(chan error, 1)
+	go func() {
+		result <- reexecWithRetry(ctx, docker.ReExecConfig{Image: "img", ProjectDir: t.TempDir()}, func() bool { return false })
+	}()
+
+	select {
+	case err := <-result:
+		var exitErr *host.ExitError
+		if !errors.As(err, &exitErr) || exitErr.Code != interruptedExitCode {
+			t.Fatalf("err = %v, want exit code %d", err, interruptedExitCode)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pause before the next docker run ignores the stop request")
+	}
+	if calls != 1 {
+		t.Errorf("docker run attempts = %d, want 1: a container was started after the stop request", calls)
 	}
 }
 

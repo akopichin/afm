@@ -291,13 +291,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					launchArgs = append(launchArgs, fmt.Sprintf("--port=%d", port), "--listen-any-port=false")
 					containerStarted = watchContainer(registrar, port)
 				}
-				if err := preparationError(ctx, ctx.Err()); err != nil {
-					return err
-				}
-				// docker.ReExec forwards the stop signals to the container; until docker runs, the default action ends
-				// afm, so a signal is never held back while a container starts anyway.
-				stop()
-				return reexecFlow(absRootDir(), f, cfg, hooks, wtDir, saved, launch, withAbsoluteFlowArg(cmd, os.Args[1:]), containerStarted, launchArgs...)
+				return reexecFlow(ctx, absRootDir(), f, cfg, hooks, wtDir, saved, launch, withAbsoluteFlowArg(cmd, os.Args[1:]), containerStarted, launchArgs...)
 			}
 
 			// reasoning is never a hard error — warn on non-canonical/cursor values and proceed. Emitted
@@ -379,11 +373,11 @@ func resolveExitOnFail(flagValue, flagSet bool, env string) (bool, error) {
 // runBrowser hands the engine the managed browser: in the container the manager runs on the host and the
 // descriptor was rebuilt from transport env once per process (takeContainerTransport); natively we own the
 // manager for the run's lifetime.
-func (o runOptions) runBrowser(cfg config.Config) (*browser.Descriptor, func(), error) {
+func (o runOptions) runBrowser(ctx context.Context, cfg config.Config) (*browser.Descriptor, func(), error) {
 	if config.ReExecedIntoContainer() {
 		return o.containerBrowser, func() {}, nil
 	}
-	desc, cleanup, err := startBrowser(cfg, browser.BrowserModeNative)
+	desc, cleanup, err := startBrowser(ctx, cfg, browser.BrowserModeNative)
 	return desc, cleanup, err
 }
 
@@ -445,7 +439,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		},
 		Cycle:        engine.Cycle{Number: opts.cycle, PreviousRunID: opts.previousRunID},
 		OnRunCreated: onRunCreated,
-		Browser:      func() (*browser.Descriptor, func(), error) { return opts.runBrowser(cfg) },
+		Browser:      func() (*browser.Descriptor, func(), error) { return opts.runBrowser(ctx, cfg) },
 		Files:        files,
 		Debug:        debugEnabled,
 		Stdout:       os.Stdout,

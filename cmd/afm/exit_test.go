@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/akopichin/afm-engine/host"
+	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/internal/testenv"
 )
@@ -23,6 +24,9 @@ const afmExitTestChildEnv = "AFM_EXIT_TEST_CHILD"
 // afmRunTestChildArgsEnv carries a JSON array of runMain arguments: the child test process runs them and
 // exits with their code, so a test can send it a real SIGINT and observe the exit code.
 const afmRunTestChildArgsEnv = "AFM_RUN_TEST_CHILD_ARGS"
+
+// afmRunTestHostEnv делает дочерний afm хостом и в контейнере, где идут тесты: маркер контейнера выключил бы Docker-режим.
+const afmRunTestHostEnv = "AFM_RUN_TEST_HOST"
 
 // afmRunTestRequestedDrainEnv задаёт дочернему afm срок после Ctrl+C (см. TestMain): ход Assistant после SIGINT движок
 // добивает SIGKILL через 15 s, и «не кончается» он только при сроке короче этого.
@@ -47,6 +51,9 @@ func TestMain(m *testing.M) {
 				os.Exit(9) //nolint:revive // deliberate custom exit code, see comment above
 			}
 			runStopPeriods.requested = period
+		}
+		if os.Getenv(afmRunTestHostEnv) != "" {
+			config.SwapContainerMarkerPresent(func() bool { return false })
 		}
 		os.Exit(runMain(args)) //nolint:revive // deliberate custom exit code, see comment above
 		return

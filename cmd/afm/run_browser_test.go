@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/browser"
 	"github.com/akopichin/afm/contracts/config"
+	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/contracts/flow"
 )
 
@@ -54,7 +56,7 @@ func argvAfterImage(argv []string, image string) []string {
 
 func TestStartBrowser_NativeOwnsAndCleansUp(t *testing.T) {
 	stubBrowserPreflight(t, config.BrowserStatus{Available: true}, nil)
-	d, cleanup, err := startBrowser(config.Config{}, browser.BrowserModeNative)
+	d, cleanup, err := startBrowser(context.Background(), config.Config{}, browser.BrowserModeNative)
 	if err != nil || d == nil {
 		t.Fatalf("want live manager, err=%v", err)
 	}
@@ -78,7 +80,7 @@ func TestStartBrowser_NativeOwnsAndCleansUp(t *testing.T) {
 
 func TestStartBrowser_OffWhenDisabled(t *testing.T) {
 	fa := false
-	d, cleanup, err := startBrowser(config.Config{Browser: config.BrowserConfig{Enabled: &fa}}, browser.BrowserModeNative)
+	d, cleanup, err := startBrowser(context.Background(), config.Config{Browser: config.BrowserConfig{Enabled: &fa}}, browser.BrowserModeNative)
 	if err != nil || d != nil {
 		t.Fatalf("disabled must be nil descriptor, got d=%v err=%v", d, err)
 	}
@@ -117,7 +119,7 @@ func TestProbeImageBrowserProtocol_Compatibility(t *testing.T) {
 		gotArgv = argv
 		return fmt.Sprintf("%d\n", browser.TransportProtocolVersion), 0
 	})
-	v, err := probeImageBrowserProtocol("img")
+	v, err := probeImageBrowserProtocol(context.Background(), "img")
 	if err != nil || v != browser.TransportProtocolVersion {
 		t.Fatalf("matching image must be compatible: v=%d err=%v", v, err)
 	}
@@ -135,14 +137,14 @@ func TestProbeImageBrowserProtocol_IncompatibleSeverity(t *testing.T) {
 	withDockerExecSeam(t, func([]string) (string, int) { return "0\n", 0 })
 	tr := true
 	onCfg := config.Config{Browser: config.BrowserConfig{Enabled: &tr}, Docker: config.DockerConfig{Image: "img"}}
-	if _, _, err := startBrowser(onCfg, browser.BrowserModeDocker); err == nil || !strings.Contains(err.Error(), "protocol") {
+	if _, _, err := startBrowser(context.Background(), onCfg, browser.BrowserModeDocker); err == nil || !strings.Contains(err.Error(), "protocol") {
 		t.Fatalf("version mismatch under EnableOn must be a clear hard error, got %v", err)
 	}
 
 	// Older image with no subcommand → non-zero exit; EnableAuto degrades.
 	withDockerExecSeam(t, func([]string) (string, int) { return "unknown command \"protocol-version\"\n", 1 })
 	autoCfg := config.Config{Docker: config.DockerConfig{Image: "img"}} // nil enabled → auto
-	d, _, err := startBrowser(autoCfg, browser.BrowserModeDocker)
+	d, _, err := startBrowser(context.Background(), autoCfg, browser.BrowserModeDocker)
 	if err != nil || d != nil {
 		t.Fatalf("auto + incompatible image must degrade silently, got d=%v err=%v", d, err)
 	}
@@ -154,12 +156,12 @@ func TestStartBrowser_DockerFreshAndResumedGetFreshEpoch(t *testing.T) {
 		return fmt.Sprintf("%d\n", browser.TransportProtocolVersion), 0
 	})
 	cfg := config.Config{Docker: config.DockerConfig{Image: "img"}}
-	d1, cl1, err := startBrowser(cfg, browser.BrowserModeDocker)
+	d1, cl1, err := startBrowser(context.Background(), cfg, browser.BrowserModeDocker)
 	if err != nil || d1 == nil {
 		t.Fatalf("docker start: %v", err)
 	}
 	defer cl1()
-	d2, cl2, err := startBrowser(cfg, browser.BrowserModeDocker)
+	d2, cl2, err := startBrowser(context.Background(), cfg, browser.BrowserModeDocker)
 	if err != nil || d2 == nil {
 		t.Fatalf("docker start 2: %v", err)
 	}
@@ -185,11 +187,11 @@ func TestStartBrowser_ChromeExecutableEnvOverridesConfig(t *testing.T) {
 		return config.BrowserStatus{}, nil
 	}
 	cfg := config.Config{Browser: config.BrowserConfig{ExecutablePath: "/configured/chrome"}}
-	if _, _, err := startBrowser(cfg, browser.BrowserModeNative); err != nil || seen != "/configured/chrome" {
+	if _, _, err := startBrowser(context.Background(), cfg, browser.BrowserModeNative); err != nil || seen != "/configured/chrome" {
 		t.Fatalf("without the env the configured path must win: seen=%q err=%v", seen, err)
 	}
 	t.Setenv(chromeExecutableEnv, "/desktop/stage-chrome")
-	if _, _, err := startBrowser(cfg, browser.BrowserModeNative); err != nil || seen != "/desktop/stage-chrome" {
+	if _, _, err := startBrowser(context.Background(), cfg, browser.BrowserModeNative); err != nil || seen != "/desktop/stage-chrome" {
 		t.Fatalf("the env override must reach preflight and launch: seen=%q err=%v", seen, err)
 	}
 }
@@ -204,7 +206,7 @@ func TestProbeImageBrowserProtocol_StalledDaemonTimesOut(t *testing.T) {
 		return "", -1
 	}
 
-	_, err := probeImageBrowserProtocol("img")
+	_, err := probeImageBrowserProtocol(context.Background(), "img")
 
 	if err == nil || !strings.Contains(err.Error(), "did not finish") {
 		t.Fatalf("err = %v, want a timeout error", err)
@@ -218,7 +220,7 @@ func TestProbeImageBrowserProtocol_AnnouncesItself(t *testing.T) {
 	})
 
 	_, stderr := captureOutput(t, func() {
-		if _, err := probeImageBrowserProtocol("img"); err != nil {
+		if _, err := probeImageBrowserProtocol(context.Background(), "img"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -239,12 +241,42 @@ func TestReexecFlow_OpensNoTabWhenTheBrowserPreflightFails(t *testing.T) {
 	cfg := config.Config{Server: config.ServerConfig{Port: new(8901), OpenBrowser: new(true)}}
 	f := &flow.Flow{Name: "f", Stages: []flow.Stage{{ID: "s", Agents: []flow.AgentType{flow.AgentAuto}}}}
 
-	err := reexecFlow(t.TempDir(), f, cfg, nil, "", nil, launchDashboard, nil, func() bool { return false })
+	err := reexecFlow(context.Background(), t.TempDir(), f, cfg, nil, "", nil, launchDashboard, nil, func() bool { return false })
 
 	if err == nil || !strings.Contains(err.Error(), "no chrome") {
 		t.Fatalf("err = %v, want the browser preflight error", err)
 	}
 	if len(opened) != 0 {
 		t.Errorf("a tab was opened for a run that was refused: %v", opened)
+	}
+}
+
+// A run stopped before its container starts opens no dashboard tab and starts no container.
+func TestReexecFlow_StoppedRunOpensNoTab(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "test")
+	stubBrowserPreflight(t, config.BrowserStatus{}, nil)
+	var opened []int
+	prev := hostBrowserOpener
+	hostBrowserOpener = func(port int) { opened = append(opened, port) }
+	t.Cleanup(func() { hostBrowserOpener = prev })
+	dockerStarted := false
+	docker.SetExecFunc(func(string, []string, []string) error {
+		dockerStarted = true
+		return nil
+	})
+	t.Cleanup(docker.ResetExecFunc)
+	cfg := config.Config{Server: config.ServerConfig{Port: new(8901), OpenBrowser: new(true)}}
+	f := &flow.Flow{Name: "f", Stages: []flow.Stage{{ID: "s", Agents: []flow.AgentType{flow.AgentAuto}}}}
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+
+	err := reexecFlow(stopped, t.TempDir(), f, cfg, nil, "", nil, launchDashboard, nil, func() bool { return false })
+
+	var exitErr *host.ExitError
+	if !errors.As(err, &exitErr) || exitErr.Code != interruptedExitCode {
+		t.Fatalf("err = %v, want exit code %d", err, interruptedExitCode)
+	}
+	if len(opened) != 0 || dockerStarted {
+		t.Errorf("tabs opened = %v, docker started = %t; want neither after the stop", opened, dockerStarted)
 	}
 }
