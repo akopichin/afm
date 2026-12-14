@@ -231,3 +231,65 @@ func TestReceiptOutcomeIsBoundToTheObservedRun(t *testing.T) {
 		})
 	}
 }
+
+// endLaunch records a launch that reached its last state at the given time, with its log.
+func endLaunch(t *testing.T, h *Host, requestID string, at time.Time, end func(*Receipt)) string {
+	t.Helper()
+	if _, _, err := h.CreateReceipt(requestID, baseParams, LaunchIdentity{}, at); err != nil {
+		t.Fatal(err)
+	}
+	launchID := LaunchID(requestID)
+	if _, err := h.UpdateReceipt(launchID, at, end); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.LogPath(launchID), []byte("log"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return launchID
+}
+
+// The receipt and log of a launch that ended more than endedLaunchKept ago go; a launch whose process may still
+// run, or that ended later, keeps both.
+func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
+	h, _ := acquire(t)
+	now := t0.Add(30 * 24 * time.Hour)
+	old, recent := now.Add(-endedLaunchKept-time.Minute), now.Add(-endedLaunchKept+time.Minute)
+	launches := []struct {
+		request string
+		at      time.Time
+		end     func(*Receipt)
+		pruned  bool
+	}{
+		{"exited-long-ago", old, func(r *Receipt) { r.State, r.PID, r.ProcessGone = StateExited, 7, true }, true},
+		{"never-started", old, func(r *Receipt) { r.State = StateFailed }, true},
+		{"lost", old, func(r *Receipt) { r.State = StateLost }, true},
+		{"exited-recently", recent, func(r *Receipt) { r.State, r.PID, r.ProcessGone = StateExited, 7, true }, false},
+		{"still-running", old, func(r *Receipt) { r.State, r.PID = StateReady, 7 }, false},
+		{"failed-but-alive", old, func(r *Receipt) { r.State, r.PID = StateFailed, 7 }, false},
+	}
+	var want []string
+	for _, l := range launches {
+		id := endLaunch(t, h, l.request, l.at, l.end)
+		if l.pruned {
+			want = append(want, id)
+		}
+	}
+
+	pruned, err := h.pruneEndedLaunches(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(pruned)
+	slices.Sort(want)
+	if !slices.Equal(pruned, want) {
+		t.Errorf("pruned %v, want %v", pruned, want)
+	}
+	for _, l := range launches {
+		id := LaunchID(l.request)
+		_, receiptErr := h.Receipt(id)
+		_, logErr := os.Stat(h.LogPath(id))
+		if gone := errors.Is(receiptErr, os.ErrNotExist) && errors.Is(logErr, os.ErrNotExist); gone != l.pruned {
+			t.Errorf("%s: receipt %v, log %v; want removed = %v", l.request, receiptErr, logErr, l.pruned)
+		}
+	}
+}

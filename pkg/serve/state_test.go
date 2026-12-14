@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -140,5 +141,39 @@ func TestUpdateAttachedKeepsEveryConcurrentUpdate(t *testing.T) {
 	got, err := h.LoadAttached()
 	if err != nil || len(got) != n {
 		t.Fatalf("attached = %d entries, %v; want %d", len(got), err, n)
+	}
+}
+
+// A crash can leave the temp of an atomic write in any state directory, not only in launches/.
+func TestAcquireRemovesTempLeftoversInEveryStateDirectory(t *testing.T) {
+	h, dir := acquire(t)
+	h.Close()
+	stray := []string{
+		filepath.Join(dir, attachedFile+".tmp-1"),
+		filepath.Join(dir, hostInfoFile+".tmp-2"),
+		filepath.Join(dir, launchesDirName, ".launch.tmp-3"),
+		filepath.Join(dir, logsDirName, "launch.log.tmp-4"),
+		filepath.Join(dir, tasksDirName, "launch.md.tmp-5"),
+	}
+	kept := []string{filepath.Join(dir, tasksDirName, "launch.md"), filepath.Join(dir, logsDirName, "launch.log")}
+	for _, p := range append(slices.Clone(stray), kept...) {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h2, err := AcquireHost(dir, 1, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h2.Close()
+	for _, p := range stray {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s must be removed on acquire: %v", p, err)
+		}
+	}
+	for _, p := range kept {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s must stay: %v", p, err)
+		}
 	}
 }

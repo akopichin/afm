@@ -96,6 +96,8 @@ func (a *App) assemble() error {
 	if err := a.reapExited(discovery); err != nil {
 		return fmt.Errorf("scan registry: %w", err)
 	}
+	// Before Recover, which then removes the prompt files of the forgotten launches with the other orphans.
+	a.forgetEndedLaunches()
 	if err := a.launcher.Recover(); err != nil {
 		return fmt.Errorf("recover launches: %w", err)
 	}
@@ -173,7 +175,7 @@ func (a *App) Serve(ctx context.Context) error {
 	defer stop()
 	errs := make(chan error, 1)
 	go func() { errs <- a.http.Serve(a.listener) }()
-	retentionDone := a.startRetention(ctx)
+	retentionDone := a.startRetention(ctx, retentionEvery)
 
 	var serveErr error
 	select {
@@ -195,32 +197,50 @@ func (a *App) Serve(ctx context.Context) error {
 	return errors.Join(serveErr, err, closeErr)
 }
 
-// startRetention releases finished runs that were held too long; the returned channel closes when it stops.
-func (a *App) startRetention(ctx context.Context) <-chan struct{} {
+// startRetention forgets long-ended launches and releases finished runs held too long, every period; the returned
+// channel closes when it stops.
+func (a *App) startRetention(ctx context.Context, every time.Duration) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if a.control.ReleaseAfter <= 0 {
-			return
-		}
-		ticker := time.NewTicker(retentionEvery)
+		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				views, err := a.inventory.List(ctx)
-				if err != nil {
-					continue
-				}
-				for _, runID := range a.control.Sweep(ctx, views) {
-					a.logf("released finished run %s after %s\n", runID, a.control.ReleaseAfter)
-				}
+				a.forgetEndedLaunches()
+				a.releaseFinished(ctx)
 			}
 		}
 	}()
 	return done
+}
+
+// forgetEndedLaunches removes the receipts and logs of launches that ended long ago; what fails is tried again later.
+func (a *App) forgetEndedLaunches() {
+	pruned, err := a.host.pruneEndedLaunches(time.Now())
+	for _, launchID := range pruned {
+		a.logf("forgot launch %s, which ended long ago\n", launchID)
+	}
+	if err != nil {
+		a.logf("could not forget every ended launch: %v\n", err)
+	}
+}
+
+// releaseFinished releases the finished runs held longer than retention.release_after, when it is set.
+func (a *App) releaseFinished(ctx context.Context) {
+	if a.control.ReleaseAfter <= 0 {
+		return
+	}
+	views, err := a.inventory.List(ctx)
+	if err != nil {
+		return
+	}
+	for _, runID := range a.control.Sweep(ctx, views) {
+		a.logf("released finished run %s after %s\n", runID, a.control.ReleaseAfter)
+	}
 }
 
 // Close releases the lock without serving; it is for a host that failed before Serve.

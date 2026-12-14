@@ -26,6 +26,9 @@ const (
 	staleTmpGlobName = "*.tmp-*"
 )
 
+// stateDirs are the state directory itself and its subdirectories.
+var stateDirs = []string{"", launchesDirName, logsDirName, tasksDirName}
+
 var errLocked = errors.New("host lock is held")
 
 // errHostClosed refuses a write after Close: the lock is released, and the next host may already own the state.
@@ -87,7 +90,7 @@ type Host struct {
 // AcquireHost creates the state directory (0700), takes host.lock and publishes host.json. When another host
 // holds the lock the error is a *LockedError carrying that host's host.json.
 func AcquireHost(dir string, pid int, now time.Time) (*Host, error) {
-	for _, sub := range []string{"", launchesDirName, logsDirName, tasksDirName} {
+	for _, sub := range stateDirs {
 		if err := mkdirPrivate(filepath.Join(dir, sub)); err != nil {
 			return nil, err
 		}
@@ -192,15 +195,18 @@ type attachedDoc struct {
 	Attached      []Attached `json:"attached"`
 }
 
-// removeStaleTmp drops receipt temp files left by a crash before their link or rename; the lock makes this safe.
+// removeStaleTmp drops the temp files a crash left before their link or rename, in every state directory; the lock
+// makes this safe.
 func (h *Host) removeStaleTmp() error {
-	stale, err := filepath.Glob(filepath.Join(h.dir, launchesDirName, staleTmpGlobName))
-	if err != nil {
-		return err
-	}
-	for _, p := range stale {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove stale receipt temp: %w", err)
+	for _, sub := range stateDirs {
+		stale, err := filepath.Glob(filepath.Join(h.dir, sub, staleTmpGlobName))
+		if err != nil {
+			return err
+		}
+		for _, p := range stale {
+			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("remove stale temp: %w", err)
+			}
 		}
 	}
 	return nil

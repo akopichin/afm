@@ -210,16 +210,12 @@ func (h *Host) Receipt(launchID string) (Receipt, error) {
 func (h *Host) Receipts() ([]Receipt, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	entries, err := os.ReadDir(filepath.Join(h.dir, launchesDirName))
+	ids, err := h.receiptIDs()
 	if err != nil {
 		return nil, err
 	}
 	var out []Receipt
-	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
+	for _, id := range ids {
 		r, err := h.readReceipt(id)
 		if err != nil {
 			return nil, err
@@ -228,6 +224,55 @@ func (h *Host) Receipts() ([]Receipt, error) {
 	}
 	slices.SortStableFunc(out, func(a, b Receipt) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	return out, nil
+}
+
+// endedLaunchKept is how long the receipt and log of an ended launch stay; after that its request_id starts anew.
+const endedLaunchKept = 7 * 24 * time.Hour
+
+// pruneEndedLaunches removes the receipt and log of every launch whose process is gone and whose receipt last changed
+// more than endedLaunchKept before now. The log goes first, so a crash in between leaves a receipt the next sweep finds.
+func (h *Host) pruneEndedLaunches(now time.Time) (pruned []string, err error) {
+	if err := h.lockWriter(); err != nil {
+		return nil, err
+	}
+	defer h.mu.Unlock()
+	ids, err := h.receiptIDs()
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, id := range ids {
+		r, err := h.readReceipt(id)
+		// An unreadable receipt stays: nothing proves that its launch ended.
+		if err != nil || r.holdsRuntime() || now.Sub(r.UpdatedAt) <= endedLaunchKept {
+			continue
+		}
+		if err := os.Remove(h.LogPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+			continue
+		}
+		if err := os.Remove(h.receiptPath(id)); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		pruned = append(pruned, id)
+	}
+	return pruned, errors.Join(errs...)
+}
+
+// receiptIDs lists the launch ids of the receipts on disk; the caller holds h.mu.
+func (h *Host) receiptIDs() ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(h.dir, launchesDirName))
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, e := range entries {
+		if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && !strings.HasPrefix(e.Name(), ".") {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 func (h *Host) receiptPath(launchID string) string {

@@ -171,3 +171,43 @@ func TestEndpointIsPublishedInHostJSON(t *testing.T) {
 		t.Errorf("host.json = %+v, endpoint %s", got, app.Endpoint())
 	}
 }
+
+// longEnded is when a launch ended so long ago that the host forgets it.
+func longEnded() time.Time { return time.Now().Add(-endedLaunchKept - time.Hour) }
+
+func exitedLaunch(r *Receipt) { r.State, r.PID, r.ProcessGone = StateExited, 7, true }
+
+func TestOpenForgetsLaunchesThatEndedLongAgo(t *testing.T) {
+	e := newAppEnv(t)
+	h, err := AcquireHost(e.opts.StateDir, 1, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := endLaunch(t, h, "req", longEnded(), exitedLaunch)
+	h.Close()
+
+	app := e.open(t)
+	defer app.Close()
+	if _, err := app.host.Receipt(id); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("receipt after Open: %v, want removed", err)
+	}
+	if _, err := os.Stat(app.host.LogPath(id)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("log after Open: %v, want removed", err)
+	}
+}
+
+// The retention ticker forgets ended launches even when the host releases no finished runs.
+func TestRetentionForgetsLaunchesWithoutReleaseAfter(t *testing.T) {
+	e := newAppEnv(t)
+	app := e.open(t)
+	defer app.Close()
+	id := endLaunch(t, app.host, "req", longEnded(), exitedLaunch)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := app.startRetention(ctx, 10*time.Millisecond)
+	defer func() { cancel(); <-done }()
+
+	eventually(t, "the ended launch to be forgotten", func() bool {
+		_, err := app.host.Receipt(id)
+		return errors.Is(err, os.ErrNotExist)
+	})
+}
