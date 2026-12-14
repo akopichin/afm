@@ -202,6 +202,7 @@ class ProductWorkflowTests(unittest.TestCase):
         self.assertIn("github.event_name == 'push'", guard)
         self.assertIn("github.event_name == 'workflow_dispatch'", guard)
         self.assertIn("github.actor != 'dependabot[bot]'", guard)
+        self.assertIn("!startsWith(github.ref, 'refs/tags/contracts/')", guard)
         self.assertNotIn("secrets.", json.dumps(self.ci["jobs"]["validate"]))
 
     def test_private_sources_are_not_cached_or_uploaded(self):

@@ -47,9 +47,10 @@ jobs:
           python3 scripts/check-public-tree.py
           python3 scripts/sync-schemas.py --check
 
+  # A contracts tag precedes the AFM commit that pins it, so its CI checks only the module (validate).
   product:
     needs: validate
-    if: github.repository == 'akopichin/afm' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.actor != 'dependabot[bot]'
+    if: github.repository == 'akopichin/afm' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.actor != 'dependabot[bot]' && !startsWith(github.ref, 'refs/tags/contracts/')
     uses: ./.github/workflows/product-checks.yml
     secrets:
       ENGINE_READ_TOKEN: ${{ secrets.ENGINE_READ_TOKEN }}
