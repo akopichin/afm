@@ -29,7 +29,7 @@ require (
 require github.com/akopichin/afm-engine v1.4.1
 
 require (
-	github.com/akopichin/afm/contracts v0.4.3
+	github.com/akopichin/afm/contracts v0.4.4
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/spf13/pflag v1.0.5
 )

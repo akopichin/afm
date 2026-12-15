@@ -68,10 +68,10 @@ connection dropping.
   `docker stop`, a process supervisor or a CI cancellation) drains the run, stops
   the server and closes the run like `Ctrl+C`, and the command exits with code
   `130` (`0` while core is holding the final state). Inside Docker, `docker stop`
-  sends `SIGTERM` to afm, which drains the run. Docker's default 10 seconds before
-  `SIGKILL` is shorter than the drain: afm may need up to 110 seconds
-  ([Stopping afm run](stage-lifecycle.md#stopping-afm-run)). Stop the container with
-  `docker stop -t 120 <container>` (any value above 110) if the run must drain. A
+  sends `SIGTERM` to afm, which drains the run. afm may need up to 110 seconds
+  ([Stopping afm run](stage-lifecycle.md#stopping-afm-run)), so it starts the container
+  with `--stop-timeout=120`: a plain `docker stop <container>` waits for the drain. A
+  container started by an earlier afm needs `docker stop -t 120 <container>`. A
   signal that arrives while afm is still preparing the run, on the host or before
   the container has started, ends the command with `130` before any run starts.
 

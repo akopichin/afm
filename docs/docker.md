@@ -264,10 +264,10 @@ change budgets. Use `--mcp-allow read` or `--mcp-off` if they must not; see
 The afm process on the host (before the re-exec) registers the run in `~/.afm/active-runs/`, so
 [`afm serve`](serve.md) lists it. The host stops a Docker run gracefully only (`SIGINT`); it never
 kills the container, and it does not stop a container whose afm process is gone
-(`active_orphaned`): stop it with `docker stop -t 120 <container>`. Inside the container `docker stop` sends
+(`active_orphaned`): stop it with `docker stop <container>`. Inside the container `docker stop` sends
 `SIGTERM`, which afm treats like `Ctrl+C` and drains the run. The stop can take up to 110
-seconds, and Docker's default is 10 seconds before `SIGKILL`, so use
-`docker stop -t 120 <container>` (any value above 110); see
+seconds, so afm starts the container with `--stop-timeout=120` instead of Docker's default 10
+seconds before `SIGKILL`; a container started by an earlier afm needs `docker stop -t 120 <container>`; see
 [Core mode](core-mode.md#lifetime) and [Stopping afm run](stage-lifecycle.md#stopping-afm-run).
 
 A stop signal (`Ctrl+C`, `SIGTERM`) that reaches the host afm **before the container has
@@ -281,7 +281,7 @@ the dashboard tab and before each `docker run` attempt. The task file, the manag
 container or dashboard tab is opened. Once the container is running, the signal is forwarded
 to it once and afm waits for the container's own exit code. A signal that arrives while
 the container is being launched, before the forwarding is set up, does not kill afm but does not
-reach the container either: press `Ctrl+C` again or use `docker stop -t 120 <container>`.
+reach the container either: press `Ctrl+C` again or use `docker stop <container>`.
 
 ## Project file browser
 

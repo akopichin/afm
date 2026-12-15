@@ -55,5 +55,5 @@ Evidence: `afm:cmd/afm/run_signal_test.go` `TestCoreChild_SIGTERMStopsTheRunLike
 - **RUN-G44** (accepted): a signal that arrives inside `docker.ReExec` before it registers its forwarding does not
   kill afm and does not reach the container; a second Ctrl+C or `docker stop` does.
 - **RUN-G45** (resolved by RUN-R50): `--task @file` pointing at a FIFO ends on a stop request.
-- **RUN-G48** (doc-only until contracts v0.4.4 is pinned): afm does not set `ReExecConfig.StopTimeout`, so `docker stop`
-  without `-t` kills the container after 10 s; the stop takes up to `runstop.Interrupted` (110 s), see EXE-R41.
+- **RUN-G48** (resolved): afm sets `ReExecConfig.StopTimeout` to `runstop.Interrupted` + 10 s, so `docker stop` waits
+  for the stop (EXE-R41).

@@ -224,6 +224,6 @@ finished. Only then does it stop the server and close the run.
   it once and waits for its exit.
 - A host that interrupts `afm run` (the [`afm serve`](serve.md#cancel-and-release) cancel)
   waits for all these periods, 110 seconds in total, before it kills the process.
-  `docker stop` on a running container must wait as long: `docker stop -t 120
-  <container>` (any value above 110); without `-t` Docker kills the container after 10
-  seconds.
+  `docker stop` on a running container must wait as long: afm starts the container with
+  `--stop-timeout=120`, so a plain `docker stop <container>` does (a container started by
+  an earlier afm needs `-t 120`).

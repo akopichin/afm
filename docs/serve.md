@@ -157,8 +157,8 @@ Here the host observed the process exit before the workflow recorded a final res
 - A run with liveness `active_orphaned` (a Docker container whose afm process on the host is gone)
   offers neither `cancel` nor `release`: both calls fail with `orphaned_container` (kind `conflict`),
   record no cancel request, and the retention sweep leaves the run alone. Stop the container
-  yourself (`docker ps`, then `docker stop -t 120 <container>`: afm inside the container may need up
-  to 110 seconds to stop, and Docker's default is 10).
+  yourself (`docker ps`, then `docker stop <container>`: afm starts the container with
+  `--stop-timeout=120`, since afm inside may need up to 110 seconds to stop).
 - `afm_run_release` ends a finished run that [core mode](core-mode.md#lifetime) keeps alive. It also
   ends the whole [repeat](flow-reference.md#repeat-run-successful-flows-again) series.
 - Neither works on an attached run: a failed call says `not_managed`.

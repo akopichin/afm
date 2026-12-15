@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/browser"
@@ -14,6 +15,7 @@ import (
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
+	"github.com/akopichin/afm/internal/runstop"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -105,6 +107,10 @@ func reexecFlow(ctx context.Context, afmRoot string, f *flow.Flow, cfg config.Co
 
 // dockerRunConfig checks and prepares what `docker run` needs; saved, the run being resumed (nil for a new one), adds
 // its frozen skill libraries and unfinished helper task commands. extraArgs win over a repeated flag of hostArgs.
+// containerStopTimeout is how long `docker stop` waits for the container: afm inside may need runstop.Interrupted
+// to drain, and Docker's default 10 s would kill it midway.
+const containerStopTimeout = runstop.Interrupted + 10*time.Second
+
 func dockerRunConfig(afmRoot string, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, hostArgs, extraArgs []string) (docker.ReExecConfig, error) {
 	absDir, err := filepath.Abs(afmRoot)
 	if err != nil {
@@ -153,5 +159,6 @@ func dockerRunConfig(afmRoot string, f *flow.Flow, cfg config.Config, hooks []li
 		FileRoots:          fileRoots,
 		WorktreeDir:        worktreeDir,
 		SkillLibraries:     skillLibraries,
+		StopTimeout:        containerStopTimeout,
 	}, nil
 }

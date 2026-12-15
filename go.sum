@@ -2,6 +2,8 @@ github.com/akopichin/afm-engine v1.4.1 h1:aKKhCeaStQ36s/4czlJ+E4+TJsIHXufiI7udRZ
 github.com/akopichin/afm-engine v1.4.1/go.mod h1:+0XCQdso4iy6ntUs+qlD7VZlX0FKgX5N0VBOO3/hAGY=
 github.com/akopichin/afm/contracts v0.4.3 h1:Th4gGhAf/DLEojPJ03G7Kv6qeIYr+LisjZKWTfbMbLI=
 github.com/akopichin/afm/contracts v0.4.3/go.mod h1:al5OyOuvs4jWevX1OCgPma8T7kHZewoYclTxUCzjEto=
+github.com/akopichin/afm/contracts v0.4.4 h1:Rn1gsZmropCEDbO5A6/XjUiXc4kdwqxt1Ti4z8VEusQ=
+github.com/akopichin/afm/contracts v0.4.4/go.mod h1:al5OyOuvs4jWevX1OCgPma8T7kHZewoYclTxUCzjEto=
 github.com/aymanbagabas/go-udiff v0.4.1 h1:OEIrQ8maEeDBXQDoGCbbTTXYJMYRCRO1fnodZ12Gv5o=
 github.com/aymanbagabas/go-udiff v0.4.1/go.mod h1:0L9PGwj20lrtmEMeyw4WKJ/TMyDtvAoK9bf2u/mNo3w=
 github.com/cpuguy83/go-md2man/v2 v2.0.3/go.mod h1:tgQtvFlXSQOSOSIRvRPT7W67SCa46tRHOmNcaadrF8o=
