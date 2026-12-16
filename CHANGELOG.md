@@ -3,6 +3,12 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-16
+
+### Fix:
+
+- Update the engine to v1.5.0. Child processes of JSON queries (verify verdicts, helper questions) now get the same filtered environment as agent turns and shell verify, so transport secrets and mesh tokens no longer reach them. An offline `afm approve` or `afm retry` records only its own transition and leaves the rest to the next start, as the live command does; an offline retry starts a new helper generation only after a required helper failed.
+
 ## 2026-12-14
 
 ### Improvement:
