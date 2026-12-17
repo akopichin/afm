@@ -5,6 +5,10 @@ older ones further down. Dates follow the commits that shipped each change.
 
 ## 2026-12-17
 
+### Improvement:
+
+- Update the engine to v1.7.0: its stage scheduler is restructured internally without any change of behaviour.
+
 ### Fix:
 
 - Update the engine to v1.6.0. A restart no longer starts a helper twice: recovery after a restart returns to the queue only the helper turns the previous process left running, not one the new process has just started. Adding a stage (preview and commit) during shutdown is now refused with `503` instead of running against a stopping run, and shutdown waits for an add that is already in progress. The `git` call that verify's stalemate check makes now gets the same filtered environment as agents, so transport secrets and mesh tokens no longer reach it.
