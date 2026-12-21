@@ -13,6 +13,10 @@ older ones further down. Dates follow the commits that shipped each change.
 - Start a helper once when it is requested before the run starts, and no longer lose a helper cancel that races a requeue or start.
 - Remove consumed lifecycle-hook secrets (`AFM_HOOK_SECRET_*`) from afm's own environment in Docker, so the dashboard's git and other afm child processes do not inherit them.
 
+### Improvement:
+
+- Update the engine to v1.8.1 and `contracts` to v0.4.5: `docker.CreateWrappersWith` finds `claude`/`codex` with the caller's lookup, and `lifecyclehooks.DispatcherConfig` takes `BaseEnv` and `LookPath`, so the engine builds hook environments and Docker wrappers from the run's environment with the contracts' code instead of its own copies. Calls without the new parameters behave as before.
+
 ## 2026-12-17
 
 ### Improvement:
