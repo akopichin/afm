@@ -222,10 +222,11 @@ func execOne(ctx context.Context, h Hook, cfg DispatcherConfig, p Payload, logPa
 // hookShell is the sh a hook runs in: found by cfg.LookPath when set, else left to exec's search on this
 // process's PATH.
 func hookShell(cfg DispatcherConfig) (string, error) {
+	const shell = "sh"
 	if cfg.LookPath == nil {
-		return "sh", nil
+		return shell, nil
 	}
-	return cfg.LookPath("sh")
+	return cfg.LookPath(shell)
 }
 
 // openAttemptLog создаёт/дописывает лог хука. Один воркер на хук → записи сериализованы, мьютекс не нужен.
