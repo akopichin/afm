@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -30,11 +31,15 @@ const hookRetryBackoff = time.Second
 // buildEnv формирует окружение hook-процесса: InheritEnv==false → minimalBaseEnv; InheritEnv==true →
 // stripTransportVars.
 func buildEnv(h Hook, cfg DispatcherConfig, p Payload) []string {
+	base := cfg.BaseEnv
+	if base == nil {
+		base = os.Environ()
+	}
 	var env []string
 	if h.InheritEnv {
-		env = stripTransportVars(os.Environ()) // полное наследование, но без transport-переменных (codex #2)
+		env = stripTransportVars(slices.Clone(base)) // полное наследование, но без transport-переменных (codex #2)
 	} else {
-		env = minimalBaseEnv() // spec-дефолт: минимальное окружение (whitelist — transport не тащится)
+		env = minimalBaseEnv(base) // spec-дефолт: минимальное окружение (whitelist — transport не тащится)
 	}
 	env = append(env, afmVars(cfg, p)...) // AFM_*
 	for k, v := range h.ResolvedEnv {
@@ -87,19 +92,28 @@ func absEnvPath(p string) string {
 	return p
 }
 
-// minimalBaseEnv — spec-дефолт окружения hook-процесса: whitelist PATH/HOME/ locale/TMPDIR/proxy/certs из
-// os.Environ.
-func minimalBaseEnv() []string {
+// minimalBaseEnv — spec-дефолт окружения hook-процесса: whitelist PATH/HOME/ locale/TMPDIR/proxy/certs из base.
+func minimalBaseEnv(base []string) []string {
 	keys := []string{"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE",
 		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
 		"SSL_CERT_FILE", "SSL_CERT_DIR"}
 	var out []string
 	for _, k := range keys {
-		if v, ok := os.LookupEnv(k); ok {
+		if v, ok := lookupEnv(base, k); ok {
 			out = append(out, k+"="+v)
 		}
 	}
 	return out
+}
+
+// lookupEnv is the value of key in env; the last entry wins, as in a process environment.
+func lookupEnv(env []string, key string) (string, bool) {
+	for i := len(env) - 1; i >= 0; i-- {
+		if k, v, ok := strings.Cut(env[i], "="); ok && k == key {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // stripTransportVars убирает внутренние transport-переменные из унаследованного
@@ -150,7 +164,8 @@ func execOne(ctx context.Context, h Hook, cfg DispatcherConfig, p Payload, logPa
 		return fmt.Errorf("marshal payload: %w", err)
 	}
 
-	cmd := exec.CommandContext(attemptCtx, "sh", "-c", h.Command)
+	shell, shellErr := hookShell(cfg)
+	cmd := exec.CommandContext(attemptCtx, shell, "-c", h.Command)
 	cmd.Dir = cfg.RootDir
 	cmd.Stdin = bytes.NewReader(payloadJSON)
 	cmd.Env = buildEnv(h, cfg, p)
@@ -184,7 +199,10 @@ func execOne(ctx context.Context, h Hook, cfg DispatcherConfig, p Payload, logPa
 	} else {
 		log.Printf("WARN: lifecycle hook log %s: %v", logPath, logErr)
 	}
-	err = cmd.Run()
+	err = shellErr // a failed search for sh fails the attempt as a failed run does, in the log too
+	if err == nil {
+		err = cmd.Run()
+	}
 	if logErr == nil {
 		// Best-effort финальная строка: диск мог отвалиться посреди попытки. Идёт через sink (редактор при
 		// наличии секретов) — err может нести секрет из stderr агента.
@@ -199,6 +217,15 @@ func execOne(ctx context.Context, h Hook, cfg DispatcherConfig, p Payload, logPa
 		err = errors.New(redact.String(err.Error(), secretValues(h)))
 	}
 	return err
+}
+
+// hookShell is the sh a hook runs in: found by cfg.LookPath when set, else left to exec's search on this
+// process's PATH.
+func hookShell(cfg DispatcherConfig) (string, error) {
+	if cfg.LookPath == nil {
+		return "sh", nil
+	}
+	return cfg.LookPath("sh")
 }
 
 // openAttemptLog создаёт/дописывает лог хука. Один воркер на хук → записи сериализованы, мьютекс не нужен.

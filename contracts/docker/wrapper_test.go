@@ -474,3 +474,29 @@ func TestCreateWrappers_BareFlag(t *testing.T) {
 		t.Errorf("non-bare wrapper must not contain --bare:\n%s", s2)
 	}
 }
+
+func TestCreateWrappersWith_TakesClaudeAndCodexFromLookPath(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // neither program on the process PATH
+	var asked []string
+	lookPath := func(file string) (string, error) {
+		asked = append(asked, file)
+		return "/run/bin/" + file, nil
+	}
+	dir, err := CreateWrappersWith([]WrapperSpec{
+		{Command: "glm", Model: "m"},
+		{Command: "cx", Type: config.RecipeTypeCodex, Model: "gpt"},
+	}, lookPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup(dir)
+	if !strings.Contains(string(mustRead(t, filepath.Join(dir, "glm"))), "/run/bin/claude") {
+		t.Error("the claude wrapper must run the claude lookPath found")
+	}
+	if !strings.Contains(string(mustRead(t, filepath.Join(dir, "cx"))), "/run/bin/codex") {
+		t.Error("the codex wrapper must run the codex lookPath found")
+	}
+	if strings.Join(asked, ",") != config.ClaudeCommand+",codex" {
+		t.Errorf("lookPath asked %v", asked)
+	}
+}

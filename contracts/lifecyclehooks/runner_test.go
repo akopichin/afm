@@ -2,6 +2,7 @@ package lifecyclehooks
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -241,5 +242,59 @@ func TestBuildEnv_FlowCycle(t *testing.T) {
 	env := build(true, 2)
 	if !hasEnv(env, "AFM_FLOW_CYCLE", "2") || hasEnv(env, "AFM_FLOW_CYCLE", "99") {
 		t.Fatalf("inherited env, cycle 2: want only AFM_FLOW_CYCLE=2: %v", env)
+	}
+}
+
+func TestBuildEnv_BaseEnvReplacesTheProcessEnvironment(t *testing.T) {
+	t.Setenv("PROCESS_ONLY", "process")
+	base := []string{"PATH=/run/bin", "RUN_ONLY=run", "AFM_HOOK_SECRET_0_0=transport", "PATH=/run/last"}
+	cfg := DispatcherConfig{RunID: "r", BaseEnv: base}
+	p := BuildPayload(cfg, Event{Type: EventFlowStarted}, "id")
+
+	minimal := buildEnv(Hook{ID: "h"}, cfg, p)
+	if !hasEnv(minimal, "PATH", "/run/last") || hasEnvKey(minimal, "RUN_ONLY") || hasEnvKey(minimal, "PROCESS_ONLY") {
+		t.Fatalf("minimal env must take the whitelist from BaseEnv, its last PATH: %v", minimal)
+	}
+	inherited := buildEnv(Hook{ID: "h", InheritEnv: true}, cfg, p)
+	if !hasEnv(inherited, "RUN_ONLY", "run") || hasEnvKey(inherited, "PROCESS_ONLY") || hasEnvKey(inherited, "AFM_HOOK_SECRET_0_0") {
+		t.Fatalf("inherit_env must take BaseEnv without transport variables: %v", inherited)
+	}
+	if base[2] != "AFM_HOOK_SECRET_0_0=transport" {
+		t.Fatalf("BaseEnv of the caller was modified: %v", base)
+	}
+}
+
+func TestRunCommand_LookPathFindsTheShell(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out")
+	// A "shell" that only records it ran: the process PATH would find the real sh instead.
+	shell := writeScript(t, dir, "fake-sh", "#!/bin/sh\necho fake-shell > \""+out+"\"\n")
+	var asked string
+	cfg := DispatcherConfig{RunID: "r", RootDir: dir, LookPath: func(file string) (string, error) {
+		asked = file
+		return shell, nil
+	}}
+	p := BuildPayload(cfg, Event{Type: EventFlowStarted}, "id")
+	if err := runCommand(context.Background(), Hook{ID: "h", Command: "exit 3", Timeout: 5 * time.Second}, cfg, p, filepath.Join(dir, "hook.log")); err != nil {
+		t.Fatalf("runCommand: %v", err)
+	}
+	if got, _ := os.ReadFile(out); asked != "sh" || strings.TrimSpace(string(got)) != "fake-shell" {
+		t.Fatalf("asked %q, shell output %q: the hook must run in the sh LookPath found", asked, got)
+	}
+}
+
+func TestRunCommand_FailedShellSearchFailsTheAttempt(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "hook.log")
+	cfg := DispatcherConfig{RunID: "r", RootDir: dir, LookPath: func(string) (string, error) {
+		return "", errors.New("sh not found in the run's PATH")
+	}}
+	p := BuildPayload(cfg, Event{Type: EventFlowStarted}, "id")
+	err := runCommand(context.Background(), Hook{ID: "h", Command: "true", Timeout: 5 * time.Second}, cfg, p, logPath)
+	if err == nil || !strings.Contains(err.Error(), "sh not found") {
+		t.Fatalf("err = %v, want the failed search", err)
+	}
+	if logRaw, _ := os.ReadFile(logPath); !strings.Contains(string(logRaw), "sh not found") {
+		t.Fatalf("the log must record the failed attempt: %s", logRaw)
 	}
 }

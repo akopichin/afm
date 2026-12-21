@@ -247,6 +247,12 @@ type AnalyticsTokens struct {
 type DispatcherConfig struct {
 	// ChildEnv transforms the already filtered environment for this run.
 	ChildEnv func([]string) []string
+	// BaseEnv is the environment a hook starts from: all of it but transport variables with inherit_env, the
+	// minimal list otherwise. Nil takes this process's environment.
+	BaseEnv []string
+	// LookPath finds the sh a hook runs in, for a caller whose hooks start with another PATH than this process's.
+	// Nil takes exec.LookPath.
+	LookPath func(file string) (string, error)
 	FlowName string
 	RunID    string
 	RunDir   string

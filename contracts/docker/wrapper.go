@@ -27,8 +27,15 @@ type WrapperSpec struct {
 }
 
 // CreateWrappers creates a temp dir with one executable script per spec, named after spec.Command, and
-// returns its path. Caller must defer os.RemoveAll(dir).
+// returns its path. Caller must defer os.RemoveAll(dir). The scripts run the claude and codex found on this
+// process's PATH.
 func CreateWrappers(specs []WrapperSpec) (string, error) {
+	return CreateWrappersWith(specs, exec.LookPath)
+}
+
+// CreateWrappersWith is CreateWrappers with the claude and codex the scripts run found by lookPath, so a caller
+// whose agents start with another PATH than this process's bakes in the programs they would run.
+func CreateWrappersWith(specs []WrapperSpec, lookPath func(file string) (string, error)) (string, error) {
 	if len(specs) == 0 {
 		return "", nil
 	}
@@ -37,7 +44,7 @@ func CreateWrappers(specs []WrapperSpec) (string, error) {
 	var realClaude string
 	for _, s := range specs {
 		if s.Type != config.RecipeTypeOpenAI && s.Type != config.RecipeTypeOpenAIAgent && s.Type != config.RecipeTypeCursor && s.Type != config.RecipeTypeCodex {
-			p, err := exec.LookPath(config.ClaudeCommand)
+			p, err := lookPath(config.ClaudeCommand)
 			if err != nil {
 				return "", fmt.Errorf("claude not found in PATH (required for wrapper generation): %w", err)
 			}
@@ -48,7 +55,7 @@ func CreateWrappers(specs []WrapperSpec) (string, error) {
 	var realCodexBin string
 	for _, s := range specs {
 		if s.Type == config.RecipeTypeCodex {
-			p, err := exec.LookPath("codex")
+			p, err := lookPath("codex")
 			if err != nil {
 				return "", fmt.Errorf("codex not found in PATH (required for wrapper generation): %w", err)
 			}
