@@ -334,8 +334,9 @@ func takeContainerTransport(hooks []lifecyclehooks.RegisteredHook) (*browser.Des
 		return nil, err
 	}
 	desc := descriptorFromEnv()
-	// Strip consumed AFM_BROWSER_* transport from afm's env so even direct child processes cannot inherit
-	// the token.
+	// Strip consumed hook and browser transport from afm's env: the engine no longer touches the process env,
+	// and afm's own children (dashboard git, contracts gitcmd) must not inherit the secrets.
+	lifecyclehooks.UnsetTransportVars()
 	browser.UnsetTransportVars()
 	return desc, nil
 }

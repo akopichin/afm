@@ -92,7 +92,7 @@ and includes the run directory. The event log remains available for resume.
 
 afm cancels active work and waits for its agents to stop, without waiting for
 other stages to finish normally or for the dashboard's usual exit grace period.
-An active neighboring stage may itself become `failed` during cancellation.
+An active neighboring stage keeps its status (`running` or `retrying`) and continues on the next run.
 A `script_before` failure in `hook_failed` and a `script_after` failure on an
 already `done` stage do not trigger this option, because neither moves the
 stage to `failed`.
@@ -185,6 +185,8 @@ finished. Only then does it stop the server and close the run.
   Assistant turn before it reports the turn still running. If work is still
   running then, afm waits **once, for 30 seconds**, with the server still up. So
   after `Ctrl+C` the wait is about 30 seconds, not two waits of 30 seconds.
+  A stage whose agent turn or retry backoff the stop interrupts is not marked
+  `failed`: it stays `running` or `retrying`, and the next `afm run` continues it.
 - If something is still running when the first wait ends, afm names it and waits
   once more with the server still up. After `Ctrl+C` that is the 30 seconds above:
   `afm: shutdown: assistant still running; waiting up to 30s more`. Without a stop

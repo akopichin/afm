@@ -576,7 +576,7 @@ func serveCancelRelease(t *testing.T, fx *serveFixture) {
 	if cancelled.Outcome != "interrupted" || !cancelled.CancelRequested {
 		t.Fatalf("cancelled row = %+v", cancelled)
 	}
-	requireReportStatus(t, session, held.RunID, "", "interrupted", "failed")
+	requireReportStatus(t, session, held.RunID, "", "interrupted", "running")
 
 	// Release: the workflow finishes, the core runtime holds its API until released.
 	fx.releaseAgents()

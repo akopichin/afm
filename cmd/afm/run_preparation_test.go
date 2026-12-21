@@ -4,7 +4,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
@@ -27,7 +26,7 @@ func TestRunLifecycleTransportUsesCombinedHookOrder(t *testing.T) {
 	t.Setenv(lifecyclehooks.TransportName(1, 0), "chat-value")
 	t.Setenv(lifecyclehooks.TransportName(1, 1), "audit-value")
 	t.Setenv(lifecyclehooks.TransportName(99, 0), "unused-value")
-	if err := engine.ResolveLifecycleEnv(t.TempDir(), hooks); err != nil {
+	if _, err := takeContainerTransport(hooks); err != nil {
 		t.Fatal(err)
 	}
 	if hooks[0].Hook.ResolvedEnv["TOKEN"] != "notify-value" ||

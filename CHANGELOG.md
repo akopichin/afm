@@ -3,6 +3,16 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-21
+
+### Fix:
+
+- Update the engine to v1.8.0. `Ctrl+C` or a run cancel no longer marks a stage `failed` when it interrupts its agent turn or retry backoff: the stage stays `running` or `retrying` and the next `afm run` continues it. See [Stopping afm run](docs/stage-lifecycle.md#stopping-afm-run).
+- Answer `409 conflict` to a stage `approve`, `retry`, `pause` or `continue` that did not apply: repeated after the stage already reached the command's target status, or lost to a concurrent change. Both used to look like success (`200` with no effect) or `400`.
+- Refuse a stage transition that arrives while the run is finalizing, also without `--exit-on-fail`; such a transition could be written to the event log after the run had finished.
+- Start a helper once when it is requested before the run starts, and no longer lose a helper cancel that races a requeue or start.
+- Remove consumed lifecycle-hook secrets (`AFM_HOOK_SECRET_*`) from afm's own environment in Docker, so the dashboard's git and other afm child processes do not inherit them.
+
 ## 2026-12-17
 
 ### Improvement:
