@@ -15,6 +15,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 	"github.com/akopichin/afm/pkg/pipeline"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 // appendTask journals a helper task of a stage after the events writeEvents wrote.
@@ -176,20 +177,30 @@ func makeWritable(root string) {
 
 // pipelineRun is a run of a pipeline whose flow, kept in the snapshot its binding names, declares its stages
 // in the given order and a hook of its own. The run's journal holds both stages and no stage order.
-func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook, optionsYAML string) (root, runDir string) {
+// A non-empty packStage adds a stage of that id that uses a stage pack from the pipeline's resources.
+func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook, optionsYAML, packStage string) (root, runDir string) {
 	t.Helper()
 	pkgDir := t.TempDir()
 	var yamlStages string
 	for _, id := range order {
 		yamlStages += "  - id: " + id + "\n    agents: [auto]\n    command: ./run.sh\n"
 	}
-	files := map[string]string{
-		pipeline.ManifestFile: "schema_version: 2\nname: demo-pipe\nversion: 1.0.0\nentrypoint: flow.yaml\n",
-		"flow.yaml": "name: f\nhooks:\n  - id: notify\n    events: all\n    command: ./notify.sh\n    env:\n      NOTIFY_TOKEN: \"" +
-			string(flowHook.Env["NOTIFY_TOKEN"]) + "\"\nstages:\n" + yamlStages,
+	manifestYAML := "schema_version: 2\nname: demo-pipe\nversion: 1.0.0\nentrypoint: flow.yaml\n"
+	files := map[string]string{}
+	if packStage != "" {
+		manifestYAML += "resources: [packs]\n"
+		yamlStages += "  - use: ./packs/review\n    id: " + packStage + "\n"
+		files["packs/review/stage.yaml"] = "schema_version: 2\nkind: stage\nname: review\nversion: 1.0.0\nstage:\n  name: Review\n  agents: [auto]\n"
 	}
+	files[pipeline.ManifestFile] = manifestYAML
+	files["flow.yaml"] = "name: f\nhooks:\n  - id: notify\n    events: all\n    command: ./notify.sh\n    env:\n      NOTIFY_TOKEN: \"" +
+		string(flowHook.Env["NOTIFY_TOKEN"]) + "\"\nstages:\n" + yamlStages
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(pkgDir, name), []byte(content), 0o644); err != nil {
+		path := filepath.Join(pkgDir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -232,7 +243,7 @@ func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook, opt
 // A run with no stage order of its own reads it from its flow, as the live run does; the flow is the pipeline
 // snapshot of the run's binding.
 func TestLoadOfAPipelineRunOrdersItsStagesByTheFlow(t *testing.T) {
-	_, runDir := pipelineRun(t, []string{"test", "build"}, notifyHook("env:UNSET"), "")
+	_, runDir := pipelineRun(t, []string{"test", "build"}, notifyHook("env:UNSET"), "", "")
 
 	src, err := Load(runDir, LoadOptions{})
 	if err != nil {
@@ -251,7 +262,7 @@ func TestLoadOfAPipelineRunOrdersItsStagesByTheFlow(t *testing.T) {
 // The hook of a pipeline's flow masks its secret as it does in the live run.
 func TestLoadMasksTaskTitlesWithTheSecretsOfTheFlowHook(t *testing.T) {
 	const hookValue = "flow-hook-value-3456"
-	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook(secretFile(t, hookValue)), "")
+	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook(secretFile(t, hookValue)), "", "")
 	appendTask(t, runDir, "t-helper", "Review with "+hookValue, 5)
 
 	src, err := Load(runDir, LoadOptions{AfmRoot: root})
@@ -297,7 +308,7 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfThePipelineOptions(t *testing.T) {
 	const secret = "options-recipe-value-2468"
 	options := "docker:\n  agents:\n    mine:\n      type: claude\n      model: m\n      auth: {from: \"" +
 		string(secretFile(t, secret)) + "\", to: \"env:ANTHROPIC_API_KEY\"}\n"
-	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook("env:UNSET"), options)
+	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook("env:UNSET"), options, "")
 	appendTask(t, runDir, "t-helper", "Review with "+secret, 5)
 
 	src, err := Load(runDir, LoadOptions{AfmRoot: root})
@@ -307,6 +318,41 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfThePipelineOptions(t *testing.T) {
 
 	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
 		t.Errorf("helper title %q carries the value an options recipe references", title)
+	}
+}
+
+// A pipeline whose flow uses a stage pack keeps the configuration of its package and options: the report reads the
+// flow only from what the run recorded, and the masking does not depend on it.
+func TestLoadOfAPipelineRunWithAStagePack(t *testing.T) {
+	const secret = "options-recipe-value-1357"
+	options := "docker:\n  agents:\n    mine:\n      type: claude\n      model: m\n      auth: {from: \"" +
+		string(secretFile(t, secret)) + "\", to: \"env:ANTHROPIC_API_KEY\"}\n"
+	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook("env:UNSET"), options, "review")
+	appendTask(t, runDir, "t-helper", "Review with "+secret, 5)
+
+	src, err := Load(runDir, LoadOptions{AfmRoot: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if title := titleOfHelper(t, src); strings.Contains(title, secret) {
+		t.Errorf("helper title %q carries the value an options recipe references", title)
+	}
+
+	// The expanded flow the run recorded gives the stage order, as the snapshot's flow does for a run without packs.
+	recorded := "name: f\nstages:\n  - id: test\n    agents: [auto]\n  - id: build\n    agents: [auto]\n"
+	if err := os.WriteFile(filepath.Join(runDir, stagepack.ResolvedFile), []byte(recorded), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src, err = Load(runDir, LoadOptions{AfmRoot: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stages []string
+	for _, s := range src.Meta.Stages {
+		stages = append(stages, s.ID)
+	}
+	if !slices.Equal(stages, []string{"test", "build"}) {
+		t.Errorf("meta stages = %v, want the recorded flow's order test, build", stages)
 	}
 }
 

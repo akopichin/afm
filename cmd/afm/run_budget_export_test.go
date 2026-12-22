@@ -323,11 +323,12 @@ func TestBudgetExport_UnchangedFlowSemanticsCheck(t *testing.T) {
 	// The semantic check rejects a rewrite that moved anything besides the budget.
 	before := []byte(exportFlow)
 	after := []byte(strings.Replace(exportFlow, "script: ship", "script: nope", 1))
-	if rewriteKeepsFlow(before, after, stageRef, limit) {
+	var exp budgetExporter
+	if exp.rewriteKeepsFlow(before, after, stageRef, limit) {
 		t.Fatal("a changed script passed the check")
 	}
 	bad := []byte(strings.Replace(exportFlow, "  - id: build   # compile everything\n", "  - id: build\n    budget:\n      tokens: 1\n", 1))
-	if rewriteKeepsFlow(before, bad, stageRef, limit) {
+	if exp.rewriteKeepsFlow(before, bad, stageRef, limit) {
 		t.Fatal("a different budget passed the check")
 	}
 }

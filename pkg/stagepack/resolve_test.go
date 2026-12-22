@@ -7,8 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
@@ -77,6 +80,7 @@ type project struct {
 
 func newProject(t *testing.T) project {
 	t.Helper()
+	useTestTempDir(t)
 	p := project{t: t, root: t.TempDir(), cache: newCache(t)}
 	writeReviewPack(t, filepath.Join(p.root, "packs", "review"), "1.0.0")
 	return p
@@ -580,5 +584,121 @@ func TestShowPrintsSourcesParamsAndTheExpandedFlow(t *testing.T) {
 		if !strings.Contains(out.String(), part) {
 			t.Errorf("show output lacks %q:\n%s", part, out.String())
 		}
+	}
+}
+
+// A flow read from a pipe cannot be read twice: the parser gets the bytes the check for packs read.
+func TestParseReadsAPipeOnlyOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/fd")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close() //nolint:errcheck
+	if _, err := w.WriteString("name: example\nstages:\n  - id: a\n    name: A\n    agents: [auto]\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := newProject(t)
+	f, _ := p.load(fmt.Sprintf("/dev/fd/%d", r.Fd()))
+	if f.Name != "example" || len(f.Stages) != 1 {
+		t.Fatalf("flow from a pipe: %q with %d stages, want example with 1", f.Name, len(f.Stages))
+	}
+}
+
+// An id built from a parameter is recorded, shown and attributed as the stage the parser gets.
+func TestResolveRecordsTheExpandedID(t *testing.T) {
+	p := newProject(t)
+	writeStagePack(t, filepath.Join(p.root, "packs", "lang"), "lang", "  lang: {}\n", "  name: Lang\n")
+	use := "name: l\nstages:\n  - use: ../packs/lang\n    id: review-${params.lang}\n    with: {lang: ru}\n"
+	f, r := p.load(p.flow("l.yaml", use+"    agents: [auto]\n"))
+	if got := f.Stages[0].ID; got != "review-ru" {
+		t.Fatalf("parsed id %q", got)
+	}
+	if !reflect.DeepEqual(r.Packs[0].Stages, []string{"review-ru"}) || r.Stages[0].ID != "review-ru" {
+		t.Errorf("provenance %+v, stages %+v: want the expanded id", r.Packs, r.Stages)
+	}
+	err := p.loadErr(p.flow("l.yaml", use))
+	wantErr(t, err, `stage "review-ru": must have planning agent`, `stage "review-ru" comes from stage pack lang 1.0.0`)
+}
+
+// A pack's library lies in the pack: an absolute path, the pack's own included, must be a directory of the snapshot.
+func TestResolvePinsPackSkillsDirsInsideTheSnapshot(t *testing.T) {
+	p := newProject(t)
+	outside := t.TempDir()
+	for _, dir := range []string{"${pack.dir}/missing", outside} {
+		writeStagePack(t, filepath.Join(p.root, "packs", "sk"), "sk", "", "  name: S\n  agents: [auto]\n  skills_dir: "+dir+"\n")
+		err := p.loadErr(p.flow("s.yaml", "name: s\nstages:\n  - use: ../packs/sk\n    id: s\n"))
+		wantErr(t, err, `stage "s"`, "skills_dir", "stage pack")
+	}
+	writeStagePack(t, filepath.Join(p.root, "packs", "sk"), "sk", "", "  name: S\n  agents: [auto]\n  skills_dir: ${pack.dir}/scripts\n")
+	f, r := p.load(p.flow("s.yaml", "name: s\nstages:\n  - use: ../packs/sk\n    id: s\n"))
+	if got, want := string(f.Stages[0].SkillsDir), filepath.Join(r.Packs[0].Snapshot.Dir, "scripts"); got != want {
+		t.Errorf("skills_dir = %q, want %q", got, want)
+	}
+}
+
+// Only the fields the final stage takes from the pack are pinned: a field the flow replaces is not checked.
+func TestResolveDoesNotPinWhatTheFlowReplaces(t *testing.T) {
+	p := newProject(t)
+	writeStagePack(t, filepath.Join(p.root, "packs", "sk"), "sk", "", `  name: S
+  agents: [auto]
+  skills_dir: optional-skills
+  assistants:
+    - {profile: qa, skills_dir: helper-skills}
+`)
+	own := t.TempDir()
+	f, _ := p.load(p.flow("s.yaml", "name: s\nstages:\n  - use: ../packs/sk\n    id: s\n    skills_dir: "+own+
+		"\n    assistants:\n      - {profile: qa}\n"))
+	if s := f.Stages[0]; string(s.SkillsDir) != own || len(s.Assistants) != 1 || s.Assistants[0].SkillsDir != "" {
+		t.Errorf("stage %+v: the flow's fields replace the pack's", s)
+	}
+}
+
+// An error without a line or a stage id is traced to the pack stage that fails to decode.
+func TestResolveAttributesAnErrorWithoutAPosition(t *testing.T) {
+	p := newProject(t)
+	err := p.loadErr(p.flow("alpha.yaml", alphaFlow+"    verify: []\n"))
+	wantErr(t, err, "step list must not be empty", `stage "review" comes from stage pack review 1.0.0`, "from the flow: id, depends_on, verify")
+}
+
+// A line after the last pack stage belongs to the flow, not to that stage.
+func TestResolveDoesNotBlameAPackForATopLevelError(t *testing.T) {
+	p := newProject(t)
+	err := p.loadErr(p.flow("alpha.yaml", alphaFlow+"max_parallel: lots\n"))
+	if err == nil || strings.Contains(err.Error(), "comes from stage pack") {
+		t.Fatalf("error %v: a top-level field is not the pack's", err)
+	}
+}
+
+// The printed flow stays one YAML document: multi-line values and a file without a final newline do not leak out of
+// the comments.
+func TestShowIsOneYAMLDocument(t *testing.T) {
+	p := newProject(t)
+	writeStagePack(t, filepath.Join(p.root, "packs", "focus"), "focus", "  focus: {}\n", "  name: Focus\n  agents: [auto]\n  prompt: Look at ${params.focus}.\n")
+	for name, content := range map[string]string{
+		"multi-line parameter": "name: f\nstages:\n  - use: ../packs/focus\n    id: focus\n    with:\n      focus: |\n        first line\n        second: line\n",
+		"no final newline":     "name: f\nstages:\n  - id: a\n    name: A\n    agents: [auto]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, r := p.load(p.flow("f.yaml", content))
+			var out bytes.Buffer
+			Show(&out, r)
+			if !strings.HasSuffix(out.String(), "\n") {
+				t.Errorf("output does not end a line:\n%s", out.String())
+			}
+			out.WriteString("# trailer\n")
+			var got, want any
+			if err := yaml.Unmarshal(r.Bytes(), &want); err != nil {
+				t.Fatal(err)
+			}
+			if err := yaml.Unmarshal(out.Bytes(), &got); err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("output is not the flow (%v):\n%s", err, out.String())
+			}
+		})
 	}
 }

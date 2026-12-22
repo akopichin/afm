@@ -33,6 +33,7 @@ const (
 	reasonCheckFailed   = "the rewritten flow file did not pass the check"
 	reasonWriteFailed   = "the flow file could not be written"
 	reasonBadSpec       = "the limit cannot be written as YAML"
+	reasonPacks         = "the flow file does not expand on the stage packs this run started with"
 )
 
 // budgetExporter saves a budget override into the flow file this run started from. It edits the text of the
@@ -113,7 +114,7 @@ func (e *budgetExporter) stage(ref budget.DeclarationRef, spec budget.Spec) (sta
 	if reason != "" {
 		return staged, budget.ExportFailed, reason
 	}
-	current, root, reason := decodeFlowYAML(staged.original)
+	current, root, reason := e.decodeFile(staged.original)
 	if reason != "" {
 		return staged, budget.ExportFailed, reason
 	}
@@ -132,7 +133,7 @@ func (e *budgetExporter) stage(ref budget.DeclarationRef, spec budget.Spec) (sta
 	if reason != "" {
 		return staged, budget.ExportUnavailable, reason
 	}
-	if !rewriteKeepsFlow(staged.original, staged.rewritten, ref, spec) {
+	if !e.rewriteKeepsFlow(staged.original, staged.rewritten, ref, spec) {
 		return staged, budget.ExportFailed, reasonCheckFailed
 	}
 	return staged, "", ""
@@ -316,9 +317,30 @@ func budgetSlot(f *flow.Flow, ref budget.DeclarationRef) (**budget.Spec, string)
 	return nil, reasonNotFound
 }
 
+// decodeFile reads the declarations of the flow bytes as the run reads them, stage packs expanded, and returns the tree
+// of the file as written: the text edit goes there.
+func (e *budgetExporter) decodeFile(data []byte) (*flow.Flow, *yaml.Node, string) {
+	var root yaml.Node
+	if err := yaml.Unmarshal(data, &root); err != nil || len(root.Content) == 0 {
+		return nil, nil, reasonInvalidYAML
+	}
+	f, reason := e.expandedFlow(data)
+	return f, root.Content[0], reason
+}
+
+// expandedFlow decodes flow bytes with their stage packs expanded on the snapshots this run started with.
+func (e *budgetExporter) expandedFlow(data []byte) (*flow.Flow, string) {
+	r, err := stagepack.ResolvePinnedBytes(e.path, data, e.packs.Packs)
+	if err != nil {
+		return nil, reasonPacks
+	}
+	f, _, reason := decodeFlowYAML(r.Bytes())
+	return f, reason
+}
+
 // rewriteKeepsFlow checks that the new bytes declare spec for ref and that nothing else in the flow moved.
-func rewriteKeepsFlow(before, after []byte, ref budget.DeclarationRef, spec budget.Spec) bool {
-	want, _, reason := decodeFlowYAML(before)
+func (e *budgetExporter) rewriteKeepsFlow(before, after []byte, ref budget.DeclarationRef, spec budget.Spec) bool {
+	want, reason := e.expandedFlow(before)
 	if reason != "" {
 		return false
 	}
@@ -327,7 +349,7 @@ func rewriteKeepsFlow(before, after []byte, ref budget.DeclarationRef, spec budg
 		return false
 	}
 	*slot = &spec
-	got, _, reason := decodeFlowYAML(after)
+	got, reason := e.expandedFlow(after)
 	return reason == "" && reflect.DeepEqual(want, got)
 }
 

@@ -1,6 +1,8 @@
 package runreport
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -30,7 +32,7 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 		// A configuration that cannot be read leaves the environment and secrets.env to mask with.
 		cfg, _ = config.LoadFrom(filepath.Join(home, config.AfmDir), filepath.Join(root, config.AfmDir))
 	}
-	runFlow, cfg := boundPipeline(root, filepath.Base(runDir), cfg)
+	runFlow, cfg := boundPipeline(root, runDir, cfg)
 	spec := engine.Spec{
 		Flow:   runFlow,
 		Config: cfg.Execution(),
@@ -42,22 +44,29 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 	}
 }
 
-// boundPipeline is the flow of a pipeline run and the configuration the run was started with: base with the package's
-// recipes and the options file the binding names layered over it, as `afm run --pipeline` assembles it. The flow is
-// read from the snapshot the binding names, the one declaration of a run's flow that outlives the process. A run of a
-// plain flow file has no binding, so it gets nil and base; so does a snapshot that no longer verifies or whose flow
-// uses stage packs, and an options file that is gone or has changed since the run started is left out.
-func boundPipeline(root, runID string, base config.Config) (*flow.Flow, config.Config) {
+// boundPipeline is a pipeline run's flow (the expanded one it recorded, else the snapshot's) and base with the package
+// and unchanged options layered as at start; the configuration does not depend on the flow, nil and base without one.
+func boundPipeline(root, runDir string, base config.Config) (*flow.Flow, config.Config) {
 	if root == "" {
 		return nil, base
 	}
-	binding, found, err := pipeline.ReadBinding(pipeline.BindingsDir(root), runID)
+	binding, found, err := pipeline.ReadBinding(pipeline.BindingsDir(root), filepath.Base(runDir))
 	if err != nil || !found {
 		return nil, base
 	}
-	loaded, err := pipeline.LoadSnapshot(binding.SnapshotDir, stagepack.ParseWithoutPacks)
+	loaded, err := pipeline.LoadPackage(binding.SnapshotDir)
 	if err != nil {
 		return nil, base
+	}
+	runFlow, err := pipeline.LoadFlow(loaded.Snapshot, loaded.Manifest, func(path string) (*flow.Flow, error) {
+		f, err := stagepack.ParseWithoutPacks(filepath.Join(runDir, stagepack.ResolvedFile))
+		if errors.Is(err, fs.ErrNotExist) {
+			return stagepack.ParseWithoutPacks(path)
+		}
+		return f, err
+	})
+	if err != nil {
+		runFlow = nil
 	}
 	var options *pipeline.Layer
 	if binding.Options != nil {
@@ -67,9 +76,9 @@ func boundPipeline(root, runID string, base config.Config) (*flow.Flow, config.C
 	}
 	cfg, _, _, err := pipeline.Assemble(base, loaded.Layer, options, loaded.Snapshot.Dir)
 	if err != nil {
-		return loaded.Flow, base
+		return runFlow, base
 	}
-	return loaded.Flow, cfg
+	return runFlow, cfg
 }
 
 // runHooks are the hooks the run was started with, as a live run combines them: the configuration's, the flow's

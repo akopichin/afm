@@ -1,13 +1,24 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/config"
+	"github.com/akopichin/afm/contracts/docker"
+	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/contracts/lifecyclehooks"
+	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/pkg/pipeline"
 	"github.com/akopichin/afm/pkg/stagepack"
 )
@@ -48,6 +59,23 @@ func writeTestFile(t *testing.T, path, content string) {
 	}
 }
 
+// newPackFixture is a pipeline fixture whose temporary files stay in the test's own directory.
+func newPackFixture(t *testing.T) *pipelineFixture {
+	t.Helper()
+	pf := newPipelineFixture(t)
+	useTestTempDir(t)
+	return pf
+}
+
+// useTestTempDir keeps temporary files, the flow the parser reads among them, in the test's own directory.
+func useTestTempDir(t *testing.T) {
+	t.Helper()
+	tmp := t.TempDir()
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, tmp)
+	}
+}
+
 // gateFlow uses the gate pack at use; extra is appended to the use-site stage.
 func (pf *pipelineFixture) gateFlow(use, extra string) string {
 	return "name: packed\nstages:\n  - use: " + use + "\n    id: gate\n    with: {msg: from-flow, log: " + pf.log + "}\n" + extra
@@ -60,7 +88,7 @@ func (pf *pipelineFixture) snapshotsRoot() string {
 // A plain flow file that uses a pack runs the pack's stage from its snapshot, with the flow's parameters, and the
 // run directory keeps the expanded flow.
 func TestRunExpandsAStagePackAndRecordsTheExpandedFlow(t *testing.T) {
-	pf := newPipelineFixture(t)
+	pf := newPackFixture(t)
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
 	flowPath := pf.write("flow.yaml", pf.gateFlow("./packs/gate", ""))
 
@@ -84,7 +112,7 @@ func TestRunExpandsAStagePackAndRecordsTheExpandedFlow(t *testing.T) {
 // Every repeat cycle of one afm run uses the pack snapshot taken at start, although the pack folder changed after
 // the first cycle.
 func TestRepeatKeepsThePackSnapshotsOfTheStart(t *testing.T) {
-	pf := newPipelineFixture(t)
+	pf := newPackFixture(t)
 	pack := filepath.Join(pf.root, "packs", "gate")
 	writeGatePack(t, pack)
 	edit := "    script_after: echo 'echo edited >> " + pf.log + "' > " + filepath.Join(pack, "scripts", "gate.sh") + "\n"
@@ -100,7 +128,7 @@ func TestRepeatKeepsThePackSnapshotsOfTheStart(t *testing.T) {
 
 // A reload that names a pack the run did not start with needs a restart.
 func TestRepeatRefusesAPackTheRunDidNotStartWith(t *testing.T) {
-	pf := newPipelineFixture(t)
+	pf := newPackFixture(t)
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
 	writeGatePack(t, filepath.Join(pf.root, "packs", "other"))
 	flowPath := pf.write("flow.yaml", pf.gateFlow("./packs/gate", ""))
@@ -116,7 +144,7 @@ func TestRepeatRefusesAPackTheRunDidNotStartWith(t *testing.T) {
 }
 
 func TestValidateShowsTheExpandedFlow(t *testing.T) {
-	pf := newPipelineFixture(t)
+	pf := newPackFixture(t)
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
 	flowPath := pf.write("flow.yaml", pf.gateFlow("./packs/gate", ""))
 
@@ -147,7 +175,7 @@ func TestValidateShowsTheExpandedFlow(t *testing.T) {
 
 // Saving a budget rewrites the flow file and checks the result the way afm loads it, packs expanded.
 func TestBudgetExportChecksAFlowWithAPack(t *testing.T) {
-	pf := newPipelineFixture(t)
+	pf := newPackFixture(t)
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
 	flowPath := pf.write("flow.yaml", pf.gateFlow("./packs/gate", ""))
 	f, packs, err := loadFlow(t.Context(), flowPath, "")
@@ -163,7 +191,7 @@ func TestBudgetExportChecksAFlowWithAPack(t *testing.T) {
 
 // A pipeline's flow takes stage packs from its own resources; the pipeline's recipes win over the pack's.
 func TestPipelineFlowUsesAPackFromItsResources(t *testing.T) {
-	pf := newPipelineFixture(t)
+	pf := newPackFixture(t)
 	files := map[string]string{
 		pipeline.ManifestFile: "schema_version: 2\nname: tpkg\nversion: 1\nentrypoint: flow.yaml\nagents: agents.yaml\nresources: [packs]\n",
 		"agents.yaml":         "docker:\n  agents:\n    tpkg-codex: {type: codex, model: m}\n",
@@ -199,5 +227,174 @@ func TestPipelineFlowUsesAPackFromItsResources(t *testing.T) {
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
 	if code, stdout, stderr := pf.runAfm("--pipeline", outside); code == 0 || !strings.Contains(stderr, "outside the pipeline package") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+}
+
+// A flow piped to afm validate is read once: the parser gets the bytes the check for packs read.
+func TestValidateReadsAFlowFromAPipe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/fd")
+	}
+	useTestTempDir(t)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close() //nolint:errcheck
+	if _, err := w.WriteString("name: example\nstages:\n  - id: a\n    name: A\n    agents: [auto]\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := validateFlowFile(t.Context(), fmt.Sprintf("/dev/fd/%d", r.Fd()), nil)
+	if err != nil || msg != `OK: "example" — 1 stage(s), valid` {
+		t.Fatalf("validate from a pipe: %q, %v", msg, err)
+	}
+}
+
+// The whole output of --show-resolved is one YAML document, the flow afm parses: a multi-line parameter and a flow
+// file without a final newline stay inside the comments and the document.
+func TestValidateShowResolvedPrintsOneYAMLDocument(t *testing.T) {
+	pf := newPackFixture(t)
+	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
+	for name, content := range map[string]string{
+		"multi-line parameter": "name: packed\nstages:\n  - use: ./packs/gate\n    id: gate\n    with:\n      log: " + pf.log +
+			"\n      msg: |\n        two\n        lines: here\n",
+		"no final newline": "name: plain\nstages:\n  - id: a\n    name: A\n    agents: [auto]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			flowPath := pf.write("flow.yaml", content)
+			_, packs, err := loadFlow(t.Context(), flowPath, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var code int
+			stdout, stderr := captureOutput(t, func() { code = runMain([]string{"validate", "--show-resolved", flowPath}) })
+			if code != 0 {
+				t.Fatalf("code=%d stderr=%q", code, stderr)
+			}
+			var got, want any
+			if err := yaml.Unmarshal(packs.Bytes(), &want); err != nil {
+				t.Fatal(err)
+			}
+			if err := yaml.Unmarshal([]byte(stdout), &got); err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("output is not the flow afm parses (%v):\n%s", err, stdout)
+			}
+		})
+	}
+}
+
+// A parameter in a typed field of a pack stage does not stop saving a budget: the declarations are read from the
+// flow expanded on the run's packs, and a pack stage's budget is written next to its use.
+func TestBudgetExportReadsTheExpandedFlow(t *testing.T) {
+	pf := newPackFixture(t)
+	writeTestFile(t, filepath.Join(pf.root, "packs", "rev", stagepack.ManifestFile), `schema_version: 2
+kind: stage
+name: rev
+version: 1.0.0
+params:
+  n: {type: int, default: 1}
+stage:
+  name: Review
+  agents: [auto]
+  budget: {tokens: 500}
+`)
+	flowPath := pf.write("flow.yaml", `name: budgeted
+stages:
+  - id: build
+    name: Build
+    agents: [auto]
+  - use: ./packs/rev
+    id: review
+    depends_on: [build]
+    max_parallel: ${params.n}
+    with: {n: 2}
+`)
+	f, packs, err := loadFlow(t.Context(), flowPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := newBudgetExporter(flowPath, pf.root, f, packs)
+	for _, ref := range []budget.DeclarationRef{{Kind: budget.DeclFlow}, {Kind: budget.DeclStage, StageID: "review"}} {
+		if res := exp.Export(t.Context(), ref, budget.Spec{Tokens: 1000}); res.Status != budget.ExportSaved {
+			t.Fatalf("export %+v = %+v", ref, res)
+		}
+	}
+	saved, _, err := loadFlow(t.Context(), flowPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := saved.Stages[1]
+	if saved.Budget == nil || saved.Budget.Tokens != 1000 || review.Budget == nil || review.Budget.Tokens != 1000 || review.MaxParallel != 2 {
+		t.Fatalf("saved flow budget %+v, stage %+v", saved.Budget, review)
+	}
+}
+
+// Every cycle runs with the recipes of the packs its own flow uses: a pack the flow dropped takes its recipes along.
+func TestRepeatCycleConfigHasOnlyTheRecipesOfItsPacks(t *testing.T) {
+	pf := newPackFixture(t)
+	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
+	flowPath := pf.write("flow.yaml", "repeat: {max_cycles: 2}\n"+pf.gateFlow("./packs/gate", ""))
+	var recipes []bool
+	prev := executeCycle
+	executeCycle = func(_ context.Context, _ *flow.Flow, cfg config.Config, _ []lifecyclehooks.RegisteredHook, opts runOptions) (cycleResult, error) {
+		_, has := cfg.Docker.Agents["gate-codex"]
+		recipes = append(recipes, has)
+		pf.write("flow.yaml", "name: packed\nrepeat: {max_cycles: 2}\nstages:\n  - id: gate\n    name: Gate\n    script: \"true\"\n")
+		opts.afterRun()
+		return cycleResult{RunID: fmt.Sprintf("packed-%d", opts.cycle), Completed: true}, nil
+	}
+	t.Cleanup(func() { executeCycle = prev })
+
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !slices.Equal(recipes, []bool{true, false}) {
+		t.Fatalf("cycles saw the pack recipe %v, want only the first", recipes)
+	}
+}
+
+// memory rebuild prepares its agent with the recipes of the packs the flow uses, as afm run does: the command a
+// pack's recipe defines is generated in the container, not looked up on the host.
+func TestMemoryRebuildUsesTheRecipesOfThePacks(t *testing.T) {
+	home := t.TempDir()
+	t.Cleanup(func() { unlockTree(home) }) // snapshots are read-only
+	t.Setenv("HOME", home)
+	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withFakeMemoryPipeline(t)
+	useTestTempDir(t)
+	dir := chdirTemp(t)
+	t.Setenv("AFM_IN_DOCKER", "")
+	t.Cleanup(config.SwapContainerMarkerPresent(func() bool { return false }))
+	bin := t.TempDir()
+	for _, name := range []string{"docker", "codex"} {
+		writeTestFile(t, filepath.Join(bin, name), "#!/bin/sh\n")
+		if err := os.Chmod(filepath.Join(bin, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var argv []string
+	docker.SetExecFunc(func(_ string, a []string, _ []string) error { argv = a; return nil })
+	t.Cleanup(docker.ResetExecFunc)
+
+	writeTestFile(t, filepath.Join(dir, ".afm", "config.yaml"), "docker:\n  enabled: true\n  autoShim: true\nclient:\n  command: mem-codex\n")
+	pack := filepath.Join(dir, "packs", "mem")
+	writeTestFile(t, filepath.Join(pack, stagepack.ManifestFile), "schema_version: 2\nkind: stage\nname: mem\nversion: 1.0.0\n"+
+		"agents: agents.yaml\nstage:\n  name: Build\n  agents: [auto]\n  reflect: {file: s1.md, mode: rw}\n")
+	writeTestFile(t, filepath.Join(pack, "agents.yaml"), "docker:\n  agents:\n    mem-codex: {type: codex, model: m}\n")
+	flowPath := writeFlowFile(t, dir, "flow.yaml", "name: testflow\nmemory:\n  path: memory\nstages:\n  - use: ./packs/mem\n    id: s1\n")
+	runDir := mkRunCLI(t, filepath.Join(dir, ".afm", "runs"), "testflow-20260101-000000-aaaa", map[string]state.StageStatus{"s1": state.StatusDone})
+	writeStageSession(t, runDir, "s1")
+
+	if err := rebuildHandler(t.Context(), rebuildOptions{FlowArg: flowPath, DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	// Only a codex recipe mounts the host's Codex state.
+	if !slices.Contains(argv, filepath.Join(home, ".codex")+":/tmp/host-codex:ro") {
+		t.Fatalf("docker argv %q: the pack's codex recipe was not used", argv)
 	}
 }

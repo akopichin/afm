@@ -208,8 +208,10 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				if f, packs, err = loadFlow(ctx, flowPath, ""); err != nil {
 					return preparationError(ctx, fmt.Errorf("parse flow: %w", err))
 				}
-				cfg = stagepack.MergeRecipes(cfg, packs)
 			}
+			// The cycles get the configuration without the packs' recipes and add those of their own flow's packs.
+			loopCfg := cfg
+			cfg = stagepack.MergeRecipes(cfg, packs)
 
 			if noWorktree {
 				disableWorktrees(f)
@@ -311,7 +313,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			loop := cycleLoop{
 				flowPath:        flowPath,
 				packs:           packs,
-				cfg:             cfg,
+				cfg:             loopCfg,
 				cliMaxParallel:  maxParallel != 0,
 				launch:          launch,
 				worktreeName:    worktreeName,

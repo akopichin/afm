@@ -58,3 +58,12 @@ func newCache(t *testing.T) string {
 	})
 	return dir
 }
+
+// useTestTempDir keeps temporary files, the flow the parser reads among them, in the test's own directory.
+func useTestTempDir(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, dir)
+	}
+}

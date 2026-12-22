@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -93,7 +94,7 @@ type packLoader func(src pipeline.Source) (Pack, error)
 // Resolve expands every stage of the flow file that uses a pack, taking each pack's current version: a Git ref is
 // resolved again and a local folder snapshotted again. A flow that uses no pack is returned as written.
 func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, error) {
-	return expandFlow(flowPath, func(src pipeline.Source) (Pack, error) {
+	return resolveFile(flowPath, func(src pipeline.Source) (Pack, error) {
 		if src.Kind == pipeline.SourceLocal && opts.Within != "" && !inside(opts.Within, src.Location) {
 			return Pack{}, errors.New("the pack is outside the pipeline package; a pipeline flow uses packs from its own resources")
 		}
@@ -107,7 +108,16 @@ func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, erro
 // ResolvePinned expands the flow file on the packs an earlier resolution recorded: no source is fetched again, so the
 // edits a pack got since then are not seen, and a source that is not among packs is an error.
 func ResolvePinned(flowPath string, packs []PackRecord) (Resolved, error) {
-	return expandFlow(flowPath, func(src pipeline.Source) (Pack, error) {
+	return resolveFile(flowPath, pinned(packs))
+}
+
+// ResolvePinnedBytes is ResolvePinned for flow bytes the caller already read from flowPath.
+func ResolvePinnedBytes(flowPath string, data []byte, packs []PackRecord) (Resolved, error) {
+	return expandFlow(flowPath, data, pinned(packs))
+}
+
+func pinned(packs []PackRecord) packLoader {
+	return func(src pipeline.Source) (Pack, error) {
 		i := slices.IndexFunc(packs, func(p PackRecord) bool { return p.Source == src })
 		if i < 0 {
 			return Pack{}, errors.New("this afm run did not start with this pack; a new pack or version takes effect after a restart")
@@ -121,7 +131,7 @@ func ResolvePinned(flowPath string, packs []PackRecord) (Resolved, error) {
 		}
 		p.Commit = packs[i].Commit
 		return p, nil
-	})
+	}
 }
 
 func inside(dir, path string) bool {
@@ -131,14 +141,17 @@ func inside(dir, path string) bool {
 
 const parentDir = ".."
 
-func expandFlow(flowPath string, load packLoader) (Resolved, error) {
-	plain := Resolved{FlowPath: flowPath}
+func resolveFile(flowPath string, load packLoader) (Resolved, error) {
 	data, err := os.ReadFile(flowPath)
 	if err != nil {
-		// The flow parser reports an unreadable or invalid file the way it always has.
-		return plain, nil
+		// The flow parser reports an unreadable file the way it always has.
+		return Resolved{FlowPath: flowPath}, nil
 	}
-	plain.data = data
+	return expandFlow(flowPath, data, load)
+}
+
+func expandFlow(flowPath string, data []byte, load packLoader) (Resolved, error) {
+	plain := Resolved{FlowPath: flowPath, data: data}
 	var doc yaml.Node
 	if yaml.Unmarshal(data, &doc) != nil {
 		return plain, nil
@@ -312,27 +325,29 @@ func (x *expander) expand(i int, item *yaml.Node) (*yaml.Node, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: stage pack %s: %w", site.at, describeSource(src), err)
 	}
-	if err := x.addPack(pack, src, site.id); err != nil {
-		return nil, fmt.Errorf("%s: %w", site.at, err)
-	}
 	params, applied, err := bindParams(pack.Manifest.Params, site.with)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", site.at, err)
 	}
 	sub := substitution{params: params, packDir: pack.Snapshot.Dir, left: &x.left}
-	packFields, err := sub.fields(&pack.Manifest.Stage)
+	flowFields, err := sub.overrides(site.fields)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", site.at, err)
 	}
-	if err := pinSkillsDirs(pack.Snapshot.Dir, packFields); err != nil {
+	site.expandedID(flowFields)
+	if err := x.addPack(pack, src, site.id); err != nil {
 		return nil, fmt.Errorf("%s: %w", site.at, err)
 	}
-	flowFields, err := sub.overrides(site.fields)
+	packFields, err := sub.fields(&pack.Manifest.Stage)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", site.at, err)
 	}
 	fromFlow := keysOf(flowFields)
 	if err := checkStageType(pack.Manifest.Name, keysOf(packFields), fromFlow); err != nil {
+		return nil, fmt.Errorf("%s: %w", site.at, err)
+	}
+	packFields = slices.DeleteFunc(packFields, func(p pair) bool { return slices.Contains(fromFlow, p.key.Value) })
+	if err := pinSkillsDirs(pack.Snapshot.Dir, packFields); err != nil {
 		return nil, fmt.Errorf("%s: %w", site.at, err)
 	}
 
@@ -343,18 +358,20 @@ func (x *expander) expand(i int, item *yaml.Node) (*yaml.Node, error) {
 		LineComment: site.comments.LineComment,
 		FootComment: site.comments.FootComment,
 	}
-	var fromPack []string
-	for _, p := range flowFields {
+	for _, p := range append(flowFields, packFields...) {
 		stage.Content = append(stage.Content, p.key, p.value)
 	}
-	for _, p := range packFields {
-		if !slices.Contains(fromFlow, p.key.Value) {
-			stage.Content = append(stage.Content, p.key, p.value)
-			fromPack = append(fromPack, p.key.Value)
+	x.out.Stages = append(x.out.Stages, StageRecord{ID: site.id, Source: src, Params: applied, FromPack: keysOf(packFields), FromFlow: fromFlow})
+	return stage, nil
+}
+
+// expandedID takes the id the parser gets, which a parameter may build, for the records and the errors.
+func (site *useSite) expandedID(fields []pair) {
+	for _, f := range fields {
+		if v := resolveAlias(f.value); f.key.Value == keyID && v.Kind == yaml.ScalarNode {
+			site.id, site.at = v.Value, fmt.Sprintf("stage %q", v.Value)
 		}
 	}
-	x.out.Stages = append(x.out.Stages, StageRecord{ID: site.id, Source: src, Params: applied, FromPack: fromPack, FromFlow: fromFlow})
-	return stage, nil
 }
 
 // readUseSite reads the use-site stage m, the i-th of the flow, and checks what only the flow can get wrong.
@@ -485,6 +502,9 @@ func bindParams(decl Params, with *yaml.Node) (map[string]*yaml.Node, []ParamVal
 
 // yamlText renders a parameter value on one line.
 func yamlText(v *yaml.Node) string {
+	if v.Kind == yaml.ScalarNode && strings.ContainsAny(v.Value, "\r\n") {
+		return strconv.Quote(v.Value)
+	}
 	if v.Kind == yaml.ScalarNode {
 		return v.Value
 	}
@@ -497,7 +517,8 @@ func yamlText(v *yaml.Node) string {
 	return strings.TrimSpace(string(text))
 }
 
-// pinSkillsDirs points the pack's own library paths at its snapshot, as a pipeline's are pinned to the pipeline's.
+// pinSkillsDirs points the library paths of the pack fields the stage keeps at the pack's snapshot, as a pipeline's
+// are pinned to the pipeline's.
 func pinSkillsDirs(snapshotDir string, fields []pair) error {
 	pin := func(at string, m *yaml.Node) error {
 		for i := 0; i+1 < len(m.Content); i += 2 {
@@ -505,9 +526,9 @@ func pinSkillsDirs(snapshotDir string, fields []pair) error {
 			if m.Content[i].Value != keySkillsDir || dir.Kind != yaml.ScalarNode || dir.ShortTag() != strTag || dir.Value == "" {
 				continue
 			}
-			abs, err := pipeline.PinSkillsDir(snapshotDir, dir.Value)
+			abs, err := pinPackDir(snapshotDir, dir.Value)
 			if err != nil {
-				return fmt.Errorf("%s.%s: %w", at, keySkillsDir, err)
+				return fmt.Errorf("%s.%s of the stage pack: %w", at, keySkillsDir, err)
 			}
 			dir.Value = abs
 		}
@@ -537,6 +558,19 @@ func pinSkillsDirs(snapshotDir string, fields []pair) error {
 		}
 	}
 	return nil
+}
+
+// pinPackDir requires a library of the pack to be a directory of its snapshot. Unlike a pipeline's, an absolute path
+// (one built from ${pack.dir}) is no exception: the flow, not the pack, chooses libraries outside it.
+func pinPackDir(snapshotDir, dir string) (string, error) {
+	if filepath.IsAbs(dir) {
+		rel, err := filepath.Rel(snapshotDir, dir)
+		if err != nil || !inside(snapshotDir, dir) {
+			return "", fmt.Errorf("%q is outside the pack; the flow can set a skills_dir of its own", dir)
+		}
+		dir = rel
+	}
+	return pipeline.PinSkillsDir(snapshotDir, dir)
 }
 
 // checkStageType keeps the stage type the pack chose: a script stage runs no agent and an agent stage no script.

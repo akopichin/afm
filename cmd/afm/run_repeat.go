@@ -46,9 +46,11 @@ type cycleLoop struct {
 	flowPath string // определяется один раз до первого цикла
 	// packs — флоу первого цикла с развёрнутыми пакетами стадий. Их снимки служат всем циклам процесса: ref
 	// заново не решается, новая версия пакета приходит только с перезапуском afm run.
-	packs           stagepack.Resolved
-	cfg             config.Config // CLI > config; max_parallel флоу накладывается заново на каждом цикле
-	cliMaxParallel  bool          // --max-parallel задан и сильнее max_parallel флоу
+	packs stagepack.Resolved
+	// cfg — CLI > config без рецептов пакетов стадий обычного флоу: каждый цикл добавляет рецепты пакетов своего
+	// флоу, а max_parallel флоу накладывается заново. Флоу пайплайна между циклами не меняется, его рецепты уже здесь.
+	cfg             config.Config
+	cliMaxParallel  bool // --max-parallel задан и сильнее max_parallel флоу
 	launch          launchMode
 	worktreeName    string
 	noWorktree      bool
@@ -115,7 +117,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 			next = l.decideNext(ctx, f, hooks, opts.cycle)
 			return next.continues()
 		}
-		res, err := executeCycle(ctx, f, cycleConfig(l.cfg, f, l.cliMaxParallel), hooks, opts)
+		res, err := executeCycle(ctx, f, cycleConfig(stagepack.MergeRecipes(l.cfg, opts.packs), f, l.cliMaxParallel), hooks, opts)
 		stopErr = res.StopErr
 		if res.RunID != "" && !res.Resumed {
 			created = append(created, res.RunID)
@@ -226,7 +228,7 @@ func (l cycleLoop) reload(prev *flow.Flow, prevHooks []lifecyclehooks.Registered
 	if err != nil {
 		return fail(fmt.Errorf("parse flow: %w", err))
 	}
-	if err := config.ValidateVerifySpecs(next, l.cfg); err != nil {
+	if err := config.ValidateVerifySpecs(next, stagepack.MergeRecipes(l.cfg, packs)); err != nil {
 		return fail(fmt.Errorf("verify: %w", err))
 	}
 	switch {
@@ -235,7 +237,10 @@ func (l cycleLoop) reload(prev *flow.Flow, prevHooks []lifecyclehooks.Registered
 	case !repeatContinues(next.Repeat, completed):
 		return cycleDecision{stopReason: fmt.Sprintf("max_cycles %d reached", next.Repeat.MaxCycles)}
 	}
-	if err := l.checkReloadCompatible(prev, next); err != nil {
+	// The container's mounts were planned with the recipes of the packs the process started with.
+	compat := l
+	compat.cfg = stagepack.MergeRecipes(l.cfg, l.packs)
+	if err := compat.checkReloadCompatible(prev, next); err != nil {
 		return fail(err)
 	}
 	hooks := combineRunHooks(l.cfg, next)

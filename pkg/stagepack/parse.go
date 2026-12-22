@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,25 +21,39 @@ import (
 // an error in an expanded flow names the pack each failing stage came from and the fields the flow set.
 func Parse(r Resolved) (*flow.Flow, error) {
 	if !r.usesPacks() {
-		return flow.ParseFile(r.FlowPath)
+		if r.data == nil || regularFile(r.FlowPath) {
+			return flow.ParseFile(r.FlowPath)
+		}
+		// A pipe such as /dev/stdin gave its bytes to the check for packs and has none left for the parser.
+		return parseBytes(r.data)
 	}
-	tmp, err := os.CreateTemp("", "afm-*-"+ResolvedFile)
-	if err != nil {
-		return nil, fmt.Errorf("write the expanded flow: %w", err)
-	}
-	defer os.Remove(tmp.Name()) //nolint:errcheck
-	_, err = tmp.Write(r.data)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return nil, fmt.Errorf("write the expanded flow: %w", err)
-	}
-	f, err := flow.ParseFile(tmp.Name())
+	f, err := parseBytes(r.data)
 	if err != nil {
 		return nil, r.attribute(err)
 	}
 	return f, nil
+}
+
+func regularFile(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+// parseBytes hands data to the flow parser, which reads only files.
+func parseBytes(data []byte) (*flow.Flow, error) {
+	tmp, err := os.CreateTemp("", "afm-*-"+ResolvedFile)
+	if err != nil {
+		return nil, fmt.Errorf("write the flow for the parser: %w", err)
+	}
+	defer os.Remove(tmp.Name()) //nolint:errcheck
+	_, err = tmp.Write(data)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("write the flow for the parser: %w", err)
+	}
+	return flow.ParseFile(tmp.Name())
 }
 
 // ParseWithoutPacks is flow.ParseFile for a place that cannot expand stage packs: a flow that uses one is refused,
@@ -78,10 +91,10 @@ func Record(dir string, r Resolved) error {
 // parameters the stage gave it and which fields the pack and the flow set.
 func Show(w io.Writer, r Resolved) {
 	if !r.usesPacks() {
-		_, _ = fmt.Fprintf(w, "# %s uses no stage packs; afm parses it as written.\n", r.FlowPath)
+		comment(w, r.FlowPath+" uses no stage packs; afm parses it as written.")
 	}
 	for _, s := range r.Stages {
-		_, _ = fmt.Fprintf(w, "# stage %q: %s\n", s.ID, describePack(r.packOf(s)))
+		comment(w, fmt.Sprintf("stage %q: %s", s.ID, describePack(r.packOf(s))))
 		if len(s.Params) > 0 {
 			params := make([]string, len(s.Params))
 			for i, p := range s.Params {
@@ -91,11 +104,25 @@ func Show(w io.Writer, r Resolved) {
 				}
 				params[i] = fmt.Sprintf("%s=%s (%s)", p.Name, p.Value, origin)
 			}
-			_, _ = fmt.Fprintf(w, "#   params: %s\n", strings.Join(params, ", "))
+			comment(w, "  params: "+strings.Join(params, ", "))
 		}
-		_, _ = fmt.Fprintf(w, "#   from the pack: %s\n#   from the flow: %s\n", fieldList(s.FromPack), fieldList(s.FromFlow))
+		comment(w, "  from the pack: "+fieldList(s.FromPack)+"\n  from the flow: "+fieldList(s.FromFlow))
 	}
 	_, _ = w.Write(r.data)
+	// Whatever the caller prints next starts a line of its own.
+	if len(r.data) > 0 && r.data[len(r.data)-1] != '\n' {
+		_, _ = io.WriteString(w, "\n")
+	}
+}
+
+// yamlLineBreak is every line break of YAML: a value with one cannot end a comment line early.
+var yamlLineBreak = regexp.MustCompile(`\r\n|\r|\n`)
+
+// comment writes text as YAML comment lines, one per line of text.
+func comment(w io.Writer, text string) {
+	for _, line := range yamlLineBreak.Split(text, -1) {
+		_, _ = fmt.Fprintf(w, "# %s\n", line)
+	}
 }
 
 // MergeRecipes adds the packs' agent recipes and helper profiles to cfg where cfg has none of that name, so the
@@ -130,8 +157,8 @@ func (r Resolved) packOf(s StageRecord) PackRecord {
 
 var errLinePattern = regexp.MustCompile(`line (\d+)`)
 
-// attribute adds to a parser error the origin of every stage from a pack that it names, by id or by a line of the
-// expanded flow.
+// attribute adds to a parser error the origin of every stage from a pack that it names: by id, by a line of the
+// expanded flow, or, for an error with neither, as the stage that does not decode on its own.
 func (r Resolved) attribute(err error) error {
 	msg := err.Error()
 	var lines []int
@@ -140,21 +167,34 @@ func (r Resolved) attribute(err error) error {
 			lines = append(lines, n)
 		}
 	}
-	spans := r.stageSpans()
-	var notes []string
+	nodes := r.stageNodes()
+	var named []StageRecord
 	byLine := false
 	for _, s := range r.Stages {
-		named := strings.Contains(msg, strconv.Quote(s.ID))
-		if span := spans[s.ID]; !named && slices.ContainsFunc(lines, func(n int) bool { return n >= span[0] && n <= span[1] }) {
-			named, byLine = true, true
-		}
-		if named {
-			notes = append(notes, fmt.Sprintf("  stage %q comes from stage pack %s; from the pack: %s; from the flow: %s",
-				s.ID, describePack(r.packOf(s)), fieldList(s.FromPack), fieldList(s.FromFlow)))
+		node := nodes[s.ID]
+		switch {
+		case strings.Contains(msg, strconv.Quote(s.ID)):
+			named = append(named, s)
+		case node != nil && slices.ContainsFunc(lines, func(n int) bool { return n >= node.Line && n <= lastLine(node) }):
+			named, byLine = append(named, s), true
+		default:
+			// The error is about another stage or the flow itself.
 		}
 	}
-	if len(notes) == 0 {
+	if len(named) == 0 && len(lines) == 0 {
+		for _, s := range r.Stages {
+			if node := nodes[s.ID]; node != nil && node.Decode(&flow.Stage{}) != nil {
+				named = append(named, s)
+			}
+		}
+	}
+	if len(named) == 0 {
 		return err
+	}
+	notes := make([]string, len(named))
+	for i, s := range named {
+		notes[i] = fmt.Sprintf("  stage %q comes from stage pack %s; from the pack: %s; from the flow: %s",
+			s.ID, describePack(r.packOf(s)), fieldList(s.FromPack), fieldList(s.FromFlow))
 	}
 	if byLine {
 		notes = append(notes, "  line numbers are those of the expanded flow: afm validate --show-resolved prints it")
@@ -162,30 +202,35 @@ func (r Resolved) attribute(err error) error {
 	return fmt.Errorf("%w\n%s", err, strings.Join(notes, "\n"))
 }
 
-// stageSpans maps each stage id to the first and last line its stage takes in the expanded flow.
-func (r Resolved) stageSpans() map[string][2]int {
-	spans := map[string][2]int{}
+// stageNodes maps each stage id to its node in the expanded flow.
+func (r Resolved) stageNodes() map[string]*yaml.Node {
+	nodes := map[string]*yaml.Node{}
 	var doc yaml.Node
 	if yaml.Unmarshal(r.data, &doc) != nil {
-		return spans
+		return nodes
 	}
 	list := stageList(&doc)
 	if list == nil {
-		return spans
+		return nodes
 	}
-	for i, item := range list.Content {
-		end := math.MaxInt
-		if i+1 < len(list.Content) {
-			end = list.Content[i+1].Line - 1
-		}
+	for _, item := range list.Content {
 		m := resolveAlias(item)
 		for j := 0; j+1 < len(m.Content); j += 2 {
 			if m.Content[j].Value == keyID {
-				spans[m.Content[j+1].Value] = [2]int{item.Line, end}
+				nodes[m.Content[j+1].Value] = item
 			}
 		}
 	}
-	return spans
+	return nodes
+}
+
+// lastLine is the last line a node starts anything on; aliases are not followed.
+func lastLine(n *yaml.Node) int {
+	last := n.Line
+	for _, c := range n.Content {
+		last = max(last, lastLine(c))
+	}
+	return last
 }
 
 func fieldList(fields []string) string {

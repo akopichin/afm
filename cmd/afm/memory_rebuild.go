@@ -32,6 +32,7 @@ import (
 	"github.com/akopichin/afm/contracts/memory"
 	"github.com/akopichin/afm/contracts/worktree"
 	"github.com/akopichin/afm/pkg/childenv"
+	"github.com/akopichin/afm/pkg/stagepack"
 	"github.com/spf13/cobra"
 )
 
@@ -68,10 +69,11 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	if err != nil {
 		return err
 	}
-	f, _, err := loadFlow(ctx, flowPath, "")
+	f, packs, err := loadFlow(ctx, flowPath, "")
 	if err != nil {
 		return err
 	}
+	cfg = stagepack.MergeRecipes(cfg, packs)
 	if !f.MemoryEnabled() {
 		return fmt.Errorf("flow %q has no memory.path — nothing to build", f.Name)
 	}

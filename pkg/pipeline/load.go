@@ -26,6 +26,18 @@ type Loaded struct {
 // LoadSnapshot verifies the snapshot at dir against its hash and reads manifest, package layer and flow from it.
 // parse reads the entrypoint: afm passes the flow loader that expands stage packs.
 func LoadSnapshot(dir string, parse func(path string) (*flow.Flow, error)) (Loaded, error) {
+	loaded, err := LoadPackage(dir)
+	if err != nil {
+		return Loaded{}, err
+	}
+	if loaded.Flow, err = LoadFlow(loaded.Snapshot, loaded.Manifest, parse); err != nil {
+		return Loaded{}, err
+	}
+	return loaded, nil
+}
+
+// LoadPackage is LoadSnapshot without the flow, for a reader that needs only the package's configuration.
+func LoadPackage(dir string) (Loaded, error) {
 	sum, err := VerifySnapshot(dir)
 	if err != nil {
 		return Loaded{}, err
@@ -39,11 +51,7 @@ func LoadSnapshot(dir string, parse func(path string) (*flow.Flow, error)) (Load
 	if err != nil {
 		return Loaded{}, err
 	}
-	f, err := LoadFlow(snap, m, parse)
-	if err != nil {
-		return Loaded{}, err
-	}
-	return Loaded{Snapshot: snap, Manifest: m, Flow: f, Layer: layer}, nil
+	return Loaded{Snapshot: snap, Manifest: m, Layer: layer}, nil
 }
 
 // LoadPackageLayer reads and validates the package's agents file from the snapshot.
