@@ -743,3 +743,30 @@ func TestResolveAttributesOnlyTheStageTheParserRejected(t *testing.T) {
 		t.Fatalf("error %v: the parser rejected the plain stage first", err)
 	}
 }
+
+// A pack stage that takes a field through an anchor of another stage is still traced: alone, it keeps the value.
+func TestResolveAttributesAStageThatUsesAnAnchorOfAnother(t *testing.T) {
+	p := newProject(t)
+	src := strings.Replace(alphaFlow, "    agents: [auto]\n", "    agents: &workers [auto]\n", 1) + "    agents: *workers\n"
+	for _, fault := range []string{"budget: null", "verify: []"} {
+		err := p.loadErr(p.flow("alpha.yaml", src+"    "+fault+"\n"))
+		wantErr(t, err, `stage "review" comes from stage pack review 1.0.0`,
+			"from the flow: id, depends_on, agents, "+strings.SplitN(fault, ":", 2)[0])
+	}
+}
+
+// An alias bomb is not expanded for the attribution: the copy stops at its node limit.
+func TestExpandAliasesStopsAtTheNodeLimit(t *testing.T) {
+	var doc yaml.Node
+	bomb := "a0: &a0 [x, x, x, x, x, x, x, x, x, x]\n"
+	for i := 1; i <= 9; i++ {
+		bomb += fmt.Sprintf("a%d: &a%d [*a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d, *a%d]\n", i, i,
+			i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1)
+	}
+	if err := yaml.Unmarshal([]byte(bomb), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := withAliasesExpanded(doc.Content[0]); got != nil {
+		t.Fatal("an alias bomb was expanded")
+	}
+}

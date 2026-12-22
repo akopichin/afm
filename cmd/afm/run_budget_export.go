@@ -383,10 +383,11 @@ func locateDeclaration(root *yaml.Node, ref budget.DeclarationRef, parsed *flow.
 		return identified(item, "id", reason)
 	case budget.DeclStageAssistant:
 		stage, reason := findItem(root, "stages", atStage)
+		// A stage that is not in the parsed flow is not found above.
 		if reason != "" {
 			return declarationNode{}, reason
 		}
-		item, reason := findAssistant(stage, ref.Profile)
+		item, reason := findAssistant(stage, parsed.Stages[stageIndex].Assistants, ref.Profile)
 		return identified(item, "profile", reason)
 	}
 	return declarationNode{}, reasonNotFound
@@ -470,9 +471,9 @@ func findItem(root *yaml.Node, listKey string, match func(i int, item *yaml.Node
 	return found, ""
 }
 
-// findAssistant finds the one helper mapping of the stage with the profile; a name-only helper has no place
-// for a budget.
-func findAssistant(stage *yaml.Node, profile string) (*yaml.Node, string) {
+// findAssistant finds the helper at the profile's place in parsed, the file's helpers parsed one to one, as a profile
+// next to a use may be a parameter; a name-only helper has no place for a budget.
+func findAssistant(stage *yaml.Node, parsed flow.StageAssistants, profile string) (*yaml.Node, string) {
 	_, node := lookupKey(stage, "assistants")
 	if node == nil {
 		return nil, reasonNotFound
@@ -484,30 +485,25 @@ func findAssistant(stage *yaml.Node, profile string) (*yaml.Node, string) {
 	if node.Kind == yaml.SequenceNode {
 		items = node.Content
 	}
-	var found *yaml.Node
-	matches := 0
-	for _, item := range items {
-		switch item.Kind {
-		case yaml.AliasNode:
-			return nil, reasonAnchor
-		case yaml.ScalarNode:
-			if item.Value == profile {
-				return nil, reasonNameOnly
-			}
-		case yaml.MappingNode:
-			if _, v := lookupKey(item, "profile"); v != nil && v.Value == profile {
-				matches++
-				found = item
-			}
-		default:
-			// Other node kinds cannot declare a helper; the flow parser rejects them.
+	if slices.ContainsFunc(items, func(item *yaml.Node) bool { return item.Kind == yaml.AliasNode }) {
+		return nil, reasonAnchor
+	}
+	var at []int
+	for i, a := range parsed {
+		if a.Profile == profile {
+			at = append(at, i)
 		}
 	}
 	switch {
-	case matches == 0:
+	case len(at) == 0 || len(items) != len(parsed):
+		// The stage's helpers come from its stage pack, not from the file.
 		return nil, reasonNotFound
-	case matches > 1:
+	case len(at) > 1:
 		return nil, reasonAmbiguous
+	}
+	found := items[at[0]]
+	if found.Kind == yaml.ScalarNode {
+		return nil, reasonNameOnly
 	}
 	if reason := plainMapping(found); reason != "" {
 		return nil, reason

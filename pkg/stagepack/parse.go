@@ -218,9 +218,13 @@ func (r Resolved) rejectedAlone(msg string, items []*yaml.Node) (StageRecord, bo
 }
 
 // parseAlone is the parser's error for a flow of this stage alone, its links to other stages left out; "" when that
-// flow parses.
+// flow parses or the stage is too large to copy.
 func parseAlone(stage *yaml.Node) string {
-	m := resolveAlias(stage)
+	// Aliases are expanded: their anchors may stand in other stages, which the flow of one stage lacks.
+	m := withAliasesExpanded(stage)
+	if m == nil {
+		return ""
+	}
 	alone := &yaml.Node{Kind: yaml.MappingNode}
 	for j := 0; j+1 < len(m.Content); j += 2 {
 		if key := m.Content[j].Value; key == keyID || !slices.Contains(useSiteKeys, key) {
@@ -235,6 +239,31 @@ func parseAlone(stage *yaml.Node) string {
 		return err.Error()
 	}
 	return ""
+}
+
+// maxExpandedNodes bounds the copy withAliasesExpanded makes, so a few aliases nested in each other cannot blow it up.
+const maxExpandedNodes = 1 << 16
+
+// withAliasesExpanded copies n with every alias replaced by a copy of its anchored node; nil past maxExpandedNodes.
+func withAliasesExpanded(n *yaml.Node) *yaml.Node {
+	left := maxExpandedNodes
+	var copyNode func(n *yaml.Node) *yaml.Node
+	copyNode = func(n *yaml.Node) *yaml.Node {
+		n = resolveAlias(n)
+		if left--; left < 0 {
+			return nil
+		}
+		c := *n
+		c.Anchor = ""
+		c.Content = make([]*yaml.Node, len(n.Content))
+		for i, child := range n.Content {
+			if c.Content[i] = copyNode(child); c.Content[i] == nil {
+				return nil
+			}
+		}
+		return &c
+	}
+	return copyNode(n)
 }
 
 // stageItems are the stage nodes of the expanded flow in order.

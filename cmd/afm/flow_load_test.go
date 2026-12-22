@@ -457,3 +457,47 @@ func TestRepeatInContainerRefusesTheCommandOfADroppedPack(t *testing.T) {
 		t.Fatalf("reload error = %v, want a restart for the changed docker projection", next.err)
 	}
 }
+
+// The budget of a helper whose profile a parameter names is written into its own block next to the use; the profile
+// template stays, and a helper after it is still found by its position.
+func TestBudgetExportFindsAHelperWhoseProfileAParameterNames(t *testing.T) {
+	pf := newPackFixture(t)
+	writeTestFile(t, filepath.Join(pf.root, "packs", "rev", stagepack.ManifestFile),
+		"schema_version: 2\nkind: stage\nname: rev\nversion: 1.0.0\nparams:\n  reviewer: {}\nstage:\n  name: Review\n  agents: [auto]\n  command: claude\n")
+	flowPath := pf.write("flow.yaml", `name: budgeted
+stages:
+  - use: ./packs/rev
+    id: review
+    with: {reviewer: qa}
+    assistants:
+      - profile: ${params.reviewer}
+        title: Reviewer
+      - profile: tester
+`)
+	for _, profile := range []string{"qa", "tester"} {
+		f, packs, err := loadFlow(t.Context(), flowPath, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := budget.DeclarationRef{Kind: budget.DeclStageAssistant, StageID: "review", Profile: profile}
+		if res := newBudgetExporter(flowPath, pf.root, f, packs).Export(t.Context(), ref, budget.Spec{Tokens: 1000}); res.Status != budget.ExportSaved {
+			t.Fatalf("export %s = %+v", profile, res)
+		}
+	}
+	saved, _, err := loadFlow(t.Context(), flowPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range saved.Stages[0].Assistants {
+		if a.Budget == nil || a.Budget.Tokens != 1000 {
+			t.Errorf("helper %s budget %+v", a.Profile, a.Budget)
+		}
+	}
+	raw, err := os.ReadFile(flowPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "      - profile: ${params.reviewer}\n") {
+		t.Errorf("saved file lost the profile template:\n%s", raw)
+	}
+}
