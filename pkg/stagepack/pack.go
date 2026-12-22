@@ -16,9 +16,8 @@ type Pack struct {
 	Layer pipeline.Layer
 }
 
-// Load copies the pack at src into a content-addressed snapshot under cacheRoot and reads it back from there, so
-// later edits of the source never reach it. A non-empty offlineCommit restores that commit of a Git pack from the
-// cache without the network.
+// Load reads the pack at src back from its content-addressed snapshot under cacheRoot, so later edits never reach
+// it; a non-empty offlineCommit restores that commit of a Git pack from the cache without the network.
 func Load(ctx context.Context, src pipeline.Source, cacheRoot, offlineCommit string) (Pack, error) {
 	fetched, err := fetch(ctx, src, cacheRoot, offlineCommit)
 	if err != nil {

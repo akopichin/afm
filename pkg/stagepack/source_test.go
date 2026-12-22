@@ -18,6 +18,7 @@ func TestParseSource(t *testing.T) {
 		{"bare relative", "packs/review", pipeline.Source{Kind: pipeline.SourceLocal, Location: filepath.Join(flowDir, "packs", "review")}},
 		{"parent of the flow", "../shared/review", pipeline.Source{Kind: pipeline.SourceLocal, Location: filepath.Join(filepath.Dir(flowDir), "shared", "review")}},
 		{"absolute", "/opt/packs/review", pipeline.Source{Kind: pipeline.SourceLocal, Location: "/opt/packs/review"}},
+		{"quoted number", `"42"`, pipeline.Source{Kind: pipeline.SourceLocal, Location: filepath.Join(flowDir, "42")}},
 		{"git with path", "{git: https://example.com/team/afm-stages.git, ref: v1.2.0, path: stages/docs}",
 			pipeline.Source{Kind: pipeline.SourceGit, Location: "https://example.com/team/afm-stages.git", Subdir: "stages/docs", Ref: "v1.2.0"}},
 		{"git at the repository root", "{git: github.com/team/stages, ref: v1}",
@@ -38,12 +39,26 @@ func TestParseSource(t *testing.T) {
 	}
 }
 
+func TestParseSourceResolvesAnAlias(t *testing.T) {
+	flowDir := t.TempDir()
+	list := yamlNode(t, "[&review ./packs/review, *review]")
+	got, err := ParseSource(list.Content[1], flowDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(flowDir, "packs", "review"); got.Location != want {
+		t.Fatalf("location %q, want %q", got.Location, want)
+	}
+}
+
 func TestParseSourceRejects(t *testing.T) {
 	cases := []struct {
 		name, use, want string
 	}{
 		{"empty path", `""`, "use: the pack path is empty"},
 		{"null", "~", "use: the pack path is empty"},
+		{"bool", "false", "use: must be a path to a pack"},
+		{"number", "42", "use: must be a path to a pack"},
 		{"url as a path", "https://example.com/team/stages.git", "use: a Git pack is written as"},
 		{"ssh url as a path", "git@host.example:team/stages.git", "use: a Git pack is written as"},
 		{"list", "[a, b]", "use: must be a path"},

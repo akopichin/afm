@@ -65,24 +65,16 @@ type Requirements struct {
 
 // LoadManifest reads and validates root/pipeline.yaml. It never follows a symlinked manifest.
 func LoadManifest(root string) (Manifest, error) {
-	data, err := readManifestFile(root, ManifestFile, pipelineManifest)
+	data, err := ReadManifestFile(root, ManifestFile, pipelineManifest)
 	if err != nil {
 		return Manifest{}, err
 	}
 	return ParseManifest(data)
 }
 
-// LoadManifestFile reads root/file the way every package kind reads its manifest (a regular file of bounded size,
-// never a symlink), checks its schema_version and decodes it strictly into v. label names the kind in errors.
-func LoadManifestFile(root, file, label string, v any) error {
-	data, err := readManifestFile(root, file, label)
-	if err != nil {
-		return err
-	}
-	return decodeManifest(data, file, label, v)
-}
-
-func readManifestFile(root, file, label string) ([]byte, error) {
+// ReadManifestFile reads root/file the way every package kind reads its manifest: a regular file of bounded size,
+// never a symlink. label names the kind in errors.
+func ReadManifestFile(root, file, label string) ([]byte, error) {
 	p := filepath.Join(root, file)
 	info, err := os.Lstat(p)
 	if err != nil {
@@ -104,7 +96,7 @@ func readManifestFile(root, file, label string) ([]byte, error) {
 // ParseManifest decodes manifest bytes strictly: unknown keys are errors.
 func ParseManifest(data []byte) (Manifest, error) {
 	var m Manifest
-	if err := decodeManifest(data, ManifestFile, pipelineManifest, &m); err != nil {
+	if err := DecodeManifest(data, ManifestFile, pipelineManifest, &m); err != nil {
 		return Manifest{}, err
 	}
 	if err := m.validate(); err != nil {
@@ -113,7 +105,8 @@ func ParseManifest(data []byte) (Manifest, error) {
 	return m, nil
 }
 
-func decodeManifest(data []byte, file, label string, v any) error {
+// DecodeManifest checks the schema_version of a manifest of any kind and decodes it strictly into v.
+func DecodeManifest(data []byte, file, label string, v any) error {
 	if err := checkSchemaVersion(data, file, label); err != nil {
 		return err
 	}

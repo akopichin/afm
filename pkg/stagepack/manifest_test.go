@@ -23,7 +23,9 @@ params:
   max_failures: {type: int, default: 3}
   strict: {type: bool, default: true}
   skills: {type: list, default: [review, docs]}
+  outputs: {type: list, default: [{name: report, path: report.md}]}
   target: {type: string}
+  note: {}
 stage:
   name: Independent review
   agents: [auto]
@@ -51,11 +53,17 @@ func TestLoadManifestValid(t *testing.T) {
 	if p := m.Params["max_failures"]; p.Type != ParamInt || p.Default.Value != "3" {
 		t.Errorf("max_failures = %+v", p)
 	}
-	if p := m.Params["reviewer_command"]; p.Type != "" || p.Default.Value != "review-astra" {
+	if p := m.Params["reviewer_command"]; p.Type != ParamString || p.Default.Value != "review-astra" {
 		t.Errorf("reviewer_command = %+v", p)
 	}
 	if p := m.Params["target"]; p.Default.Kind != 0 {
 		t.Errorf("target has a default: %+v", p.Default)
+	}
+	if p := m.Params["note"]; p.Type != ParamString || p.Default.Kind != 0 {
+		t.Errorf("note = %+v, want a required string parameter", p)
+	}
+	if p := m.Params["outputs"]; p.Type != ParamList || len(p.Default.Content) != 1 || p.Default.Content[0].Kind != yaml.MappingNode {
+		t.Errorf("outputs = %+v, want a list of one mapping", p)
 	}
 	if m.Stage.Kind != yaml.MappingNode || len(m.Stage.Content) != 10 {
 		t.Fatalf("stage node kind %v with %d entries, want the five stage fields", m.Stage.Kind, len(m.Stage.Content)/2)
@@ -67,6 +75,19 @@ func TestLoadManifestAcceptsAnEmptyStage(t *testing.T) {
 	writeFile(t, root, ManifestFile, "schema_version: 2\nkind: stage\nname: review\nversion: 1\nstage: {}\n")
 	if _, err := LoadManifest(root); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadManifestParamDeclaredThroughAnAnchor(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, ManifestFile, "schema_version: 2\nkind: stage\nname: review\nversion: 1\n"+
+		"params:\n  a: &count {type: int, default: 1}\n  b: *count\nstage: {}\n")
+	m, err := LoadManifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := m.Params["b"]; p.Type != ParamInt || p.Default.Value != "1" {
+		t.Fatalf("b = %+v, want the anchored int parameter", p)
 	}
 }
 
@@ -83,20 +104,31 @@ func TestLoadManifestRejects(t *testing.T) {
 		{"unknown key", head + stage + "setup: {}\n", "field setup not found"},
 		{"bad name", "schema_version: 2\nkind: stage\nname: Review\nversion: 1\n" + stage, "name"},
 		{"no version", "schema_version: 2\nkind: stage\nname: review\n" + stage, "version is required"},
-		{"entrypoint", head + "entrypoint: flow.yaml\n" + stage, "entrypoint"},
-		{"roles", head + "roles: {writer: {command: review-writer}}\n" + stage, "roles"},
+		{"entrypoint", head + "entrypoint: flow.yaml\n" + stage, "entrypoint: a stage pack has no entrypoint flow"},
+		{"empty entrypoint", head + "entrypoint: \"\"\n" + stage, "entrypoint: a stage pack has no entrypoint flow"},
+		{"null entrypoint", head + "entrypoint: null\n" + stage, "entrypoint: a stage pack has no entrypoint flow"},
+		{"roles", head + "roles: {writer: {command: review-writer}}\n" + stage, "roles: a stage pack has no roles"},
+		{"empty roles", head + "roles: {}\n" + stage, "roles: a stage pack has no roles"},
+		{"null roles", head + "roles: ~\n" + stage, "roles: a stage pack has no roles"},
 		{"resource escapes", head + "resources: [../shared]\n" + stage, "leaves the package root"},
 		{"nested resource escapes", head + "resources: [scripts/../../x]\n" + stage, "resources[0]"},
 		{"absolute resource", head + "resources: [/etc]\n" + stage, "relative"},
 		{"agents escape", head + "agents: ../agents.yaml\n" + stage, "leaves the package root"},
 		{"unknown param type", head + "params: {x: {type: float}}\n" + stage, `params.x.type: unknown type "float"`},
+		{"empty param type", head + "params: {x: {type: \"\"}}\n" + stage, `params.x.type: unknown type ""`},
+		{"null param type", head + "params: {x: {type: null}}\n" + stage, `params.x.type: unknown type "null"`},
+		{"null param", head + "params: {x: null}\n" + stage, "params.x: declare a parameter as a mapping {type, default}"},
+		{"empty param", head + "params:\n  x:\n" + stage, "params.x: declare a parameter as a mapping {type, default}"},
+		{"scalar param", head + "params: {x: 3}\n" + stage, "params.x: declare a parameter as a mapping {type, default}"},
+		{"params not a mapping", head + "params: [x]\n" + stage, "params: must be a mapping of parameter names to {type, default}"},
 		{"bad param name", head + "params: {Max-X: {}}\n" + stage, "params.Max-X"},
-		{"unknown param key", head + "params: {x: {defualt: 1}}\n" + stage, "field defualt not found"},
+		{"unknown param key", head + "params: {x: {defualt: 1}}\n" + stage, "params.x.defualt: unknown key"},
+		{"duplicate param key", head + "params: {x: {type: int, type: bool}}\n" + stage, "already defined"},
 		{"string default not a string", head + "params: {x: {default: 3}}\n" + stage, "params.x.default: want string, got int"},
 		{"int default not an int", head + "params: {x: {type: int, default: three}}\n" + stage, "params.x.default: want int, got string"},
 		{"bool default not a bool", head + "params: {x: {type: bool, default: maybe}}\n" + stage, "params.x.default: want bool, got string"},
 		{"list default not a list", head + "params: {x: {type: list, default: a}}\n" + stage, "params.x.default: want list, got string"},
-		{"list default of mappings", head + "params: {x: {type: list, default: [{a: 1}]}}\n" + stage, "params.x.default[0]: want string, got mapping"},
+		{"list default a mapping", head + "params: {x: {type: list, default: {a: 1}}}\n" + stage, "params.x.default: want list, got mapping"},
 		{"null default", head + "params: {x: {default: null}}\n" + stage, "params.x.default: want string, got null"},
 		{"no stage", head, "stage is required"},
 		{"stage is a list", head + "stage: [a]\n", "stage: must be a mapping"},

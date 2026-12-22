@@ -3,7 +3,6 @@
 package stagepack
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -24,6 +23,7 @@ const (
 
 	manifestLabel = "stage pack manifest"
 	kindStage     = "stage"
+	strTag        = "!!str"
 )
 
 // ParamType is the type of a pack parameter's value.
@@ -33,10 +33,13 @@ const (
 	ParamString ParamType = "string"
 	ParamInt    ParamType = "int"
 	ParamBool   ParamType = "bool"
-	ParamList   ParamType = "list" // a list of strings
+	ParamList   ParamType = "list"
 )
 
-var paramNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+var (
+	paramTypes       = []ParamType{ParamString, ParamInt, ParamBool, ParamList}
+	paramNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+)
 
 // useSiteKeys are the stage fields only a flow knows: a pack cannot name the stages of the flow that uses it.
 var useSiteKeys = []string{"id", "depends_on", "inputs"}
@@ -45,27 +48,43 @@ var useSiteKeys = []string{"id", "depends_on", "inputs"}
 // stage.
 type Manifest struct {
 	pipeline.Manifest `yaml:",inline"`
-	Kind              string           `yaml:"kind"`
-	Params            map[string]Param `yaml:"params,omitempty"`
+	Kind              string `yaml:"kind"`
+	Params            Params `yaml:"params,omitempty"`
 	// Stage is any subset of a flow stage's fields as written; parameters are still unsubstituted, so only the
 	// stage completed by the flow is validated as a stage.
 	Stage yaml.Node `yaml:"stage"`
 }
 
-// Param is a declared pack parameter. An empty Type means string; a parameter without a default must be set by the
-// flow that uses the pack.
+// Params are a pack's parameters by name.
+type Params map[string]Param
+
+// Param is a declared pack parameter; a parameter without a default must be set by the flow that uses the pack.
 type Param struct {
-	Type    ParamType `yaml:"type,omitempty"`
-	Default yaml.Node `yaml:"default,omitempty"`
+	Type    ParamType
+	Default yaml.Node
+}
+
+// paramDecl is a parameter declaration as written, so an empty type is not taken for a missing one.
+type paramDecl struct {
+	Type    yaml.Node `yaml:"type"`
+	Default yaml.Node `yaml:"default"`
 }
 
 // LoadManifest reads and validates root/stage.yaml. It never follows a symlinked manifest.
 func LoadManifest(root string) (Manifest, error) {
-	var m Manifest
-	if err := pipeline.LoadManifestFile(root, ManifestFile, manifestLabel, &m); err != nil {
+	data, err := pipeline.ReadManifestFile(root, ManifestFile, manifestLabel)
+	if err != nil {
 		return Manifest{}, err
 	}
-	if err := m.validate(); err != nil {
+	var m Manifest
+	if err := pipeline.DecodeManifest(data, ManifestFile, manifestLabel, &m); err != nil {
+		return Manifest{}, err
+	}
+	err = m.validate()
+	if err == nil {
+		err = rejectPipelineKeys(data)
+	}
+	if err != nil {
 		return Manifest{}, fmt.Errorf("%s %s: %w", manifestLabel, ManifestFile, err)
 	}
 	return m, nil
@@ -81,61 +100,94 @@ func (m Manifest) validate() error {
 	if err := m.ValidateShared(); err != nil {
 		return err
 	}
-	if m.Entrypoint != "" {
+	return checkStage(&m.Stage)
+}
+
+// rejectPipelineKeys looks at the keys as written: the shared fields decode an empty entrypoint or roles to the
+// same zero value as a missing one.
+func rejectPipelineKeys(data []byte) error {
+	var keys map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &keys); err != nil {
+		return err
+	}
+	if _, ok := keys["entrypoint"]; ok {
 		return errors.New("entrypoint: a stage pack has no entrypoint flow; its stage is under stage")
 	}
-	if len(m.Roles) > 0 {
+	if _, ok := keys["roles"]; ok {
 		return errors.New("roles: a stage pack has no roles")
 	}
-	for _, name := range slices.Sorted(maps.Keys(m.Params)) {
+	return nil
+}
+
+// UnmarshalYAML reads every declaration from its node: decoding straight into Param would take a null declaration
+// or an empty type for a required string parameter.
+func (ps *Params) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return errors.New("params: must be a mapping of parameter names to {type, default}")
+	}
+	var decls map[string]yaml.Node
+	if err := n.Decode(&decls); err != nil {
+		return fmt.Errorf("params: %w", err)
+	}
+	*ps = make(Params, len(decls))
+	for _, name := range slices.Sorted(maps.Keys(decls)) {
 		at := "params." + name
 		if !paramNamePattern.MatchString(name) {
 			return fmt.Errorf("%s: a parameter name must match %s", at, paramNamePattern)
 		}
-		if err := m.Params[name].validate(at); err != nil {
+		decl := decls[name]
+		p, err := parseParam(at, &decl)
+		if err != nil {
 			return err
 		}
-	}
-	return checkStage(&m.Stage)
-}
-
-func (p Param) validate(at string) error {
-	switch p.Type {
-	case "", ParamString, ParamInt, ParamBool, ParamList:
-	default:
-		return fmt.Errorf("%s.type: unknown type %q (supported: string, int, bool, list)", at, p.Type)
-	}
-	if p.Default.Kind == 0 {
-		return nil
-	}
-	return p.Type.check(at+".default", &p.Default)
-}
-
-// check reports whether v, found at key path at, is a value of type t.
-func (t ParamType) check(at string, v *yaml.Node) error {
-	if v.Kind == yaml.AliasNode && v.Alias != nil {
-		v = v.Alias // a YAML anchor cannot sit on an alias, so one step reaches the value
-	}
-	want := cmp.Or(t, ParamString)
-	if got := valueType(v); got != want {
-		return fmt.Errorf("%s: want %s, got %s", at, want, got)
-	}
-	if t != ParamList {
-		return nil
-	}
-	for i, item := range v.Content {
-		if got := valueType(item); got != ParamString {
-			return fmt.Errorf("%s[%d]: want string, got %s", at, i, got)
-		}
+		(*ps)[name] = p
 	}
 	return nil
+}
+
+// parseParam reads the declaration n of the parameter at key path at. Without a type the parameter is a string.
+func parseParam(at string, n *yaml.Node) (Param, error) {
+	n = resolveAlias(n)
+	if n.Kind != yaml.MappingNode {
+		return Param{}, fmt.Errorf("%s: declare a parameter as a mapping {type, default}", at)
+	}
+	// Node.Decode does not reject unknown keys the way the manifest's strict decoder does.
+	if err := pipeline.CheckKeys(at, n, reflect.TypeFor[paramDecl]()); err != nil {
+		return Param{}, err
+	}
+	var d paramDecl
+	if err := n.Decode(&d); err != nil {
+		return Param{}, fmt.Errorf("%s: %w", at, err)
+	}
+	p := Param{Type: ParamString, Default: d.Default}
+	if d.Type.Kind != 0 {
+		p.Type = ParamType(d.Type.Value)
+		if valueType(&d.Type) != ParamString || !slices.Contains(paramTypes, p.Type) {
+			return Param{}, fmt.Errorf("%s.type: unknown type %q (supported: string, int, bool, list)", at, d.Type.Value)
+		}
+	}
+	if p.Default.Kind == 0 {
+		return p, nil
+	}
+	if got := valueType(resolveAlias(&p.Default)); got != p.Type {
+		return Param{}, fmt.Errorf("%s.default: want %s, got %s", at, p.Type, got)
+	}
+	return p, nil
+}
+
+// resolveAlias returns the value an alias names; a YAML anchor cannot sit on an alias, so one step is enough.
+func resolveAlias(n *yaml.Node) *yaml.Node {
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		return n.Alias
+	}
+	return n
 }
 
 // valueType names the type of a YAML value in the words of parameter types; a value no parameter takes keeps its
 // YAML tag name (mapping, float, null, ...).
 func valueType(v *yaml.Node) ParamType {
 	switch tag := v.ShortTag(); tag {
-	case "!!str":
+	case strTag:
 		return ParamString
 	case "!!int":
 		return ParamInt
