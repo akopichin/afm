@@ -205,7 +205,12 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				if flowPath, err = resolveFlowPath(args); err != nil {
 					return err
 				}
-				if f, packs, err = loadFlow(ctx, flowPath, ""); err != nil {
+				// A clear flag or a task starts a new run; otherwise a run that recorded its stage packs keeps them.
+				var continued string
+				if !worktreeClear && !worktreeClearForce && task == "" {
+					continued = continuedRunDir(flowPath, worktreeName)
+				}
+				if f, packs, err = continueFlow(ctx, flowPath, "", continued); err != nil {
 					return preparationError(ctx, fmt.Errorf("parse flow: %w", err))
 				}
 			}
@@ -259,6 +264,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 
 			// Skills are synced only on the host (see syncSkillsForRun), so this must run before the Docker re-exec.
 			syncSkillsForRun(home, os.Stderr)
+			announcePackChanges(ctx, packs)
 
 			if cfg.Docker.IsDockerEnabled() {
 				// A task starts a new run, so there is nothing saved to continue.

@@ -1,0 +1,422 @@
+package stagepack
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/akopichin/afm/contracts/config"
+	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/internal/testenv"
+	"github.com/akopichin/afm/pkg/pipeline"
+)
+
+// startRun resolves the flow the way a new run does and records it in a run directory, as afm run does.
+func (p project) startRun(path string) (string, Resolved) {
+	p.t.Helper()
+	_, r := p.load(path)
+	runDir := p.t.TempDir()
+	if err := Record(runDir, r); err != nil {
+		p.t.Fatal(err)
+	}
+	return runDir, r
+}
+
+// continueRun expands the flow for the run in runDir and parses it.
+func (p project) continueRun(path, runDir string) (*flow.Flow, Resolved, error) {
+	p.t.Helper()
+	r, err := Continue(context.Background(), path, runDir, Options{CacheRoot: p.cache})
+	if err != nil {
+		return nil, r, err
+	}
+	f, err := Parse(r)
+	return f, r, err
+}
+
+func (p project) changes(r Resolved) []Change {
+	return Changes(context.Background(), r, Options{CacheRoot: p.cache})
+}
+
+// wantChanges requires exactly one change per listed stage, each mentioning its text.
+func wantChanges(t *testing.T, got []Change, want map[string]string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("changes %+v, want one for each of %v", got, want)
+	}
+	for _, c := range got {
+		text, ok := want[c.StageID]
+		if !ok || !strings.Contains(c.Text, text) {
+			t.Errorf("change %+v, want stage %q mentioning %q", c, c.StageID, text)
+		}
+	}
+}
+
+const reviewV2Params = `params:
+  reviewer_command: {default: review-astra}
+  max_failures: {type: int, default: 3}
+  extra: {}
+`
+
+// writeReviewV2 turns the review pack at dir into version 2.0.0, which declares a required parameter extra.
+func writeReviewV2(t *testing.T, dir string) {
+	t.Helper()
+	manifest := strings.Replace(fmt.Sprintf(reviewManifest, "2.0.0"), "params:\n  reviewer_command: {default: review-astra}\n  max_failures: {type: int, default: 3}\n", reviewV2Params, 1)
+	writeFile(t, dir, ManifestFile, manifest)
+	writeFile(t, dir, "scripts/gate.sh", "#!/bin/sh\nexit 2\n")
+}
+
+func gateRun(t *testing.T, f *flow.Flow) string {
+	t.Helper()
+	return stageByID(t, f, "review").Verify.Steps[0].Run
+}
+
+// A continued run takes its pack stage from the run's record: the recorded snapshot, the recorded with and the
+// recorded overrides. A with naming a parameter only the new version has is not applied to the old snapshot.
+func TestContinueTakesThePackStageFromTheRecord(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, start := p.startRun(path)
+	writeReviewV2(t, filepath.Join(p.root, "packs", "review"))
+	p.flow("alpha.yaml", strings.Replace(alphaFlow, "max_failures: 2\n", "max_failures: 5\n      extra: x\n    interactive: true\n", 1))
+
+	f, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatalf("continue: %v", err)
+	}
+	review := stageByID(t, f, "review")
+	if !strings.HasPrefix(gateRun(t, f), "bash "+start.Packs[0].Snapshot.Dir) || review.Verify.MaxFailures == nil || *review.Verify.MaxFailures != 2 || review.Interactive {
+		t.Fatalf("review = %+v, want the recorded snapshot, max_failures 2 and no interactive override", review)
+	}
+	if r.Packs[0].Version != "1.0.0" || r.Packs[0].Snapshot != start.Packs[0].Snapshot {
+		t.Errorf("packs %+v, want the recorded %+v", r.Packs, start.Packs)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"review": "its use in the flow file changed"})
+}
+
+// The same with a Git pack whose new ref brings a version with a parameter the recorded one lacks.
+func TestContinueKeepsTheRecordedRefOfAGitPack(t *testing.T) {
+	g := newGitPacks(t)
+	v2 := g.tagV2(t)
+	p := newProject(t)
+	use := "{git: '" + g.url + "', ref: %s, path: packs/review}"
+	flowText := "name: g\nstages:\n  - use: " + use + "\n    id: review\n    with: {reviewer_command: review-astra%s}\n"
+	path := p.flow("g.yaml", fmt.Sprintf(flowText, "v1", ""))
+	runDir, start := p.startRun(path)
+	p.flow("g.yaml", fmt.Sprintf(flowText, "v2", ", extra: x"))
+
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatalf("continue: %v", err)
+	}
+	if r.Packs[0].Commit != g.first || r.Packs[0].Snapshot != start.Packs[0].Snapshot {
+		t.Errorf("packs %+v, want commit %s", r.Packs, g.first)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"review": "its use in the flow file changed"})
+	if _, err := p.resolve(path); err != nil {
+		t.Errorf("a new run takes v2 (%s) with its parameter: %v", v2, err)
+	}
+}
+
+// tagV2 commits version 2.0.0 of the review pack, which declares a required parameter extra, tags it v2 and returns
+// the commit.
+func (g *gitPacks) tagV2(t *testing.T) string {
+	t.Helper()
+	writeFile(t, filepath.Join(g.work, "packs", "review"), ManifestFile,
+		strings.Replace(fmt.Sprintf(packManifest, "2.0.0"), "params:\n  reviewer_command: {default: review-astra}\n", "params:\n  reviewer_command: {default: review-astra}\n  extra: {}\n", 1))
+	testenv.Git(t, g.work, "commit", "--quiet", "-am", "v2")
+	testenv.Git(t, g.work, "tag", "-a", "-m", "v2", "v2")
+	testenv.Git(t, g.work, "push", "--quiet", "--tags", g.bare, "main")
+	return testenv.Git(t, g.work, "rev-parse", "HEAD")
+}
+
+// A pack folder edited after the run started does not reach it; the edit is reported once.
+func TestContinueAfterThePackFolderChanged(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, start := p.startRun(path)
+	writeFile(t, filepath.Join(p.root, "packs", "review"), "scripts/gate.sh", "#!/bin/sh\nexit 1\n")
+
+	f, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(gateRun(t, f), "bash "+start.Packs[0].Snapshot.Dir) {
+		t.Errorf("gate step %q, want the recorded snapshot %s", gateRun(t, f), start.Packs[0].Snapshot.Dir)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"review": "now has other content"})
+}
+
+// A tag moved after the run started: the run keeps the recorded commit, and the move is reported once.
+func TestContinueAfterTheTagMoved(t *testing.T) {
+	g := newGitPacks(t)
+	p := newProject(t)
+	path := p.flow("g.yaml", "name: g\nstages:\n  - use: {git: '"+g.url+"', ref: v1, path: packs/review}\n    id: review\n")
+	runDir, start := p.startRun(path)
+	testenv.Git(t, g.work, "tag", "-f", "-a", "-m", "v1 moved", "v1", g.second)
+	testenv.Git(t, g.work, "push", "--quiet", "--force", g.bare, "v1")
+
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Packs[0].Commit != g.first || r.Packs[0].Snapshot != start.Packs[0].Snapshot {
+		t.Errorf("packs %+v, want the recorded commit %s", r.Packs, g.first)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"review": g.second[:12]})
+}
+
+// removeSnapshot deletes a published, read-only snapshot.
+func removeSnapshot(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = fs.WalkDir(tree.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = tree.Chmod(rel, 0o755)
+		}
+		return nil
+	})
+	_ = tree.Close()
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A missing snapshot of a Git pack is rebuilt from the recorded commit in the cache, without the network.
+func TestContinueRestoresAGitSnapshotOffline(t *testing.T) {
+	g := newGitPacks(t)
+	p := newProject(t)
+	path := p.flow("g.yaml", "name: g\nstages:\n  - use: {git: '"+g.url+"', ref: v1, path: packs/review}\n    id: review\n")
+	runDir, start := p.startRun(path)
+	removeSnapshot(t, start.Packs[0].Snapshot.Dir)
+	if err := os.RemoveAll(g.bare); err != nil {
+		t.Fatal(err)
+	}
+
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatalf("continue offline: %v", err)
+	}
+	if r.Packs[0].Snapshot != start.Packs[0].Snapshot {
+		t.Errorf("snapshot %+v, want %+v rebuilt", r.Packs[0].Snapshot, start.Packs[0].Snapshot)
+	}
+	if _, err := os.Stat(start.Packs[0].Snapshot.Dir); err != nil {
+		t.Errorf("the snapshot was not rebuilt: %v", err)
+	}
+	if changes := p.changes(r); len(changes) != 0 {
+		t.Errorf("an unreachable source reports nothing, got %+v", changes)
+	}
+}
+
+// A commit the cache lacks is fetched by the commit itself, not by the moved ref; without the repository the error
+// names what to do.
+func TestContinueRestoresAGitSnapshotByItsCommit(t *testing.T) {
+	g := newGitPacks(t)
+	p := newProject(t)
+	path := p.flow("g.yaml", "name: g\nstages:\n  - use: {git: '"+g.url+"', ref: v1, path: packs/review}\n    id: review\n")
+	runDir, start := p.startRun(path)
+	testenv.Git(t, g.work, "tag", "-f", "-a", "-m", "v1 moved", "v1", g.second)
+	testenv.Git(t, g.work, "push", "--quiet", "--force", g.bare, "v1")
+	other := project{t: t, root: p.root, cache: newCache(t)}
+
+	_, r, err := other.continueRun(path, runDir)
+	if err != nil {
+		t.Fatalf("continue with an empty cache: %v", err)
+	}
+	if r.Packs[0].Commit != g.first || r.Packs[0].Snapshot.SHA256 != start.Packs[0].Snapshot.SHA256 {
+		t.Errorf("packs %+v, want commit %s", r.Packs, g.first)
+	}
+
+	if err := os.RemoveAll(g.bare); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = project{t: t, root: p.root, cache: newCache(t)}.continueRun(path, runDir)
+	wantErr(t, err, "stage pack review 1.0.0", "snapshot", "is missing", g.first[:12], "afm run", "--worktree-clear")
+}
+
+// A missing snapshot of a local pack is rebuilt from the folder when it still has the recorded content; otherwise
+// the error says how to get it back.
+func TestContinueRestoresALocalSnapshotOnlyFromTheSameContent(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, start := p.startRun(path)
+	removeSnapshot(t, start.Packs[0].Snapshot.Dir)
+	if _, _, err := p.continueRun(path, runDir); err != nil {
+		t.Fatalf("an unchanged folder restores the snapshot: %v", err)
+	}
+
+	removeSnapshot(t, start.Packs[0].Snapshot.Dir)
+	writeFile(t, filepath.Join(p.root, "packs", "review"), "scripts/gate.sh", "#!/bin/sh\nexit 1\n")
+	_, _, err := p.continueRun(path, runDir)
+	wantErr(t, err, "stage pack review 1.0.0", "is missing", "the pack folder now has other content", "afm run", "--worktree-clear")
+}
+
+// Links to other stages and the budget are the flow's: the engine reads them from the flow file when a run continues.
+// Placeholders in the budget take the recorded parameters, and none of this counts as a change of the pack stage.
+func TestContinueTakesLinksAndBudgetFromTheFlow(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, _ := p.startRun(path)
+	edited := strings.Replace(alphaFlow, "id: implement", "id: build", 1)
+	edited = strings.Replace(edited, "depends_on: [implement]", "depends_on: [build]\n    budget:\n      tokens: ${params.max_failures}", 1)
+	p.flow("alpha.yaml", edited)
+
+	f, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := stageByID(t, f, "review")
+	if !slices.Equal(review.DependsOn, []string{"build"}) || review.Budget == nil || review.Budget.Tokens != 2 {
+		t.Fatalf("review deps %v budget %+v, want [build] and 2 tokens", review.DependsOn, review.Budget)
+	}
+	if changes := p.changes(r); len(changes) != 0 {
+		t.Errorf("links and budget are not pack changes: %+v", changes)
+	}
+}
+
+// A pack stage removed from the flow stays in the run, which still needs its pack's recipes; a new stage on a
+// recorded pack is expanded on the recorded snapshot. Both are reported.
+func TestContinueReportsRemovedAndAddedStages(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, _ := p.startRun(path)
+	p.flow("alpha.yaml", strings.Replace(alphaFlow, "id: review", "id: review2", 1))
+
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"review": "no longer in the flow file", "review2": "not part of this run"})
+
+	p.flow("alpha.yaml", "name: alpha\nstages:\n  - id: implement\n    name: Implement\n    agents: [auto]\n")
+	_, r, err = p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := MergeRecipes(config.Config{}, r).Docker.Agents["review-opus"]; !ok {
+		t.Errorf("the recorded pack's recipes are gone with its use: %+v", MergeRecipes(config.Config{}, r).Docker.Agents)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"review": "no longer in the flow file"})
+}
+
+// A source the continued run did not use is refused with what to do instead.
+func TestContinueRefusesANewPack(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, _ := p.startRun(path)
+	writeReviewPack(t, filepath.Join(p.root, "other", "review"), "1.0.0")
+	p.flow("alpha.yaml", alphaFlow+"  - use: ../other/review\n    id: second\n")
+
+	_, _, err := p.continueRun(path, runDir)
+	wantErr(t, err, `stage "second"`, "did not use this pack", "--worktree-clear")
+}
+
+// A run that recorded no packs continues the way a new run resolves.
+func TestContinueOfARunWithoutPacksResolvesAsNew(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	_, fresh := p.load(path)
+	_, r, err := p.continueRun(path, t.TempDir())
+	if err != nil || r.Packs[0].Snapshot != fresh.Packs[0].Snapshot || p.changes(r) != nil {
+		t.Fatalf("packs %+v (%v), want a fresh resolution", r.Packs, err)
+	}
+}
+
+// A continued run keeps what it recorded: Record writes nothing into it and refuses any other run, and a fresh
+// expansion is not recorded over a run that holds a record.
+func TestRecordKeepsTheProvenanceOfAContinuedRun(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, _ := p.startRun(path)
+	before, err := os.ReadFile(filepath.Join(runDir, ProvenanceFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.flow("alpha.yaml", strings.Replace(alphaFlow, "max_failures: 2", "max_failures: 4", 1))
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Record(runDir, r); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(runDir, ProvenanceFile)); string(after) != string(before) {
+		t.Errorf("the record changed:\n%s\nwas\n%s", after, before)
+	}
+	wantErr(t, Record(t.TempDir(), r), "expected to continue run "+filepath.Base(runDir))
+	_, fresh := p.load(path)
+	wantErr(t, Record(runDir, fresh), "run "+filepath.Base(runDir), "recorded its stage packs")
+}
+
+// The record holds what a continued run needs: the packs with their sources and snapshots, and every pack stage as
+// the flow wrote it.
+func TestRecordWritesTheProvenance(t *testing.T) {
+	p := newProject(t)
+	runDir, start := p.startRun(p.flow("alpha.yaml", alphaFlow))
+	data, err := os.ReadFile(filepath.Join(runDir, ProvenanceFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec provenance
+	if err := json.Unmarshal(data, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Version != 1 || len(rec.Packs) != 1 || rec.Packs[0].Snapshot != start.Packs[0].Snapshot || rec.Packs[0].Source.Kind != pipeline.SourceLocal {
+		t.Errorf("record %s", data)
+	}
+	if len(rec.Stages) != 1 || rec.Stages[0].ID != "review" || rec.Stages[0].SiteID != "review" || !strings.Contains(rec.Stages[0].Site, "reviewer_command: review-opus") {
+		t.Errorf("stages %+v", rec.Stages)
+	}
+}
+
+// An unknown record version, or a record whose stage names a pack it lacks, is refused rather than read wrongly.
+func TestContinueRefusesAnUnknownRecordVersion(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, _ := p.startRun(path)
+	writeFile(t, runDir, ProvenanceFile, `{"version": 2, "packs": []}`)
+	_, _, err := p.continueRun(path, runDir)
+	wantErr(t, err, ProvenanceFile, "version 2")
+
+	writeFile(t, runDir, ProvenanceFile, `{"version": 1, "packs": [], "stages": [{"id": "review", "source": {"kind": "local", "location": "/x"}}]}`)
+	_, _, err = p.continueRun(path, runDir)
+	wantErr(t, err, ProvenanceFile, `stage "review" names a pack the record does not hold`)
+}
+
+// Expanding the flow again within a continued run, as the budget export does, takes the recorded stages too.
+func TestResolveAgainContinuesLikeTheStart(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, _ := p.startRun(path)
+	writeReviewV2(t, filepath.Join(p.root, "packs", "review"))
+	edited := strings.Replace(alphaFlow, "max_failures: 2\n", "max_failures: 2\n      extra: x\n    budget: {tokens: 7}\n", 1)
+	p.flow("alpha.yaml", edited)
+	_, start, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r, err := ResolveAgain(path, []byte(edited), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := Parse(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := stageByID(t, f, "review").Budget; b == nil || b.Tokens != 7 {
+		t.Errorf("budget %+v, want the flow's 7 tokens", b)
+	}
+}

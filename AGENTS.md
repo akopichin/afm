@@ -81,7 +81,8 @@ Linux-only код и тесты (например, `pkg/server/workspace`) тр�
   `core` без API (порт 0) отвергается при валидации. Границы — [server](pkg/server/AGENTS.md).
 - Флоу читается только общим загрузчиком `loadFlow` (`cmd/afm/flow_load.go`): он разворачивает пакеты стадий
   (`pkg/stagepack`) до `flow.ParseFile`. Прямой `flow.ParseFile` молча пропустил бы `use` и запустил стадию без
-  пакета; где развернуть нельзя — `stagepack.ParseWithoutPacks`, который отказывает.
+  пакета; где развернуть нельзя — `stagepack.ParseWithoutPacks`, который отказывает. Старт, продолжающий ран, читает
+  флоу через `continueFlow` на записанных пакетах этого рана: ран для продолжения выбирается до разбора флоу.
 - Нормализуй конфигурацию стадий до создания оркестратора; например,
   `normalizeInteractiveStages` копирует slice до изменения `Interactive`.
 - Runtime-граф читай через registry оркестратора: исходный `flow.Stages` не

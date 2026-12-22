@@ -54,20 +54,24 @@ type PackRecord struct {
 
 // StageRecord tells where the fields of a stage that uses a pack came from.
 type StageRecord struct {
-	ID     string
-	Source pipeline.Source
-	Params []ParamValue
+	ID     string          `json:"id"`
+	Source pipeline.Source `json:"source"`
+	Params []ParamValue    `json:"params,omitempty"`
 	// FromPack and FromFlow list the stage's fields in the order they were written; use and with are not fields.
-	FromPack []string
-	FromFlow []string
+	FromPack []string `json:"from_pack"`
+	FromFlow []string `json:"from_flow"`
+	// SiteID is the id as the flow wrote it, before parameters; Site is the whole stage written there (use, with and
+	// the fields next to use) as YAML, which a continued run expands again on the recorded snapshot.
+	SiteID string `json:"site_id"`
+	Site   string `json:"site"`
 }
 
 // ParamValue is the value a stage gave a pack parameter, as YAML text.
 type ParamValue struct {
-	Name  string
-	Value string
+	Name  string `json:"name"`
+	Value string `json:"value"`
 	// Default says the flow left the parameter to the pack's default.
-	Default bool
+	Default bool `json:"default,omitempty"`
 }
 
 // Resolved is a flow file with the stage packs it uses expanded into ordinary stages.
@@ -80,6 +84,8 @@ type Resolved struct {
 	// data is what the flow parser reads: the expanded flow, or the flow file itself when it uses no pack.
 	data  []byte
 	layer pipeline.Layer
+	// continued is the run the flow was expanded to continue; nil for a new run.
+	continued *continuation
 }
 
 // Bytes is the flow as afm parses it: the expanded flow, or the flow file's own bytes when it uses no pack.
@@ -111,9 +117,20 @@ func ResolvePinned(flowPath string, packs []PackRecord) (Resolved, error) {
 	return resolveFile(flowPath, pinned(packs))
 }
 
-// ResolvePinnedBytes is ResolvePinned for flow bytes the caller already read from flowPath.
-func ResolvePinnedBytes(flowPath string, data []byte, packs []PackRecord) (Resolved, error) {
-	return expandFlow(flowPath, data, pinned(packs))
+// ResolveAgain expands the flow file at path once more for the run start was expanded for: on start's snapshots and,
+// when start continues a run, with the stages that run recorded. data, when not nil, is what the caller read from path.
+func ResolveAgain(path string, data []byte, start Resolved) (Resolved, error) {
+	if data == nil {
+		var err error
+		if data, err = os.ReadFile(path); err != nil {
+			// The flow parser reports an unreadable file the way it always has.
+			return Resolved{FlowPath: path}, nil
+		}
+	}
+	if start.continued != nil {
+		return start.continued.again().expand(path, data)
+	}
+	return expandFlow(path, data, pinned(start.Packs), nil)
 }
 
 func pinned(packs []PackRecord) packLoader {
@@ -147,10 +164,11 @@ func resolveFile(flowPath string, load packLoader) (Resolved, error) {
 		// The flow parser reports an unreadable file the way it always has.
 		return Resolved{FlowPath: flowPath}, nil
 	}
-	return expandFlow(flowPath, data, load)
+	return expandFlow(flowPath, data, load, nil)
 }
 
-func expandFlow(flowPath string, data []byte, load packLoader) (Resolved, error) {
+// expandFlow expands the stages of data that use a pack; sites, for a continued run, are the stages it recorded.
+func expandFlow(flowPath string, data []byte, load packLoader, sites *recordedSites) (Resolved, error) {
 	plain := Resolved{FlowPath: flowPath, data: data}
 	var doc yaml.Node
 	if yaml.Unmarshal(data, &doc) != nil {
@@ -174,6 +192,7 @@ func expandFlow(flowPath string, data []byte, load packLoader) (Resolved, error)
 		left:     maxCopiedNodes,
 		versions: map[string]packVersion{},
 		out:      Resolved{FlowPath: flowPath},
+		sites:    sites,
 	}
 	for i, used := range uses {
 		if !used {
@@ -294,6 +313,8 @@ type expander struct {
 	// owners maps a recipe or profile name to the pack that defines it.
 	owners map[string]string
 	out    Resolved
+	// sites, for a continued run, are the stages it recorded; nil for a new run.
+	sites *recordedSites
 }
 
 // pair is one key and value of a stage mapping.
@@ -303,17 +324,23 @@ type pair struct {
 
 // useSite is a stage as the flow writes it next to use.
 type useSite struct {
-	at       string
-	id       string
-	use      *yaml.Node
-	with     *yaml.Node
-	fields   []pair // every key but use and with, in the order written
-	comments *yaml.Node
+	at string
+	id string
+	// writtenID is id before parameters, as the flow wrote it.
+	writtenID string
+	use       *yaml.Node
+	with      *yaml.Node
+	fields    []pair // every key but use and with, in the order written
+	comments  *yaml.Node
 }
 
 // expand turns the i-th stage, which uses a pack, into an ordinary stage.
 func (x *expander) expand(i int, item *yaml.Node) (*yaml.Node, error) {
-	site, err := readUseSite(i, resolveAlias(item))
+	written, text, recorded, err := x.sites.take(resolveAlias(item))
+	if err != nil {
+		return nil, fmt.Errorf("stages[%d]: %w", i, err)
+	}
+	site, err := readUseSite(i, written)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +388,10 @@ func (x *expander) expand(i int, item *yaml.Node) (*yaml.Node, error) {
 	for _, p := range append(flowFields, packFields...) {
 		stage.Content = append(stage.Content, p.key, p.value)
 	}
-	x.out.Stages = append(x.out.Stages, StageRecord{ID: site.id, Source: src, Params: applied, FromPack: keysOf(packFields), FromFlow: fromFlow})
+	x.out.Stages = append(x.out.Stages, StageRecord{ID: site.id, Source: src, Params: applied, FromPack: keysOf(packFields), FromFlow: fromFlow, SiteID: site.writtenID, Site: text})
+	if x.sites != nil && !recorded {
+		x.sites.added = append(x.sites.added, site.id)
+	}
 	return stage, nil
 }
 
@@ -380,10 +410,8 @@ func readUseSite(i int, m *yaml.Node) (useSite, error) {
 	if m.Kind != yaml.MappingNode {
 		return site, fmt.Errorf("%s: a stage that uses a pack must be a mapping", site.at)
 	}
-	for j := 0; j+1 < len(m.Content); j += 2 {
-		if k, v := m.Content[j], resolveAlias(m.Content[j+1]); k.Value == keyID && v.Kind == yaml.ScalarNode && v.Value != "" {
-			site.id, site.at = v.Value, fmt.Sprintf("stage %q", v.Value)
-		}
+	if id := writtenID(m); id != "" {
+		site.id, site.writtenID, site.at = id, id, fmt.Sprintf("stage %q", id)
 	}
 	// A duplicate key never gets here: the flow parser's own decoding of the stages refused it first.
 	rest := &yaml.Node{Kind: yaml.MappingNode}

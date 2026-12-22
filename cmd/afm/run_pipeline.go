@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -126,7 +127,7 @@ func loadFreshPipeline(ctx context.Context, src pipeline.Source) (loadedPipeline
 	if err != nil {
 		return loadedPipeline{}, "", err
 	}
-	loaded, err := loadPipelineSnapshot(ctx, fetched.Snapshot.Dir)
+	loaded, err := loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, "")
 	return loaded, fetched.Commit, err
 }
 
@@ -249,6 +250,11 @@ func (b *pipelineBinder) runCreated(runID string, cycle int) error {
 	if b.setup.options != nil {
 		ref := b.setup.options.ref
 		binding.Options = &ref
+	}
+	if packs := b.setup.loaded.packs.Packs; len(packs) > 0 {
+		if binding.StagePacks, err = json.Marshal(packs); err != nil {
+			return fmt.Errorf("record the stage packs of run %s: %w", runID, err)
+		}
 	}
 	predictedResume := cycle <= 1 && b.resume != nil
 	if predictedResume && b.resume.RunID == runID {

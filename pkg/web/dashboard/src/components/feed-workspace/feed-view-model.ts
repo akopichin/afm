@@ -232,6 +232,9 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       // The flow's team: declaration could not be applied as written for one member (a durable run-level notice,
       // pkg/orchestrator/team.go) — the run goes on, so a warning, not an error.
       return { actor: 'system', tone: 'warning', kind: 'status', text: `team member ${str(obj.member_id)}: ${str(obj.message)}`, mono: false }
+    case 'stage_pack_changed':
+      // afm continued the run on a pack stage that changed since it started; the whole sentence comes from afm.
+      return { actor: 'system', tone: 'warning', kind: 'status', text: str(obj.message), mono: false }
     case 'verify_started':
     case 'verify_result':
     case 'verify_retry':

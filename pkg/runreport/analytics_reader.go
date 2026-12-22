@@ -20,7 +20,8 @@ import (
 const runsDirName = "runs"
 
 // analyticsMetaReader reads the engine's offline meta of the run the way a live run of its project would read it:
-// the titles are masked with the project's secrets.env, its configuration and the hooks the run was started with.
+// the titles are masked with the project's secrets.env, its configuration, the recipes of the stage packs the run
+// recorded and the hooks it was started with.
 func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.AnalyticsMeta, error) {
 	root := projectRoot(runDir)
 	if root == "" {
@@ -33,6 +34,7 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 		cfg, _ = config.LoadFrom(filepath.Join(home, config.AfmDir), filepath.Join(root, config.AfmDir))
 	}
 	runFlow, cfg := boundPipeline(root, runDir, cfg)
+	cfg = stagepack.MergeRecipes(cfg, stagepack.Recorded(runDir))
 	spec := engine.Spec{
 		Flow:   runFlow,
 		Config: cfg.Execution(),

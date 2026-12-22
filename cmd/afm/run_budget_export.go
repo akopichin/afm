@@ -204,7 +204,7 @@ func (e *budgetExporter) replaceFile(original, rewritten []byte, read os.FileInf
 		return reasonWriteFailed
 	}
 	// The result must be a flow afm loads, or the run would fail to load it next time.
-	if _, _, err := reloadFlow(tmp.Name(), e.packs); err != nil {
+	if _, err := rereadFlowOfRun(tmp.Name(), e.packs); err != nil {
 		return reasonCheckFailed
 	}
 	// The last look before the swap: the path may have become a symlink or another file, or lost write access,
@@ -331,7 +331,7 @@ func (e *budgetExporter) decodeFile(data []byte) (*flow.Flow, *yaml.Node, string
 
 // expandedFlow decodes flow bytes with their stage packs expanded on the snapshots this run started with.
 func (e *budgetExporter) expandedFlow(data []byte) (*flow.Flow, string) {
-	r, err := stagepack.ResolvePinnedBytes(e.path, data, e.packs.Packs)
+	r, err := stagepack.ResolveAgain(e.path, data, e.packs)
 	if err != nil {
 		return nil, reasonPacks
 	}

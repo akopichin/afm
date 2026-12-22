@@ -355,6 +355,45 @@ func TestLoadOfAPipelineRunWithAStagePack(t *testing.T) {
 	}
 }
 
+// The recipes of the stage packs a run recorded join the configuration as in the live run, so a value their auth
+// references is masked too.
+func TestLoadMasksTaskTitlesWithTheSecretsOfAStagePackRecipe(t *testing.T) {
+	const recipeValue = "pack-recipe-value-8642"
+	t.Setenv("REVIEW_PACK_TOKEN", recipeValue)
+	root, runDir := projectRun(t, nil, recipeValue)
+	pack := filepath.Join(root, "packs", "review")
+	for name, content := range map[string]string{
+		stagepack.ManifestFile: "schema_version: 2\nkind: stage\nname: review\nversion: 1.0.0\nagents: agents.yaml\nstage:\n  name: Review\n  agents: [auto]\n  command: review-mine\n",
+		"agents.yaml": "docker:\n  agents:\n    review-mine:\n      type: claude\n      model: m\n" +
+			"      auth: {from: \"env:REVIEW_PACK_TOKEN\", to: \"env:ANTHROPIC_API_KEY\"}\n",
+		"flow.yaml": "name: flow\nstages:\n  - use: .\n    id: review\n",
+	} {
+		if err := os.MkdirAll(pack, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pack, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache := t.TempDir()
+	t.Cleanup(func() { makeWritable(cache) })
+	r, err := stagepack.Resolve(t.Context(), filepath.Join(pack, "flow.yaml"), stagepack.Options{CacheRoot: cache})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stagepack.Record(runDir, r); err != nil {
+		t.Fatal(err)
+	}
+
+	src, err := Load(runDir, LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if title := titleOfHelper(t, src); strings.Contains(title, recipeValue) {
+		t.Errorf("helper title %q carries the value a stage pack recipe references", title)
+	}
+}
+
 // A run outside <project>/.afm/runs has no project of its own, so the reader's is used.
 func TestLoadMasksTaskTitlesOfARunOutsideAProjectWithTheGivenRoot(t *testing.T) {
 	const secret = "s3cr3t-value-1234"

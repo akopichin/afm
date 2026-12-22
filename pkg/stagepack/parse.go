@@ -77,13 +77,26 @@ func ParseWithoutPacks(path string) (*flow.Flow, error) {
 	return flow.ParseFile(path)
 }
 
-// Record writes the expanded flow into dir, a run directory, as flow.resolved.yaml. A flow that uses no pack has none.
+// Record writes flow.resolved.yaml and stage-packs.json into dir, the run afm opened, for a flow that uses packs. A
+// continued run keeps the record of its start; a run other than the one r was expanded for is refused.
 func Record(dir string, r Resolved) error {
+	if c := r.continued; c != nil {
+		if filepath.Base(dir) != filepath.Base(c.runDir) {
+			return fmt.Errorf("afm expected to continue run %s, but run %s was opened; nothing was started, run the command again", filepath.Base(c.runDir), filepath.Base(dir))
+		}
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(dir, ProvenanceFile)); err == nil {
+		return fmt.Errorf("run %s recorded its stage packs, but afm expanded the flow for a new run; nothing was started, run the command again", filepath.Base(dir))
+	}
 	if !r.usesPacks() {
 		return nil
 	}
 	if err := os.WriteFile(filepath.Join(dir, ResolvedFile), r.data, 0o644); err != nil {
 		return fmt.Errorf("record the expanded flow: %w", err)
+	}
+	if err := writeProvenance(dir, r); err != nil {
+		return fmt.Errorf("record the stage packs of the run: %w", err)
 	}
 	return nil
 }

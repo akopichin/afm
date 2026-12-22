@@ -43,6 +43,13 @@ describe('toFeedItems — mapping (parity with the old feed formatting)', () => 
     expect(items[0]).toMatchObject({ actor: 'system', tone: 'warning', kind: 'status', text: 'team member arch: profile rev-arch changed since the run started' })
   })
 
+  it('renders stage_pack_changed (a continued run keeps a pack stage that changed) as a system-side warning with the message', () => {
+    const message = 'its use in the flow file changed (use, with or a field next to use); this run continues on stage pack review 1.0.0, the change applies to a new run'
+    const items = toFeedItems([ev('stage_pack_changed', { message }, 'review', '2026-07-10T10:00:00Z')])
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ actor: 'system', tone: 'warning', kind: 'status', stageId: 'review', text: message })
+  })
+
   it('renders an agent text action as clean prose (no "text:" prefix, not mono)', () => {
     const items = toFeedItems([ev('agent_action', { tool: 'text', detail: 'I initialized the build.' }, 's1', '2026-07-10T10:00:00Z')])
     expect(items[0]).toMatchObject({ text: 'I initialized the build.', kind: 'message', mono: false, actor: 'agent' })

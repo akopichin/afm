@@ -190,7 +190,8 @@ func runExists(runID string) bool {
 // loadBoundSnapshot reads the snapshot a run was started on. A missing Git snapshot is rebuilt from the recorded
 // commit in the local cache, without network; a local one cannot be rebuilt because its source may have changed.
 func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline, error) {
-	loaded, err := loadPipelineSnapshot(ctx, b.SnapshotDir)
+	runDir := filepath.Join(runsDir(), b.RunID)
+	loaded, err := loadPipelineSnapshot(ctx, b.SnapshotDir, runDir)
 	if err == nil {
 		if loaded.Snapshot.SHA256 != b.ContentSHA256 {
 			return loadedPipeline{}, fmt.Errorf("snapshot %s has content %s, recorded %s", b.SnapshotDir, loaded.Snapshot.SHA256, b.ContentSHA256)
@@ -211,7 +212,7 @@ func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline,
 	if fetched.Snapshot.SHA256 != b.ContentSHA256 {
 		return loadedPipeline{}, fmt.Errorf("commit %s now yields content %s, recorded %s", b.Commit, fetched.Snapshot.SHA256, b.ContentSHA256)
 	}
-	return loadPipelineSnapshot(ctx, fetched.Snapshot.Dir)
+	return loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, runDir)
 }
 
 // resumePlan builds the continuation of a chosen run: its recorded snapshot with the options of THIS command.

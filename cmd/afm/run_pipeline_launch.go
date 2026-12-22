@@ -103,7 +103,11 @@ func planFromLaunch(ctx context.Context, path string, base config.Config) (*pipe
 	if err != nil {
 		return nil, err
 	}
-	loaded, err := loadPipelineSnapshot(ctx, rec.SnapshotDir)
+	var continued string
+	if rec.Resume != nil {
+		continued = filepath.Join(runsDir(), rec.Resume.RunID)
+	}
+	loaded, err := loadPipelineSnapshot(ctx, rec.SnapshotDir, continued)
 	if err != nil {
 		return nil, fmt.Errorf("load the pipeline snapshot in the container: %w", err)
 	}
