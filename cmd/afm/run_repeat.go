@@ -114,7 +114,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		// пауза (короткая между циклами или полная перед выходом). Решение о следующем цикле — ниже.
 		var next cycleDecision
 		opts.afterRun = func() bool {
-			next = l.decideNext(ctx, f, hooks, opts.cycle)
+			next = l.decideNext(ctx, f, opts.packs, hooks, opts.cycle)
 			return next.continues()
 		}
 		res, err := executeCycle(ctx, f, cycleConfig(stagepack.MergeRecipes(l.cfg, opts.packs), f, l.cliMaxParallel), hooks, opts)
@@ -144,7 +144,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		if next.continues() {
 			// Ранняя оценка выбрала лишь длину паузы dashboard; за паузу flow.yaml мог измениться, поэтому
 			// создание следующего рана решает свежее чтение перед run dir.
-			next = l.decideNext(ctx, f, hooks, completed)
+			next = l.decideNext(ctx, f, opts.packs, hooks, completed)
 		}
 		// Core держит последний результат до Ctrl+C: сигнал владельца при явно финальной ранней оценке — штатный
 		// конец, а не прерывание.
@@ -193,14 +193,14 @@ func (d cycleDecision) continues() bool { return d.flow != nil }
 
 // decideNext решает судьбу цикла после done успешных. Достигнутый max_cycles текущего flow flow.yaml не
 // читает; иначе файл перечитывается до создания run dir следующего цикла.
-func (l cycleLoop) decideNext(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks.RegisteredHook, done int) cycleDecision {
+func (l cycleLoop) decideNext(ctx context.Context, f *flow.Flow, packs stagepack.Resolved, hooks []lifecyclehooks.RegisteredHook, done int) cycleDecision {
 	if !repeatContinues(f.Repeat, done) {
 		return cycleDecision{stopReason: fmt.Sprintf("max_cycles %d reached", f.Repeat.MaxCycles)}
 	}
 	if ctx.Err() != nil {
 		return cycleDecision{}
 	}
-	return l.reload(f, hooks, done)
+	return l.reload(f, packs, hooks, done)
 }
 
 // repeatContinues сообщает, нужен ли ещё один цикл после completed успешных.
@@ -220,7 +220,7 @@ func cycleConfig(base config.Config, f *flow.Flow, cliMaxParallel bool) config.C
 // reload перечитывает flow.yaml перед циклом completed+1. Непустой stopReason — повторение закончено без
 // ошибки (repeat выключен или достигнут новый max_cycles); ошибка — flow.yaml невалиден или правка требует
 // перезапуска afm run. Всё это происходит до создания run dir.
-func (l cycleLoop) reload(prev *flow.Flow, prevHooks []lifecyclehooks.RegisteredHook, completed int) cycleDecision {
+func (l cycleLoop) reload(prev *flow.Flow, prevPacks stagepack.Resolved, prevHooks []lifecyclehooks.RegisteredHook, completed int) cycleDecision {
 	fail := func(cause error) cycleDecision {
 		return cycleDecision{err: fmt.Errorf("cycle %d not started (%d completed): %w", completed+1, completed, cause)}
 	}
@@ -228,7 +228,8 @@ func (l cycleLoop) reload(prev *flow.Flow, prevHooks []lifecyclehooks.Registered
 	if err != nil {
 		return fail(fmt.Errorf("parse flow: %w", err))
 	}
-	if err := config.ValidateVerifySpecs(next, stagepack.MergeRecipes(l.cfg, packs)); err != nil {
+	cfg := stagepack.MergeRecipes(l.cfg, packs)
+	if err := config.ValidateVerifySpecs(next, cfg); err != nil {
 		return fail(fmt.Errorf("verify: %w", err))
 	}
 	switch {
@@ -237,10 +238,8 @@ func (l cycleLoop) reload(prev *flow.Flow, prevHooks []lifecyclehooks.Registered
 	case !repeatContinues(next.Repeat, completed):
 		return cycleDecision{stopReason: fmt.Sprintf("max_cycles %d reached", next.Repeat.MaxCycles)}
 	}
-	// The container's mounts were planned with the recipes of the packs the process started with.
-	compat := l
-	compat.cfg = stagepack.MergeRecipes(l.cfg, l.packs)
-	if err := compat.checkReloadCompatible(prev, next); err != nil {
+	// Each flow counts with the recipes of its own packs, so every cycle matches what the container started with.
+	if err := l.checkReloadCompatible(prev, next, stagepack.MergeRecipes(l.cfg, prevPacks), cfg); err != nil {
 		return fail(err)
 	}
 	hooks := combineRunHooks(l.cfg, next)
@@ -269,13 +268,13 @@ func (l cycleLoop) readFlow() (*flow.Flow, stagepack.Resolved, error) {
 }
 
 // checkReloadCompatible отклоняет правки, меняющие worktree или Docker-монтирование: их создаёт
-// `afm run` один раз до первого цикла.
-func (l cycleLoop) checkReloadCompatible(prev, next *flow.Flow) error {
+// `afm run` один раз до первого цикла. prevCfg и nextCfg — конфигурации, с которыми идут эти флоу.
+func (l cycleLoop) checkReloadCompatible(prev, next *flow.Flow, prevCfg, nextCfg config.Config) error {
 	if prev.Name != next.Name {
 		return engine.RestartError("flow name changed from %q to %q", prev.Name, next.Name)
 	}
-	prevWorktrees := worktreesEnabled(l.worktreeName, l.cfg, prev)
-	if nextWorktrees := worktreesEnabled(l.worktreeName, l.cfg, next); prevWorktrees != nextWorktrees {
+	prevWorktrees := worktreesEnabled(l.worktreeName, prevCfg, prev)
+	if nextWorktrees := worktreesEnabled(l.worktreeName, nextCfg, next); prevWorktrees != nextWorktrees {
 		return engine.RestartError("worktrees changed from %t to %t", prevWorktrees, nextWorktrees)
 	}
 	if prevWorktrees {
@@ -292,14 +291,14 @@ func (l cycleLoop) checkReloadCompatible(prev, next *flow.Flow) error {
 		}
 	}
 	if config.ReExecedIntoContainer() {
-		return l.checkContainerReload(prev, next)
+		return l.checkContainerReload(prev, next, prevCfg, nextCfg)
 	}
 	return nil
 }
 
 // checkContainerReload: контейнер монтирует проект и команды агентов один раз, поэтому root_dir вне проекта и
 // другая Docker-проекция (команды, recipes, Codex-state) требуют нового контейнера.
-func (l cycleLoop) checkContainerReload(prev, next *flow.Flow) error {
+func (l cycleLoop) checkContainerReload(prev, next *flow.Flow, prevCfg, nextCfg config.Config) error {
 	project := absRootDir()
 	prevRoot, err := engine.AbsoluteAgentRoot(project, prev)
 	if err != nil {
@@ -313,29 +312,29 @@ func (l cycleLoop) checkContainerReload(prev, next *flow.Flow) error {
 		return engine.RestartError("root_dir %q is outside the Docker-mounted project %q and needs a new mount", nextRoot, project)
 	}
 	// The saved tasks of this run were prepared at start; only what the flows themselves need is compared.
-	prevProj, err := engine.ProjectDocker(prev, l.cfg, nil)
+	prevProj, err := engine.ProjectDocker(prev, prevCfg, nil)
 	if err != nil {
 		return err
 	}
-	nextProj, err := engine.ProjectDocker(next, l.cfg, nil)
+	nextProj, err := engine.ProjectDocker(next, nextCfg, nil)
 	if err != nil {
 		return err
 	}
 	if !reflect.DeepEqual(prevProj, nextProj) {
 		return engine.RestartError("agent commands, docker recipes or Codex state changed, but the container mounts are fixed")
 	}
-	return l.checkSkillLibrariesChecked(next, project)
+	return l.checkSkillLibrariesChecked(next, nextCfg, project)
 }
 
 // checkSkillLibrariesChecked: a new cycle reads the declared libraries. Whether a path leads to the same library
 // here as on the host can only be judged on the host, so a library the host did not check at re-exec needs a
 // restart, which runs that check again.
-func (l cycleLoop) checkSkillLibrariesChecked(next *flow.Flow, project string) error {
+func (l cycleLoop) checkSkillLibrariesChecked(next *flow.Flow, cfg config.Config, project string) error {
 	base, err := engine.EffectiveRoot(project, l.worktreeDir, next)
 	if err != nil {
 		return err
 	}
-	return engine.CheckedByHost(engine.SkillLibraryDirs(engine.PlannedSkillRun(next, l.cfg, base, nil)))
+	return engine.CheckedByHost(engine.SkillLibraryDirs(engine.PlannedSkillRun(next, cfg, base, nil)))
 }
 
 // takeContainerTransport один раз читает одноразовый transport хоста — env-секреты хуков и дескриптор

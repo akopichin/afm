@@ -106,7 +106,7 @@ func TestReloadAgainstHostVerdict(t *testing.T) {
 			t.Cleanup(func() { rootDir = old })
 			t.Setenv("AFM_IN_DOCKER", "1")
 			t.Setenv(docker.SkillLibrariesEnvVar, strings.Join(checked, string(os.PathListSeparator)))
-			err = compatLoop(cfg).checkReloadCompatible(prev, next)
+			err = cycleLoop{}.checkReloadCompatible(prev, next, cfg, cfg)
 			gotRestart := err != nil && strings.Contains(err.Error(), "restart `afm run`")
 			if gotRestart != c.wantRestart {
 				t.Fatalf("reload err = %v, want restart = %t (checked %v)", err, c.wantRestart, checked)

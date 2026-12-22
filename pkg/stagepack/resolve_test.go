@@ -683,15 +683,13 @@ func TestShowIsOneYAMLDocument(t *testing.T) {
 	for name, content := range map[string]string{
 		"multi-line parameter": "name: f\nstages:\n  - use: ../packs/focus\n    id: focus\n    with:\n      focus: |\n        first line\n        second: line\n",
 		"no final newline":     "name: f\nstages:\n  - id: a\n    name: A\n    agents: [auto]",
+		// A line break added after the last line would become part of the script.
+		"block scalar without a final newline": "name: f\nstages:\n  - id: a\n    script: |\n      echo ok",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, r := p.load(p.flow("f.yaml", content))
 			var out bytes.Buffer
 			Show(&out, r)
-			if !strings.HasSuffix(out.String(), "\n") {
-				t.Errorf("output does not end a line:\n%s", out.String())
-			}
-			out.WriteString("# trailer\n")
 			var got, want any
 			if err := yaml.Unmarshal(r.Bytes(), &want); err != nil {
 				t.Fatal(err)
@@ -700,5 +698,48 @@ func TestShowIsOneYAMLDocument(t *testing.T) {
 				t.Fatalf("output is not the flow (%v):\n%s", err, out.String())
 			}
 		})
+	}
+}
+
+// A symlink to a plain flow is parsed from its path, as before: no copy of the flow is written for the parser.
+func TestParseReadsASymlinkedFlowFromItsPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges")
+	}
+	p := newProject(t)
+	target := p.flow("plain.yaml", "name: example\nstages:\n  - id: a\n    name: A\n    agents: [auto]\n")
+	link := filepath.Join(p.root, "link.yaml")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	// A temporary directory that is a file makes any copy fail.
+	t.Setenv("TMPDIR", target)
+	if f, _ := p.load(link); f.Name != "example" || len(f.Stages) != 1 {
+		t.Fatalf("flow through a symlink: %q with %d stages, want example with 1", f.Name, len(f.Stages))
+	}
+}
+
+// A null the parser rejects after decoding names no stage and no line: it is traced to the pack stage that has it,
+// and a top-level one to no pack.
+func TestResolveAttributesANullTheParserRejectsLater(t *testing.T) {
+	p := newProject(t)
+	for _, field := range []string{"budget", "skills_dir"} {
+		err := p.loadErr(p.flow("alpha.yaml", alphaFlow+"    "+field+": null\n"))
+		wantErr(t, err, field+" must not be", "null", `stage "review" comes from stage pack review 1.0.0`, "from the flow: id, depends_on, "+field)
+
+		err = p.loadErr(p.flow("alpha.yaml", field+": null\n"+alphaFlow))
+		if err == nil || !strings.Contains(err.Error(), field+" must not be") || strings.Contains(err.Error(), "comes from stage pack") {
+			t.Fatalf("top-level %s: null: error %v, want the parser's error without a pack", field, err)
+		}
+	}
+}
+
+// When a plain stage before a pack stage has the same fault, the parser names the plain one, and so does afm.
+func TestResolveAttributesOnlyTheStageTheParserRejected(t *testing.T) {
+	p := newProject(t)
+	src := strings.Replace(alphaFlow, "    agents: [auto]\n", "    agents: [auto]\n    budget: null\n", 1) + "    budget: null\n"
+	err := p.loadErr(p.flow("alpha.yaml", src))
+	if err == nil || !strings.Contains(err.Error(), "must not be null") || strings.Contains(err.Error(), "comes from stage pack") {
+		t.Fatalf("error %v: the parser rejected the plain stage first", err)
 	}
 }

@@ -24,15 +24,25 @@ import (
 )
 
 // validateFlowFile checks a flow.yaml as a fresh afm run would, packs expanded and every helper's profile present,
-// without running agents or reading a run journal. A non-nil show gets the flow as afm parses it, valid or not.
+// without running agents or reading a run journal. A non-nil show gets the verdict comment and the flow afm parses.
 func validateFlowFile(ctx context.Context, path string, show io.Writer) (string, error) {
 	f, packs, err := loadFlow(ctx, path, "")
+	msg, err := checkLoadedFlow(f, packs, err)
 	// A flow whose packs could not be resolved has no expanded form to show.
 	if show != nil && packs.FlowPath != "" {
+		// The verdict goes first: a line after the flow could change its last value.
+		if err == nil {
+			_, _ = fmt.Fprintf(show, "# %s\n", msg)
+		}
 		stagepack.Show(show, packs)
 	}
-	if err != nil {
-		return "", fmt.Errorf("invalid flow.yaml: %w", nameMisplacedPreCompletion(packs.Bytes(), err))
+	return msg, err
+}
+
+// checkLoadedFlow is the verdict on a flow loadFlow returned with loadErr.
+func checkLoadedFlow(f *flow.Flow, packs stagepack.Resolved, loadErr error) (string, error) {
+	if loadErr != nil {
+		return "", fmt.Errorf("invalid flow.yaml: %w", nameMisplacedPreCompletion(packs.Bytes(), loadErr))
 	}
 	if err := validateHelperProfiles(f, packs); err != nil {
 		return "", fmt.Errorf("invalid flow.yaml: %w", err)
@@ -46,9 +56,8 @@ func validateFlowFile(ctx context.Context, path string, show io.Writer) (string,
 // planningOnlyAssistantsError is the contracts message for helpers on a stage that never reaches completion.
 const planningOnlyAssistantsError = "assistants requires an execution stage"
 
-// nameMisplacedPreCompletion names the pre_completion trigger the generic planning-only error omits; other errors
-// pass through. raw is the flow as it was parsed. Decoding into flow.Flow reads every assistants: form contracts
-// accept, so no helper is missed.
+// nameMisplacedPreCompletion names the pre_completion trigger the generic planning-only error omits in the parsed raw
+// flow; other errors pass through. Decoding into flow.Flow reads every assistants: form, so no helper is missed.
 func nameMisplacedPreCompletion(raw []byte, err error) error {
 	if !strings.Contains(err.Error(), planningOnlyAssistantsError) {
 		return err
@@ -216,11 +225,10 @@ func newValidateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if showResolved {
-				// The expanded flow above stays a YAML document.
-				msg = "# " + msg
+			// With the flow shown, the verdict already leads it as a comment.
+			if !showResolved {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), msg)
 			}
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), msg)
 			return nil
 		},
 	}

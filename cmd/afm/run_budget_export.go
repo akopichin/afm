@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -125,7 +126,7 @@ func (e *budgetExporter) stage(ref budget.DeclarationRef, spec budget.Spec) (sta
 	if !sameBudget(staged.declared, e.knownBudget(ref)) {
 		return staged, budget.ExportFailed, reasonChanged
 	}
-	target, reason := locateDeclaration(root, ref)
+	target, reason := locateDeclaration(root, ref, current)
 	if reason != "" {
 		return staged, budget.ExportUnavailable, reason
 	}
@@ -360,22 +361,28 @@ type declarationNode struct {
 }
 
 // locateDeclaration finds the declaration's mapping in the YAML tree and refuses any form the text edit
-// cannot reproduce faithfully.
-func locateDeclaration(root *yaml.Node, ref budget.DeclarationRef) (declarationNode, string) {
+// cannot reproduce faithfully. parsed is the flow root declares, stage packs expanded.
+func locateDeclaration(root *yaml.Node, ref budget.DeclarationRef, parsed *flow.Flow) (declarationNode, string) {
 	if reason := plainMapping(root); reason != "" {
 		return declarationNode{}, reason
 	}
+	// A stage is found where it stands in the parsed flow: a pack stage's written id may be built from a parameter.
+	stageIndex := slices.IndexFunc(parsed.Stages, func(s flow.Stage) bool { return s.ID == ref.StageID })
+	atStage := func(i int, _ *yaml.Node) bool { return i == stageIndex }
 	switch ref.Kind {
 	case budget.DeclFlow:
 		return declarationNode{mapping: root}, ""
 	case budget.DeclTeamMember:
-		item, reason := findByKey(root, "team", "id", ref.MemberID)
+		item, reason := findItem(root, "team", func(_ int, item *yaml.Node) bool {
+			_, v := lookupKey(item, "id")
+			return v != nil && v.Value == ref.MemberID
+		})
 		return identified(item, "id", reason)
 	case budget.DeclStage:
-		item, reason := findByKey(root, "stages", "id", ref.StageID)
+		item, reason := findItem(root, "stages", atStage)
 		return identified(item, "id", reason)
 	case budget.DeclStageAssistant:
-		stage, reason := findByKey(root, "stages", "id", ref.StageID)
+		stage, reason := findItem(root, "stages", atStage)
 		if reason != "" {
 			return declarationNode{}, reason
 		}
@@ -427,8 +434,8 @@ func lookupKey(m *yaml.Node, name string) (*yaml.Node, *yaml.Node) {
 	return key, value
 }
 
-// findByKey finds the one item of the list under listKey whose idKey scalar equals id.
-func findByKey(root *yaml.Node, listKey, idKey, id string) (*yaml.Node, string) {
+// findItem finds the one mapping item of the list under listKey that match accepts by its index and node.
+func findItem(root *yaml.Node, listKey string, match func(i int, item *yaml.Node) bool) (*yaml.Node, string) {
 	_, list := lookupKey(root, listKey)
 	if list == nil {
 		return nil, reasonNotFound
@@ -440,14 +447,14 @@ func findByKey(root *yaml.Node, listKey, idKey, id string) (*yaml.Node, string) 
 		return nil, reasonBlockShape
 	}
 	var found *yaml.Node
-	for _, item := range list.Content {
+	for i, item := range list.Content {
 		if item.Kind == yaml.AliasNode {
 			return nil, reasonAnchor
 		}
 		if item.Kind != yaml.MappingNode {
 			continue
 		}
-		if _, v := lookupKey(item, idKey); v != nil && v.Value == id {
+		if match(i, item) {
 			if found != nil {
 				return nil, reasonAmbiguous
 			}

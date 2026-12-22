@@ -79,9 +79,8 @@ func LoadPackageLayer(snap Snapshot, m Manifest) (Layer, error) {
 	return layer, nil
 }
 
-// LoadFlow parses the entrypoint from the snapshot with parse and anchors every relative skills_dir at the snapshot, so
-// the libraries resolve the same way at start, on repeat cycles and in a container. Prompt texts, root_dir, memory and
-// artifact paths keep their ordinary meaning.
+// LoadFlow parses the snapshot's entrypoint with parse and anchors relative skills_dirs at the snapshot, so libraries
+// resolve alike at start, on repeat cycles and in a container; other paths keep their ordinary meaning.
 func LoadFlow(snap Snapshot, m Manifest, parse func(path string) (*flow.Flow, error)) (*flow.Flow, error) {
 	f, err := parse(filepath.Join(snap.Dir, filepath.FromSlash(m.Entrypoint)))
 	if err != nil {

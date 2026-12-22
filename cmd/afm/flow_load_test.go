@@ -137,7 +137,7 @@ func TestRepeatRefusesAPackTheRunDidNotStartWith(t *testing.T) {
 		t.Fatal(err)
 	}
 	pf.write("flow.yaml", pf.gateFlow("./packs/other", ""))
-	next := cycleLoop{flowPath: flowPath, packs: start, cfg: testCycleConfig()}.reload(f, nil, 1)
+	next := cycleLoop{flowPath: flowPath, packs: start, cfg: testCycleConfig()}.reload(f, start, nil, 1)
 	if next.err == nil || !strings.Contains(next.err.Error(), "restart") {
 		t.Fatalf("reload error = %v, want a restart hint", next.err)
 	}
@@ -262,6 +262,8 @@ func TestValidateShowResolvedPrintsOneYAMLDocument(t *testing.T) {
 		"multi-line parameter": "name: packed\nstages:\n  - use: ./packs/gate\n    id: gate\n    with:\n      log: " + pf.log +
 			"\n      msg: |\n        two\n        lines: here\n",
 		"no final newline": "name: plain\nstages:\n  - id: a\n    name: A\n    agents: [auto]",
+		// A line break added after the last line would become part of the script.
+		"block scalar without a final newline": "name: plain\nstages:\n  - id: a\n    script: |\n      echo ok",
 	} {
 		t.Run(name, func(t *testing.T) {
 			flowPath := pf.write("flow.yaml", content)
@@ -280,6 +282,9 @@ func TestValidateShowResolvedPrintsOneYAMLDocument(t *testing.T) {
 			}
 			if err := yaml.Unmarshal([]byte(stdout), &got); err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("output is not the flow afm parses (%v):\n%s", err, stdout)
+			}
+			if !strings.HasPrefix(stdout, "# OK: ") {
+				t.Errorf("the verdict does not lead the output:\n%s", stdout)
 			}
 		})
 	}
@@ -396,5 +401,59 @@ func TestMemoryRebuildUsesTheRecipesOfThePacks(t *testing.T) {
 	// Only a codex recipe mounts the host's Codex state.
 	if !slices.Contains(argv, filepath.Join(home, ".codex")+":/tmp/host-codex:ro") {
 		t.Fatalf("docker argv %q: the pack's codex recipe was not used", argv)
+	}
+}
+
+// The budget of a pack stage whose id a parameter builds is written next to its use; the id template stays.
+func TestBudgetExportFindsAStageWhoseIDAParameterBuilds(t *testing.T) {
+	pf := newPackFixture(t)
+	writeTestFile(t, filepath.Join(pf.root, "packs", "rev", stagepack.ManifestFile),
+		"schema_version: 2\nkind: stage\nname: rev\nversion: 1.0.0\nparams:\n  lang: {}\nstage:\n  name: Review\n  agents: [auto]\n")
+	flowPath := pf.write("flow.yaml", "name: budgeted\nstages:\n  - use: ./packs/rev\n    id: review-${params.lang}\n    with: {lang: ru}\n")
+	f, packs, err := loadFlow(t.Context(), flowPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := budget.DeclarationRef{Kind: budget.DeclStage, StageID: "review-ru"}
+	if res := newBudgetExporter(flowPath, pf.root, f, packs).Export(t.Context(), ref, budget.Spec{Tokens: 1000}); res.Status != budget.ExportSaved {
+		t.Fatalf("export = %+v", res)
+	}
+	saved, _, err := loadFlow(t.Context(), flowPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := saved.Stages[0]; s.ID != "review-ru" || s.Budget == nil || s.Budget.Tokens != 1000 {
+		t.Fatalf("saved stage %+v", s)
+	}
+	raw, err := os.ReadFile(flowPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kept := range []string{"  - use: ./packs/rev\n", "    id: review-${params.lang}\n"} {
+		if !strings.Contains(string(raw), kept) {
+			t.Errorf("saved file lacks %q:\n%s", kept, raw)
+		}
+	}
+}
+
+// In the container each flow is checked with the recipes of its own packs: a stage that keeps the command of a
+// dropped pack needs a mount the container was not started with.
+func TestRepeatInContainerRefusesTheCommandOfADroppedPack(t *testing.T) {
+	pf := newPackFixture(t)
+	t.Setenv("AFM_IN_DOCKER", "1")
+	writeTestFile(t, filepath.Join(pf.root, "packs", "rev", stagepack.ManifestFile),
+		"schema_version: 2\nkind: stage\nname: rev\nversion: 1.0.0\nagents: agents.yaml\nstage:\n  name: Review\n  agents: [auto]\n  command: rev-codex\n")
+	writeTestFile(t, filepath.Join(pf.root, "packs", "rev", "agents.yaml"), "docker:\n  agents:\n    rev-codex: {type: codex, model: m}\n")
+	flowPath := pf.write("flow.yaml", "name: packed\nrepeat: {max_cycles: 3}\nstages:\n  - use: ./packs/rev\n    id: review\n")
+	f, start, err := loadFlow(t.Context(), flowPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pf.write("flow.yaml", "name: packed\nrepeat: {max_cycles: 3}\nstages:\n  - id: review\n    name: Review\n    agents: [auto]\n    command: rev-codex\n")
+	autoShim := true
+	l := cycleLoop{flowPath: flowPath, packs: start, cfg: config.Config{Docker: config.DockerConfig{AutoShim: &autoShim}}}
+	next := l.reload(f, start, nil, 1)
+	if next.err == nil || !strings.Contains(next.err.Error(), "docker") || !strings.Contains(next.err.Error(), "restart") {
+		t.Fatalf("reload error = %v, want a restart for the changed docker projection", next.err)
 	}
 }

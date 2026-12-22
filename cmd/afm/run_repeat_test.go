@@ -700,10 +700,6 @@ func TestRepeatContinues(t *testing.T) {
 
 // --- reload compatibility ---
 
-func compatLoop(cfg config.Config) cycleLoop {
-	return cycleLoop{cfg: cfg}
-}
-
 func stageWithCommand(id, command string) flow.Stage {
 	return flow.Stage{ID: id, Command: command}
 }
@@ -728,9 +724,8 @@ func TestCheckReloadCompatible_Native(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			l := compatLoop(config.Config{})
-			l.worktreeName = tt.worktreeName
-			err := l.checkReloadCompatible(&tt.prev, &tt.next)
+			l := cycleLoop{worktreeName: tt.worktreeName}
+			err := l.checkReloadCompatible(&tt.prev, &tt.next, config.Config{}, config.Config{})
 			assertCompat(t, err, tt.wantErr)
 		})
 	}
@@ -786,7 +781,7 @@ func TestCheckReloadCompatible_Container(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertCompat(t, compatLoop(cfg).checkReloadCompatible(&tt.prev, &tt.next), tt.wantErr)
+			assertCompat(t, cycleLoop{}.checkReloadCompatible(&tt.prev, &tt.next, cfg, cfg), tt.wantErr)
 		})
 	}
 }
@@ -1151,7 +1146,7 @@ func TestCheckReloadCompatible_ContainerUnchangedFlowWithManyHelperProfiles(t *t
 	}}}
 	f := &flow.Flow{Name: "a"}
 	for i := range 100 {
-		if err := compatLoop(cfg).checkReloadCompatible(f, f); err != nil {
+		if err := (cycleLoop{}).checkReloadCompatible(f, f, cfg, cfg); err != nil {
 			t.Fatalf("check #%d: an unchanged flow must stay compatible: %v", i, err)
 		}
 	}

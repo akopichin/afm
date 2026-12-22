@@ -175,9 +175,8 @@ func makeWritable(root string) {
 	})
 }
 
-// pipelineRun is a run of a pipeline whose flow, kept in the snapshot its binding names, declares its stages
-// in the given order and a hook of its own. The run's journal holds both stages and no stage order.
-// A non-empty packStage adds a stage of that id that uses a stage pack from the pipeline's resources.
+// pipelineRun is a run of a pipeline whose snapshot flow declares the stages in order, a hook and, unless packStage is
+// "", a stage of that id from a stage pack of the package. The run's journal holds build and test, no stage order.
 func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook, optionsYAML, packStage string) (root, runDir string) {
 	t.Helper()
 	pkgDir := t.TempDir()

@@ -34,8 +34,9 @@ func Parse(r Resolved) (*flow.Flow, error) {
 	return f, nil
 }
 
+// regularFile is true for a file the parser can read again, a symlink to one included.
 func regularFile(path string) bool {
-	info, err := os.Lstat(path)
+	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
 }
 
@@ -108,11 +109,8 @@ func Show(w io.Writer, r Resolved) {
 		}
 		comment(w, "  from the pack: "+fieldList(s.FromPack)+"\n  from the flow: "+fieldList(s.FromFlow))
 	}
+	// The flow ends as written: a line break added after a block scalar would become part of its value.
 	_, _ = w.Write(r.data)
-	// Whatever the caller prints next starts a line of its own.
-	if len(r.data) > 0 && r.data[len(r.data)-1] != '\n' {
-		_, _ = io.WriteString(w, "\n")
-	}
 }
 
 // yamlLineBreak is every line break of YAML: a value with one cannot end a comment line early.
@@ -158,7 +156,7 @@ func (r Resolved) packOf(s StageRecord) PackRecord {
 var errLinePattern = regexp.MustCompile(`line (\d+)`)
 
 // attribute adds to a parser error the origin of every stage from a pack that it names: by id, by a line of the
-// expanded flow, or, for an error with neither, as the stage that does not decode on its own.
+// expanded flow, or, for an error with neither, as the stage that fails the same way alone.
 func (r Resolved) attribute(err error) error {
 	msg := err.Error()
 	var lines []int
@@ -167,11 +165,14 @@ func (r Resolved) attribute(err error) error {
 			lines = append(lines, n)
 		}
 	}
-	nodes := r.stageNodes()
+	items := r.stageItems()
 	var named []StageRecord
 	byLine := false
 	for _, s := range r.Stages {
-		node := nodes[s.ID]
+		var node *yaml.Node
+		if i := slices.IndexFunc(items, func(n *yaml.Node) bool { return stageID(n) == s.ID }); i >= 0 {
+			node = items[i]
+		}
 		switch {
 		case strings.Contains(msg, strconv.Quote(s.ID)):
 			named = append(named, s)
@@ -182,10 +183,8 @@ func (r Resolved) attribute(err error) error {
 		}
 	}
 	if len(named) == 0 && len(lines) == 0 {
-		for _, s := range r.Stages {
-			if node := nodes[s.ID]; node != nil && node.Decode(&flow.Stage{}) != nil {
-				named = append(named, s)
-			}
+		if s, ok := r.rejectedAlone(msg, items); ok {
+			named = append(named, s)
 		}
 	}
 	if len(named) == 0 {
@@ -202,26 +201,63 @@ func (r Resolved) attribute(err error) error {
 	return fmt.Errorf("%w\n%s", err, strings.Join(notes, "\n"))
 }
 
-// stageNodes maps each stage id to its node in the expanded flow.
-func (r Resolved) stageNodes() map[string]*yaml.Node {
-	nodes := map[string]*yaml.Node{}
-	var doc yaml.Node
-	if yaml.Unmarshal(r.data, &doc) != nil {
-		return nodes
+// rejectedAlone finds the stage behind an error with no line or id. The parser reports the first stage that fails,
+// so it is the first stage that fails the same way parsed alone; only one from a pack is returned.
+func (r Resolved) rejectedAlone(msg string, items []*yaml.Node) (StageRecord, bool) {
+	for _, item := range items {
+		if parseAlone(item) != msg {
+			continue
+		}
+		i := slices.IndexFunc(r.Stages, func(s StageRecord) bool { return s.ID == stageID(item) })
+		if i < 0 {
+			return StageRecord{}, false
+		}
+		return r.Stages[i], true
 	}
-	list := stageList(&doc)
-	if list == nil {
-		return nodes
-	}
-	for _, item := range list.Content {
-		m := resolveAlias(item)
-		for j := 0; j+1 < len(m.Content); j += 2 {
-			if m.Content[j].Value == keyID {
-				nodes[m.Content[j+1].Value] = item
-			}
+	return StageRecord{}, false
+}
+
+// parseAlone is the parser's error for a flow of this stage alone, its links to other stages left out; "" when that
+// flow parses.
+func parseAlone(stage *yaml.Node) string {
+	m := resolveAlias(stage)
+	alone := &yaml.Node{Kind: yaml.MappingNode}
+	for j := 0; j+1 < len(m.Content); j += 2 {
+		if key := m.Content[j].Value; key == keyID || !slices.Contains(useSiteKeys, key) {
+			alone.Content = append(alone.Content, m.Content[j], m.Content[j+1])
 		}
 	}
-	return nodes
+	data, err := yaml.Marshal(map[string][]*yaml.Node{"stages": {alone}})
+	if err != nil {
+		return ""
+	}
+	if _, err := parseBytes(data); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// stageItems are the stage nodes of the expanded flow in order.
+func (r Resolved) stageItems() []*yaml.Node {
+	var doc yaml.Node
+	if yaml.Unmarshal(r.data, &doc) != nil {
+		return nil
+	}
+	if list := stageList(&doc); list != nil {
+		return list.Content
+	}
+	return nil
+}
+
+// stageID is the id a stage node declares, "" without one.
+func stageID(item *yaml.Node) string {
+	m := resolveAlias(item)
+	for j := 0; j+1 < len(m.Content); j += 2 {
+		if m.Content[j].Value == keyID {
+			return m.Content[j+1].Value
+		}
+	}
+	return ""
 }
 
 // lastLine is the last line a node starts anything on; aliases are not followed.

@@ -71,7 +71,7 @@ func TestPipelineRepeatReloadsFlowFromTheSnapshot(t *testing.T) {
 		cfg:      testCycleConfig(),
 		loadFlow: func() (*flow.Flow, stagepack.Resolved, error) { return reloadPipelineFlow(loaded) },
 	}
-	next := loop.reload(loaded.Flow, nil, 1)
+	next := loop.reload(loaded.Flow, loaded.packs, nil, 1)
 	if next.err != nil || next.stopReason != "" {
 		t.Fatalf("reload: stop=%q err=%v", next.stopReason, next.err)
 	}
