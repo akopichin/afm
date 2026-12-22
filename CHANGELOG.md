@@ -5,6 +5,10 @@ older ones further down. Dates follow the commits that shipped each change.
 
 ## 2026-12-22
 
+### Improvement:
+
+- Bring back the classic look in the `goga` theme: compact 11px monospace text, the 60px header with the small Goga wordmark and logo, and the earlier sizes and spacing across the feed, stage list, plan, files, cost and analytics panels, over all of today's dashboard features. Other themes are unchanged. See [Dashboard → Themes](docs/dashboard.md#themes).
+
 ### Fix:
 
 - Update the engine to v1.9.0. A run stop (`Ctrl+C`, cancel) no longer fails a stage during its verification: shell and agent verify steps end as interrupted ("Verify interrupted" in the feed), the stage keeps its status and the next `afm run` verifies again. See [Stopping afm run](docs/stage-lifecycle.md#stopping-afm-run).

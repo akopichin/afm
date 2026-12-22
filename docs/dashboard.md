@@ -476,7 +476,8 @@ The dashboard ships with three built-in themes; choose one with `theme:` in
 - **`graphite`** (default) — the product skin: material hierarchy on a cool graphite
   canvas, indigo interaction accent, mint success and amber attention, in both dark
   and light modes.
-- **`goga`** — flat dark tech theme (teal accent, sans-serif, Goga wordmark).
+- **`goga`** — the classic look of the early dashboard: compact monospace text, a low header, flat dark tech
+  palette with a teal accent and the Goga wordmark.
 - **`novacorps`** — a hi-tech theme (mint accent, monospace, scanline/neon decor).
 
 Empty or unknown values fall back to `graphite` (an unknown value logs a warning to

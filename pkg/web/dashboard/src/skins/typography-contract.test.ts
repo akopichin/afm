@@ -25,18 +25,22 @@ describe('typography contract — run header', () => {
     expect(declared(headerCss, '.gh-mark', 'width')).toBe('32px')
     expect(declared(headerCss, '.gh-mark', 'height')).toBe('32px')
   })
-  it('keeps the goga wordmark and logo at the same sizes', () => {
-    expect(declared(gogaCss, '.gh-wordmark::before', 'font-size')).toBe('26px')
-    expect(declared(gogaCss, '.gh-wordmark::after', 'font-size')).toBe('26px')
-    expect(declared(gogaCss, '.gh-mark', 'width')).toBe('32px')
-    expect(declared(gogaCss, '.gh-mark', 'height')).toBe('32px')
+  it('keeps goga at the classic sizes: 15px wordmark, 26px logo, 60px header, 11px monospace text', () => {
+    expect(declared(gogaCss, '.gh-wordmark::before', 'font-size')).toBe('15px')
+    expect(declared(gogaCss, '.gh-wordmark::after', 'font-size')).toBe('15px')
+    expect(declared(gogaCss, '.gh-mark', 'width')).toBe('26px')
+    expect(declared(gogaCss, '.gh-mark', 'height')).toBe('26px')
+    expect(declared(gogaCss, '.global-header', 'min-height')).toBe('60px')
+    expect(declared(gogaCss, '.gh-flow-name', 'font-size')).toBe('13px')
+    expect(declared(gogaCss, 'body', 'font-size')).toBe('11px')
+    expect(declared(gogaCss, 'body', 'font-family')).toContain('JetBrains Mono')
   })
   it('on a phone wraps an 18px run name beside a 28px logo', () => {
     const phone = media(headerCss, '(max-width: 600px)')
     expect(declared(phone, '.gh-flow-name', 'font-size')).toBe('18px')
     expect(declared(phone, '.gh-flow-name', 'white-space')).toBe('normal')
     expect(declared(phone, '.gh-mark', 'width')).toBe('28px')
-    expect(declared(media(gogaCss, '(max-width: 600px)'), '.gh-mark', 'width')).toBe('28px')
+    expect(declared(media(gogaCss, '(max-width: 600px)'), '.gh-mark', 'width')).toBe('22px')
   })
   it('on a phone a long run name takes at most two lines so the Feed keeps its height', () => {
     const phone = media(headerCss, '(max-width: 600px)')

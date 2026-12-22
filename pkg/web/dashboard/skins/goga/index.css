@@ -150,14 +150,14 @@
 }
 .gh-wordmark::before {
   content: 'Go';
-  font-size: 26px;
+  font-size: 15px;
   font-weight: 700;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--mint);
 }
 .gh-wordmark::after {
   content: 'ga';
-  font-size: 26px;
+  font-size: 15px;
   font-weight: 700;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
@@ -167,8 +167,8 @@
    пришёл на смену .logo.) */
 .gh-mark > svg { display: none; }
 .gh-mark {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   background-image: url('./quarium-logo.png');
   background-size: contain;
   background-repeat: no-repeat;
@@ -176,8 +176,8 @@
 }
 @media (max-width: 600px) {
   .gh-mark {
-    width: 28px;
-    height: 28px;
+    width: 22px;
+    height: 22px;
   }
 }
 
@@ -236,3 +236,382 @@
 /* base/event-feed.css */
 .feed-entry { border-bottom-color: rgba(32, 212, 191, 0.05); }
 .feed-entry:hover { background: rgba(var(--success-rgb), 0.05); --text-muted: var(--text-secondary); }
+
+/* === Classic density ===
+   goga keeps the look of the dashboard before the October redesign: compact monospace text, the 60px header and
+   the old sizes and spacing, over today's components. Values come from the base partials of that time for every
+   selector that still exists; selectors added since then are scaled by the same ratio (0.93). Other skins keep
+   the base sizes. */
+/* base/assistants.css */
+.assistant-mention-menu { padding: 4px; gap: 2px; }
+.assistant-mention-option { padding: 6px 8px; gap: 8px; }
+.assistant-mention-unavailable { font-size: 11px; }
+.assistant-mention-group-label { font-size: 10px; }
+.attach-helper-heading { font-size: 1rem; }
+.attach-helper-field > span { font-size: 0.8rem; }
+.assistant-mention-heading { font-size: 11px; }
+.assistant-mention-description { font-size: 11px; }
+.assistant-mention-option .mesh-avatar { font-size: 10px; }
+.assistant-mention-empty { font-size: 12px; }
+
+/* base/budget-dialog.css */
+.budget-dialog-title { font-size: 14px; }
+.budget-dialog-muted { font-size: 11px; }
+.budget-dialog-message { font-size: 12px; }
+.budget-summary dt { font-size: 11px; }
+.budget-summary dd { font-size: 12px; }
+.budget-field-group > legend, .budget-policy > legend { font-size: 11px; }
+.budget-radio { font-size: 12px; }
+.budget-radio-hint { font-size: 11px; }
+.budget-field > span:first-child { font-size: 11px; }
+.budget-field-hint { font-size: 11px; }
+.budget-field-error { font-size: 11px; }
+.budget-parents h3 { font-size: 11px; }
+.budget-parents ul { font-size: 12px; }
+.budget-yaml-option { font-size: 12px; }
+.budget-edit-btn { font-size: 11px; }
+.budget-held-chip { font-size: 11px; }
+.stage-budget-badge { font-size: 10px; }
+.budget-status { font-size: 11px; }
+.cost-budgets h3 { font-size: 12px; }
+.cost-budgets-row { font-size: 12px; }
+.cost-budgets-figures { font-size: 12px; }
+
+/* base/comments.css */
+.line-comment-quote-src { font-size: 12.5px; font-family: var(--font-mono); }
+
+/* base/cost-panel.css */
+.cost-panel-banner { padding: 8px 14px; font-size: 0.85rem; }
+.cost-panel-scroll { padding: 8px 0; }
+.cost-coverage-line { font-size: 0.85rem; }
+.cost-table { font-size: 0.88rem; }
+.cost-table th, .cost-table td { padding: 8px 12px; }
+.cost-table thead th { font-weight: 600; }
+.cost-figure dt { font-size: 0.72rem; }
+.cost-figure dd { font-size: 0.9rem; }
+.cost-panel-title { font-size: 15px; }
+.cost-panel-subtitle { font-size: 11px; }
+.cost-badge { font-size: 10px; }
+.cost-table .cost-col-tokens, .cost-table .cost-col-cost { font-size: 12px; }
+.cost-table thead .cost-col-tokens, .cost-table thead .cost-col-cost { font-size: 11px; }
+.cost-row-meta { font-size: 11px; }
+.cost-usage-title { font-size: 14px; }
+.cost-usage-row dd { font-size: 12px; }
+.cost-time-summary dt { font-size: 10px; }
+.cost-time-summary dd { font-size: 19px; }
+.cost-time-note { font-size: 10px; }
+.cost-time-incomplete { font-size: 11px; }
+.cost-table .cost-col-time { font-size: 12px; }
+.cost-table thead .cost-col-time { font-size: 11px; }
+.cost-idle::after { font-size: 11px; }
+.cost-time-title h3 { font-size: 11px; }
+.cost-time-legend dt { font-size: 10px; }
+.cost-time-waiting > span { font-size: 10px; }
+.cost-time-waiting dt { font-size: 10px; }
+.cost-time-detail .cost-time-note { font-size: 10px; }
+
+/* base/cost-panel.css — (max-width: 600px) */
+@media (max-width: 600px) {
+  .cost-time-legend dd { font-size: 10px; }
+}
+
+/* base/cost-panel.css — (max-width: 900px) */
+@media (max-width: 900px) {
+  .cost-time-summary dd { font-size: 17px; }
+}
+
+/* base/dialog-channel.css */
+.dialog-pending .dialog-custom { padding: 8px 10px; min-height: 60px; font-size: 11px; font-family: inherit; }
+.workspace-body #dialog-scroll { padding: 8px clamp(16px, 3vw, 40px) 0; }
+.workspace-body .dialog-question .md { line-height: 1.65; }
+.workspace-body .dialog-pending .dialog-actions { padding: 12px clamp(16px, 4vw, 48px); }
+.workspace-body .dialog-actions .dialog-hint { font-size: 12px; }
+
+/* base/feed-workspace.css */
+.feed-bubble { padding: 8px 12px; }
+.feed-item { font-size: 14px; line-height: 1.5; }
+.feed-composer { gap: 8px; }
+.feed-composer-mode { font-size: 12px; }
+.feed-filter-chips { gap: 6px; }
+.feed-filter-chip { padding: 4px 10px; }
+.feed-author-row { font-size: 12px; }
+.feed-author-row .feed-actor { font-size: 13px; }
+.feed-role { font-size: 11px; }
+.feed-flow .feed-item { font-size: 12px; }
+.feed-composer-mode-option { font-size: 10px; }
+.feed-composer--mesh .pause-banner { font-size: 10px; }
+.feed-composer--mesh .pause-banner-resume { font-size: 10px; }
+.feed-reply-chip-note { font-size: 11px; }
+.feed-reply-chip-actions { font-size: 11px; }
+.feed-composer-blocked { font-size: 11px; }
+.feed-filter-context { font-size: 10px; }
+.feed-message > .mesh-avatar { font-size: 10px; }
+.feed-message .team-conversation-message-route { font-size: 11px; }
+.feed-message .conversation-role-chip { font-size: 11px; }
+.feed-message .conversation-command-chip { font-size: 10px; }
+.feed-conversation .feed-message .team-conversation-message-body, .feed-conversation .feed-message.from-you .team-conversation-message-body { font-size: 14px; }
+.feed-message .team-conversation-reply-quote-author, .feed-message .team-conversation-reply-quote-text { font-size: 11px; }
+.feed-message .conversation-message-actions { font-size: 10px; }
+.feed-message .conversation-reply-link { font-size: 11px; }
+.feed-jump-notice { font-size: 11px; }
+.feed-tool-group { font-size: 11px; }
+.feed-show-earlier { font-size: 11px; }
+
+/* base/feed-workspace.css — (max-width: 600px) */
+@media (max-width: 600px) {
+  .feed-item { font-size: 13px; }
+  .feed-filter-chip { font-size: 11px; }
+  .feed-message > .mesh-avatar { font-size: 10px; }
+  .feed-message .conversation-role-chip, .feed-message .team-conversation-message-header time { font-size: 10px; }
+  .feed-conversation .feed-message .team-conversation-message-body { font-size: 13px; }
+}
+
+/* base/file-browser.css */
+.file-browser-header { padding: 16px 20px; min-height: 56px; }
+.file-browser-header h2 { font-size: 16px; font-weight: 600; }
+.file-browser-attention-shortcut { padding: 6px 12px; font-size: 12.5px; gap: 7px; font-weight: 600; }
+.file-browser-roots { padding: 16px; gap: 12px; }
+.file-browser-root { padding: 7px 12px; font-size: 12.5px; }
+.file-tree-row { padding: 4px 8px; min-height: 30px; gap: 8px; }
+.file-tree-icon { font-size: 12px; }
+.file-browser-breadcrumb-row { padding: 14px 20px; gap: 16px; }
+.file-browser-modified { font-size: 11px; }
+.file-browser-reload-btn { padding: 6px 14px; }
+.file-browser-tabs { padding: 3px; gap: 2px; }
+.file-browser-tab { padding: 6px 18px; font-size: 12px; letter-spacing: 0.02em; text-transform: none; font-weight: 500; }
+.file-viewer-source { padding: 12px 0; }
+.file-line { font-size: 12.5px; line-height: 1.7; }
+.file-line-num { padding: 0 10px 0 0; font-size: 11px; }
+.file-line code { font-size: 12.5px; line-height: 1.7; }
+.diff-lines { padding: 12px 0; font-size: 12.5px; line-height: 1.7; }
+.file-browser-footer { padding: 14px 20px; }
+.file-browser-footer .btn-approve { padding: 9px 20px; font-size: 13px; }
+.file-search-input { padding: 8px 12px; font-size: 12.5px; }
+.change-badge { font-size: 0.7rem; }
+.file-change-reason { font-size: 0.72rem; }
+.file-browser-toolbar { gap: 0.5rem; }
+.file-browser-viewbtn { padding: 6px 14px; font-size: 0.78rem; }
+.file-browser-files-panel:not([hidden]) { gap: 12px; }
+.file-comments-group { gap: 6px; }
+.file-comments-group-title { font-size: 11.5px; }
+.file-comments-row { padding: 8px 10px; }
+.file-browser-pane .line-comment-quote-src { font-size: 11px; }
+.file-browser-draft-count { font-size: 11px; }
+.file-browser-panelswitch .file-browser-viewbtn { font-size: 11px; }
+
+/* base/header.css */
+.global-header { padding: 0 20px; min-height: 60px; gap: 20px; }
+.gh-left { gap: 10px; }
+.gh-wordmark { font-weight: 700; }
+.gh-flow { padding-left: 12px; gap: 1px; }
+.gh-flow-name { font-size: 13px; font-weight: 500; }
+.gh-flow-desc { font-size: 11px; }
+.gh-connection { padding: 4px 6px; font-size: 11px; }
+.header-actions .gh-files-label, .header-actions .gh-side-agent-label { font-size: 12px; }
+
+/* base/header.css — (max-width: 600px) */
+@media (max-width: 600px) {
+  .gh-flow-name { font-size: 17px; }
+}
+
+/* base/layout.css */
+.run-conversations-toggle { font-size: 13.5px; }
+.workspace-tabs { padding: 0 12px; gap: 2px; }
+.workspace-tab { padding: 15px 18px; font-size: 14.5px; letter-spacing: 0.01em; gap: 8px; }
+.attention-banner { padding: 18px 22px; gap: 18px; }
+.attention-banner-title { font-size: 17px; }
+.attention-banner-subtitle { font-size: 13.5px; }
+.workspace-header { gap: 12px; }
+.workspace-header-actions { gap: 8px; }
+.workspace-title { font-size: 14px; font-weight: 600; }
+.status-badge { padding: 2px 10px; font-size: 9px; font-weight: 600; }
+.thinking { font-size: 9px; gap: 4px; }
+.feed-focus-wait-count, .workspace-tab-count { font-size: 10px; }
+.stage-button { font-size: 11px; }
+.workspace-action, .workspace-header .stage-people-toggle { font-size: 11px; }
+.workspace-reply-needed { font-size: 11px; }
+.workspace-action-error { font-size: 11px; }
+.jump-latest-count { font-size: 10px; }
+
+/* base/layout.css — (max-width: 600px) */
+@media (max-width: 600px) {
+  .workspace-title { font-size: 14px; }
+  .workspace-reply-needed { font-size: 10px; }
+}
+
+/* base/mesh.css */
+.team-roster-title { font-size: 13px; font-weight: 650; }
+.team-list-tabs { padding: 3px; gap: 4px; }
+.team-list-tab { padding: 7px 4px; font-size: 11px; }
+.team-roster-search { padding: 5px 8px; }
+.team-roster-group h3 { font-size: 10px; }
+.team-thread-time { font-size: 11px; }
+.team-person-handle { font-size: 10.5px; }
+.team-new-filter { padding: 5px 8px; }
+.team-conversation-header { padding: 18px 24px 14px; }
+.team-conversation-heading h3 { font-size: 17px; }
+.team-conversation-heading p { font-size: 11px; }
+.team-tabs { gap: 22px; }
+.team-tab { padding: 0 0 11px; }
+.board-task-card { gap: 6px; }
+.board-task-key { font-size: 11px; }
+.board-task-status { font-size: 11px; }
+.board-task-description, .board-task-latest-report { font-size: 12px; line-height: 1.55; }
+.board-task-latest-report { padding-top: 6px; }
+.board-task-details-title { font-size: 16px; }
+.board-task-details-description { font-size: 13px; line-height: 1.55; }
+.board-task-details-heading { font-size: 11px; }
+.board-task-details-assignees, .board-task-details-reports { gap: 6px; }
+.board-task-details-action { padding: 2px 8px; }
+.team-person-chip { font-size: 10px; }
+.board-view { padding: 16px 24px; gap: 12px; }
+.board-view-heading { gap: 16px; }
+.board-view-title { font-size: 18px; }
+.board-view-completion { font-size: 12px; }
+.board-view-search, .board-view-assignee { padding: 6px 8px; }
+.board-lanes { gap: 16px; }
+.board-lane { gap: 10px; }
+.board-lane-title { font-size: 13px; }
+.board-lane-cards { gap: 8px; }
+.team-page-heading h2 { font-size: 14px; }
+.team-page-heading p { font-size: 11px; }
+.team-composer-head { font-size: 11px; }
+.board-task-details-assignees > li { font-size: 11px; }
+.board-facts-title { font-size: 11px; }
+.board-facts-count { font-size: 11px; }
+.stage-people .team-roster-top input { font-size: 11px; }
+.stage-people .team-roster-hint { font-size: 11px; }
+.stage-people .team-roster-group > h3 { font-size: 10px; }
+.stage-people .team-person-name { font-size: 11px; }
+.stage-people .team-person-detail { font-size: 10px; }
+.stage-people .team-person-row .mesh-avatar { font-size: 10px; }
+.stage-people .team-add-agent-bottom .btn { font-size: 11px; }
+
+/* base/plan-panel.css */
+.markdown-body { font-size: 11px; line-height: 1.6; }
+.markdown-body h1, .markdown-body h2, .markdown-body h3 { letter-spacing: 0.08em; }
+.markdown-body h1 { font-size: 14px; }
+.markdown-body h2 { font-size: 12px; }
+.markdown-body h3 { font-size: 11px; }
+.markdown-body code { padding: 0 4px; font-size: 10.5px; font-family: inherit; }
+.markdown-body pre code { font-size: 11px; }
+.cb { font-size: 10px; line-height: 12px; }
+#plan-content { padding: 10px 6px; }
+.line-comment-form { padding: 14px 16px; gap: 10px; }
+.line-comment-form textarea { padding: 11px 13px; min-height: 72px; font-size: 14px; line-height: 1.5; }
+.line-comment-form .comment-actions { gap: 8px; }
+.line-comment-quote { padding: 4px 10px 4px 40px; }
+.line-comment-display { padding: 7px 14px 8px; gap: 2px; }
+.comment-title { font-size: 13px; }
+.comment-remove { font-size: 13px; }
+.comment-hint { font-size: 10px; }
+.workspace-body #plan-section .markdown-body, .workspace-body #plan-section #plan-content { padding: 8px clamp(16px, 3vw, 40px) 24px; }
+.workspace-body #actions-section, .workspace-body #retry-section, .workspace-body #paused-section, .workspace-body #quota-section, .workspace-body #hook-failed-section, .workspace-body #auto-approved-section { padding: 14px clamp(16px, 4vw, 48px); }
+.line-commented { font-size: 13px; }
+.line-commented .md h1[data-line] { font-size: 19px; }
+.line-commented .md h2[data-line] { font-size: 16px; }
+.line-commented .md :is(h3, h4, h5, h6) { font-size: 14px; }
+.line-commented .md code { font-size: 11px; }
+.line-commented .md th { font-size: 11px; }
+.line-commented .md pre code { font-size: 12px; }
+.comment-actions-hint { font-size: 10px; }
+.line-comment-form .comment-actions .btn { font-size: 11px; }
+.comment-help { font-size: 10px; }
+.comment-status { font-size: 10px; }
+.line-comment-form .comment-draft-badge { font-size: 10px; }
+.plan-hint-row { font-size: 11px; }
+
+/* base/reset.css */
+html, body { font-size: 11px; font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+
+/* base/run-metrics.css */
+.run-metrics { gap: 22px; }
+.metric-label { font-size: 11px; }
+.metric-value { font-size: 15px; }
+
+/* base/run-metrics.css — (max-width: 1279px) */
+@media (max-width: 1279px) {
+  .run-metrics { gap: 16px; }
+}
+
+/* base/run-metrics.css — (max-width: 600px) */
+@media (max-width: 600px) {
+  .run-metrics > .metric .metric-label { font-size: 10px; }
+  .run-metrics > .metric .metric-value { font-size: 10px; }
+}
+
+/* base/stage-note.css */
+.stage-note-name { font-size: 11px; }
+.stage-note-subtitle { font-size: 10px; }
+.stage-note-preview { font-size: 10px; }
+.stage-note-badge { font-size: 10px; }
+.stage-note-action, .stage-note-button { font-size: 10px; }
+.stage-note-text { font-size: 11px; }
+.stage-note-help, .stage-note .pasteable-toolbar p, .stage-note-editor-footer p { font-size: 10px; }
+.stage-note-input { font-size: 11px; }
+.stage-note-error { font-size: 11px; }
+
+/* base/stage-note.css — (max-width: 600px) */
+@media (max-width: 600px) {
+  .stage-note-subtitle, .stage-note-badge { font-size: 10px; }
+}
+
+/* base/stages-list.css */
+#stages-panel { padding: 14px 12px; }
+.stages-scroll { padding: 4px 12px; }
+.rail-foot { font-size: 12px; }
+.rail-add-stage { padding: 3px 9px; font-size: 11px; font-weight: 600; }
+#stages-panel h2 { font-size: 11px; letter-spacing: 0.1em; }
+.rail-progress-text { font-size: 11px; }
+.rail-progress { gap: 8px; }
+.stage-row { padding: 10px 4px 10px 10px; }
+.stage-label { gap: 2px; }
+.stage-name { line-height: 1.25; font-weight: 600; }
+.stage-actions { padding: 10px 8px 0 0; }
+.stage-status { font-size: 11px; }
+.stage-orbit-hub { font-size: 10px; }
+.stage-orbit-satellite { font-size: 10px; }
+.stage-orbit-tooltip { font-size: 11px; }
+
+/* base/usage-analytics.css */
+.usage-entry strong { font-size: 12px; }
+.usage-entry small { font-size: 11px; }
+.usage-entry-counts { font-size: 11px; }
+.usage-details-title { font-size: 15px; }
+.usage-details-subtitle { font-size: 11px; }
+.usage-back { font-size: 12px; }
+.usage-views button { font-size: 12px; }
+.usage-state { font-size: 11px; }
+.usage-summary { font-size: 11px; }
+.usage-summary button { font-size: 11px; }
+.usage-token-mix dt { font-size: 10px; }
+.usage-token-mix p { font-size: 10px; }
+.usage-coverage { font-size: 11px; }
+.usage-outside-note { font-size: 11px; }
+.usage-filter { font-size: 10px; }
+.usage-filter select { font-size: 11px; }
+.usage-clear { font-size: 11px; }
+.usage-segmented button, .usage-metric-switch button { font-size: 11px; }
+.usage-table { font-size: 11px; }
+.usage-table th button { font-size: 10px; }
+.usage-identity strong { font-size: 12px; }
+.usage-breakdown .usage-identity small { font-size: 10px; }
+.usage-avatar { font-size: 10px; }
+.usage-job-name strong { font-size: 11px; }
+.usage-jobs .usage-job-name small { font-size: 10px; }
+.usage-job-model { font-size: 10px; }
+.usage-pagination { font-size: 10px; }
+.usage-caption { font-size: 10px; }
+.usage-empty h3 { font-size: 15px; }
+.usage-empty p { font-size: 11px; }
+.usage-chart-heading h3 { font-size: 12px; }
+.usage-chart-heading > span { font-size: 10px; }
+.usage-bar-label { font-size: 11px; }
+.usage-bar-label small { font-size: 10px; }
+.usage-legend { font-size: 10px; }
+.usage-timeline-label { font-size: 11px; }
+.usage-method summary { font-size: 10px; }
+.usage-method > div { font-size: 11px; }
+
+/* Header text keeps its natural line height at the classic sizes. */
+.gh-wordmark, .gh-flow-name, .gh-flow-desc { line-height: normal; }
