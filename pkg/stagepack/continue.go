@@ -386,6 +386,36 @@ func Changes(ctx context.Context, r Resolved, opts Options) []Change {
 	return out
 }
 
+// NoticeChanged is the type of the feed notice of a Change.
+const NoticeChanged = "stage_pack_changed"
+
+// RecordChanges adds every change to the feed of the run in runDir: notices.jsonl, which the dashboard replays to each
+// client that connects. The engine publishes no notice for afm, so it is written before the run opens.
+func RecordChanges(runDir string, changes []Change) error {
+	var lines []byte
+	for _, c := range changes {
+		line, err := json.Marshal(notice{Time: time.Now(), Type: NoticeChanged, StageID: c.StageID, Data: map[string]string{"message": c.Text}})
+		if err != nil {
+			return err
+		}
+		lines = append(append(lines, line...), '\n')
+	}
+	f, err := os.OpenFile(filepath.Join(runDir, "notices.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(lines)
+	return errors.Join(err, f.Close())
+}
+
+// notice is one line of a run's notices.jsonl.
+type notice struct {
+	Time    time.Time `json:"time"`
+	Type    string    `json:"type"`
+	StageID string    `json:"stage_id"`
+	Data    any       `json:"data,omitempty"`
+}
+
 // ContinuedRun is the run directory r was expanded to continue, "" for an expansion of a new run.
 func (r Resolved) ContinuedRun() string {
 	if r.continued == nil {

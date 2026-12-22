@@ -3,12 +3,9 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -130,9 +127,9 @@ func announcePackChanges(ctx context.Context, packs stagepack.Resolved) {
 	fmt.Fprintf(os.Stderr, "warning: stage packs changed since run %s started:\n", filepath.Base(runDir))
 	for _, c := range changes {
 		fmt.Fprintf(os.Stderr, "  stage %q: %s\n", c.StageID, c.Text)
-		if err := appendRunNotice(runDir, c.StageID, noticeStagePackChanged, map[string]string{"message": c.Text}); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: the change of stage %q is not in the run's feed: %v\n", c.StageID, err)
-		}
+	}
+	if err := stagepack.RecordChanges(runDir, changes); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: the stage pack changes are not in the run's feed: %v\n", err)
 	}
 }
 
@@ -163,27 +160,4 @@ func reloadPipelineFlow(p loadedPipeline) (*flow.Flow, stagepack.Resolved, error
 		return f, err
 	})
 	return f, packs, err
-}
-
-// noticeStagePackChanged is the feed notice of a pack stage that a continued run keeps although it changed.
-const noticeStagePackChanged = "stage_pack_changed"
-
-// appendRunNotice adds a notice to the run's notices.jsonl, which the dashboard replays to every client that connects.
-// It is written before the run opens: no client is connected yet and no engine writes beside it.
-func appendRunNotice(runDir, stageID, eventType string, data any) error {
-	line, err := json.Marshal(struct {
-		Time    time.Time `json:"time"`
-		Type    string    `json:"type"`
-		StageID string    `json:"stage_id"`
-		Data    any       `json:"data,omitempty"`
-	}{time.Now(), eventType, stageID, data})
-	if err != nil {
-		return err
-	}
-	f, err := os.OpenFile(filepath.Join(runDir, "notices.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(append(line, '\n'))
-	return errors.Join(err, f.Close())
 }

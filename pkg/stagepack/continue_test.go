@@ -420,3 +420,28 @@ func TestResolveAgainContinuesLikeTheStart(t *testing.T) {
 		t.Errorf("budget %+v, want the flow's 7 tokens", b)
 	}
 }
+
+// Each change becomes one notice of its stage after the notices the run already has, in the form the dashboard replays.
+func TestRecordChangesAddsOneNoticePerChange(t *testing.T) {
+	runDir := t.TempDir()
+	writeFile(t, runDir, "notices.jsonl", `{"type":"other"}`+"\n")
+	if err := RecordChanges(runDir, []Change{{StageID: "review", Text: "changed"}, {StageID: "docs", Text: "gone"}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(runDir, "notices.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 3 || lines[0] != `{"type":"other"}` {
+		t.Fatalf("notices %q", lines)
+	}
+	var n struct {
+		Type    string            `json:"type"`
+		StageID string            `json:"stage_id"`
+		Data    map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &n); err != nil || n.Type != NoticeChanged || n.StageID != "review" || n.Data["message"] != "changed" {
+		t.Fatalf("notice %s (%v)", lines[1], err)
+	}
+}

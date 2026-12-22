@@ -115,7 +115,7 @@ func packNotices(t *testing.T, runDir string) []map[string]any {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		var n map[string]any
-		if json.Unmarshal(sc.Bytes(), &n) == nil && n["type"] == noticeStagePackChanged {
+		if json.Unmarshal(sc.Bytes(), &n) == nil && n["type"] == stagepack.NoticeChanged {
 			notices = append(notices, n)
 		}
 	}
