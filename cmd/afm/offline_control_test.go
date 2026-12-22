@@ -278,6 +278,37 @@ func TestOfflineWrongStatus(t *testing.T) {
 	}
 }
 
+// Стадия уже на цели команды: тихий отказ тем же путём, что прочие отказы, журнал не трогается.
+func TestOfflineAtTargetIsRefusedWithoutUsage(t *testing.T) {
+	cases := []struct {
+		name   string
+		newCmd func() *cobra.Command
+		status state.StageStatus
+	}{
+		{"approve", newApproveCmd, state.StatusReady},
+		{"retry", newRetryCmd, state.StatusPending},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			chdirTemp(t)
+			runDir := makeRunState(t, "flow-20260101-120000", offlineStage, c.status)
+			cmd := c.newCmd()
+			cmd.SilenceErrors, cmd.SilenceUsage = true, true // as the root command sets them
+			cmd.SetArgs([]string{offlineStage})
+			var err error
+			out, stderr := captureOutput(t, func() { err = cmd.Execute() })
+			var exit *host.ExitError
+			if !errors.As(err, &exit) || !exit.Silent || !strings.Contains(stderr, "no longer accepts this action") {
+				t.Fatalf("err = %v, stderr = %q: want a silent refusal naming the conflict", err, stderr)
+			}
+			if out != "" {
+				t.Errorf("stdout = %q, want empty", out)
+			}
+			lastTransition(t, runDir, 1)
+		})
+	}
+}
+
 func TestOfflineUnknownStage(t *testing.T) {
 	for name, newCmd := range map[string]func() *cobra.Command{"approve": newApproveCmd, "retry": newRetryCmd} {
 		t.Run(name, func(t *testing.T) {

@@ -3,6 +3,15 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-22
+
+### Fix:
+
+- Update the engine to v1.9.0. A run stop (`Ctrl+C`, cancel) no longer fails a stage during its verification: shell and agent verify steps end as interrupted ("Verify interrupted" in the feed), the stage keeps its status and the next `afm run` verifies again. See [Stopping afm run](docs/stage-lifecycle.md#stopping-afm-run).
+- Answer `409 conflict` when an `approve` of a planning-only stage loses to a concurrent revise, instead of completing a stage that went back to planning.
+- Keep the run from finishing while an after-hook, a reflection or a completion check that started during a budget pause is still running.
+- Refuse an offline `afm approve` or `afm retry` of a stage already at the command's target with the same short conflict message as the live command, without the usage text.
+
 ## 2026-12-21
 
 ### Fix:

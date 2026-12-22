@@ -26,7 +26,7 @@ require (
 	golang.org/x/time v0.15.0 // indirect
 )
 
-require github.com/akopichin/afm-engine v1.8.1
+require github.com/akopichin/afm-engine v1.9.0
 
 require (
 	github.com/akopichin/afm/contracts v0.4.5

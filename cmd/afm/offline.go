@@ -41,7 +41,8 @@ func offlineCLIError(cmd *cobra.Command, err error) error {
 	switch {
 	case errors.Is(err, engine.ErrRunActive):
 		return refuseOffline(cmd, activeRunMessage(cmd, err))
-	case errors.As(err, &status), errors.Is(err, engine.ErrNoRunForStage), invalidRunIDGiven(cmd):
+	case errors.As(err, &status), errors.Is(err, engine.ErrNoRunForStage), errors.Is(err, engine.ErrNotApplied),
+		invalidRunIDGiven(cmd):
 		return refuseOffline(cmd, err.Error())
 	}
 	var lookup *engine.RunLookupError
