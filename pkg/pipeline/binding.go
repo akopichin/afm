@@ -48,8 +48,8 @@ type Binding struct {
 	SnapshotDir   string                  `json:"snapshot_dir"`
 	Options       *OptionsRef             `json:"options,omitempty"`
 	Recipes       map[string]RecipeRecord `json:"recipes,omitempty"`
-	// StagePacks are the packages the package's flow uses, as their own records (pkg/stagepack): each source with its
-	// ref, the commit it resolved to and the snapshot, so the run's whole content is known. This package does not read it.
+	// StagePacks are the stage packs the package's flow uses, as pkg/stagepack records them (ref, commit, snapshot): a
+	// new run of the same commit takes their Git commits. This package does not read it.
 	StagePacks json.RawMessage `json:"stage_packs,omitempty"`
 	CreatedAt  time.Time       `json:"created_at"`
 	UpdatedAt  time.Time       `json:"updated_at"`

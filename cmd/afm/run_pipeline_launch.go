@@ -13,6 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/fsutil"
 	"github.com/akopichin/afm/pkg/pipeline"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 const pipelineLaunchVersion = 1
@@ -33,6 +34,8 @@ type pipelineLaunch struct {
 	ForceNew      bool                 `json:"force_new"`
 	Resume        *pipeline.Binding    `json:"resume,omitempty"`
 	Notices       []string             `json:"notices,omitempty"`
+	// StagePacks are the stage packs the host expanded the flow with: the container takes the same Git commits.
+	StagePacks []stagepack.PackRecord `json:"stage_packs,omitempty"`
 }
 
 func pipelineLaunchDir() string {
@@ -52,6 +55,7 @@ func writePipelineLaunch(plan *pipelinePlan) (string, error) {
 		ForceNew:      plan.forceNew,
 		Resume:        plan.resume,
 		Notices:       plan.notices,
+		StagePacks:    plan.setup.loaded.packs.Packs,
 	}
 	if opts := plan.setup.options; opts != nil {
 		ref := opts.ref
@@ -103,11 +107,11 @@ func planFromLaunch(ctx context.Context, path string, base config.Config) (*pipe
 	if err != nil {
 		return nil, err
 	}
-	var continued string
+	packs := stagepack.Options{Pinned: rec.StagePacks}
 	if rec.Resume != nil {
-		continued = filepath.Join(runsDir(), rec.Resume.RunID)
+		packs.Continue = continueRunIn(filepath.Join(runsDir(), rec.Resume.RunID))
 	}
-	loaded, err := loadPipelineSnapshot(ctx, rec.SnapshotDir, continued)
+	loaded, err := loadPipelineSnapshot(ctx, rec.SnapshotDir, packs)
 	if err != nil {
 		return nil, fmt.Errorf("load the pipeline snapshot in the container: %w", err)
 	}

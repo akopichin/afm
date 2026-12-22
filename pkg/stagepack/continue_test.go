@@ -3,6 +3,7 @@ package stagepack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -22,16 +23,16 @@ func (p project) startRun(path string) (string, Resolved) {
 	p.t.Helper()
 	_, r := p.load(path)
 	runDir := p.t.TempDir()
-	if err := Record(runDir, r); err != nil {
+	if err := Record(runDir, r, nil); err != nil {
 		p.t.Fatal(err)
 	}
 	return runDir, r
 }
 
-// continueRun expands the flow for the run in runDir and parses it.
+// continueRun expands the flow for a start that continues the run in runDir, and parses it.
 func (p project) continueRun(path, runDir string) (*flow.Flow, Resolved, error) {
 	p.t.Helper()
-	r, err := Continue(context.Background(), path, runDir, Options{CacheRoot: p.cache})
+	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Continue: func(string) string { return runDir }})
 	if err != nil {
 		return nil, r, err
 	}
@@ -40,7 +41,7 @@ func (p project) continueRun(path, runDir string) (*flow.Flow, Resolved, error) 
 }
 
 func (p project) changes(r Resolved) []Change {
-	return Changes(context.Background(), r, Options{CacheRoot: p.cache})
+	return Changes(context.Background(), r, p.cache, "")
 }
 
 // wantChanges requires exactly one change per listed stage, each mentioning its text.
@@ -228,6 +229,7 @@ func TestContinueRestoresAGitSnapshotByItsCommit(t *testing.T) {
 	runDir, start := p.startRun(path)
 	testenv.Git(t, g.work, "tag", "-f", "-a", "-m", "v1 moved", "v1", g.second)
 	testenv.Git(t, g.work, "push", "--quiet", "--force", g.bare, "v1")
+	removeSnapshot(t, start.Packs[0].Snapshot.Dir)
 	other := project{t: t, root: p.root, cache: newCache(t)}
 
 	_, r, err := other.continueRun(path, runDir)
@@ -242,7 +244,10 @@ func TestContinueRestoresAGitSnapshotByItsCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, err = project{t: t, root: p.root, cache: newCache(t)}.continueRun(path, runDir)
-	wantErr(t, err, "stage pack review 1.0.0", "snapshot", "is missing", g.first[:12], "afm run", "--worktree-clear")
+	wantErr(t, err, "stage pack review 1.0.0", "snapshot", "is missing", g.first[:12], "--worktree-clear")
+	if !errors.Is(err, ErrSnapshotMissing) {
+		t.Errorf("error %v is not ErrSnapshotMissing, which afm run completes with the command to run again", err)
+	}
 }
 
 // A missing snapshot of a local pack is rebuilt from the folder when it still has the recorded content; otherwise
@@ -259,7 +264,7 @@ func TestContinueRestoresALocalSnapshotOnlyFromTheSameContent(t *testing.T) {
 	removeSnapshot(t, start.Packs[0].Snapshot.Dir)
 	writeFile(t, filepath.Join(p.root, "packs", "review"), "scripts/gate.sh", "#!/bin/sh\nexit 1\n")
 	_, _, err := p.continueRun(path, runDir)
-	wantErr(t, err, "stage pack review 1.0.0", "is missing", "the pack folder now has other content", "afm run", "--worktree-clear")
+	wantErr(t, err, "stage pack review 1.0.0", "is missing", "the pack folder now has other content", "--worktree-clear")
 }
 
 // Links to other stages and the budget are the flow's: the engine reads them from the flow file when a run continues.
@@ -349,15 +354,15 @@ func TestRecordKeepsTheProvenanceOfAContinuedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Record(runDir, r); err != nil {
+	if err := Record(runDir, r, nil); err != nil {
 		t.Fatal(err)
 	}
 	if after, _ := os.ReadFile(filepath.Join(runDir, ProvenanceFile)); string(after) != string(before) {
 		t.Errorf("the record changed:\n%s\nwas\n%s", after, before)
 	}
-	wantErr(t, Record(t.TempDir(), r), "expected to continue run "+filepath.Base(runDir))
+	wantErr(t, Record(t.TempDir(), r, nil), "expected to continue run "+filepath.Base(runDir))
 	_, fresh := p.load(path)
-	wantErr(t, Record(runDir, fresh), "run "+filepath.Base(runDir), "recorded its stage packs")
+	wantErr(t, Record(runDir, fresh, nil), "run "+filepath.Base(runDir), "recorded its stage packs")
 }
 
 // The record holds what a continued run needs: the packs with their sources and snapshots, and every pack stage as
@@ -421,11 +426,25 @@ func TestResolveAgainContinuesLikeTheStart(t *testing.T) {
 	}
 }
 
-// Each change becomes one notice of its stage after the notices the run already has, in the form the dashboard replays.
-func TestRecordChangesAddsOneNoticePerChange(t *testing.T) {
-	runDir := t.TempDir()
+// Each change becomes one notice of its stage after the notices the run already has, in the form the dashboard replays,
+// and only in the run afm continues: a start that the engine gave another run writes nothing anywhere.
+func TestRecordWritesTheChangesIntoTheContinuedRunOnly(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, _ := p.startRun(path)
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	writeFile(t, runDir, "notices.jsonl", `{"type":"other"}`+"\n")
-	if err := RecordChanges(runDir, []Change{{StageID: "review", Text: "changed"}, {StageID: "docs", Text: "gone"}}); err != nil {
+	changes := []Change{{StageID: "review", Text: "changed"}, {StageID: "docs", Text: "gone"}}
+
+	other := t.TempDir()
+	wantErr(t, Record(other, r, changes), "expected to continue run "+filepath.Base(runDir))
+	if _, err := os.Stat(filepath.Join(other, "notices.jsonl")); err == nil {
+		t.Error("the run afm did not continue got the notices")
+	}
+	if err := Record(runDir, r, changes); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(runDir, "notices.jsonl"))
@@ -443,5 +462,201 @@ func TestRecordChangesAddsOneNoticePerChange(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(lines[1]), &n); err != nil || n.Type != NoticeChanged || n.StageID != "review" || n.Data["message"] != "changed" {
 		t.Fatalf("notice %s (%v)", lines[1], err)
+	}
+}
+
+// Stages of one id template are told apart by the id they expand to: moved around in the flow, each keeps its
+// recorded definition and its own budget, and nothing is reported.
+func TestContinueMatchesStagesOfOneIDTemplateByTheirIDs(t *testing.T) {
+	p := newProject(t)
+	first := "  - use: ../packs/review\n    id: check-${params.max_failures}\n    with: {max_failures: 1}\n    budget:\n      tokens: 100\n"
+	second := strings.Replace(strings.Replace(first, "max_failures: 1", "max_failures: 2", 1), "100", "200", 1)
+	path := p.flow("twins.yaml", "name: twins\nstages:\n"+first+second)
+	runDir, _ := p.startRun(path)
+	p.flow("twins.yaml", "name: twins\nstages:\n"+second+first)
+
+	f, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{"check-1": 1, "check-2": 2} {
+		s := stageByID(t, f, id)
+		if s.Budget == nil || s.Budget.Tokens != uint64(want*100) || s.Verify.MaxFailures == nil || *s.Verify.MaxFailures != want {
+			t.Errorf("stage %s: budget %+v, max_failures %v; want %d00 tokens and %d", id, s.Budget, s.Verify.MaxFailures, want, want)
+		}
+	}
+	if changes := p.changes(r); len(changes) != 0 {
+		t.Errorf("a stage that only moved is not a change: %+v", changes)
+	}
+}
+
+// A flow that names a pack stage's id through an anchor continues unchanged: the anchors the flow writes stay.
+func TestContinueKeepsTheAnchorsOfTheFlow(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("anchored.yaml", "name: anchored\nstages:\n  - use: ../packs/review\n    id: &review review\n"+
+		"  - id: after\n    name: After\n    agents: [auto]\n    depends_on: [*review]\n")
+	runDir, _ := p.startRun(path)
+
+	f, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatalf("continue an unchanged flow: %v", err)
+	}
+	if deps := stageByID(t, f, "after").DependsOn; !slices.Equal(deps, []string{"review"}) {
+		t.Errorf("after depends on %v, want [review]", deps)
+	}
+	if changes := p.changes(r); len(changes) != 0 {
+		t.Errorf("unchanged flow: %+v", changes)
+	}
+}
+
+// The flow file started from another directory continues on the recorded pack: its source is the recorded one, not
+// the path the flow's relative use names from where the file is now.
+func TestContinueFindsTheRecordedPackOfAMovedFlow(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, start := p.startRun(path)
+	moved := t.TempDir()
+	writeFile(t, moved, "alpha.yaml", alphaFlow)
+
+	f, r, err := p.continueRun(filepath.Join(moved, "alpha.yaml"), runDir)
+	if err != nil {
+		t.Fatalf("continue a moved flow: %v", err)
+	}
+	if r.Packs[0].Snapshot != start.Packs[0].Snapshot || !strings.HasPrefix(gateRun(t, f), "bash "+start.Packs[0].Snapshot.Dir) {
+		t.Errorf("packs %+v, want the recorded %+v", r.Packs, start.Packs)
+	}
+}
+
+// A continued run keeps the snapshot directory its stages were frozen with under another cache; when it is gone and
+// the snapshot is rebuilt elsewhere, the run is refused before a stage starts, naming the directory to restore.
+func TestContinueKeepsTheRecordedSnapshotDirectory(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, start := p.startRun(path)
+	other := project{t: t, root: p.root, cache: newCache(t)}
+
+	_, r, err := other.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Packs[0].Snapshot.Dir != start.Packs[0].Snapshot.Dir {
+		t.Errorf("snapshot %s, want the recorded %s", r.Packs[0].Snapshot.Dir, start.Packs[0].Snapshot.Dir)
+	}
+	if err := Record(runDir, r, nil); err != nil {
+		t.Errorf("record the continued run: %v", err)
+	}
+
+	removeSnapshot(t, start.Packs[0].Snapshot.Dir)
+	_, r, err = other.continueRun(path, runDir)
+	if err != nil {
+		t.Fatalf("the unchanged folder rebuilds the snapshot: %v", err)
+	}
+	err = Record(runDir, r, nil)
+	wantErr(t, err, "stage pack review 1.0.0", start.Packs[0].Snapshot.Dir, "--worktree-clear")
+	if !errors.Is(err, ErrSnapshotMissing) {
+		t.Errorf("error %v is not ErrSnapshotMissing", err)
+	}
+}
+
+// A source that turned into something that no longer loads is a change; a source that cannot be reached is not.
+func TestChangesReportsASourceThatNoLongerLoads(t *testing.T) {
+	t.Run("moved tag", func(t *testing.T) {
+		g := newGitPacks(t)
+		p := newProject(t)
+		path := p.flow("g.yaml", "name: g\nstages:\n  - use: {git: '"+g.url+"', ref: v1, path: packs/review}\n    id: review\n")
+		runDir, _ := p.startRun(path)
+		testenv.Git(t, g.work, "rm", "--quiet", "packs/review/"+ManifestFile)
+		testenv.Git(t, g.work, "commit", "--quiet", "-m", "no manifest")
+		broken := testenv.Git(t, g.work, "rev-parse", "HEAD")
+		testenv.Git(t, g.work, "tag", "-f", "-a", "-m", "v1 moved", "v1")
+		testenv.Git(t, g.work, "push", "--quiet", "--force", g.bare, "v1")
+
+		_, r, err := p.continueRun(path, runDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantChanges(t, p.changes(r), map[string]string{"review": "commit " + broken[:12] + ", which does not load"})
+	})
+	t.Run("local resource removed", func(t *testing.T) {
+		p := newProject(t)
+		path := p.flow("alpha.yaml", alphaFlow)
+		runDir, _ := p.startRun(path)
+		if err := os.RemoveAll(filepath.Join(p.root, "packs", "review", "scripts")); err != nil {
+			t.Fatal(err)
+		}
+		_, r, err := p.continueRun(path, runDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantChanges(t, p.changes(r), map[string]string{"review": "no longer loads"})
+	})
+	t.Run("local folder unreachable", func(t *testing.T) {
+		p := newProject(t)
+		path := p.flow("alpha.yaml", alphaFlow)
+		runDir, _ := p.startRun(path)
+		if err := os.RemoveAll(filepath.Join(p.root, "packs")); err != nil {
+			t.Fatal(err)
+		}
+		_, r, err := p.continueRun(path, runDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changes := p.changes(r); len(changes) != 0 {
+			t.Errorf("a folder that is not there is not reported: %+v", changes)
+		}
+	})
+}
+
+// A Git pack pinned by an earlier run of the same pipeline commit takes the recorded commit, not the ref's new one.
+func TestResolveTakesThePinnedCommitOfAGitPack(t *testing.T) {
+	g := newGitPacks(t)
+	p := newProject(t)
+	path := p.flow("g.yaml", "name: g\nstages:\n  - use: {git: '"+g.url+"', ref: v1, path: packs/review}\n    id: review\n")
+	_, start := p.load(path)
+	testenv.Git(t, g.work, "tag", "-f", "-a", "-m", "v1 moved", "v1", g.second)
+	testenv.Git(t, g.work, "push", "--quiet", "--force", g.bare, "v1")
+
+	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Packs[0].Commit != g.first || r.Packs[0].Source.Ref != "v1" || r.Packs[0].Snapshot != start.Packs[0].Snapshot {
+		t.Errorf("packs %+v, want ref v1 pinned to %s", r.Packs, g.first)
+	}
+	if fresh, err := p.resolve(path); err != nil || fresh.Packs[0].Commit != g.second {
+		t.Errorf("without the pin the ref resolves again: %+v, %v", fresh.Packs, err)
+	}
+}
+
+// A pipeline's run reads its local packs from the pipeline's snapshot, which never changes; the check for changes
+// looks at the pipeline's source instead, where the user edits the flow and the packs.
+func TestChangesOfAPipelineLookAtItsSource(t *testing.T) {
+	p := newProject(t)
+	source, snapshot := filepath.Join(p.root, "pipe"), filepath.Join(p.root, "snapshot")
+	const pipeFlow = "name: pipe\nstages:\n  - use: ./packs/review\n    id: review\n    with: {max_failures: 1}\n"
+	for _, dir := range []string{source, snapshot} {
+		writeReviewPack(t, filepath.Join(dir, "packs", "review"), "1.0.0")
+		writeFile(t, dir, "flow.yaml", pipeFlow)
+	}
+	flowPath := filepath.Join(snapshot, "flow.yaml")
+	start, err := Resolve(context.Background(), flowPath, Options{CacheRoot: p.cache, Within: snapshot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := t.TempDir()
+	if err := Record(runDir, start, nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Resolve(context.Background(), flowPath, Options{CacheRoot: p.cache, Within: snapshot, Continue: func(string) string { return runDir }})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, filepath.Join(source, "packs", "review"), "scripts/gate.sh", "#!/bin/sh\nexit 1\n")
+	wantChanges(t, Changes(context.Background(), r, p.cache, source), map[string]string{"review": "now has other content"})
+	writeFile(t, source, "flow.yaml", strings.Replace(pipeFlow, "max_failures: 1", "max_failures: 2", 1))
+	wantChanges(t, Changes(context.Background(), r, p.cache, source), map[string]string{"review": "its use in the flow file changed"})
+	if changes := Changes(context.Background(), r, p.cache, ""); len(changes) != 0 {
+		t.Errorf("the snapshot itself never changes: %+v", changes)
 	}
 }

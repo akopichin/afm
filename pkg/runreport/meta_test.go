@@ -356,7 +356,7 @@ func TestLoadOfAPipelineRunWithAStagePack(t *testing.T) {
 }
 
 // The recipes of the stage packs a run recorded join the configuration as in the live run, so a value their auth
-// references is masked too.
+// references is masked too, from the run's record alone: the snapshots may be gone from the cache.
 func TestLoadMasksTaskTitlesWithTheSecretsOfAStagePackRecipe(t *testing.T) {
 	const recipeValue = "pack-recipe-value-8642"
 	t.Setenv("REVIEW_PACK_TOKEN", recipeValue)
@@ -381,7 +381,11 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfAStagePackRecipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stagepack.Record(runDir, r); err != nil {
+	if err := stagepack.Record(runDir, r, nil); err != nil {
+		t.Fatal(err)
+	}
+	makeWritable(cache)
+	if err := os.RemoveAll(cache); err != nil {
 		t.Fatal(err)
 	}
 

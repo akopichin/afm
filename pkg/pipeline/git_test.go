@@ -120,6 +120,30 @@ func TestResolveGitRefs(t *testing.T) {
 	}
 }
 
+// ResolveCommit tells the commit a ref names now without extracting it, so a commit whose package no longer loads
+// is still known; an unreachable repository is an error.
+func TestResolveCommitPinsTheRefWithoutExtracting(t *testing.T) {
+	f := newGitFixture(t)
+	cleanupCache(t, f)
+	testenv.Git(t, f.workDir, "rm", "--quiet", "pipelines/demo/pipeline.yaml")
+	testenv.Git(t, f.workDir, "commit", "--quiet", "-m", "no manifest")
+	broken := testenv.Git(t, f.workDir, "rev-parse", "HEAD")
+	testenv.Git(t, f.workDir, "push", "--quiet", f.bareDir, "main")
+	for ref, want := range map[string]string{"v1": f.first, "main": broken} {
+		if got, err := ResolveCommit(context.Background(), f.source(ref), f.cacheRoot); err != nil || got != want {
+			t.Errorf("ResolveCommit(%s) = %s, %v; want %s", ref, got, err, want)
+		}
+	}
+	if _, err := f.resolve(t, "main", ""); err == nil {
+		t.Fatal("the commit without a manifest resolved as a package")
+	}
+	gone := f.source("main")
+	gone.Location = "file://" + filepath.Join(t.TempDir(), "missing.git")
+	if _, err := ResolveCommit(context.Background(), gone, f.cacheRoot); err == nil {
+		t.Error("an unreachable repository gave a commit")
+	}
+}
+
 func TestResolveGitRepoRootPackage(t *testing.T) {
 	f := newGitFixture(t)
 	cleanupCache(t, f)

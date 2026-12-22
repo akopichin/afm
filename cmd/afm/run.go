@@ -44,8 +44,10 @@ type runOptions struct {
 	// onRunCreated вызывается сразу после создания (или открытия) run dir, до запуска стадий.
 	onRunCreated func(runID string)
 	flowPath     string // файл флоу, в который «Save to flow.yaml» записывает лимит; "" — сохранение недоступно
-	// packs — флоу этого прохода с развёрнутыми пакетами стадий: его копия ложится в каталог рана.
-	packs stagepack.Resolved
+	// packs — флоу этого прохода с развёрнутыми пакетами стадий: его копия ложится в каталог рана. packChanges —
+	// изменения пакетов продолженного рана: их печатают и пишут в ленту, когда движок открыл именно этот ран.
+	packs       stagepack.Resolved
+	packChanges []stagepack.Change
 	// pipeline — binding рана к снимку пакета; nil без --pipeline.
 	pipeline *pipelineBinder
 	// containerBrowser — дескриптор browser из transport, прочитанный один раз за процесс (только в контейнере).
@@ -95,7 +97,8 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [flow.yaml]",
 		Short: "Run a flow (or resume the latest run)",
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			defer func() { err = withRerunCommand(err, cmd, args) }()
 			// One stop request for the whole command, its preparation and every repeat cycle: SIGTERM (docker stop,
 			// a supervisor, a CI cancel) stops like Ctrl+C, and every cleanup deferred below still runs.
 			ctx, stop := signal.NotifyContext(commandContext(cmd), os.Interrupt, syscall.SIGTERM)
@@ -206,11 +209,11 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					return err
 				}
 				// A clear flag or a task starts a new run; otherwise a run that recorded its stage packs keeps them.
-				var continued string
+				var opts stagepack.Options
 				if !worktreeClear && !worktreeClearForce && task == "" {
-					continued = continuedRunDir(flowPath, worktreeName)
+					opts.Continue = continuedRun(worktreeName)
 				}
-				if f, packs, err = continueFlow(ctx, flowPath, "", continued); err != nil {
+				if f, packs, err = readFlow(ctx, flowPath, opts); err != nil {
 					return preparationError(ctx, fmt.Errorf("parse flow: %w", err))
 				}
 			}
@@ -264,7 +267,6 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 
 			// Skills are synced only on the host (see syncSkillsForRun), so this must run before the Docker re-exec.
 			syncSkillsForRun(home, os.Stderr)
-			announcePackChanges(ctx, packs)
 
 			if cfg.Docker.IsDockerEnabled() {
 				// A task starts a new run, so there is nothing saved to continue.
@@ -317,8 +319,11 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				return err
 			}
 			loop := cycleLoop{
-				flowPath:        flowPath,
-				packs:           packs,
+				flowPath: flowPath,
+				packs:    packs,
+				// Looked for in the process that runs the stages, after any Docker re-exec, and reported once the
+				// engine opened the continued run.
+				packChanges:     packChangesOf(ctx, packs, plan),
 				cfg:             loopCfg,
 				cliMaxParallel:  maxParallel != 0,
 				launch:          launch,
@@ -429,8 +434,10 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 			runCreatedErr = opts.pipeline.runCreated(runID, opts.cycle)
 		}
 		runDir := filepath.Join(absPath(runsDir()), runID)
-		if err := stagepack.Record(runDir, opts.packs); err != nil && runCreatedErr == nil {
-			runCreatedErr = err
+		if runCreatedErr == nil {
+			if runCreatedErr = stagepack.Record(runDir, opts.packs, opts.packChanges); runCreatedErr == nil {
+				warnPackChanges(runID, opts.packChanges)
+			}
 		}
 		var err error
 		if task, err = prepareRunTask(runDir, opts.task); err != nil && runCreatedErr == nil {

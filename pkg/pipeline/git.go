@@ -85,6 +85,24 @@ func ResolveGitOf(ctx context.Context, src Source, cacheRoot, offlineCommit stri
 	return Resolved{Commit: commit, Snapshot: snap}, nil
 }
 
+// ResolveCommit pins src's ref to a full commit in the cache, as ResolveGit does, without extracting the package: the
+// commit is known even when the package there no longer loads.
+func ResolveCommit(ctx context.Context, src Source, cacheRoot string) (string, error) {
+	if err := checkGitSource(src, ""); err != nil {
+		return "", err
+	}
+	repoRoot := filepath.Join(cacheRoot, gitCacheDir, sha256Hex(src.Location))
+	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
+		return "", fmt.Errorf("create git cache: %w", err)
+	}
+	unlock, err := lockGitCache(ctx, filepath.Join(repoRoot, "lock"))
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return initAndPin(ctx, src, filepath.Join(repoRoot, "repo.git"), "")
+}
+
 func checkGitSource(src Source, offlineCommit string) error {
 	if src.Kind != SourceGit {
 		return fmt.Errorf("pipeline source %q is not a Git source", src.Location)

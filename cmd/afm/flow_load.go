@@ -1,16 +1,17 @@
 package main
 
 import (
-	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
-	"gopkg.in/yaml.v3"
+	"github.com/spf13/cobra"
 
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
-	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/pkg/pipeline"
 	"github.com/akopichin/afm/pkg/stagepack"
@@ -19,22 +20,15 @@ import (
 // loadFlow is how afm reads a flow file: its stage packs expanded at their current versions, then flow.ParseFile.
 // within is the pipeline snapshot a pipeline's flow takes its local packs from, "" for any other flow.
 func loadFlow(ctx context.Context, path, within string) (*flow.Flow, stagepack.Resolved, error) {
-	return continueFlow(ctx, path, within, "")
+	return readFlow(ctx, path, stagepack.Options{Within: within})
 }
 
-// continueFlow is loadFlow for a start that continues the run in runDir: the flow is expanded on the stage packs that
-// run recorded, see stagepack.Continue. runDir "" starts a new run.
-func continueFlow(ctx context.Context, path, within, runDir string) (*flow.Flow, stagepack.Resolved, error) {
+// readFlow is loadFlow for a start: opts name the run it continues (see continuedRun) and the Git commits a pipeline
+// already pinned; the packs come from afm's cache.
+func readFlow(ctx context.Context, path string, opts stagepack.Options) (*flow.Flow, stagepack.Resolved, error) {
 	// Only a flow that uses a pack needs the cache; without a home directory it is refused there.
-	cacheRoot, _ := pipelinesCacheRoot()
-	opts := stagepack.Options{CacheRoot: cacheRoot, Within: within}
-	var r stagepack.Resolved
-	var err error
-	if runDir == "" {
-		r, err = stagepack.Resolve(ctx, path, opts)
-	} else {
-		r, err = stagepack.Continue(ctx, path, runDir, opts)
-	}
+	opts.CacheRoot, _ = pipelinesCacheRoot()
+	r, err := stagepack.Resolve(ctx, path, opts)
 	if err != nil {
 		return nil, r, err
 	}
@@ -62,23 +56,30 @@ func rereadFlowOfRun(path string, run stagepack.Resolved) (*flow.Flow, error) {
 	return stagepack.Parse(r)
 }
 
-// continuedRunDir is the engine's choice of run to continue, made before the flow is read, when that run recorded stage
-// packs; "" otherwise. Only the newest run of a name is continued, so a run without a record costs no journal read.
-func continuedRunDir(flowPath, worktreeName string) string {
-	name := flowName(flowPath)
-	if name == "" {
-		return ""
+// continuedRun names the run a start under worktreeName continues, given the flow's declared name, when the engine
+// reopens the newest run of that run name and it recorded stage packs; only such a run costs a look at its journal.
+func continuedRun(worktreeName string) func(flowName string) string {
+	return func(flowName string) string {
+		runName := runNameFor(worktreeName, flowName)
+		if runName == "" {
+			return ""
+		}
+		latest := latestRunOf(runName)
+		if _, err := os.Stat(filepath.Join(latest, stagepack.ProvenanceFile)); latest == "" || err != nil {
+			return ""
+		}
+		// One stage is declared: a run stopped before its journal got a stage is reopened too.
+		runID, err := reopenedRunID(runName, &flow.Flow{Name: flowName, Stages: []flow.Stage{{ID: "unknown"}}})
+		if err != nil || filepath.Join(runsDir(), runID) != latest || implstate.RunLockHeld(latest) {
+			return ""
+		}
+		return latest
 	}
-	runName := cmp.Or(worktreeName, name)
-	latest := latestRunOf(runName)
-	if _, err := os.Stat(filepath.Join(latest, stagepack.ProvenanceFile)); latest == "" || err != nil {
-		return ""
-	}
-	runID, err := reopenedRunID(runName, &flow.Flow{Name: name})
-	if err != nil || filepath.Join(runsDir(), runID) != latest || implstate.RunLockHeld(latest) {
-		return ""
-	}
-	return latest
+}
+
+// continueRunIn names runDir as the run a start continues, as a pipeline's binding does.
+func continueRunIn(runDir string) func(string) string {
+	return func(string) string { return runDir }
 }
 
 // latestRunOf is the newest run directory of runName, the one a start may continue; "" when there is none.
@@ -96,41 +97,64 @@ func latestRunOf(runName string) string {
 	return filepath.Join(runsDir(), latest)
 }
 
-// flowName is the name a flow file declares, read without expanding or parsing the flow. A pipe is not read, so that
-// the parser still gets its contents.
-func flowName(path string) string {
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		return ""
+// withRerunCommand adds to an error about a missing stage pack snapshot the command that continues the run once the
+// snapshot is back: this afm run command, with the afm root, the flags given and the flow.
+func withRerunCommand(err error, cmd *cobra.Command, args []string) error {
+	if !errors.Is(err, stagepack.ErrSnapshotMissing) {
+		return err
 	}
-	data, err := os.ReadFile(path)
-	var head struct {
-		Name string `yaml:"name"`
+	words := commandWords(cmd)
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "-") {
+			words = append(words, "--") // a flow path may start with a dash
+		}
+		words = append(words, shellQuote(arg))
 	}
-	if err != nil || yaml.Unmarshal(data, &head) != nil {
-		return ""
-	}
-	return head.Name
+	return fmt.Errorf("%w\n  then continue the run with: %s", err, strings.Join(words, " "))
 }
 
-// announcePackChanges warns once per start, on the console and in the continued run's feed, which stage packs changed
-// since the run started: the run keeps the recorded versions and the change applies to a new run.
-func announcePackChanges(ctx context.Context, packs stagepack.Resolved) {
-	runDir := packs.ContinuedRun()
-	if runDir == "" || config.ReExecedIntoContainer() {
-		return
+// packChangesOf lists what changed in the stage packs of the run this start continues. For a pipeline from a local
+// directory that is the directory the user edits, not the snapshot the run reads.
+func packChangesOf(ctx context.Context, packs stagepack.Resolved, plan *pipelinePlan) []stagepack.Change {
+	var sourceDir string
+	if plan != nil && plan.resume != nil && plan.resume.Source.Kind == pipeline.SourceLocal {
+		sourceDir = plan.resume.Source.Location
 	}
 	cacheRoot, _ := pipelinesCacheRoot()
-	changes := stagepack.Changes(ctx, packs, stagepack.Options{CacheRoot: cacheRoot})
+	return stagepack.Changes(ctx, packs, cacheRoot, sourceDir)
+}
+
+// warnPackChanges tells on the console what changed in the stage packs of the continued run runID; the run's feed
+// gets the same notices.
+func warnPackChanges(runID string, changes []stagepack.Change) {
 	if len(changes) == 0 {
 		return
 	}
-	fmt.Fprintf(os.Stderr, "warning: stage packs changed since run %s started:\n", filepath.Base(runDir))
+	fmt.Fprintf(os.Stderr, "warning: stage packs changed since run %s started:\n", runID)
 	for _, c := range changes {
 		fmt.Fprintf(os.Stderr, "  stage %q: %s\n", c.StageID, c.Text)
 	}
-	if err := stagepack.RecordChanges(runDir, changes); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: the stage pack changes are not in the run's feed: %v\n", err)
+}
+
+// pinnedPacks are the stage packs the newest earlier run of this pipeline commit recorded in its binding: a new run
+// of the same commit takes the same Git commits of them, whatever their refs name now.
+func pinnedPacks(src pipeline.Source, commit string) []stagepack.PackRecord {
+	if commit == "" {
+		return nil
 	}
+	// An unreadable binding was already reported by the search for a run to continue.
+	bindings, _ := pipeline.ReadBindings(pipeline.BindingsDir(absRootDir()))
+	var newest *pipeline.Binding
+	for i, b := range bindings {
+		if b.Source.Identity() == src.Identity() && b.Commit == commit && len(b.StagePacks) > 0 && (newest == nil || b.CreatedAt.After(newest.CreatedAt)) {
+			newest = &bindings[i]
+		}
+	}
+	var packs []stagepack.PackRecord
+	if newest == nil || json.Unmarshal(newest.StagePacks, &packs) != nil {
+		return nil
+	}
+	return packs
 }
 
 // loadedPipeline is a pipeline snapshot with the stage packs its flow uses.
@@ -139,12 +163,13 @@ type loadedPipeline struct {
 	packs stagepack.Resolved
 }
 
-// loadPipelineSnapshot reads the pipeline snapshot at dir; its flow is read by continueFlow like any flow file, for
-// the run in runDir it continues, or for a new run when runDir is "".
-func loadPipelineSnapshot(ctx context.Context, dir, runDir string) (loadedPipeline, error) {
+// loadPipelineSnapshot reads the pipeline snapshot at dir; its flow is read by readFlow like any flow file, with the
+// stage pack options of this start.
+func loadPipelineSnapshot(ctx context.Context, dir string, opts stagepack.Options) (loadedPipeline, error) {
+	opts.Within = dir
 	var packs stagepack.Resolved
 	loaded, err := pipeline.LoadSnapshot(dir, func(path string) (*flow.Flow, error) {
-		f, r, err := continueFlow(ctx, path, dir, runDir)
+		f, r, err := readFlow(ctx, path, opts)
 		packs = r
 		return f, err
 	})

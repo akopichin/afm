@@ -7,11 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/internal/testenv"
+	"github.com/akopichin/afm/pkg/pipeline"
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
@@ -250,12 +252,12 @@ func TestBudgetExportInAContinuedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	runDir := t.TempDir()
-	if err := stagepack.Record(runDir, start); err != nil {
+	if err := stagepack.Record(runDir, start, nil); err != nil {
 		t.Fatal(err)
 	}
 	writeOpenableGate(t, pack, "v2")
 	pf.write("flow.yaml", pf.openableGateFlow("./packs/gate", "second", ", extra: x"))
-	f, packs, err := continueFlow(t.Context(), flowPath, "", runDir)
+	f, packs, err := readFlow(t.Context(), flowPath, stagepack.Options{Continue: continueRunIn(runDir)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,11 +266,234 @@ func TestBudgetExportInAContinuedRun(t *testing.T) {
 	if res := newBudgetExporter(flowPath, pf.root, f, packs).Export(t.Context(), ref, budget.Spec{Tokens: 1000}); res.Status != budget.ExportSaved {
 		t.Fatalf("export = %+v", res)
 	}
-	saved, _, err := continueFlow(t.Context(), flowPath, "", runDir)
+	saved, _, err := readFlow(t.Context(), flowPath, stagepack.Options{Continue: continueRunIn(runDir)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s := saved.Stages[0]; s.Budget == nil || s.Budget.Tokens != 1000 || !strings.Contains(s.Script, " first ") {
 		t.Fatalf("saved stage %+v, want the new budget on the recorded stage", s)
+	}
+}
+
+// commitFlow replaces the package's flow with text and publishes the commit on main.
+func (r *gitPackageRepo) commitFlow(text string) {
+	r.t.Helper()
+	writeTestFile(r.t, filepath.Join(r.work, "pipelines", "tpkg", "flow.yaml"), text)
+	r.git(r.work, "commit", "-q", "-am", "flow")
+	r.git(r.work, "push", "-q", r.bare, "main")
+}
+
+// A new run of a pipeline commit that already ran takes the Git commits of the stage packs the earlier run recorded
+// in its binding, although their tag moved since: one pipeline commit runs the same packs.
+func TestNewPipelineRunOfTheSameCommitTakesTheRecordedPackCommits(t *testing.T) {
+	pf := newPackFixture(t)
+	g := newGitGate(t)
+	v1 := testenv.Git(t, g.work, "rev-parse", "HEAD")
+	repo := pf.newGitPackageRepo("packed")
+	repo.commitFlow(pf.openableGateFlow(g.use("v1"), "first", ""))
+	pf.openGate()
+	if code, stdout, stderr := pf.runAfm("--pipeline", repo.source("main")); code != 0 {
+		t.Fatalf("first run: code=%d\n%s%s", code, stdout, stderr)
+	}
+	g.commitV2(t, "v1", true)
+
+	code, stdout, stderr := pf.runAfm("--pipeline", repo.source("main"))
+	if code != 0 || strings.Contains(stdout, "continuing run") {
+		t.Fatalf("second run: code=%d\n%s%s", code, stdout, stderr)
+	}
+	if lines := pf.logLines(); len(lines) != 2 || lines[1] != "v1 first" {
+		t.Fatalf("gate ran %q, want the recorded commit of v1 again", lines)
+	}
+	for _, b := range pf.bindings() {
+		var packs []stagepack.PackRecord
+		if json.Unmarshal(b.StagePacks, &packs) != nil || len(packs) != 1 || packs[0].Commit != v1 {
+			t.Errorf("binding of run %s records %s, want commit %s", b.RunID, b.StagePacks, v1)
+		}
+	}
+}
+
+// A run stopped right after it recorded its stage packs, before its journal or stage registry got anything, is
+// continued on what it recorded, like any other unfinished run.
+func TestContinuedRunStoppedBeforeItsJournalHadAStage(t *testing.T) {
+	pf := newPackFixture(t)
+	pack := filepath.Join(pf.root, "packs", "gate")
+	writeOpenableGate(t, pack, "v1")
+	flowPath := pf.write("flow.yaml", pf.openableGateFlow("./packs/gate", "first", ""))
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	runs := pf.runDirs()
+	runDir := filepath.Join(pf.root, ".afm", "runs", runs[0])
+	if err := os.WriteFile(filepath.Join(runDir, "events.jsonl"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"graph_registry.json", "state.json"} {
+		if err := os.Remove(filepath.Join(runDir, name)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	before := len(pf.logLines())
+	writeOpenableGate(t, pack, "v2")
+	pf.openGate()
+
+	code, stdout, stderr := pf.runAfm(flowPath)
+	if code != 0 || !strings.Contains(stdout, "resuming run "+runs[0]) {
+		t.Fatalf("continue: code=%d\n%s%s", code, stdout, stderr)
+	}
+	pf.wantRanAgainAs(before, "v1 first")
+}
+
+// A pipeline from a local directory runs its packs from its snapshot; an edit of a pack in the directory is named
+// per stage, once on the console and once in the feed.
+func TestContinuedPipelineRunReportsAnEditOfItsLocalPack(t *testing.T) {
+	pf := newPackFixture(t)
+	manifest := "schema_version: 2\nname: tpkg\nversion: 1.0.0\nentrypoint: flow.yaml\nresources: [packs]\n"
+	dir := pf.writePackage("tpkg", "packed", map[string]string{pipeline.ManifestFile: manifest, "flow.yaml": pf.openableGateFlow("./packs/gate", "first", "")})
+	writeOpenableGate(t, filepath.Join(dir, "packs", "gate"), "v1")
+	if code, stdout, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	before := len(pf.logLines())
+	writeOpenableGate(t, filepath.Join(dir, "packs", "gate"), "v2")
+	pf.openGate()
+
+	code, stdout, stderr := pf.runAfm("--pipeline", dir)
+	if code != 0 || !strings.Contains(stdout, "continuing run") {
+		t.Fatalf("continue: code=%d\n%s%s", code, stdout, stderr)
+	}
+	pf.wantRanAgainAs(before, "v1 first")
+	pf.wantOneWarning(stderr, "its source now has other content: version 2.0.0")
+}
+
+// A flow read from a pipe is continued like a flow file: the run is chosen by the name in the bytes afm read.
+func TestContinuedRunOfAFlowFromAPipe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/fd")
+	}
+	pf := newPackFixture(t)
+	pack := filepath.Join(pf.root, "packs", "gate")
+	writeOpenableGate(t, pack, "v1")
+	text := pf.openableGateFlow(pack, "first", "")
+	if code, stdout, stderr := pf.runAfm(pipeOf(t, text)); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	before := len(pf.logLines())
+	writeOpenableGate(t, pack, "v2")
+	pf.openGate()
+
+	code, stdout, stderr := pf.runAfm(pipeOf(t, text))
+	if code != 0 {
+		t.Fatalf("continue: code=%d\n%s%s", code, stdout, stderr)
+	}
+	pf.wantRanAgainAs(before, "v1 first")
+	pf.wantOneWarning(stderr, "its source now has other content")
+}
+
+// pipeOf is a /dev/fd path that reads text once.
+func pipeOf(t *testing.T, text string) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	if _, err := w.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("/dev/fd/%d", r.Fd())
+}
+
+// A flow without a name runs under the name --worktree gives it, and that run is continued on what it recorded.
+func TestContinuedRunOfANamelessFlowUnderAWorktreeName(t *testing.T) {
+	pf := newPackFixture(t)
+	t.Setenv("AFM_WORKTREES", "1")
+	pf.initProjectRepo()
+	pack := filepath.Join(pf.root, "packs", "gate")
+	writeOpenableGate(t, pack, "v1")
+	flowPath := pf.write("flow.yaml", strings.TrimPrefix(pf.openableGateFlow("./packs/gate", "first", ""), "name: packed\n"))
+	if code, stdout, stderr := pf.runAfm("--worktree", "release", flowPath); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	before := len(pf.logLines())
+	writeOpenableGate(t, pack, "v2")
+	pf.openGate()
+
+	code, stdout, stderr := pf.runAfm("--worktree", "release", flowPath)
+	if code != 0 || !strings.Contains(stdout, "resuming run release-") {
+		t.Fatalf("continue: code=%d\n%s%s", code, stdout, stderr)
+	}
+	pf.wantRanAgainAs(before, "v1 first")
+}
+
+// The run's stages run the pack from the snapshot directory they were frozen with: under another home the recorded
+// directory still serves, and when it is gone the start names it and the command that continues the run.
+func TestContinuedRunUnderAnotherHomeRunsTheRecordedSnapshot(t *testing.T) {
+	pf := newPackFixture(t)
+	pack := filepath.Join(pf.root, "packs", "gate")
+	writeOpenableGate(t, pack, "v1")
+	flowPath := pf.write("flow.yaml", pf.openableGateFlow("./packs/gate", "first", ""))
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	recorded := pf.snapshotsRoot()
+	before := pf.logLines()
+	otherHome := t.TempDir()
+	t.Cleanup(func() { unlockTree(otherHome) })
+	t.Setenv("HOME", otherHome)
+	unlockTree(pf.home)
+	if err := os.RemoveAll(recorded); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, stderr := pf.runAfm(flowPath)
+	for _, part := range []string{"stage pack gate 1.0.0", recorded, "then continue the run with: afm run --dir=", flowPath} {
+		if code == 0 || !strings.Contains(stderr, part) {
+			t.Errorf("code=%d, stderr does not say %q:\n%s", code, part, stderr)
+		}
+	}
+	if lines := pf.logLines(); len(lines) != len(before) {
+		t.Errorf("gate ran %q, want nothing more", lines)
+	}
+
+	t.Setenv("HOME", pf.home)
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 {
+		t.Fatalf("restore the snapshot under the first home: code=%d\n%s%s", code, stdout, stderr)
+	}
+	t.Setenv("HOME", otherHome)
+	pf.openGate()
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 {
+		t.Fatalf("continue under another home: code=%d\n%s%s", code, stdout, stderr)
+	}
+	pf.wantRanAgainAs(len(before), "v1 first")
+}
+
+// The error about a snapshot that cannot be rebuilt names the command that continues the run: the pipeline and the
+// afm root as given.
+func TestMissingSnapshotOfAPipelineRunNamesThePipelineCommand(t *testing.T) {
+	pf := newPackFixture(t)
+	g := newGitGate(t)
+	dir := pf.writePackage("tpkg", "packed", map[string]string{"flow.yaml": pf.openableGateFlow(g.use("v1"), "first", "")})
+	if code, stdout, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	var packs []stagepack.PackRecord
+	if b := pf.bindings(); len(b) != 1 || json.Unmarshal(b[0].StagePacks, &packs) != nil || len(packs) != 1 {
+		t.Fatalf("bindings %+v", b)
+	}
+	unlockTree(pf.home)
+	for _, dir := range []string{packs[0].Snapshot.Dir, filepath.Join(pf.home, ".afm", "cache", "pipelines", "git"), g.bare} {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	code, _, stderr := pf.runAfm("--pipeline", dir)
+	for _, part := range []string{"stage pack gate 1.0.0", "is missing", "then continue the run with: afm run --dir=", "--pipeline=" + shellQuote(dir)} {
+		if code == 0 || !strings.Contains(stderr, part) {
+			t.Errorf("code=%d, stderr does not say %q:\n%s", code, part, stderr)
+		}
 	}
 }

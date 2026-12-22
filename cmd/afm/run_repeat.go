@@ -47,6 +47,8 @@ type cycleLoop struct {
 	// packs — флоу первого цикла с развёрнутыми пакетами стадий. Их снимки служат всем циклам процесса: ref
 	// заново не решается, новая версия пакета приходит только с перезапуском afm run.
 	packs stagepack.Resolved
+	// packChanges — изменения пакетов стадий рана, который продолжает первый цикл; следующим циклам их не сообщают.
+	packChanges []stagepack.Change
 	// cfg — CLI > config без рецептов пакетов стадий обычного флоу: каждый цикл добавляет рецепты пакетов своего
 	// флоу, а max_parallel флоу накладывается заново. Флоу пайплайна между циклами не меняется, его рецепты уже здесь.
 	cfg             config.Config
@@ -91,6 +93,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		forceNewRun:     l.forceNewRun,
 		flowPath:        l.flowPath,
 		packs:           l.packs,
+		packChanges:     l.packChanges,
 		runName:         runNameFor(l.worktreeName, f.Name),
 		pipeline:        l.binder,
 		mcp:             l.mcp,
@@ -169,7 +172,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 
 		keepRuns := f.Repeat.KeepRuns // правило завершившегося цикла; created не включает новый ран
 		opts.onRunCreated = func(string) { created, unfinished = prune(created, unfinished, keepRuns) }
-		f, hooks, opts.packs = next.flow, next.hooks, next.packs
+		f, hooks, opts.packs, opts.packChanges = next.flow, next.hooks, next.packs, nil
 		opts.forceNewRun = true // продолжать можно только ран первого входа процесса
 		opts.previousRunID = res.RunID
 		opts.task = res.Task

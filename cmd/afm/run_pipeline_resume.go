@@ -16,6 +16,7 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/contracts/worktree"
 	"github.com/akopichin/afm/pkg/pipeline"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 // pipelinePlan is the outcome of preflight: which package version this process runs, and whether it continues a
@@ -191,7 +192,7 @@ func runExists(runID string) bool {
 // commit in the local cache, without network; a local one cannot be rebuilt because its source may have changed.
 func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline, error) {
 	runDir := filepath.Join(runsDir(), b.RunID)
-	loaded, err := loadPipelineSnapshot(ctx, b.SnapshotDir, runDir)
+	loaded, err := loadPipelineSnapshot(ctx, b.SnapshotDir, stagepack.Options{Continue: continueRunIn(runDir)})
 	if err == nil {
 		if loaded.Snapshot.SHA256 != b.ContentSHA256 {
 			return loadedPipeline{}, fmt.Errorf("snapshot %s has content %s, recorded %s", b.SnapshotDir, loaded.Snapshot.SHA256, b.ContentSHA256)
@@ -212,7 +213,7 @@ func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline,
 	if fetched.Snapshot.SHA256 != b.ContentSHA256 {
 		return loadedPipeline{}, fmt.Errorf("commit %s now yields content %s, recorded %s", b.Commit, fetched.Snapshot.SHA256, b.ContentSHA256)
 	}
-	return loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, runDir)
+	return loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, stagepack.Options{Continue: continueRunIn(runDir)})
 }
 
 // resumePlan builds the continuation of a chosen run: its recorded snapshot with the options of THIS command.

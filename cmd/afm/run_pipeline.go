@@ -127,7 +127,7 @@ func loadFreshPipeline(ctx context.Context, src pipeline.Source) (loadedPipeline
 	if err != nil {
 		return loadedPipeline{}, "", err
 	}
-	loaded, err := loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, "")
+	loaded, err := loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, stagepack.Options{Pinned: pinnedPacks(src, fetched.Commit)})
 	return loaded, fetched.Commit, err
 }
 

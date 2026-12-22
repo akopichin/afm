@@ -448,7 +448,7 @@ func TestResolvePlainFlowIsUntouched(t *testing.T) {
 		t.Fatalf("plain flow: %+v vs %+v (%v), resolved %+v", got, want, err, r)
 	}
 	out := t.TempDir()
-	if err := Record(out, r); err != nil {
+	if err := Record(out, r, nil); err != nil {
 		t.Fatal(err)
 	}
 	if entries, _ := os.ReadDir(out); len(entries) != 0 {
@@ -526,7 +526,7 @@ func TestRecordWritesTheExpandedFlow(t *testing.T) {
 	p := newProject(t)
 	f, r := p.load(p.flow("alpha.yaml", alphaFlow))
 	dir := t.TempDir()
-	if err := Record(dir, r); err != nil {
+	if err := Record(dir, r, nil); err != nil {
 		t.Fatal(err)
 	}
 	back, err := flow.ParseFile(filepath.Join(dir, ResolvedFile))

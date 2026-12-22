@@ -15,6 +15,7 @@ import (
 
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/contracts/fsutil"
 )
 
 // Parse validates the resolved flow with the flow parser. A flow that uses no pack is parsed straight from its file;
@@ -77,14 +78,11 @@ func ParseWithoutPacks(path string) (*flow.Flow, error) {
 	return flow.ParseFile(path)
 }
 
-// Record writes flow.resolved.yaml and stage-packs.json into dir, the run afm opened, for a flow that uses packs. A
-// continued run keeps the record of its start; a run other than the one r was expanded for is refused.
-func Record(dir string, r Resolved) error {
+// Record writes flow.resolved.yaml and stage-packs.json, each replaced whole, into dir, the run afm opened. A continued
+// run keeps its record and gets changes in its feed; a run other than the one r was expanded for gets nothing.
+func Record(dir string, r Resolved, changes []Change) error {
 	if c := r.continued; c != nil {
-		if filepath.Base(dir) != filepath.Base(c.runDir) {
-			return fmt.Errorf("afm expected to continue run %s, but run %s was opened; nothing was started, run the command again", filepath.Base(c.runDir), filepath.Base(dir))
-		}
-		return nil
+		return c.record(dir, changes)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ProvenanceFile)); err == nil {
 		return fmt.Errorf("run %s recorded its stage packs, but afm expanded the flow for a new run; nothing was started, run the command again", filepath.Base(dir))
@@ -92,7 +90,7 @@ func Record(dir string, r Resolved) error {
 	if !r.usesPacks() {
 		return nil
 	}
-	if err := os.WriteFile(filepath.Join(dir, ResolvedFile), r.data, 0o644); err != nil {
+	if err := fsutil.AtomicWriteFile(filepath.Join(dir, ResolvedFile), r.data, 0o644); err != nil {
 		return fmt.Errorf("record the expanded flow: %w", err)
 	}
 	if err := writeProvenance(dir, r); err != nil {

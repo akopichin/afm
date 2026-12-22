@@ -117,21 +117,27 @@ const runIDPlaceholder = "'<run-id>'"
 // commandForRun is the command line that repeats cmd for one run: the afm root, the other flags given, --run-id and
 // the stage. runID is already a shell word: a quoted run ID or a placeholder.
 func commandForRun(cmd *cobra.Command, runID, stageID string) string {
+	words := append(commandWords(cmd), "--"+runIDFlag+"="+runID)
+	if strings.HasPrefix(stageID, "-") {
+		words = append(words, "--") // a stage ID may start with a dash
+	}
+	return strings.Join(append(words, shellQuote(stageID)), " ")
+}
+
+// commandWords begins the command line that repeats cmd: afm, the command, the afm root and the other flags given,
+// internal (hidden) ones left out.
+func commandWords(cmd *cobra.Command) []string {
 	words := []string{"afm", cmd.Name()}
 	if cmd.Flags().Changed(rootDirFlag) || os.Getenv(rootDirEnv) != "" {
 		// A root given by AFM_DIR is written out too: the repeat may run without the variable.
 		words = append(words, "--"+rootDirFlag+"="+shellQuote(rootDir))
 	}
 	cmd.Flags().Visit(func(flag *pflag.Flag) {
-		if flag.Name != rootDirFlag {
+		if flag.Name != rootDirFlag && !flag.Hidden {
 			words = append(words, "--"+flag.Name+"="+shellQuote(flag.Value.String()))
 		}
 	})
-	words = append(words, "--"+runIDFlag+"="+runID)
-	if strings.HasPrefix(stageID, "-") {
-		words = append(words, "--") // a stage ID may start with a dash
-	}
-	return strings.Join(append(words, shellQuote(stageID)), " ")
+	return words
 }
 
 // readsFeedbackFromStdin: revise with an empty or no --feedback read the feedback from stdin, and so does its repeat.
