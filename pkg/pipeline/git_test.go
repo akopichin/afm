@@ -366,7 +366,7 @@ func TestRejectSkippedResources(t *testing.T) {
 		{"scripts2/link", false},
 	}
 	for _, tc := range cases {
-		err := rejectSkippedResources(m, []string{tc.skipped})
+		err := rejectSkippedResources(m.contents(), []string{tc.skipped})
 		if (err != nil) != tc.reject {
 			t.Errorf("skipped %q: err = %v, want rejection %v", tc.skipped, err, tc.reject)
 		}

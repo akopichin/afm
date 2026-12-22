@@ -38,15 +38,17 @@ func (s Source) Identity() string {
 
 var errURLCredentials = errors.New("pipeline source: credentials in a URL are not supported; use a git credential helper or an ssh key")
 
-// ParseSource tells a local directory from a Git source. A relative local path is resolved against cwd.
+// ParseSource tells a local directory from a Git source <repo>[//<subdir>][@<ref>], where the repo is host/path,
+// https://, http://, ssh://, file:// or git@host:path. A relative local path is resolved against cwd.
 func ParseSource(arg, cwd string) (Source, error) {
 	if strings.TrimSpace(arg) == "" {
 		return Source{}, errors.New("pipeline source is empty")
 	}
 	if isLocalArg(arg, cwd) {
-		return parseLocal(arg, cwd)
+		return LocalSource(arg, cwd)
 	}
-	return parseGit(arg)
+	repo, ref, subdir := splitGit(arg)
+	return GitSource(repo, subdir, ref)
 }
 
 func isLocalArg(arg, cwd string) bool {
@@ -63,7 +65,8 @@ func isLocalArg(arg, cwd string) bool {
 	return !hasPath || !strings.Contains(host, ".")
 }
 
-func parseLocal(arg, cwd string) (Source, error) {
+// LocalSource is a package directory: arg is absolute, under ~ or relative to base.
+func LocalSource(arg, base string) (Source, error) {
 	if arg == "~" || strings.HasPrefix(arg, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -72,7 +75,7 @@ func parseLocal(arg, cwd string) (Source, error) {
 		arg = filepath.Join(home, strings.TrimPrefix(arg, "~"))
 	}
 	if !filepath.IsAbs(arg) {
-		arg = filepath.Join(cwd, arg)
+		arg = filepath.Join(base, arg)
 	}
 	abs, err := filepath.Abs(arg)
 	if err != nil {
@@ -81,9 +84,8 @@ func parseLocal(arg, cwd string) (Source, error) {
 	return Source{Kind: SourceLocal, Location: abs}, nil
 }
 
-// parseGit reads <repo>[//<subdir>][@<ref>]. The repo is host/path, https://, http://, ssh://, file:// or git@host:path.
-func parseGit(arg string) (Source, error) {
-	repo, ref, subdir := splitGit(arg)
+// GitSource is a package in the repository repo at ref, in its directory subdir ("" for the repository root).
+func GitSource(repo, subdir, ref string) (Source, error) {
 	if strings.HasPrefix(repo, "-") {
 		return Source{}, errors.New("pipeline source: a repository must not start with '-'")
 	}

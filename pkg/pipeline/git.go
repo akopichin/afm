@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,6 +45,14 @@ type Resolved struct {
 // A non-empty offlineCommit (a recorded commit) and a full-SHA ref present in the cache never touch the network;
 // a branch or tag always fetches so a stale resolution is never reused.
 func ResolveGit(ctx context.Context, src Source, cacheRoot, offlineCommit string) (Resolved, error) {
+	return ResolveGitOf(ctx, src, cacheRoot, offlineCommit, func(dir string) (Contents, error) {
+		m, err := LoadManifest(dir)
+		return m.contents(), err
+	})
+}
+
+// ResolveGitOf is ResolveGit for a package of any kind: contents reads the kind's manifest in the extracted tree.
+func ResolveGitOf(ctx context.Context, src Source, cacheRoot, offlineCommit string, contents func(dir string) (Contents, error)) (Resolved, error) {
 	if err := checkGitSource(src, offlineCommit); err != nil {
 		return Resolved{}, err
 	}
@@ -62,14 +71,14 @@ func ResolveGit(ctx context.Context, src Source, cacheRoot, offlineCommit string
 	if err != nil {
 		return Resolved{}, err
 	}
-	m, err := LoadManifest(staging)
+	c, err := contents(staging)
 	if err != nil {
 		return Resolved{}, noteSkipped(fmt.Errorf("%w (commit %s)", err, commit), skipped)
 	}
-	if err := rejectSkippedResources(m, skipped); err != nil {
+	if err := rejectSkippedResources(c, skipped); err != nil {
 		return Resolved{}, err
 	}
-	snap, err := BuildSnapshot(staging, m, cacheRoot)
+	snap, err := BuildSnapshotOf(staging, c, cacheRoot)
 	if err != nil {
 		return Resolved{}, noteSkipped(err, skipped)
 	}
@@ -126,13 +135,10 @@ func checkRefSyntax(ref string) error {
 
 // rejectSkippedResources fails when an archive entry that was not extracted (a symlink or special file) lies inside,
 // or on the path to, a declared package file; the local loader rejects the same package.
-func rejectSkippedResources(m Manifest, skipped []string) error {
-	declared := append([]string{ManifestFile, m.Entrypoint, m.Agents}, m.Resources...)
+func rejectSkippedResources(c Contents, skipped []string) error {
+	declared := append(slices.Clone(c.Files), c.Resources...)
 	for _, name := range skipped {
 		for _, d := range declared {
-			if d == "" {
-				continue // an optional manifest field that is not set
-			}
 			d = path.Clean(d)
 			if d == name || strings.HasPrefix(name, d+"/") || strings.HasPrefix(d, name+"/") {
 				return fmt.Errorf("package resource %q is a symlink or special file; symlinks are not supported in a package", name)

@@ -125,12 +125,12 @@ func (p layerParser) recipe(at string, n *yaml.Node) (config.AgentRecipe, error)
 	if n.Kind != yaml.MappingNode {
 		return config.AgentRecipe{}, fmt.Errorf("%s: must be a mapping", at)
 	}
-	if err := checkKeys(at, n, reflect.TypeFor[config.AgentRecipe]()); err != nil {
+	if err := CheckKeys(at, n, reflect.TypeFor[config.AgentRecipe]()); err != nil {
 		return config.AgentRecipe{}, err
 	}
 	for key, val := range mappingPairs(n) {
 		if val = deref(val); key == "auth" && val.Kind == yaml.MappingNode {
-			if err := checkKeys(at+".auth", val, reflect.TypeFor[config.RecipeAuth]()); err != nil {
+			if err := CheckKeys(at+".auth", val, reflect.TypeFor[config.RecipeAuth]()); err != nil {
 				return config.AgentRecipe{}, err
 			}
 		}
@@ -211,7 +211,7 @@ func (p layerParser) collaboration(n *yaml.Node) error {
 			if profileNode.Kind != yaml.MappingNode {
 				return fmt.Errorf("%s: must be a mapping", at)
 			}
-			if err := checkKeys(at, profileNode, reflect.TypeFor[config.ProfileConfig]()); err != nil {
+			if err := CheckKeys(at, profileNode, reflect.TypeFor[config.ProfileConfig]()); err != nil {
 				return err
 			}
 			var profile config.ProfileConfig
@@ -345,8 +345,8 @@ func setProfile(cfg *config.Config, prov Provenance, id string, p config.Profile
 	prov.Profiles[id] = origin
 }
 
-// checkKeys rejects mapping keys that are not yaml fields of typ, naming the full key path.
-func checkKeys(at string, n *yaml.Node, typ reflect.Type) error {
+// CheckKeys rejects mapping keys that are not yaml fields of typ, naming the full key path.
+func CheckKeys(at string, n *yaml.Node, typ reflect.Type) error {
 	known := map[string]bool{}
 	for i := range typ.NumField() {
 		if name, _, _ := strings.Cut(typ.Field(i).Tag.Get("yaml"), ","); name != "" && name != "-" {

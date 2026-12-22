@@ -36,15 +36,36 @@ type snapshotEntry struct {
 	exec bool
 }
 
+// Contents is what a package snapshot holds: Files (the manifest among them) must be regular files, Resources are
+// files or directories copied with everything under them.
+type Contents struct {
+	Files     []string
+	Resources []string
+}
+
+// contents of a pipeline package: its manifest, entrypoint and agents file plus the declared resources.
+func (m Manifest) contents() Contents {
+	files := []string{ManifestFile, m.Entrypoint}
+	if m.Agents != "" {
+		files = append(files, m.Agents)
+	}
+	return Contents{Files: files, Resources: m.Resources}
+}
+
 // BuildSnapshot copies the manifest's resources (plus manifest, entrypoint and agents) from srcRoot into
 // <cacheRoot>/snapshots/<sha256>. An existing snapshot with the same content is reused, never rewritten.
 func BuildSnapshot(srcRoot string, m Manifest, cacheRoot string) (Snapshot, error) {
+	return BuildSnapshotOf(srcRoot, m.contents(), cacheRoot)
+}
+
+// BuildSnapshotOf is BuildSnapshot for a package of any kind, whose manifest lists c.
+func BuildSnapshotOf(srcRoot string, c Contents, cacheRoot string) (Snapshot, error) {
 	src, err := os.OpenRoot(srcRoot)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("open package %s: %w", srcRoot, err)
 	}
 	defer src.Close()
-	entries, err := collectEntries(src, m)
+	entries, err := collectEntries(src, c)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -109,14 +130,10 @@ func VerifySnapshot(dir string) (string, error) {
 	return sum, nil
 }
 
-// collectEntries resolves the declared resources to a sorted, de-duplicated list, rejecting anything that is not a
-// plain file or directory reached without a symlink.
-func collectEntries(src *os.Root, m Manifest) ([]snapshotEntry, error) {
-	declared := []string{ManifestFile, m.Entrypoint}
-	if m.Agents != "" {
-		declared = append(declared, m.Agents)
-	}
-	declared = append(declared, m.Resources...)
+// collectEntries resolves the declared files and resources to a sorted, de-duplicated list, rejecting anything that
+// is not a plain file or directory reached without a symlink.
+func collectEntries(src *os.Root, c Contents) ([]snapshotEntry, error) {
+	declared := append(slices.Clone(c.Files), c.Resources...)
 
 	found := map[string]snapshotEntry{}
 	for _, rel := range declared {
@@ -153,8 +170,8 @@ func collectEntries(src *os.Root, m Manifest) ([]snapshotEntry, error) {
 			return nil, fmt.Errorf("package resource %q: %w", rel, err)
 		}
 	}
-	for _, rel := range append([]string{ManifestFile, m.Entrypoint}, m.Agents) {
-		if e, ok := found[rel]; rel != "" && (!ok || e.dir) {
+	for _, rel := range c.Files {
+		if e, ok := found[rel]; !ok || e.dir {
 			return nil, fmt.Errorf("package file %q must be a regular file", rel)
 		}
 	}
