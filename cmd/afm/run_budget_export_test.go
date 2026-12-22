@@ -11,6 +11,7 @@ import (
 
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 const exportFlow = `# Release flow
@@ -55,7 +56,7 @@ func newExportFixture(t *testing.T, body string) *exportFixture {
 	root := t.TempDir()
 	fx := &exportFixture{t: t, root: root, path: filepath.Join(root, "flow.yaml")}
 	fx.write(body)
-	fx.exp = newBudgetExporter(fx.path, root, fx.parse())
+	fx.exp = newBudgetExporter(fx.path, root, fx.parse(), stagepack.Resolved{})
 	return fx
 }
 

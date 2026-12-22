@@ -11,6 +11,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 	"github.com/akopichin/afm/pkg/pipeline"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 // runsDirName is where a project keeps its runs, under .afm.
@@ -44,8 +45,8 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 // boundPipeline is the flow of a pipeline run and the configuration the run was started with: base with the package's
 // recipes and the options file the binding names layered over it, as `afm run --pipeline` assembles it. The flow is
 // read from the snapshot the binding names, the one declaration of a run's flow that outlives the process. A run of a
-// plain flow file has no binding, so it gets nil and base; so does a snapshot that no longer verifies, and an options
-// file that is gone or has changed since the run started is left out.
+// plain flow file has no binding, so it gets nil and base; so does a snapshot that no longer verifies or whose flow
+// uses stage packs, and an options file that is gone or has changed since the run started is left out.
 func boundPipeline(root, runID string, base config.Config) (*flow.Flow, config.Config) {
 	if root == "" {
 		return nil, base
@@ -54,7 +55,7 @@ func boundPipeline(root, runID string, base config.Config) (*flow.Flow, config.C
 	if err != nil || !found {
 		return nil, base
 	}
-	loaded, err := pipeline.LoadSnapshot(binding.SnapshotDir)
+	loaded, err := pipeline.LoadSnapshot(binding.SnapshotDir, stagepack.ParseWithoutPacks)
 	if err != nil {
 		return nil, base
 	}

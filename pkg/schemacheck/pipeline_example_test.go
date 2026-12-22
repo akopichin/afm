@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/akopichin/afm/contracts/config"
+	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
@@ -42,7 +43,7 @@ func snapshotExample(t *testing.T) pipeline.Loaded {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := pipeline.LoadSnapshot(snap.Dir)
+	loaded, err := pipeline.LoadSnapshot(snap.Dir, flow.ParseFile)
 	if err != nil {
 		t.Fatal(err)
 	}

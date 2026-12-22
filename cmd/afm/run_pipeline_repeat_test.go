@@ -8,6 +8,7 @@ import (
 
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/pkg/pipeline"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 func (pf *pipelineFixture) repeatFlow(repeat string) string {
@@ -68,14 +69,14 @@ func TestPipelineRepeatReloadsFlowFromTheSnapshot(t *testing.T) {
 	}
 	loop := cycleLoop{
 		cfg:      testCycleConfig(),
-		loadFlow: func() (*flow.Flow, error) { return pipeline.LoadFlow(loaded.Snapshot, loaded.Manifest) },
+		loadFlow: func() (*flow.Flow, stagepack.Resolved, error) { return reloadPipelineFlow(loaded) },
 	}
-	next, _, stop, err := loop.reload(loaded.Flow, nil, 1)
-	if err != nil || stop != "" {
-		t.Fatalf("reload: stop=%q err=%v", stop, err)
+	next := loop.reload(loaded.Flow, nil, 1)
+	if next.err != nil || next.stopReason != "" {
+		t.Fatalf("reload: stop=%q err=%v", next.stopReason, next.err)
 	}
-	if want := filepath.Join(loaded.Snapshot.Dir, "skills"); string(next.SkillsDir) != want {
-		t.Fatalf("skills_dir after reload = %q, want %q", next.SkillsDir, want)
+	if want := filepath.Join(loaded.Snapshot.Dir, "skills"); string(next.flow.SkillsDir) != want {
+		t.Fatalf("skills_dir after reload = %q, want %q", next.flow.SkillsDir, want)
 	}
 }
 
@@ -83,7 +84,7 @@ func TestPipelineRepeatReloadsFlowFromTheSnapshot(t *testing.T) {
 func TestPlainRepeatStillReloadsFromTheFlowFile(t *testing.T) {
 	fx := newCycleFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 2}"}))
-	f, err := fx.loop(testCycleConfig()).readFlow()
+	f, _, err := fx.loop(testCycleConfig()).readFlow()
 	if err != nil || f.Name != "rp" {
 		t.Fatalf("flow = %+v, err = %v", f, err)
 	}

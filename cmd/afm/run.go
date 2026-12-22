@@ -21,10 +21,10 @@ import (
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 	"github.com/akopichin/afm/contracts/worktree"
 	"github.com/akopichin/afm/pkg/mcpserver"
-	"github.com/akopichin/afm/pkg/pipeline"
 	"github.com/akopichin/afm/pkg/runregistry"
 	"github.com/akopichin/afm/pkg/runreport"
 	"github.com/akopichin/afm/pkg/server"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 // runOptions carries per-invocation choices into executeFlow.
@@ -44,6 +44,8 @@ type runOptions struct {
 	// onRunCreated вызывается сразу после создания (или открытия) run dir, до запуска стадий.
 	onRunCreated func(runID string)
 	flowPath     string // файл флоу, в который «Save to flow.yaml» записывает лимит; "" — сохранение недоступно
+	// packs — флоу этого прохода с развёрнутыми пакетами стадий: его копия ложится в каталог рана.
+	packs stagepack.Resolved
 	// pipeline — binding рана к снимку пакета; nil без --pipeline.
 	pipeline *pipelineBinder
 	// containerBrowser — дескриптор browser из transport, прочитанный один раз за процесс (только в контейнере).
@@ -191,20 +193,22 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			var f *flow.Flow
 			var flowPath string
 			var plan *pipelinePlan
+			var packs stagepack.Resolved
 			if pf.active() {
 				// The package's flow and agents are assembled in memory; no config file is read for them or written.
 				if plan, err = deps.preparePipeline(ctx, pf, cfg, worktreeName, worktreeClear, worktreeClearForce, task != ""); err != nil {
 					return preparationError(ctx, err)
 				}
-				f, cfg = plan.setup.loaded.Flow, plan.setup.cfg
+				f, cfg, packs = plan.setup.loaded.Flow, plan.setup.cfg, plan.setup.loaded.packs
 				announcePipeline(plan)
 			} else {
 				if flowPath, err = resolveFlowPath(args); err != nil {
 					return err
 				}
-				if f, err = flow.ParseFile(flowPath); err != nil {
-					return fmt.Errorf("parse flow: %w", err)
+				if f, packs, err = loadFlow(ctx, flowPath, ""); err != nil {
+					return preparationError(ctx, fmt.Errorf("parse flow: %w", err))
 				}
+				cfg = stagepack.MergeRecipes(cfg, packs)
 			}
 
 			if noWorktree {
@@ -306,6 +310,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			}
 			loop := cycleLoop{
 				flowPath:        flowPath,
+				packs:           packs,
 				cfg:             cfg,
 				cliMaxParallel:  maxParallel != 0,
 				launch:          launch,
@@ -324,9 +329,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			if plan != nil {
 				loop.forceNewRun = loop.forceNewRun || plan.forceNew
 				loop.binder = newPipelineBinder(plan.setup, plan.runName, worktreeName, plan.resume)
-				loop.loadFlow = func() (*flow.Flow, error) {
-					return pipeline.LoadFlow(plan.setup.loaded.Snapshot, plan.setup.loaded.Manifest)
-				}
+				loop.loadFlow = func() (*flow.Flow, stagepack.Resolved, error) { return reloadPipelineFlow(plan.setup.loaded) }
 			}
 			_, err = loop.run(ctx, f, hooks)
 			return err
@@ -417,8 +420,12 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		if opts.pipeline != nil {
 			runCreatedErr = opts.pipeline.runCreated(runID, opts.cycle)
 		}
+		runDir := filepath.Join(absPath(runsDir()), runID)
+		if err := stagepack.Record(runDir, opts.packs); err != nil && runCreatedErr == nil {
+			runCreatedErr = err
+		}
 		var err error
-		if task, err = prepareRunTask(filepath.Join(absPath(runsDir()), runID), opts.task); err != nil && runCreatedErr == nil {
+		if task, err = prepareRunTask(runDir, opts.task); err != nil && runCreatedErr == nil {
 			runCreatedErr = err
 		}
 		passFlow.Prompt = promptWithTask(f.Prompt, task)
@@ -446,7 +453,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		Stderr:       os.Stderr,
 	}
 	// Assigned only when set: a nil *budgetExporter in the interface would look like a configured exporter.
-	exporter := budgetExporterFor(opts.flowPath, f)
+	exporter := budgetExporterFor(opts.flowPath, f, opts.packs)
 	if exporter != nil {
 		engineOpts.BudgetExporter = exporter
 	}
@@ -602,11 +609,11 @@ func resolveFlowPath(args []string) (string, error) {
 
 // budgetExporterFor is nil without a flow file, which leaves saving to the flow unavailable. A typed nil must
 // not reach the engine's interface.
-func budgetExporterFor(flowPath string, f *flow.Flow) *budgetExporter {
+func budgetExporterFor(flowPath string, f *flow.Flow, packs stagepack.Resolved) *budgetExporter {
 	if flowPath == "" {
 		return nil
 	}
-	return newBudgetExporter(flowPath, absRootDir(), f)
+	return newBudgetExporter(flowPath, absRootDir(), f, packs)
 }
 
 // budgetHeldExit reports the scopes that keep a run without a dashboard from finishing. Nobody can raise a limit

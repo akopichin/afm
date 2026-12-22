@@ -18,6 +18,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/worktree"
 	"github.com/akopichin/afm/pkg/pipeline"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 // pipelineDirEnv tells scripts and agents where the package snapshot lives; paths in the package are relative to it.
@@ -67,15 +68,16 @@ func loadPipelineOptions(path string) (*pipelineOptions, error) {
 type pipelineSetup struct {
 	source   pipeline.Source
 	commit   string
-	loaded   pipeline.Loaded
+	loaded   loadedPipeline
 	options  *pipelineOptions
 	cfg      config.Config
 	prov     pipeline.Provenance
 	warnings []pipeline.Warning
 }
 
-// assemblePipeline layers the package and options over base without touching any config file.
-func assemblePipeline(base config.Config, loaded pipeline.Loaded, src pipeline.Source, commit string, opts *pipelineOptions) (pipelineSetup, error) {
+// assemblePipeline layers the package and options over base without touching any config file; the recipes of the
+// stage packs its flow uses fill in only the names neither defines.
+func assemblePipeline(base config.Config, loaded loadedPipeline, src pipeline.Source, commit string, opts *pipelineOptions) (pipelineSetup, error) {
 	var layer *pipeline.Layer
 	if opts != nil {
 		layer = &opts.layer
@@ -84,6 +86,7 @@ func assemblePipeline(base config.Config, loaded pipeline.Loaded, src pipeline.S
 	if err != nil {
 		return pipelineSetup{}, err
 	}
+	cfg = stagepack.MergeRecipes(cfg, loaded.packs)
 	return pipelineSetup{source: src, commit: commit, loaded: loaded, options: opts, cfg: cfg, prov: prov, warnings: warnings}, nil
 }
 
@@ -114,16 +117,16 @@ func fetchPipeline(ctx context.Context, src pipeline.Source, cacheRoot, offlineC
 }
 
 // loadFreshPipeline fetches the source as it is now and loads the snapshot.
-func loadFreshPipeline(ctx context.Context, src pipeline.Source) (pipeline.Loaded, string, error) {
+func loadFreshPipeline(ctx context.Context, src pipeline.Source) (loadedPipeline, string, error) {
 	cacheRoot, err := pipelinesCacheRoot()
 	if err != nil {
-		return pipeline.Loaded{}, "", err
+		return loadedPipeline{}, "", err
 	}
 	fetched, err := fetchPipeline(ctx, src, cacheRoot, "")
 	if err != nil {
-		return pipeline.Loaded{}, "", err
+		return loadedPipeline{}, "", err
 	}
-	loaded, err := pipeline.LoadSnapshot(fetched.Snapshot.Dir)
+	loaded, err := loadPipelineSnapshot(ctx, fetched.Snapshot.Dir)
 	return loaded, fetched.Commit, err
 }
 
@@ -304,7 +307,7 @@ func preparePipelineRun(ctx context.Context, pf pipelineFlags, base config.Confi
 		if pf.launch == "" {
 			return nil, errors.New("a pipeline run in a container needs the host's launch record (--pipeline-launch); the host and the container must run the same afm version")
 		}
-		return planFromLaunch(pf.launch, base)
+		return planFromLaunch(ctx, pf.launch, base)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {

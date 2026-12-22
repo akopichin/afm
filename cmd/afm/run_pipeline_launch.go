@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -96,13 +97,13 @@ func readPipelineLaunch(path string) (pipelineLaunch, error) {
 }
 
 // planFromLaunch is the container's whole preflight: verify the mounted snapshot and rebuild the configuration the
-// host planned. Nothing is fetched and no source path is resolved here.
-func planFromLaunch(path string, base config.Config) (*pipelinePlan, error) {
+// host planned. The pipeline is neither fetched nor resolved here; only the stage packs its flow uses are.
+func planFromLaunch(ctx context.Context, path string, base config.Config) (*pipelinePlan, error) {
 	rec, err := readPipelineLaunch(path)
 	if err != nil {
 		return nil, err
 	}
-	loaded, err := pipeline.LoadSnapshot(rec.SnapshotDir)
+	loaded, err := loadPipelineSnapshot(ctx, rec.SnapshotDir)
 	if err != nil {
 		return nil, fmt.Errorf("load the pipeline snapshot in the container: %w", err)
 	}

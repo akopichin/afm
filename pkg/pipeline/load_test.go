@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/akopichin/afm/contracts/flow"
 )
 
 const loadFlowYAML = `name: demo
@@ -45,7 +47,7 @@ func loadablePackage(t *testing.T, flowYAML string) (Snapshot, Manifest) {
 
 func TestLoadFlowPinsSkillsDirsInsideSnapshot(t *testing.T) {
 	snap, m := loadablePackage(t, loadFlowYAML)
-	f, err := LoadFlow(snap, m)
+	f, err := LoadFlow(snap, m, flow.ParseFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,21 +68,21 @@ func TestLoadFlowPinsSkillsDirsInsideSnapshot(t *testing.T) {
 
 func TestLoadFlowMissingSkillsDirIsAnError(t *testing.T) {
 	snap, m := loadablePackage(t, "name: demo\nstages:\n  - {id: s, name: S, agents: [planning, implementation], skills_dir: nope}\n")
-	if _, err := LoadFlow(snap, m); err == nil || !strings.Contains(err.Error(), "stage s skills_dir") {
+	if _, err := LoadFlow(snap, m, flow.ParseFile); err == nil || !strings.Contains(err.Error(), "stage s skills_dir") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestLoadFlowRejectsSkillsDirEscapingPackage(t *testing.T) {
 	snap, m := loadablePackage(t, "name: demo\nstages:\n  - {id: s, name: S, agents: [planning, implementation], skills_dir: ../elsewhere}\n")
-	if _, err := LoadFlow(snap, m); err == nil || !strings.Contains(err.Error(), "leaves the package") {
+	if _, err := LoadFlow(snap, m, flow.ParseFile); err == nil || !strings.Contains(err.Error(), "leaves the package") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestLoadSnapshotRoundTrip(t *testing.T) {
 	snap, _ := loadablePackage(t, loadFlowYAML)
-	loaded, err := LoadSnapshot(snap.Dir)
+	loaded, err := LoadSnapshot(snap.Dir, flow.ParseFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +102,7 @@ func TestLoadSnapshotRejectsTamperedSnapshot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(snap.Dir, "skills", "extra.md"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadSnapshot(snap.Dir); err == nil {
+	if _, err := LoadSnapshot(snap.Dir, flow.ParseFile); err == nil {
 		t.Fatal("expected a hash mismatch")
 	}
 }

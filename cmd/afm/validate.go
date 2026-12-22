@@ -2,7 +2,9 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,22 +20,24 @@ import (
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// validateFlowFile parses and validates a flow.yaml without running any agents. Returns a human-readable
-// success message, or an error wrapping flow.ParseFile's validation failure. A flow with stage assistants: or
-// a team: is also checked against the collaboration profiles as afm run's preflight checks a fresh run: every
-// helper needs its profile. A resumed run is more lenient (members it already added keep their saved
-// profile), which validate does not look at — it reads no run journal.
-func validateFlowFile(path string) (string, error) {
-	f, err := flow.ParseFile(path)
-	if err != nil {
-		return "", fmt.Errorf("invalid flow.yaml: %w", nameMisplacedPreCompletion(path, err))
+// validateFlowFile checks a flow.yaml as a fresh afm run would, packs expanded and every helper's profile present,
+// without running agents or reading a run journal. A non-nil show gets the flow as afm parses it, valid or not.
+func validateFlowFile(ctx context.Context, path string, show io.Writer) (string, error) {
+	f, packs, err := loadFlow(ctx, path, "")
+	// A flow whose packs could not be resolved has no expanded form to show.
+	if show != nil && packs.FlowPath != "" {
+		stagepack.Show(show, packs)
 	}
-	if err := validateHelperProfiles(f); err != nil {
+	if err != nil {
+		return "", fmt.Errorf("invalid flow.yaml: %w", nameMisplacedPreCompletion(packs.Bytes(), err))
+	}
+	if err := validateHelperProfiles(f, packs); err != nil {
 		return "", fmt.Errorf("invalid flow.yaml: %w", err)
 	}
-	if err := validateMoneyBudgetRates(f); err != nil {
+	if err := validateMoneyBudgetRates(f, packs); err != nil {
 		return "", fmt.Errorf("invalid flow.yaml: %w", err)
 	}
 	return fmt.Sprintf("OK: %q — %d stage(s), valid", f.Name, len(f.Stages)), nil
@@ -43,13 +47,10 @@ func validateFlowFile(path string) (string, error) {
 const planningOnlyAssistantsError = "assistants requires an execution stage"
 
 // nameMisplacedPreCompletion names the pre_completion trigger the generic planning-only error omits; other errors
-// pass through. Decoding into flow.Flow reads every assistants: form contracts accept, so no helper is missed.
-func nameMisplacedPreCompletion(path string, err error) error {
+// pass through. raw is the flow as it was parsed. Decoding into flow.Flow reads every assistants: form contracts
+// accept, so no helper is missed.
+func nameMisplacedPreCompletion(raw []byte, err error) error {
 	if !strings.Contains(err.Error(), planningOnlyAssistantsError) {
-		return err
-	}
-	raw, readErr := os.ReadFile(path)
-	if readErr != nil {
 		return err
 	}
 	var doc flow.Flow
@@ -68,19 +69,27 @@ func nameMisplacedPreCompletion(path string, err error) error {
 	return err
 }
 
-// validateHelperProfiles checks the stage assistants and the team against the builtin default and the global
-// and project config, with the registry and checks afm run uses. Config is loaded only for a flow that declares
-// helpers. Whether a helper's executor exists on this machine is not checked: PATH differs in the container.
-func validateHelperProfiles(f *flow.Flow) error {
+// validateHelperProfiles checks the helpers against the profiles afm run would have, packs' included; config is read
+// only for a flow with helpers. Whether an executor exists here is not checked: PATH differs in the container.
+func validateHelperProfiles(f *flow.Flow, packs stagepack.Resolved) error {
 	if !declaresHelpers(f) {
 		return nil
 	}
-	home, _ := os.UserHomeDir()
-	cfg, err := loadProductConfig(filepath.Join(home, config.AfmDir), fmDir())
+	cfg, err := loadValidateConfig(packs)
 	if err != nil {
 		return err
 	}
 	return checkHelperProfiles(f, cfg, "")
+}
+
+// loadValidateConfig is the configuration afm run would use for the flow: config files, then the packs' recipes.
+func loadValidateConfig(packs stagepack.Resolved) (config.Config, error) {
+	home, _ := os.UserHomeDir()
+	cfg, err := loadProductConfig(filepath.Join(home, config.AfmDir), fmDir())
+	if err != nil {
+		return config.Config{}, err
+	}
+	return stagepack.MergeRecipes(cfg, packs), nil
 }
 
 func declaresHelpers(f *flow.Flow) bool {
@@ -128,12 +137,11 @@ func teamToCreate(team flow.Team, runDir string) flow.Team {
 
 // validateMoneyBudgetRates refuses what engine Open refuses: a money budget over an agent command whose model has
 // no explicit rates. The scope is Open's: agent stages and verify agent steps under a money limit.
-func validateMoneyBudgetRates(f *flow.Flow) error {
+func validateMoneyBudgetRates(f *flow.Flow, packs stagepack.Resolved) error {
 	if !declaresMoneyBudget(f) {
 		return nil
 	}
-	home, _ := os.UserHomeDir()
-	cfg, err := loadProductConfig(filepath.Join(home, config.AfmDir), fmDir())
+	cfg, err := loadValidateConfig(packs)
 	if err != nil {
 		return err
 	}
@@ -191,20 +199,31 @@ func stageAgentCommands(stage flow.Stage, cfg config.Config) []string {
 }
 
 func newValidateCmd() *cobra.Command {
-	return &cobra.Command{
+	var showResolved bool
+	cmd := &cobra.Command{
 		Use:   "validate <flow.yaml>",
 		Short: "Validate a flow.yaml for a fresh run without running it",
-		Long: "Validate a flow.yaml without running it: the flow itself and, for stage assistants: and a team:,\n" +
-			"that every helper's profile exists — the checks a fresh afm run does at startup. It reads no run\n" +
-			"journal, so it does not know which team agents an existing run already added.",
+		Long: "Validate a flow.yaml without running it: the flow itself with its stage packs expanded and, for stage\n" +
+			"assistants: and a team:, that every helper's profile exists — the checks a fresh afm run does at startup.\n" +
+			"It reads no run journal, so it does not know which team agents an existing run already added.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			msg, err := validateFlowFile(args[0])
+			var show io.Writer
+			if showResolved {
+				show = cmd.OutOrStdout()
+			}
+			msg, err := validateFlowFile(commandContext(cmd), args[0], show)
 			if err != nil {
 				return err
 			}
-			fmt.Println(msg)
+			if showResolved {
+				// The expanded flow above stays a YAML document.
+				msg = "# " + msg
+			}
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), msg)
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&showResolved, "show-resolved", false, "print the flow as afm runs it: stage packs expanded, with each pack's source, parameters and overridden fields")
+	return cmd
 }

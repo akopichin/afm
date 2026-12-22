@@ -13,6 +13,7 @@ import (
 
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 // Fixed refusal texts: they reach the dashboard and the SDK, so they never carry OS errors or absolute paths.
@@ -37,15 +38,17 @@ const (
 // budgetExporter saves a budget override into the flow file this run started from. It edits the text of the
 // budget block only, because re-encoding the YAML tree would drop blank lines and indentation.
 type budgetExporter struct {
-	mu       sync.Mutex // serializes this process's exports; the byte recheck guards against other writers
-	path     string
-	shown    string // path relative to afm-root, the only form clients see
-	flow     *flow.Flow
+	mu    sync.Mutex // serializes this process's exports; the byte recheck guards against other writers
+	path  string
+	shown string // path relative to afm-root, the only form clients see
+	flow  *flow.Flow
+	// packs are the stage packs the run's flow was expanded with; the rewritten file is checked on them.
+	packs    stagepack.Resolved
 	exported map[budget.DeclarationRef]*budget.Spec // budgets this run wrote, newer than flow
 }
 
-func newBudgetExporter(flowPath, afmRoot string, f *flow.Flow) *budgetExporter {
-	return &budgetExporter{path: flowPath, shown: relativeToRoot(afmRoot, flowPath), flow: f, exported: map[budget.DeclarationRef]*budget.Spec{}}
+func newBudgetExporter(flowPath, afmRoot string, f *flow.Flow, packs stagepack.Resolved) *budgetExporter {
+	return &budgetExporter{path: flowPath, shown: relativeToRoot(afmRoot, flowPath), flow: f, packs: packs, exported: map[budget.DeclarationRef]*budget.Spec{}}
 }
 
 // relativeToRoot hides absolute paths; a file outside the root is shown by its name.
@@ -198,8 +201,8 @@ func (e *budgetExporter) replaceFile(original, rewritten []byte, read os.FileInf
 	if err := tmp.Close(); err != nil {
 		return reasonWriteFailed
 	}
-	// The result must be a flow the parser accepts, or the run would fail to load it next time.
-	if _, err := flow.ParseFile(tmp.Name()); err != nil {
+	// The result must be a flow afm loads, or the run would fail to load it next time.
+	if _, _, err := reloadFlow(tmp.Name(), e.packs); err != nil {
 		return reasonCheckFailed
 	}
 	// The last look before the swap: the path may have become a symlink or another file, or lost write access,

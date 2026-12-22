@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/pkg/stagepack"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -130,7 +131,8 @@ func writeValidFlow(scanner *bufio.Scanner, f *flow.Flow, outPath string) (*flow
 	}
 
 	for {
-		parsed, err := flow.ParseFile(draftPath)
+		// The draft lives in a temporary directory, where a local pack path would not resolve.
+		parsed, err := stagepack.ParseWithoutPacks(draftPath)
 		if err != nil {
 			err = fmt.Errorf("invalid flow.yaml: %w", err)
 		} else if err = saveDraft(draftPath, outPath); err == nil {

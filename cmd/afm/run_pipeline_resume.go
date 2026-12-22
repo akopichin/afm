@@ -97,7 +97,7 @@ func refuseForeignUnfinishedRun(runName string, f *flow.Flow) error {
 // resumeChoice is the recorded run a start will continue, with the snapshot it must continue on.
 type resumeChoice struct {
 	binding pipeline.Binding
-	loaded  pipeline.Loaded
+	loaded  loadedPipeline
 	others  []string
 }
 
@@ -189,29 +189,29 @@ func runExists(runID string) bool {
 
 // loadBoundSnapshot reads the snapshot a run was started on. A missing Git snapshot is rebuilt from the recorded
 // commit in the local cache, without network; a local one cannot be rebuilt because its source may have changed.
-func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (pipeline.Loaded, error) {
-	loaded, err := pipeline.LoadSnapshot(b.SnapshotDir)
+func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline, error) {
+	loaded, err := loadPipelineSnapshot(ctx, b.SnapshotDir)
 	if err == nil {
 		if loaded.Snapshot.SHA256 != b.ContentSHA256 {
-			return pipeline.Loaded{}, fmt.Errorf("snapshot %s has content %s, recorded %s", b.SnapshotDir, loaded.Snapshot.SHA256, b.ContentSHA256)
+			return loadedPipeline{}, fmt.Errorf("snapshot %s has content %s, recorded %s", b.SnapshotDir, loaded.Snapshot.SHA256, b.ContentSHA256)
 		}
 		return loaded, nil
 	}
 	if b.Source.Kind != pipeline.SourceGit || b.Commit == "" || !errors.Is(err, os.ErrNotExist) {
-		return pipeline.Loaded{}, err
+		return loadedPipeline{}, err
 	}
 	cacheRoot, rootErr := pipelinesCacheRoot()
 	if rootErr != nil {
-		return pipeline.Loaded{}, rootErr
+		return loadedPipeline{}, rootErr
 	}
 	fetched, fetchErr := fetchPipeline(ctx, b.Source, cacheRoot, b.Commit)
 	if fetchErr != nil {
-		return pipeline.Loaded{}, fmt.Errorf("restore snapshot from commit %s: %w", b.Commit, fetchErr)
+		return loadedPipeline{}, fmt.Errorf("restore snapshot from commit %s: %w", b.Commit, fetchErr)
 	}
 	if fetched.Snapshot.SHA256 != b.ContentSHA256 {
-		return pipeline.Loaded{}, fmt.Errorf("commit %s now yields content %s, recorded %s", b.Commit, fetched.Snapshot.SHA256, b.ContentSHA256)
+		return loadedPipeline{}, fmt.Errorf("commit %s now yields content %s, recorded %s", b.Commit, fetched.Snapshot.SHA256, b.ContentSHA256)
 	}
-	return pipeline.LoadSnapshot(fetched.Snapshot.Dir)
+	return loadPipelineSnapshot(ctx, fetched.Snapshot.Dir)
 }
 
 // resumePlan builds the continuation of a chosen run: its recorded snapshot with the options of THIS command.

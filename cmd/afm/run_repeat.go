@@ -15,6 +15,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
+	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 // interCycleDrainGrace — сколько dashboard держит финальное состояние рана между циклами repeat. Вкладку
@@ -42,7 +43,10 @@ type cycleResult struct {
 
 // cycleLoop — всё, что неизменно между циклами одного процесса `afm run`.
 type cycleLoop struct {
-	flowPath        string        // определяется один раз до первого цикла
+	flowPath string // определяется один раз до первого цикла
+	// packs — флоу первого цикла с развёрнутыми пакетами стадий. Их снимки служат всем циклам процесса: ref
+	// заново не решается, новая версия пакета приходит только с перезапуском afm run.
+	packs           stagepack.Resolved
 	cfg             config.Config // CLI > config; max_parallel флоу накладывается заново на каждом цикле
 	cliMaxParallel  bool          // --max-parallel задан и сильнее max_parallel флоу
 	launch          launchMode
@@ -54,7 +58,7 @@ type cycleLoop struct {
 	forceNewRun     bool // clear-флаги: первый цикл не продолжает чужой ран
 	// loadFlow перечитывает флоу перед следующим циклом; nil — из flowPath. Пакет читает тот же снимок, поэтому
 	// пути его skills_dir не теряются, а путь экспорта бюджета (flowPath) остаётся пустым.
-	loadFlow func() (*flow.Flow, error)
+	loadFlow func() (*flow.Flow, stagepack.Resolved, error)
 	// binder связывает каждый ран пакета с его снимком; nil вне --pipeline.
 	binder *pipelineBinder
 	mcp    mcpSettings
@@ -84,6 +88,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		worktreeDir:     l.worktreeDir,
 		forceNewRun:     l.forceNewRun,
 		flowPath:        l.flowPath,
+		packs:           l.packs,
 		runName:         runNameFor(l.worktreeName, f.Name),
 		pipeline:        l.binder,
 		mcp:             l.mcp,
@@ -162,7 +167,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 
 		keepRuns := f.Repeat.KeepRuns // правило завершившегося цикла; created не включает новый ран
 		opts.onRunCreated = func(string) { created, unfinished = prune(created, unfinished, keepRuns) }
-		f, hooks = next.flow, next.hooks
+		f, hooks, opts.packs = next.flow, next.hooks, next.packs
 		opts.forceNewRun = true // продолжать можно только ран первого входа процесса
 		opts.previousRunID = res.RunID
 		opts.task = res.Task
@@ -175,6 +180,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 type cycleDecision struct {
 	flow  *flow.Flow
 	hooks []lifecyclehooks.RegisteredHook
+	packs stagepack.Resolved
 	// stopReason — повторение закончено без ошибки (достигнут max_cycles или repeat выключен).
 	stopReason string
 	// err — flow.yaml невалиден или правка требует перезапуска afm run.
@@ -192,8 +198,7 @@ func (l cycleLoop) decideNext(ctx context.Context, f *flow.Flow, hooks []lifecyc
 	if ctx.Err() != nil {
 		return cycleDecision{}
 	}
-	next, nextHooks, stopReason, err := l.reload(f, hooks, done)
-	return cycleDecision{flow: next, hooks: nextHooks, stopReason: stopReason, err: err}
+	return l.reload(f, hooks, done)
 }
 
 // repeatContinues сообщает, нужен ли ещё один цикл после completed успешных.
@@ -213,48 +218,49 @@ func cycleConfig(base config.Config, f *flow.Flow, cliMaxParallel bool) config.C
 // reload перечитывает flow.yaml перед циклом completed+1. Непустой stopReason — повторение закончено без
 // ошибки (repeat выключен или достигнут новый max_cycles); ошибка — flow.yaml невалиден или правка требует
 // перезапуска afm run. Всё это происходит до создания run dir.
-func (l cycleLoop) reload(prev *flow.Flow, prevHooks []lifecyclehooks.RegisteredHook, completed int) (next *flow.Flow, hooks []lifecyclehooks.RegisteredHook, stopReason string, err error) {
-	fail := func(cause error) error {
-		return fmt.Errorf("cycle %d not started (%d completed): %w", completed+1, completed, cause)
+func (l cycleLoop) reload(prev *flow.Flow, prevHooks []lifecyclehooks.RegisteredHook, completed int) cycleDecision {
+	fail := func(cause error) cycleDecision {
+		return cycleDecision{err: fmt.Errorf("cycle %d not started (%d completed): %w", completed+1, completed, cause)}
 	}
-	next, err = l.readFlow()
+	next, packs, err := l.readFlow()
 	if err != nil {
-		return nil, nil, "", fail(fmt.Errorf("parse flow: %w", err))
+		return fail(fmt.Errorf("parse flow: %w", err))
 	}
 	if err := config.ValidateVerifySpecs(next, l.cfg); err != nil {
-		return nil, nil, "", fail(fmt.Errorf("verify: %w", err))
+		return fail(fmt.Errorf("verify: %w", err))
 	}
 	switch {
 	case !next.Repeat.Enabled:
-		return nil, nil, fmt.Sprintf("repeat is disabled in %s", cmp.Or(l.flowPath, "the pipeline flow")), nil
+		return cycleDecision{stopReason: fmt.Sprintf("repeat is disabled in %s", cmp.Or(l.flowPath, "the pipeline flow"))}
 	case !repeatContinues(next.Repeat, completed):
-		return nil, nil, fmt.Sprintf("max_cycles %d reached", next.Repeat.MaxCycles), nil
+		return cycleDecision{stopReason: fmt.Sprintf("max_cycles %d reached", next.Repeat.MaxCycles)}
 	}
 	if err := l.checkReloadCompatible(prev, next); err != nil {
-		return nil, nil, "", fail(err)
+		return fail(err)
 	}
-	hooks = combineRunHooks(l.cfg, next)
+	hooks := combineRunHooks(l.cfg, next)
 	if config.ReExecedIntoContainer() {
 		if err := carryHookEnv(prevHooks, hooks); err != nil {
-			return nil, nil, "", fail(err)
+			return fail(err)
 		}
 	}
-	return next, hooks, "", nil
+	return cycleDecision{flow: next, hooks: hooks, packs: packs}
 }
 
-func (l cycleLoop) readFlow() (*flow.Flow, error) {
+func (l cycleLoop) readFlow() (*flow.Flow, stagepack.Resolved, error) {
 	var f *flow.Flow
+	var packs stagepack.Resolved
 	var err error
 	if l.loadFlow != nil {
-		f, err = l.loadFlow()
+		f, packs, err = l.loadFlow()
 	} else {
-		f, err = flow.ParseFile(l.flowPath)
+		f, packs, err = reloadFlow(l.flowPath, l.packs)
 	}
 	// A reloaded flow keeps the launch's --no-worktree, or every reload would look like a worktree change.
 	if err == nil && f != nil && l.noWorktree {
 		disableWorktrees(f)
 	}
-	return f, err
+	return f, packs, err
 }
 
 // checkReloadCompatible отклоняет правки, меняющие worktree или Docker-монтирование: их создаёт

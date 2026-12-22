@@ -17,11 +17,11 @@ func binderFixture(t *testing.T, source string, resume *pipeline.Binding) (*pipe
 	f := mustParseFlow(t, pf.packageFlow("pkgflow"))
 	setup := pipelineSetup{
 		source: pipeline.Source{Kind: pipeline.SourceLocal, Location: source},
-		loaded: pipeline.Loaded{
+		loaded: loadedPipeline{Loaded: pipeline.Loaded{
 			Flow:     f,
 			Manifest: pipeline.Manifest{Name: "tpkg", Version: "1"},
 			Snapshot: pipeline.Snapshot{Dir: "/snap/new", SHA256: "new"},
-		},
+		}},
 		cfg: testCycleConfig(),
 	}
 	return pf, newPipelineBinder(setup, "pkgflow", "", resume)

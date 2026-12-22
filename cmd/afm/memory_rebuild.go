@@ -68,7 +68,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	if err != nil {
 		return err
 	}
-	f, err := flow.ParseFile(flowPath)
+	f, _, err := loadFlow(ctx, flowPath, "")
 	if err != nil {
 		return err
 	}

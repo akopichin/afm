@@ -24,7 +24,8 @@ type Loaded struct {
 }
 
 // LoadSnapshot verifies the snapshot at dir against its hash and reads manifest, package layer and flow from it.
-func LoadSnapshot(dir string) (Loaded, error) {
+// parse reads the entrypoint: afm passes the flow loader that expands stage packs.
+func LoadSnapshot(dir string, parse func(path string) (*flow.Flow, error)) (Loaded, error) {
 	sum, err := VerifySnapshot(dir)
 	if err != nil {
 		return Loaded{}, err
@@ -38,7 +39,7 @@ func LoadSnapshot(dir string) (Loaded, error) {
 	if err != nil {
 		return Loaded{}, err
 	}
-	f, err := LoadFlow(snap, m)
+	f, err := LoadFlow(snap, m, parse)
 	if err != nil {
 		return Loaded{}, err
 	}
@@ -70,11 +71,11 @@ func LoadPackageLayer(snap Snapshot, m Manifest) (Layer, error) {
 	return layer, nil
 }
 
-// LoadFlow parses the entrypoint from the snapshot and anchors every relative skills_dir at the snapshot, so the
-// libraries resolve the same way at start, on repeat cycles and in a container. Prompt texts, root_dir, memory and
+// LoadFlow parses the entrypoint from the snapshot with parse and anchors every relative skills_dir at the snapshot, so
+// the libraries resolve the same way at start, on repeat cycles and in a container. Prompt texts, root_dir, memory and
 // artifact paths keep their ordinary meaning.
-func LoadFlow(snap Snapshot, m Manifest) (*flow.Flow, error) {
-	f, err := flow.ParseFile(filepath.Join(snap.Dir, filepath.FromSlash(m.Entrypoint)))
+func LoadFlow(snap Snapshot, m Manifest, parse func(path string) (*flow.Flow, error)) (*flow.Flow, error) {
+	f, err := parse(filepath.Join(snap.Dir, filepath.FromSlash(m.Entrypoint)))
 	if err != nil {
 		return nil, fmt.Errorf("parse flow: %w", err)
 	}
@@ -82,7 +83,7 @@ func LoadFlow(snap Snapshot, m Manifest) (*flow.Flow, error) {
 		if *dir == "" {
 			return nil
 		}
-		abs, err := pinSkillsDir(snap.Dir, string(*dir))
+		abs, err := PinSkillsDir(snap.Dir, string(*dir))
 		if err != nil {
 			return fmt.Errorf("%s skills_dir: %w", at, err)
 		}
@@ -111,9 +112,9 @@ func LoadFlow(snap Snapshot, m Manifest) (*flow.Flow, error) {
 	return f, nil
 }
 
-// pinSkillsDir makes a relative library path absolute inside the snapshot and requires it to exist. An absolute path
-// is the author's explicit choice of a host library and is left alone.
-func pinSkillsDir(root, dir string) (string, error) {
+// PinSkillsDir makes a relative library path absolute inside the snapshot root and requires it to exist. An absolute
+// path is the author's explicit choice of a host library and is left alone.
+func PinSkillsDir(root, dir string) (string, error) {
 	if filepath.IsAbs(dir) {
 		return dir, nil
 	}
