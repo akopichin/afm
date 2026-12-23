@@ -55,6 +55,8 @@ type continuation struct {
 	// Changes compares with the record.
 	flow   []byte
 	within string
+	// bound marks a pipeline run that recorded its stage packs only in its binding: Record writes its record.
+	bound bool
 }
 
 // openContinuation reads the record of the run in runDir and the snapshots it names; nil for a run without one.
@@ -93,6 +95,27 @@ func (c *continuation) expand(flowPath string, data []byte, doc *yaml.Node) (Res
 	return r, nil
 }
 
+// continueBound expands the flow for a pipeline run stopped before it recorded its stage packs, on the packs its
+// binding pinned; they become the run's record, which Changes compares and Record writes.
+func continueBound(ctx context.Context, runDir, flowPath string, data []byte, doc *yaml.Node, opts Options) (Resolved, error) {
+	loaded := map[pipeline.Source]Pack{}
+	load := opts.loader(ctx)
+	r, err := expandDoc(flowPath, data, doc, func(src pipeline.Source) (Pack, error) {
+		p, err := load(src)
+		loaded[src] = p
+		return p, err
+	}, nil)
+	if err != nil || !r.usesPacks() {
+		return r, err
+	}
+	c := &continuation{runDir: runDir, recorded: r.Packs, records: r.Packs, stages: r.Stages, flow: data, within: opts.Within, bound: true}
+	for _, rec := range r.Packs {
+		c.packs = append(c.packs, loaded[rec.Source])
+	}
+	r.continued = c
+	return r, nil
+}
+
 func (c *continuation) load(src pipeline.Source) (Pack, error) {
 	i := slices.IndexFunc(c.records, func(r PackRecord) bool { return r.Source == src })
 	if i < 0 {
@@ -103,7 +126,7 @@ func (c *continuation) load(src pipeline.Source) (Pack, error) {
 
 // record checks that dir is the run c continues and that its stages find their packs where they were frozen with
 // them, then adds changes to the run's feed. Nothing is written into any other run.
-func (c *continuation) record(dir string, changes []Change) error {
+func (c *continuation) record(dir string, r Resolved, changes []Change) error {
 	if filepath.Base(dir) != filepath.Base(c.runDir) {
 		return fmt.Errorf("afm expected to continue run %s, but run %s was opened; nothing was started, run the command again", filepath.Base(c.runDir), filepath.Base(dir))
 	}
@@ -111,6 +134,11 @@ func (c *continuation) record(dir string, changes []Change) error {
 		if want := c.recorded[i].Snapshot.Dir; p.Snapshot.Dir != want {
 			return fmt.Errorf("stage pack %s: %w at %s, where this run's stages read it (the same content is at %s): restore that directory, %s",
 				describePack(c.recorded[i]), ErrSnapshotMissing, want, p.Snapshot.Dir, newRunHint)
+		}
+	}
+	if c.bound {
+		if err := recordRun(dir, r); err != nil {
+			return err
 		}
 	}
 	return recordChanges(dir, changes)
@@ -192,16 +220,9 @@ func writeProvenance(dir string, r Resolved) error {
 
 var snapshotHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// recordedPack reads the snapshot rec names: from the directory the run's stages were frozen with while it holds the
-// recorded content, else from the cache at cacheRoot. A missing one is rebuilt from the same content.
+// recordedPack reads the snapshot rec names (see snapshotOf); a missing one is rebuilt from the same content.
 func recordedPack(ctx context.Context, rec PackRecord, cacheRoot string) (Pack, error) {
-	if !snapshotHash.MatchString(rec.Snapshot.SHA256) {
-		return Pack{}, fmt.Errorf("stage pack %s: the run recorded no valid snapshot hash", rec.Name)
-	}
-	p, err := loadSnapshot(rec.Snapshot.Dir)
-	if err != nil || p.Snapshot.SHA256 != rec.Snapshot.SHA256 {
-		p, err = loadSnapshot(filepath.Join(pipeline.SnapshotsRoot(cacheRoot), rec.Snapshot.SHA256))
-	}
+	p, err := snapshotOf(rec, cacheRoot)
 	if errors.Is(err, fs.ErrNotExist) {
 		if p, err = sameContent(ctx, rec, cacheRoot); err != nil {
 			return Pack{}, missingSnapshot(rec, err)
@@ -212,6 +233,29 @@ func recordedPack(ctx context.Context, rec PackRecord, cacheRoot string) (Pack, 
 	}
 	p.Commit = rec.Commit
 	return p, nil
+}
+
+// pinnedPack reads a pack a binding pinned: its recorded snapshot while there, else the recorded commit.
+func pinnedPack(ctx context.Context, rec PackRecord, cacheRoot string) (Pack, error) {
+	p, err := snapshotOf(rec, cacheRoot)
+	if errors.Is(err, fs.ErrNotExist) {
+		return sameContent(ctx, rec, cacheRoot)
+	}
+	return p, err
+}
+
+// snapshotOf reads the snapshot rec names from the directory the run's stages were frozen with while it holds the
+// recorded content, else from the cache at cacheRoot by its hash; fs.ErrNotExist when neither has it.
+func snapshotOf(rec PackRecord, cacheRoot string) (Pack, error) {
+	if !snapshotHash.MatchString(rec.Snapshot.SHA256) {
+		return Pack{}, errors.New("no valid snapshot hash was recorded")
+	}
+	p, err := loadSnapshot(rec.Snapshot.Dir)
+	if err != nil || p.Snapshot.SHA256 != rec.Snapshot.SHA256 {
+		p, err = loadSnapshot(filepath.Join(pipeline.SnapshotsRoot(cacheRoot), rec.Snapshot.SHA256))
+	}
+	p.Commit = rec.Commit
+	return p, err
 }
 
 // sameContent loads rec's pack from its source with the content rec recorded: a Git pack at the recorded commit,
@@ -290,25 +334,21 @@ func (c *continuation) matchSites(written []*yaml.Node) []int {
 	return match
 }
 
-// expandedID is the id the stage written as w would expand to on the recorded pack of rec: its parameters from its
-// with, else the pack's defaults, never the values another stage recorded. "" when it does not expand to a text.
+// expandedID is the id the stage written as w expands to on the pack of rec, its parameters bound as in the first
+// expansion; "" when its use names another pack or the id is not a text.
 func (c *continuation) expandedID(w *yaml.Node, rec StageRecord) string {
 	id := valueOf(w, keyID)
-	pack, err := c.load(rec.Source)
-	if id == nil || err != nil {
+	recorded, err := rec.siteNode()
+	if id == nil || err != nil || !sameValue(valueOf(w, keyUse), valueOf(recorded, keyUse)) {
 		return ""
 	}
-	params := map[string]*yaml.Node{}
-	for name, p := range pack.Manifest.Params {
-		if p.Default.Kind != 0 {
-			params[name] = resolveAlias(&p.Default)
-		}
+	pack, err := c.load(rec.Source)
+	if err != nil {
+		return ""
 	}
-	if with := valueOf(w, keyWith); with != nil && resolveAlias(with).Kind == yaml.MappingNode {
-		m := resolveAlias(with)
-		for j := 0; j+1 < len(m.Content); j += 2 {
-			params[m.Content[j].Value] = m.Content[j+1]
-		}
+	params, _, err := bindParams(pack.Manifest.Params, valueOf(w, keyWith))
+	if err != nil {
+		return ""
 	}
 	left := maxExpandedNodes
 	v, err := substitution{params: params, packDir: pack.Snapshot.Dir, left: &left}.apply(id, keyID)
@@ -367,10 +407,10 @@ func continuedSite(recorded, written *yaml.Node) *yaml.Node {
 	return site
 }
 
-// sameValue tells whether two YAML values decode to the same data.
+// sameValue tells whether two YAML values, both present, decode to the same data.
 func sameValue(a, b *yaml.Node) bool {
 	var av, bv any
-	return a.Decode(&av) == nil && b.Decode(&bv) == nil && reflect.DeepEqual(av, bv)
+	return a != nil && b != nil && a.Decode(&av) == nil && b.Decode(&bv) == nil && reflect.DeepEqual(av, bv)
 }
 
 // sameUse tells whether two use sites name the same pack with the same parameters and overrides.

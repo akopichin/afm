@@ -343,38 +343,75 @@ func TestContinuedRunStoppedBeforeItsJournalHadAStage(t *testing.T) {
 	pf.wantRanAgainAs(before, "v1 first")
 }
 
-// A pipeline run stopped after its binding was written but before it recorded its stage packs (no record, empty
-// journal) continues on the Git commits the binding holds, although their tag moved since.
+// startBoundRun starts the gate pipeline on tag v1 of g and leaves its run as one stopped after its binding was
+// written but before it recorded its stage packs: no record, an empty journal. It returns the package and the run.
+func (pf *pipelineFixture) startBoundRun(g *gitGate) (string, string) {
+	pf.t.Helper()
+	dir := pf.writePackage("tpkg", "packed", map[string]string{"flow.yaml": pf.openableGateFlow(g.use("v1"), "first", "")})
+	if code, stdout, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+		pf.t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	runID := pf.runDirs()[0]
+	runDir := filepath.Join(pf.root, ".afm", "runs", runID)
+	if err := os.WriteFile(filepath.Join(runDir, "events.jsonl"), nil, 0o644); err != nil {
+		pf.t.Fatal(err)
+	}
+	for _, name := range []string{stagepack.ProvenanceFile, stagepack.ResolvedFile, "graph_registry.json", "state.json", "notices.jsonl"} {
+		if err := os.Remove(filepath.Join(runDir, name)); err != nil && !os.IsNotExist(err) {
+			pf.t.Fatal(err)
+		}
+	}
+	return dir, runID
+}
+
+// Such a run continues on the Git commits its binding holds, although their tag moved since, warns once that it did,
+// and records its stage packs.
 func TestContinuedPipelineRunWithoutItsRecordTakesTheCommitsOfItsBinding(t *testing.T) {
 	pf := newPackFixture(t)
 	g := newGitGate(t)
 	v1 := testenv.Git(t, g.work, "rev-parse", "HEAD")
-	dir := pf.writePackage("tpkg", "packed", map[string]string{"flow.yaml": pf.openableGateFlow(g.use("v1"), "first", "")})
-	if code, stdout, stderr := pf.runAfm("--pipeline", dir); code != 0 {
-		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
-	}
-	runs := pf.runDirs()
-	runDir := filepath.Join(pf.root, ".afm", "runs", runs[0])
-	if err := os.WriteFile(filepath.Join(runDir, "events.jsonl"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{stagepack.ProvenanceFile, stagepack.ResolvedFile, "graph_registry.json", "state.json"} {
-		if err := os.Remove(filepath.Join(runDir, name)); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
-	}
+	dir, runID := pf.startBoundRun(g)
 	before := len(pf.logLines())
-	g.commitV2(t, "v1", true)
+	v2 := g.commitV2(t, "v1", true)
 	pf.openGate()
 
 	code, stdout, stderr := pf.runAfm("--pipeline", dir)
-	if code != 0 || !strings.Contains(stdout, "continuing run "+runs[0]) {
+	if code != 0 || !strings.Contains(stdout, "continuing run "+runID) {
 		t.Fatalf("continue: code=%d\n%s%s", code, stdout, stderr)
 	}
 	pf.wantRanAgainAs(before, "v1 first")
+	pf.wantOneWarning(stderr, "version 2.0.0, commit "+v2[:12])
 	var packs []stagepack.PackRecord
 	if b := pf.bindings(); len(b) != 1 || json.Unmarshal(b[0].StagePacks, &packs) != nil || len(packs) != 1 || packs[0].Commit != v1 {
 		t.Errorf("bindings %+v, want the one run still on commit %s", b, v1)
+	}
+	if _, err := os.Stat(filepath.Join(pf.root, ".afm", "runs", runID, stagepack.ProvenanceFile)); err != nil {
+		t.Errorf("the continued run did not record its stage packs: %v", err)
+	}
+}
+
+// Such a run continues on the snapshot its binding names while it is there: neither the Git cache nor the repository
+// is needed, and a source that cannot be reached is not reported.
+func TestContinuedPipelineRunWithoutItsRecordNeedsNoGitForAnIntactSnapshot(t *testing.T) {
+	pf := newPackFixture(t)
+	g := newGitGate(t)
+	dir, runID := pf.startBoundRun(g)
+	before := len(pf.logLines())
+	unlockTree(pf.home)
+	for _, gone := range []string{filepath.Join(pf.home, ".afm", "cache", "pipelines", "git"), g.bare} {
+		if err := os.RemoveAll(gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pf.openGate()
+
+	code, stdout, stderr := pf.runAfm("--pipeline", dir)
+	if code != 0 || !strings.Contains(stdout, "continuing run "+runID) {
+		t.Fatalf("continue: code=%d\n%s%s", code, stdout, stderr)
+	}
+	pf.wantRanAgainAs(before, "v1 first")
+	if strings.Contains(stderr, "warning: stage packs") {
+		t.Errorf("an unreachable source is not a change:\n%s", stderr)
 	}
 }
 

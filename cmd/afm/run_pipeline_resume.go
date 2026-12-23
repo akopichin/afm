@@ -188,9 +188,8 @@ func runExists(runID string) bool {
 	return err == nil
 }
 
-// loadBoundSnapshot reads the snapshot a run was started on. A missing Git snapshot is rebuilt from the recorded
-// commit in the local cache, without network; a local one cannot be rebuilt because its source may have changed.
-// The binding's Git packs keep their commits for a run stopped before it recorded its stage packs.
+// loadBoundSnapshot reads the snapshot a run was started on, with the stage packs its binding pinned. A missing Git
+// snapshot is rebuilt from the recorded commit in the local cache; a local one cannot be: its source may have changed.
 func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline, error) {
 	packs := stagepack.Options{Continue: continueRunIn(filepath.Join(runsDir(), b.RunID)), Pinned: bindingPacks(b)}
 	loaded, err := loadPipelineSnapshot(ctx, b.SnapshotDir, packs)

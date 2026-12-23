@@ -492,6 +492,65 @@ func TestContinueMatchesStagesOfOneIDTemplateByTheirIDs(t *testing.T) {
 	}
 }
 
+// A stage is matched by the id it expands to only on the pack its use named: a stage of another pack whose id template
+// gives the same id on the recorded pack's defaults does not take that stage's record.
+func TestContinueMatchesByIDOnlyOnThePackTheStageUses(t *testing.T) {
+	p := newProject(t)
+	for _, name := range []string{"lint", "test"} {
+		writeStagePack(t, filepath.Join(p.root, "packs", name), name, "  mode: {default: "+name+"}\n",
+			"  name: Check\n  script: sh ${pack.dir}/scripts/gate.sh ${params.mode}\n")
+	}
+	lint := "  - use: ../packs/lint\n    id: check-lint\n    with: {mode: strict}\n    budget: {tokens: 100}\n"
+	test := "  - use: ../packs/test\n    id: check-${params.mode}\n    budget: {tokens: 200}\n"
+	path := p.flow("checks.yaml", "name: checks\nstages:\n"+lint+test)
+	runDir, _ := p.startRun(path)
+	p.flow("checks.yaml", "name: checks\nstages:\n"+test+lint)
+
+	f, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatalf("continue the swapped stages: %v", err)
+	}
+	for id, want := range map[string]struct {
+		tokens int
+		script string
+	}{"check-lint": {100, "gate.sh strict"}, "check-test": {200, "gate.sh test"}} {
+		s := stageByID(t, f, id)
+		if s.Budget == nil || s.Budget.Tokens != uint64(want.tokens) || !strings.HasSuffix(s.Script, want.script) {
+			t.Errorf("stage %s: budget %+v, script %q; want %+v", id, s.Budget, s.Script, want)
+		}
+	}
+	if changes := p.changes(r); len(changes) != 0 {
+		t.Errorf("stages that only moved are not a change: %+v", changes)
+	}
+}
+
+// Parameters given through aliases build the id as in the first expansion: stages of one id template keep their
+// records and budgets when they swap places.
+func TestContinueMatchesStagesWhoseParametersAreAliases(t *testing.T) {
+	p := newProject(t)
+	site := func(alias string, tokens int) string {
+		return fmt.Sprintf("  - use: ../packs/review\n    id: check-${params.max_failures}\n    with: {max_failures: *%s}\n    budget: {tokens: %d}\n", alias, tokens)
+	}
+	head := "name: aliased\nmax_parallel: &one 1\nstages:\n  - id: base\n    name: Base\n    agents: [auto]\n    max_parallel: &two 2\n"
+	path := p.flow("aliased.yaml", head+site("one", 100)+site("two", 200))
+	runDir, _ := p.startRun(path)
+	p.flow("aliased.yaml", head+site("two", 200)+site("one", 100))
+
+	f, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{"check-1": 1, "check-2": 2} {
+		s := stageByID(t, f, id)
+		if s.Budget == nil || s.Budget.Tokens != uint64(want*100) || s.Verify.MaxFailures == nil || *s.Verify.MaxFailures != want {
+			t.Errorf("stage %s: budget %+v, max_failures %v; want %d00 tokens and %d", id, s.Budget, s.Verify.MaxFailures, want, want)
+		}
+	}
+	if changes := p.changes(r); len(changes) != 0 {
+		t.Errorf("stages that only moved are not a change: %+v", changes)
+	}
+}
+
 // A flow that names a pack stage's id through an anchor continues unchanged: the anchors the flow writes stay.
 func TestContinueKeepsTheAnchorsOfTheFlow(t *testing.T) {
 	p := newProject(t)
@@ -634,6 +693,39 @@ func TestResolveTakesThePinnedCommitOfAGitPack(t *testing.T) {
 	}
 	if fresh, err := p.resolve(path); err != nil || fresh.Packs[0].Commit != g.second {
 		t.Errorf("without the pin the ref resolves again: %+v, %v", fresh.Packs, err)
+	}
+}
+
+// A pipeline run stopped before it recorded its stage packs continues on those its binding pinned: a moved tag is a
+// change, and Record writes the record into that run only.
+func TestContinueOnTheBindingOfARunWithoutARecord(t *testing.T) {
+	g := newGitPacks(t)
+	p := newProject(t)
+	path := p.flow("g.yaml", "name: g\nstages:\n  - use: {git: '"+g.url+"', ref: v1, path: packs/review}\n    id: review\n")
+	_, start := p.load(path)
+	testenv.Git(t, g.work, "tag", "-f", "-a", "-m", "v1 moved", "v1", g.second)
+	testenv.Git(t, g.work, "push", "--quiet", "--force", g.bare, "v1")
+	runDir := t.TempDir()
+
+	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs, Continue: func(string) string { return runDir }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Packs[0].Commit != g.first {
+		t.Errorf("packs %+v, want the pinned commit %s", r.Packs, g.first)
+	}
+	changes := p.changes(r)
+	wantChanges(t, changes, map[string]string{"review": "commit " + g.second[:12]})
+	other := t.TempDir()
+	wantErr(t, Record(other, r, changes), "expected to continue run "+filepath.Base(runDir))
+	if _, err := os.Stat(filepath.Join(other, ProvenanceFile)); err == nil {
+		t.Error("the run afm did not continue got a record")
+	}
+	if err := Record(runDir, r, changes); err != nil {
+		t.Fatal(err)
+	}
+	if _, again, err := p.continueRun(path, runDir); err != nil || again.Packs[0].Commit != g.first {
+		t.Errorf("the next start continues on %+v (%v), want the recorded commit %s", again.Packs, err, g.first)
 	}
 }
 

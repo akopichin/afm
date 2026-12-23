@@ -82,11 +82,16 @@ func ParseWithoutPacks(path string) (*flow.Flow, error) {
 // run keeps its record and gets changes in its feed; a run other than the one r was expanded for gets nothing.
 func Record(dir string, r Resolved, changes []Change) error {
 	if c := r.continued; c != nil {
-		return c.record(dir, changes)
+		return c.record(dir, r, changes)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ProvenanceFile)); err == nil {
 		return fmt.Errorf("run %s recorded its stage packs, but afm expanded the flow for a new run; nothing was started, run the command again", filepath.Base(dir))
 	}
+	return recordRun(dir, r)
+}
+
+// recordRun writes the expanded flow and the stage packs of r into the run directory dir, each replaced whole.
+func recordRun(dir string, r Resolved) error {
 	if !r.usesPacks() {
 		return nil
 	}

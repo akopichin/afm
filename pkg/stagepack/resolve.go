@@ -44,7 +44,7 @@ type Options struct {
 	// "" starts a new run. A run that recorded its stage packs continues on them.
 	Continue func(flowName string) string
 	// Pinned are packs an earlier run of the same pipeline commit recorded: a Git pack among them takes the recorded
-	// commit instead of resolving its ref again.
+	// commit instead of resolving its ref again; a continued run that recorded no packs takes them as its own.
 	Pinned []PackRecord
 }
 
@@ -125,6 +125,9 @@ func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, erro
 				c.flow = data
 				return c.expand(flowPath, data, doc)
 			}
+			if len(opts.Pinned) > 0 {
+				return continueBound(ctx, runDir, flowPath, data, doc, opts)
+			}
 		}
 	}
 	return expandDoc(flowPath, data, doc, opts.loader(ctx), nil)
@@ -140,7 +143,7 @@ func (opts Options) loader(ctx context.Context) packLoader {
 			return Pack{}, errors.New("no cache directory for stage pack snapshots")
 		}
 		if i := slices.IndexFunc(opts.Pinned, func(p PackRecord) bool { return p.Source == src && p.Commit != "" }); i >= 0 {
-			return sameContent(ctx, opts.Pinned[i], opts.CacheRoot)
+			return pinnedPack(ctx, opts.Pinned[i], opts.CacheRoot)
 		}
 		return Load(ctx, src, opts.CacheRoot, "")
 	}

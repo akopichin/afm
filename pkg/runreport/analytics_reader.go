@@ -19,9 +19,8 @@ import (
 // runsDirName is where a project keeps its runs, under .afm.
 const runsDirName = "runs"
 
-// analyticsMetaReader reads the engine's offline meta of the run the way a live run of its project would read it:
-// the titles are masked with the project's secrets.env, its configuration, the recipes of the stage packs the run
-// recorded and the hooks it was started with.
+// analyticsMetaReader reads the run's offline meta as a live run of its project would: titles are masked with the
+// project's secrets.env, its configuration, the recipes of the run's stage packs and the hooks it started with.
 func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.AnalyticsMeta, error) {
 	root := projectRoot(runDir)
 	if root == "" {
