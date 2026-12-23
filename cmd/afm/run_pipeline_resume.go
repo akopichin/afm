@@ -190,9 +190,10 @@ func runExists(runID string) bool {
 
 // loadBoundSnapshot reads the snapshot a run was started on. A missing Git snapshot is rebuilt from the recorded
 // commit in the local cache, without network; a local one cannot be rebuilt because its source may have changed.
+// The binding's Git packs keep their commits for a run stopped before it recorded its stage packs.
 func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline, error) {
-	runDir := filepath.Join(runsDir(), b.RunID)
-	loaded, err := loadPipelineSnapshot(ctx, b.SnapshotDir, stagepack.Options{Continue: continueRunIn(runDir)})
+	packs := stagepack.Options{Continue: continueRunIn(filepath.Join(runsDir(), b.RunID)), Pinned: bindingPacks(b)}
+	loaded, err := loadPipelineSnapshot(ctx, b.SnapshotDir, packs)
 	if err == nil {
 		if loaded.Snapshot.SHA256 != b.ContentSHA256 {
 			return loadedPipeline{}, fmt.Errorf("snapshot %s has content %s, recorded %s", b.SnapshotDir, loaded.Snapshot.SHA256, b.ContentSHA256)
@@ -213,7 +214,7 @@ func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline,
 	if fetched.Snapshot.SHA256 != b.ContentSHA256 {
 		return loadedPipeline{}, fmt.Errorf("commit %s now yields content %s, recorded %s", b.Commit, fetched.Snapshot.SHA256, b.ContentSHA256)
 	}
-	return loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, stagepack.Options{Continue: continueRunIn(runDir)})
+	return loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, packs)
 }
 
 // resumePlan builds the continuation of a chosen run: its recorded snapshot with the options of THIS command.

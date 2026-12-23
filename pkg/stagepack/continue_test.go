@@ -465,24 +465,26 @@ func TestRecordWritesTheChangesIntoTheContinuedRunOnly(t *testing.T) {
 	}
 }
 
-// Stages of one id template are told apart by the id they expand to: moved around in the flow, each keeps its
-// recorded definition and its own budget, and nothing is reported.
+// Stages of one id template are told apart by their expanded ids, a parameter left out taking the pack's default, not
+// another stage's value: moved around, each keeps its recorded definition and budget, and nothing is reported.
 func TestContinueMatchesStagesOfOneIDTemplateByTheirIDs(t *testing.T) {
 	p := newProject(t)
-	first := "  - use: ../packs/review\n    id: check-${params.max_failures}\n    with: {max_failures: 1}\n    budget:\n      tokens: 100\n"
-	second := strings.Replace(strings.Replace(first, "max_failures: 1", "max_failures: 2", 1), "100", "200", 1)
-	path := p.flow("twins.yaml", "name: twins\nstages:\n"+first+second)
+	site := func(with string, tokens int) string {
+		return fmt.Sprintf("  - use: ../packs/review\n    id: check-${params.max_failures}-${params.reviewer_command}\n    with: {%s}\n    budget:\n      tokens: %d\n", with, tokens)
+	}
+	both, byMaxDefault, byCommandDefault := site("max_failures: 2, reviewer_command: x", 100), site("reviewer_command: x", 200), site("max_failures: 2", 300)
+	path := p.flow("twins.yaml", "name: twins\nstages:\n"+both+byMaxDefault+byCommandDefault)
 	runDir, _ := p.startRun(path)
-	p.flow("twins.yaml", "name: twins\nstages:\n"+second+first)
+	p.flow("twins.yaml", "name: twins\nstages:\n"+byCommandDefault+byMaxDefault+both)
 
 	f, r, err := p.continueRun(path, runDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]int{"check-1": 1, "check-2": 2} {
+	for id, want := range map[string]struct{ tokens, maxFailures int }{"check-2-x": {100, 2}, "check-3-x": {200, 3}, "check-2-review-astra": {300, 2}} {
 		s := stageByID(t, f, id)
-		if s.Budget == nil || s.Budget.Tokens != uint64(want*100) || s.Verify.MaxFailures == nil || *s.Verify.MaxFailures != want {
-			t.Errorf("stage %s: budget %+v, max_failures %v; want %d00 tokens and %d", id, s.Budget, s.Verify.MaxFailures, want, want)
+		if s.Budget == nil || s.Budget.Tokens != uint64(want.tokens) || s.Verify.MaxFailures == nil || *s.Verify.MaxFailures != want.maxFailures {
+			t.Errorf("stage %s: budget %+v, max_failures %v; want %+v", id, s.Budget, s.Verify.MaxFailures, want)
 		}
 	}
 	if changes := p.changes(r); len(changes) != 0 {
@@ -509,14 +511,16 @@ func TestContinueKeepsTheAnchorsOfTheFlow(t *testing.T) {
 	}
 }
 
-// The flow file started from another directory continues on the recorded pack: its source is the recorded one, not
-// the path the flow's relative use names from where the file is now.
+// The flow file started from another directory continues on the recorded pack, not the one its relative use names
+// from where the file is now; the check for changes looks at that one, the pack a new run would take.
 func TestContinueFindsTheRecordedPackOfAMovedFlow(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
 	runDir, start := p.startRun(path)
-	moved := t.TempDir()
+	moved := filepath.Join(t.TempDir(), "flows")
 	writeFile(t, moved, "alpha.yaml", alphaFlow)
+	besideMoved := filepath.Join(moved, "..", "packs", "review")
+	writeReviewPack(t, besideMoved, "1.0.0")
 
 	f, r, err := p.continueRun(filepath.Join(moved, "alpha.yaml"), runDir)
 	if err != nil {
@@ -525,6 +529,11 @@ func TestContinueFindsTheRecordedPackOfAMovedFlow(t *testing.T) {
 	if r.Packs[0].Snapshot != start.Packs[0].Snapshot || !strings.HasPrefix(gateRun(t, f), "bash "+start.Packs[0].Snapshot.Dir) {
 		t.Errorf("packs %+v, want the recorded %+v", r.Packs, start.Packs)
 	}
+	if changes := p.changes(r); len(changes) != 0 {
+		t.Errorf("the same pack beside the moved flow is no change: %+v", changes)
+	}
+	writeReviewV2(t, besideMoved)
+	wantChanges(t, p.changes(r), map[string]string{"review": "its source now has other content: version 2.0.0"})
 }
 
 // A continued run keeps the snapshot directory its stages were frozen with under another cache; when it is gone and

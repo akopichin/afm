@@ -150,8 +150,16 @@ func pinnedPacks(src pipeline.Source, commit string) []stagepack.PackRecord {
 			newest = &bindings[i]
 		}
 	}
+	if newest == nil {
+		return nil
+	}
+	return bindingPacks(*newest)
+}
+
+// bindingPacks are the stage packs b recorded, none when it recorded none or the record cannot be read.
+func bindingPacks(b pipeline.Binding) []stagepack.PackRecord {
 	var packs []stagepack.PackRecord
-	if newest == nil || json.Unmarshal(newest.StagePacks, &packs) != nil {
+	if len(b.StagePacks) == 0 || json.Unmarshal(b.StagePacks, &packs) != nil {
 		return nil
 	}
 	return packs

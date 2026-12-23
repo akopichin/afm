@@ -343,6 +343,41 @@ func TestContinuedRunStoppedBeforeItsJournalHadAStage(t *testing.T) {
 	pf.wantRanAgainAs(before, "v1 first")
 }
 
+// A pipeline run stopped after its binding was written but before it recorded its stage packs (no record, empty
+// journal) continues on the Git commits the binding holds, although their tag moved since.
+func TestContinuedPipelineRunWithoutItsRecordTakesTheCommitsOfItsBinding(t *testing.T) {
+	pf := newPackFixture(t)
+	g := newGitGate(t)
+	v1 := testenv.Git(t, g.work, "rev-parse", "HEAD")
+	dir := pf.writePackage("tpkg", "packed", map[string]string{"flow.yaml": pf.openableGateFlow(g.use("v1"), "first", "")})
+	if code, stdout, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	runs := pf.runDirs()
+	runDir := filepath.Join(pf.root, ".afm", "runs", runs[0])
+	if err := os.WriteFile(filepath.Join(runDir, "events.jsonl"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{stagepack.ProvenanceFile, stagepack.ResolvedFile, "graph_registry.json", "state.json"} {
+		if err := os.Remove(filepath.Join(runDir, name)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	before := len(pf.logLines())
+	g.commitV2(t, "v1", true)
+	pf.openGate()
+
+	code, stdout, stderr := pf.runAfm("--pipeline", dir)
+	if code != 0 || !strings.Contains(stdout, "continuing run "+runs[0]) {
+		t.Fatalf("continue: code=%d\n%s%s", code, stdout, stderr)
+	}
+	pf.wantRanAgainAs(before, "v1 first")
+	var packs []stagepack.PackRecord
+	if b := pf.bindings(); len(b) != 1 || json.Unmarshal(b[0].StagePacks, &packs) != nil || len(packs) != 1 || packs[0].Commit != v1 {
+		t.Errorf("bindings %+v, want the one run still on commit %s", b, v1)
+	}
+}
+
 // A pipeline from a local directory runs its packs from its snapshot; an edit of a pack in the directory is named
 // per stage, once on the console and once in the feed.
 func TestContinuedPipelineRunReportsAnEditOfItsLocalPack(t *testing.T) {
@@ -359,6 +394,29 @@ func TestContinuedPipelineRunReportsAnEditOfItsLocalPack(t *testing.T) {
 
 	code, stdout, stderr := pf.runAfm("--pipeline", dir)
 	if code != 0 || !strings.Contains(stdout, "continuing run") {
+		t.Fatalf("continue: code=%d\n%s%s", code, stdout, stderr)
+	}
+	pf.wantRanAgainAs(before, "v1 first")
+	pf.wantOneWarning(stderr, "its source now has other content: version 2.0.0")
+}
+
+// The flow file moved to another directory continues the run on the recorded pack and warns once about the pack its
+// relative use names from there, which a new run would take.
+func TestContinuedRunOfAMovedFlowWarnsAboutThePackBesideIt(t *testing.T) {
+	pf := newPackFixture(t)
+	writeOpenableGate(t, filepath.Join(pf.root, "packs", "gate"), "v1")
+	text := pf.openableGateFlow("./packs/gate", "first", "")
+	if code, stdout, stderr := pf.runAfm(pf.write("flow.yaml", text)); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	before := len(pf.logLines())
+	moved := filepath.Join(pf.root, "moved", "flow.yaml")
+	writeTestFile(t, moved, text)
+	writeOpenableGate(t, filepath.Join(pf.root, "moved", "packs", "gate"), "v2")
+	pf.openGate()
+
+	code, stdout, stderr := pf.runAfm(moved)
+	if code != 0 || !strings.Contains(stdout, "resuming run") {
 		t.Fatalf("continue: code=%d\n%s%s", code, stdout, stderr)
 	}
 	pf.wantRanAgainAs(before, "v1 first")

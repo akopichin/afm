@@ -268,7 +268,8 @@ func writtenSites(doc *yaml.Node) ([]*yaml.Node, bool) {
 
 // matchSites gives each written pack stage the index of its recorded stage, -1 for none: first by the id it expands
 // to, so stages of one id template keep their records wherever they move, then by the id as written, in order.
-func matchSites(written []*yaml.Node, stages []StageRecord) []int {
+func (c *continuation) matchSites(written []*yaml.Node) []int {
+	stages := c.stages
 	match := slices.Repeat([]int{-1}, len(written))
 	taken := make([]bool, len(stages))
 	pass := func(same func(w *yaml.Node, s StageRecord) bool) {
@@ -284,23 +285,23 @@ func matchSites(written []*yaml.Node, stages []StageRecord) []int {
 			}
 		}
 	}
-	pass(func(w *yaml.Node, s StageRecord) bool { return expandedID(w, s) == s.ID })
+	pass(func(w *yaml.Node, s StageRecord) bool { return c.expandedID(w, s) == s.ID })
 	pass(func(w *yaml.Node, s StageRecord) bool { return writtenID(w) == s.SiteID })
 	return match
 }
 
-// expandedID is the id the stage written as w expands to, its parameters taken from its with or else as rec recorded
-// them; "" when it does not expand to a text.
-func expandedID(w *yaml.Node, rec StageRecord) string {
+// expandedID is the id the stage written as w would expand to on the recorded pack of rec: its parameters from its
+// with, else the pack's defaults, never the values another stage recorded. "" when it does not expand to a text.
+func (c *continuation) expandedID(w *yaml.Node, rec StageRecord) string {
 	id := valueOf(w, keyID)
-	if id == nil {
+	pack, err := c.load(rec.Source)
+	if id == nil || err != nil {
 		return ""
 	}
 	params := map[string]*yaml.Node{}
-	for _, p := range rec.Params {
-		var v yaml.Node
-		if yaml.Unmarshal([]byte(p.Value), &v) == nil && len(v.Content) > 0 {
-			params[p.Name] = v.Content[0]
+	for name, p := range pack.Manifest.Params {
+		if p.Default.Kind != 0 {
+			params[name] = resolveAlias(&p.Default)
 		}
 	}
 	if with := valueOf(w, keyWith); with != nil && resolveAlias(with).Kind == yaml.MappingNode {
@@ -310,7 +311,7 @@ func expandedID(w *yaml.Node, rec StageRecord) string {
 		}
 	}
 	left := maxExpandedNodes
-	v, err := substitution{params: params, left: &left}.apply(id, keyID)
+	v, err := substitution{params: params, packDir: pack.Snapshot.Dir, left: &left}.apply(id, keyID)
 	if err != nil || v.Kind != yaml.ScalarNode {
 		return ""
 	}
@@ -412,10 +413,10 @@ const (
 	siteEdited                  // its use, with or a field next to use changed
 )
 
-// siteStates compares the pack stages of the flow file data with the recorded ones: what became of each recorded
-// stage, and the ids of the written ones the run did not record. A flow that cannot be read counts as unchanged.
-func siteStates(data []byte, stages []StageRecord) ([]siteState, []string) {
-	states := make([]siteState, len(stages))
+// siteStates tells, per recorded stage, what became of it in the flow file data and its stage there now (nil for none),
+// and the ids of written ones the run did not record; a flow that cannot be read counts as unchanged.
+func (c *continuation) siteStates(data []byte) ([]siteState, []*yaml.Node, []string) {
+	states, sites := make([]siteState, len(c.stages)), make([]*yaml.Node, len(c.stages))
 	var doc yaml.Node
 	var written []*yaml.Node
 	ok := data != nil && yaml.Unmarshal(data, &doc) == nil
@@ -426,23 +427,23 @@ func siteStates(data []byte, stages []StageRecord) ([]siteState, []string) {
 		for i := range states {
 			states[i] = siteKept
 		}
-		return states, nil
+		return states, sites, nil
 	}
 	var added []string
-	for i, j := range matchSites(written, stages) {
+	for i, j := range c.matchSites(written) {
 		switch {
 		case written[i] == nil:
 			continue // an ordinary stage
 		case j < 0:
 			added = append(added, cmp.Or(writtenID(written[i]), fmt.Sprintf("stages[%d]", i)))
 		default:
-			states[j] = siteEdited
-			if recorded, err := stages[j].siteNode(); err == nil && sameUse(recorded, written[i]) {
+			states[j], sites[j] = siteEdited, written[i]
+			if recorded, err := c.stages[j].siteNode(); err == nil && sameUse(recorded, written[i]) {
 				states[j] = siteKept
 			}
 		}
 	}
-	return states, added
+	return states, sites, added
 }
 
 // Change is a stage of a continued run whose pack or use changed since the run started.
@@ -464,12 +465,12 @@ func Changes(ctx context.Context, r Resolved, cacheRoot, sourceDir string) []Cha
 	}
 	ctx, cancel := context.WithTimeout(ctx, changeCheckWait)
 	defer cancel()
-	flowNow, moved := c.flow, func(src pipeline.Source) pipeline.Source { return src }
+	flowPath, flowNow := r.FlowPath, c.flow
 	if sourceDir != "" && c.within != "" {
-		flowNow, moved = c.inSource(r.FlowPath, sourceDir)
+		flowPath, flowNow = c.inSource(r.FlowPath, sourceDir)
 	}
-	states, added := siteStates(flowNow, c.stages)
-	sources := map[pipeline.Source]string{}
+	states, sites, added := c.siteStates(flowNow)
+	sources := map[[2]pipeline.Source]string{} // by the recorded source and the one the flow names now
 	var out []Change
 	for i, s := range c.stages {
 		rec := r.packOf(s)
@@ -480,10 +481,12 @@ func Changes(ctx context.Context, r Resolved, cacheRoot, sourceDir string) []Cha
 		case siteEdited:
 			what = "its use in the flow file changed (use, with or a field next to use)"
 		default:
-			text, seen := sources[rec.Source]
+			now := currentSource(sites[i], flowPath, rec.Source)
+			key := [2]pipeline.Source{rec.Source, now}
+			text, seen := sources[key]
 			if !seen {
-				text = sourceChange(ctx, rec, moved(rec.Source), cacheRoot)
-				sources[rec.Source] = text
+				text = sourceChange(ctx, rec, now, cacheRoot)
+				sources[key] = text
 			}
 			if text == "" {
 				continue
@@ -498,19 +501,29 @@ func Changes(ctx context.Context, r Resolved, cacheRoot, sourceDir string) []Cha
 	return out
 }
 
-// inSource is the pipeline's flow file in sourceDir, nil when it cannot be read, and the move of a local pack from the
-// pipeline's snapshot to the same place in sourceDir.
-func (c *continuation) inSource(flowPath, sourceDir string) ([]byte, func(pipeline.Source) pipeline.Source) {
-	var flowNow []byte
-	if rel, err := filepath.Rel(c.within, flowPath); err == nil && inside(c.within, flowPath) {
-		flowNow, _ = os.ReadFile(filepath.Join(sourceDir, rel))
+// inSource is the pipeline's flow file in sourceDir: its path and its content, nil when it cannot be read.
+func (c *continuation) inSource(flowPath, sourceDir string) (string, []byte) {
+	rel, err := filepath.Rel(c.within, flowPath)
+	if err != nil || !inside(c.within, flowPath) {
+		return flowPath, nil
 	}
-	return flowNow, func(src pipeline.Source) pipeline.Source {
-		if rel, err := filepath.Rel(c.within, src.Location); err == nil && src.Kind == pipeline.SourceLocal && inside(c.within, src.Location) {
-			src.Location = filepath.Join(sourceDir, rel)
-		}
-		return src
+	path := filepath.Join(sourceDir, rel)
+	data, _ := os.ReadFile(path)
+	return path, data
+}
+
+// currentSource is the pack the stage written as site in the flow file at flowPath names now, as a new run would
+// read it: a relative use is taken from where the file is now. recorded serves when the flow cannot be read.
+func currentSource(site *yaml.Node, flowPath string, recorded pipeline.Source) pipeline.Source {
+	abs, err := filepath.Abs(flowPath)
+	if site == nil || valueOf(site, keyUse) == nil || err != nil {
+		return recorded
 	}
+	src, err := ParseSource(valueOf(site, keyUse), filepath.Dir(abs))
+	if err != nil {
+		return recorded
+	}
+	return src
 }
 
 // sourceChange says what the source src of the recorded pack rec holds now that differs from it, "" when nothing

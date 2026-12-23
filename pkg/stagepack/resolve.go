@@ -251,7 +251,7 @@ func expandDoc(flowPath string, data []byte, doc *yaml.Node, load packLoader, c 
 	var recorded []int // per stage, the recorded stage it continues; -1 for none
 	if c != nil {
 		written, _ := writtenSites(doc)
-		recorded = matchSites(written, c.stages)
+		recorded = c.matchSites(written)
 	}
 	for i, used := range uses {
 		if !used {
