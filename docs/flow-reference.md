@@ -85,6 +85,8 @@ stages:
 | `buttons` | no | Named one-click prompts for the stage's live agent, shown in the header of the selected stage, after its name and status (see [Dashboard](dashboard.md#stage-buttons)) |
 | `budget` | no | Spending limit of this stage `{tokens, money, stop_policy}`; see [Spending budgets](budgets.md) |
 | `assistants` | no | Helper profiles to attach automatically when this stage starts execution. A profile name, an object, or a list of either; see [Declared helpers](#declared-helpers) |
+| `use` | no | Plugs a [stage pack](stage-packs.md) in place of this stage: a local path (relative to the flow file) or `{git, ref, path}`. The pack supplies the stage's fields; `id` and `depends_on` stay yours, and any other field written next to `use` replaces the pack's field as a whole |
+| `with` | no | Parameters of the stage pack named by `use`, e.g. `with: {max_failures: 2}`. Needs `use` |
 | `reflect` | no | An object `{ file, mode }` that opts the stage into [agent memory](agent-memory.md): `file` is the stage's own Markdown memory file (relative to `memory.path`), `mode` is `r`/`w`/`rw` (default `rw`). Requires the flow-level `memory:` block |
 | `memory_use` | no | Overrides the flow-level `memory.memory_use` for this stage (`true`/`false`; unset = inherit). Controls whether the stage **reads** [memory](agent-memory.md) |
 

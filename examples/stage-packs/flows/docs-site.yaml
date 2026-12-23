@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/akopichin/afm/main/schema/flow.schema.json
+# The same pack in another flow: other predecessors, other parameters, one overridden field.
+
+name: docs-site
+description: "Write two pages, then review them with the review stage pack"
+
+stages:
+  - id: write-guide
+    name: "Write the guide"
+    description: Write docs/guide.md, a one-page getting-started guide.
+    agents: [planning, implementation]
+
+  - id: write-faq
+    name: "Write the FAQ"
+    description: Write docs/faq.md with the five most likely questions.
+    agents: [planning, implementation]
+
+  - use: ../review
+    id: review-docs
+    depends_on: [write-guide, write-faq]
+    with:
+      test_command: npm run lint:docs
+      max_failures: 1
+    # A field next to use replaces the pack's field as a whole.
+    description: |
+      Review docs/guide.md and docs/faq.md for wrong commands and broken links, and fix what you find.

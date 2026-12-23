@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/akopichin/afm/main/schema/flow.schema.json
+# The review pack with its defaults, after one implementation stage.
+
+name: go-service
+description: "Add a health endpoint, then review it with the review stage pack"
+
+stages:
+  - id: implement
+    name: "Implement /healthz"
+    description: |
+      Add a GET /healthz endpoint that answers 200 with the body "ok", and a test for it.
+    agents: [planning, implementation]
+
+  - use: ../review
+    id: review
+    depends_on: [implement]
+    with:
+      test_command: go test ./...

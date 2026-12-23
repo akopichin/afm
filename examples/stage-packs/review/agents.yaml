@@ -1,0 +1,7 @@
+# Agent recipes of the pack. Names start with the pack name; a command with the same name in your
+# .afm/config.yaml or in the flow's pipeline wins over this recipe.
+docker:
+  agents:
+    review-reviewer:
+      model: claude-opus-5-5
+      auth: { from: "env:CLAUDE_CODE_OAUTH_TOKEN", to: "env:CLAUDE_CODE_OAUTH_TOKEN" }

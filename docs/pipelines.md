@@ -16,6 +16,12 @@ afm run --pipeline ./my-pipeline --pipeline-options ./my-options.yaml
 A runnable example is in
 [`examples/pipeline-package`](https://github.com/akopichin/afm/tree/main/examples/pipeline-package).
 
+A pipeline package is a whole flow. To share a single stage — a review with its gate script and skill —
+between flows, use a [stage pack](stage-packs.md) instead; the flow of a pipeline package can plug stage
+packs in too. Stage packs from Git are recorded in the pipeline's binding (see
+[Continuing a run](#continuing-a-run)), and a local pack must lie inside the package and be listed in its
+`resources`.
+
 ## Package format (manifest v2)
 
 The package root holds `pipeline.yaml`:

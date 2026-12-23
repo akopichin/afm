@@ -1,0 +1,34 @@
+schema_version: 2
+kind: stage
+name: review
+version: 1.0.0
+description: "Review of a stage's changes: a test gate, then a read-only AI review"
+agents: agents.yaml
+resources:
+  - scripts
+  - skills
+requirements:
+  tools: [bash]
+params:
+  test_command: {default: make test}
+  max_failures: {type: int, default: 2}
+  reviewer_command: {default: review-reviewer}
+# A partial stage: the flow adds id, depends_on and anything else it needs.
+stage:
+  name: "Review"
+  agents: [auto]
+  description: |
+    Review the changes made by the stages this stage depends on, as the review skill describes,
+    and fix every problem you find.
+  skills: [review]
+  skills_dir: skills
+  verify:
+    steps:
+      - name: tests
+        run: bash "${pack.dir}/scripts/gate.sh" "${params.test_command}"
+      - name: review
+        command: ${params.reviewer_command}
+        prompt: |
+          Review the changes of this stage. Follow ${pack.dir}/skills/review/SKILL.md and block only
+          on problems you can show.
+    max_failures: ${params.max_failures}
