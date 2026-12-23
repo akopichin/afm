@@ -139,11 +139,17 @@ func comment(w io.Writer, text string) {
 	}
 }
 
-// MergeRecipes adds the packs' agent recipes and helper profiles to cfg where cfg has none of that name, so the
-// flow's own configuration (config files, a pipeline and its options) wins over a pack. cfg is not modified.
-func MergeRecipes(cfg config.Config, r Resolved) config.Config {
+// MergeConfig adds the packs' recipes and helper profiles where cfg has none of that name (the flow's side wins), and
+// their snapshots to docker.extra_mounts as a pipeline's: a container reads ${pack.dir} at the host's path.
+func MergeConfig(cfg config.Config, r Resolved) config.Config {
 	cfg.Docker.Agents = addMissing(cfg.Docker.Agents, r.layer.Agents)
 	cfg.Collaboration.Profiles = addMissing(cfg.Collaboration.Profiles, r.layer.Profiles)
+	for _, p := range r.Packs {
+		dir := filepath.Clean(p.Snapshot.Dir)
+		if !slices.ContainsFunc(cfg.Docker.ExtraMounts, func(m config.ExtraMount) bool { return filepath.Clean(m.Path) == dir }) {
+			cfg.Docker.ExtraMounts = append(slices.Clip(cfg.Docker.ExtraMounts), config.ExtraMount{Path: dir})
+		}
+	}
 	return cfg
 }
 

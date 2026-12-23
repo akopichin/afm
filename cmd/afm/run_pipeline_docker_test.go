@@ -342,8 +342,8 @@ func testPipelineDockerArgvMounts(t *testing.T) {
 	if want := snapshot + ":" + snapshot + ":ro"; indexOf(argv, want) < 0 || indexOf(argv, "-v") < 0 {
 		t.Fatalf("argv lacks the read-only snapshot mount %q:\n%v", want, argv)
 	}
-	if launchSeen == "" || filepath.Dir(launchSeen) != pipelineLaunchDir() {
-		t.Fatalf("argv lacks --pipeline-launch in %s: %v", pipelineLaunchDir(), argv)
+	if launchSeen == "" || filepath.Dir(launchSeen) != launchRecordDir() {
+		t.Fatalf("argv lacks --pipeline-launch in %s: %v", launchRecordDir(), argv)
 	}
 	joined := strings.Join(argv, "\n")
 	for _, secret := range []string{"recipe-secret-one", "harness-client-token"} {
@@ -573,7 +573,7 @@ func testPipelineDockerContainerNoFetch(t *testing.T) {
 	if b.Source.Kind != pipeline.SourceGit || len(b.Commit) != 40 {
 		t.Fatalf("binding = %+v", b)
 	}
-	if left, _ := os.ReadDir(pipelineLaunchDir()); len(left) != 0 {
+	if left, _ := os.ReadDir(launchRecordDir()); len(left) != 0 {
 		t.Fatalf("launch records left behind: %v", left)
 	}
 	h.artifact("container_no_fetch.output.txt", h.output.String())

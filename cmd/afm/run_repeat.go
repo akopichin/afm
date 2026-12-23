@@ -120,7 +120,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 			next = l.decideNext(ctx, f, opts.packs, hooks, opts.cycle)
 			return next.continues()
 		}
-		res, err := executeCycle(ctx, f, cycleConfig(stagepack.MergeRecipes(l.cfg, opts.packs), f, l.cliMaxParallel), hooks, opts)
+		res, err := executeCycle(ctx, f, cycleConfig(stagepack.MergeConfig(l.cfg, opts.packs), f, l.cliMaxParallel), hooks, opts)
 		stopErr = res.StopErr
 		if res.RunID != "" && !res.Resumed {
 			created = append(created, res.RunID)
@@ -231,7 +231,7 @@ func (l cycleLoop) reload(prev *flow.Flow, prevPacks stagepack.Resolved, prevHoo
 	if err != nil {
 		return fail(fmt.Errorf("parse flow: %w", err))
 	}
-	cfg := stagepack.MergeRecipes(l.cfg, packs)
+	cfg := stagepack.MergeConfig(l.cfg, packs)
 	if err := config.ValidateVerifySpecs(next, cfg); err != nil {
 		return fail(fmt.Errorf("verify: %w", err))
 	}
@@ -242,7 +242,7 @@ func (l cycleLoop) reload(prev *flow.Flow, prevPacks stagepack.Resolved, prevHoo
 		return cycleDecision{stopReason: fmt.Sprintf("max_cycles %d reached", next.Repeat.MaxCycles)}
 	}
 	// Each flow counts with the recipes of its own packs, so every cycle matches what the container started with.
-	if err := l.checkReloadCompatible(prev, next, stagepack.MergeRecipes(l.cfg, prevPacks), cfg); err != nil {
+	if err := l.checkReloadCompatible(prev, next, stagepack.MergeConfig(l.cfg, prevPacks), cfg); err != nil {
 		return fail(err)
 	}
 	hooks := combineRunHooks(l.cfg, next)

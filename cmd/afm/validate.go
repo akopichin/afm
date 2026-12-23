@@ -98,7 +98,7 @@ func loadValidateConfig(packs stagepack.Resolved) (config.Config, error) {
 	if err != nil {
 		return config.Config{}, err
 	}
-	return stagepack.MergeRecipes(cfg, packs), nil
+	return stagepack.MergeConfig(cfg, packs), nil
 }
 
 func declaresHelpers(f *flow.Flow) bool {

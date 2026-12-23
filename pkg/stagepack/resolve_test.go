@@ -546,12 +546,12 @@ func TestParseWithoutPacksRefusesAPackStage(t *testing.T) {
 }
 
 // The packs' recipes join the configuration only where it has no command of that name: the flow's side wins.
-func TestMergeRecipesLetsTheConfigWin(t *testing.T) {
+func TestMergeConfigLetsTheConfigWin(t *testing.T) {
 	p := newProject(t)
 	_, r := p.load(p.flow("alpha.yaml", alphaFlow))
 	var base config.Config
 	base.Docker.Agents = map[string]config.AgentRecipe{"review-astra": {Type: "codex", Model: "mine"}}
-	cfg := MergeRecipes(base, r)
+	cfg := MergeConfig(base, r)
 	if got := cfg.Docker.Agents["review-astra"]; got.Model != "mine" {
 		t.Errorf("review-astra = %+v, the config's recipe must win", got)
 	}

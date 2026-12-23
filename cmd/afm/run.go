@@ -92,6 +92,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 	var instanceIDFlag string
 	var launchID string
 	var listenAnyPort bool
+	var flowLaunch string
 	var pf pipelineFlags
 
 	cmd := &cobra.Command{
@@ -106,6 +107,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			// Before any config, cache or run is touched: a contradictory command line must leave nothing behind.
 			if err := pf.validate(args); err != nil {
 				return err
+			}
+			if flowLaunch != "" && (pf.active() || !config.ReExecedIntoContainer()) {
+				return errors.New("--flow-launch is internal: only the container side of a Docker run of a flow file accepts it")
 			}
 			resolvedExitOnFail, err := resolveExitOnFail(exitOnFail, cmd.Flags().Changed("exit-on-fail"), os.Getenv("AFM_EXIT_ON_FAIL"))
 			if err != nil {
@@ -208,9 +212,17 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				if flowPath, err = resolveFlowPath(args); err != nil {
 					return err
 				}
-				// A clear flag or a task starts a new run; otherwise a run that recorded its stage packs keeps them.
 				var opts stagepack.Options
-				if !worktreeClear && !worktreeClearForce && task == "" {
+				switch {
+				case flowLaunch != "":
+					// The container runs the flow as the host expanded it: no pack is resolved here.
+					if opts.Handed, err = readLaunchRecord(flowLaunch); err != nil {
+						return err
+					}
+				case worktreeClear || worktreeClearForce || task != "":
+					// A clear flag or a task starts a new run.
+				default:
+					// A run that recorded its stage packs is continued on them.
 					opts.Continue = continuedRun(worktreeName)
 				}
 				if f, packs, err = readFlow(ctx, flowPath, opts); err != nil {
@@ -219,7 +231,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			}
 			// The cycles get the configuration without the packs' recipes and add those of their own flow's packs.
 			loopCfg := cfg
-			cfg = stagepack.MergeRecipes(cfg, packs)
+			cfg = stagepack.MergeConfig(cfg, packs)
 
 			if noWorktree {
 				disableWorktrees(f)
@@ -267,6 +279,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 
 			// Skills are synced only on the host (see syncSkillsForRun), so this must run before the Docker re-exec.
 			syncSkillsForRun(home, os.Stderr)
+			// Looked for before the Docker re-exec: the container gets them with the expanded flow and reaches no pack
+			// source. They are reported once the engine opened the continued run.
+			packChanges := packChangesOf(ctx, packs, plan)
 
 			if cfg.Docker.IsDockerEnabled() {
 				// A task starts a new run, so there is nothing saved to continue.
@@ -277,14 +292,28 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					}
 				}
 				releaseOwnerTokenForDocker(os.Stdout)
+				handed, err := stagepack.HandOver(packs, packChanges)
+				if err != nil {
+					return err
+				}
 				var launchArgs []string
-				if plan != nil {
-					launchPath, err := writePipelineLaunch(plan)
+				switch {
+				case plan != nil:
+					launchPath, err := writePipelineLaunch(plan, handed)
 					if err != nil {
 						return err
 					}
 					defer os.Remove(launchPath) //nolint:errcheck
 					launchArgs = []string{"--pipeline-launch=" + launchPath}
+				case handed != nil:
+					launchPath, err := writeLaunchRecord(handed)
+					if err != nil {
+						return err
+					}
+					defer os.Remove(launchPath) //nolint:errcheck
+					launchArgs = []string{"--flow-launch=" + launchPath}
+				default:
+					// A flow without stage packs: the container reads it as written.
 				}
 				if task != "" {
 					// The container reads the task from a file: the text must not appear in docker's argv.
@@ -319,11 +348,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				return err
 			}
 			loop := cycleLoop{
-				flowPath: flowPath,
-				packs:    packs,
-				// Looked for in the process that runs the stages, after any Docker re-exec, and reported once the
-				// engine opened the continued run.
-				packChanges:     packChangesOf(ctx, packs, plan),
+				flowPath:        flowPath,
+				packs:           packs,
+				packChanges:     packChanges,
 				cfg:             loopCfg,
 				cliMaxParallel:  maxParallel != 0,
 				launch:          launch,
@@ -370,6 +397,8 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 	cmd.Flags().StringVar(&pf.options, "pipeline-options", "", "options file (docker.agents and collaboration.profiles) layered over the pipeline package; requires --pipeline")
 	cmd.Flags().StringVar(&pf.launch, "pipeline-launch", "", "internal: launch record handed to the container")
 	_ = cmd.Flags().MarkHidden("pipeline-launch")
+	cmd.Flags().StringVar(&flowLaunch, "flow-launch", "", "internal: the flow the host expanded, handed to the container")
+	_ = cmd.Flags().MarkHidden("flow-launch")
 	cmd.Flags().BoolVar(&noWorktree, "no-worktree", false, "run in the checkout itself even if the flow or config enables worktrees; cannot be combined with --worktree")
 	cmd.Flags().StringVar(&worktreeName, "worktree", "", "worktree/branch name (default: flow name); implies worktrees are enabled and isolates this run under .afm/runs/<name>-…")
 	return cmd

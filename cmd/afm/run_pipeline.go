@@ -87,7 +87,7 @@ func assemblePipeline(base config.Config, loaded loadedPipeline, src pipeline.So
 	if err != nil {
 		return pipelineSetup{}, err
 	}
-	cfg = stagepack.MergeRecipes(cfg, loaded.packs)
+	cfg = stagepack.MergeConfig(cfg, loaded.packs)
 	return pipelineSetup{source: src, commit: commit, loaded: loaded, options: opts, cfg: cfg, prov: prov, warnings: warnings}, nil
 }
 

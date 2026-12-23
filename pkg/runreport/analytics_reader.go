@@ -33,7 +33,7 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 		cfg, _ = config.LoadFrom(filepath.Join(home, config.AfmDir), filepath.Join(root, config.AfmDir))
 	}
 	runFlow, cfg := boundPipeline(root, runDir, cfg)
-	cfg = stagepack.MergeRecipes(cfg, stagepack.Recorded(runDir))
+	cfg = stagepack.MergeConfig(cfg, stagepack.Recorded(runDir))
 	spec := engine.Spec{
 		Flow:   runFlow,
 		Config: cfg.Execution(),

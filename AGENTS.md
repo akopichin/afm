@@ -83,7 +83,8 @@ Linux-only код и тесты (например, `pkg/server/workspace`) тр�
   (`pkg/stagepack`) до `flow.ParseFile`. Прямой `flow.ParseFile` молча пропустил бы `use` и запустил стадию без
   пакета; где развернуть нельзя — `stagepack.ParseWithoutPacks`, который отказывает. Старт, продолжающий ран, читает
   флоу через `readFlow` с `stagepack.Options.Continue`: ран для продолжения выбирается по имени из тех же байтов,
-  до разворота, и флоу разворачивается на записанных пакетах этого рана.
+  до разворота, и флоу разворачивается на записанных пакетах этого рана. Контейнер Docker-рана флоу не разворачивает:
+  хост передаёт свой разворот в launch record (`stagepack.HandOver` → `Options.Handed`).
 - Нормализуй конфигурацию стадий до создания оркестратора; например,
   `normalizeInteractiveStages` копирует slice до изменения `Interactive`.
 - Runtime-граф читай через registry оркестратора: исходный `flow.Stages` не

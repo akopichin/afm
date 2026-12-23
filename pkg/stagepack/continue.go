@@ -57,6 +57,10 @@ type continuation struct {
 	within string
 	// bound marks a pipeline run that recorded its stage packs only in its binding: Record writes its record.
 	bound bool
+	// takenOver marks a continuation the host handed over: Changes gives the host's changes (handed) and looks at no
+	// source, which the container may not reach.
+	takenOver bool
+	handed    []Change
 }
 
 // openContinuation reads the record of the run in runDir and the snapshots it names; nil for a run without one.
@@ -161,7 +165,7 @@ func joinLayers(packs []Pack) (pipeline.Layer, error) {
 }
 
 // Recorded is what the stopped run in runDir recorded of its stage packs, for a reader such as afm report: the packs
-// and, for MergeRecipes, their agent recipes with the secret references afm report masks, read from the record alone.
+// and, for MergeConfig, their agent recipes with the secret references afm report masks, read from the record alone.
 func Recorded(runDir string) Resolved {
 	rec, found, err := readProvenance(runDir)
 	if err != nil || !found {
@@ -488,20 +492,23 @@ func (c *continuation) siteStates(data []byte) ([]siteState, []*yaml.Node, []str
 
 // Change is a stage of a continued run whose pack or use changed since the run started.
 type Change struct {
-	StageID string
+	StageID string `json:"stage_id"`
 	// Text says what changed and that the run keeps its recorded version.
-	Text string
+	Text string `json:"text"`
 }
 
 // changeCheckWait bounds the look at the packs' sources: a source that does not answer in time is not reported.
 const changeCheckWait = 30 * time.Second
 
 // Changes lists the pack stages of a continued run whose use or source (an edited folder, a moved tag) changed since it
-// started. sourceDir is the local directory of a pipeline, which the user edits instead of the run's snapshot.
+// started; sourceDir is a pipeline's local directory, which the user edits. A handed-over flow has the host's changes.
 func Changes(ctx context.Context, r Resolved, cacheRoot, sourceDir string) []Change {
 	c := r.continued
 	if c == nil {
 		return nil
+	}
+	if c.takenOver {
+		return c.handed
 	}
 	ctx, cancel := context.WithTimeout(ctx, changeCheckWait)
 	defer cancel()

@@ -34,16 +34,18 @@ type pipelineLaunch struct {
 	ForceNew      bool                 `json:"force_new"`
 	Resume        *pipeline.Binding    `json:"resume,omitempty"`
 	Notices       []string             `json:"notices,omitempty"`
-	// StagePacks are the stage packs the host expanded the flow with: the container takes the same Git commits.
-	StagePacks []stagepack.PackRecord `json:"stage_packs,omitempty"`
+	// Flow is the package's flow as the host expanded its stage packs (stagepack.HandOver), empty when it uses none.
+	Flow json.RawMessage `json:"flow,omitempty"`
 }
 
-func pipelineLaunchDir() string {
+// launchRecordDir holds the launch records of Docker runs, a pipeline's and a flow file's alike.
+func launchRecordDir() string {
 	return filepath.Join(absRootDir(), config.AfmDir, "pipelines", "launch")
 }
 
-// writePipelineLaunch stores the plan where the container can read it through the project mount and returns its path.
-func writePipelineLaunch(plan *pipelinePlan) (string, error) {
+// writePipelineLaunch stores the plan where the container can read it through the project mount and returns its path;
+// handed is the package's flow as the host expanded it.
+func writePipelineLaunch(plan *pipelinePlan, handed []byte) (string, error) {
 	rec := pipelineLaunch{
 		Version:       pipelineLaunchVersion,
 		Source:        plan.setup.source,
@@ -55,7 +57,7 @@ func writePipelineLaunch(plan *pipelinePlan) (string, error) {
 		ForceNew:      plan.forceNew,
 		Resume:        plan.resume,
 		Notices:       plan.notices,
-		StagePacks:    plan.setup.loaded.packs.Packs,
+		Flow:          handed,
 	}
 	if opts := plan.setup.options; opts != nil {
 		ref := opts.ref
@@ -70,25 +72,39 @@ func writePipelineLaunch(plan *pipelinePlan) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return writeLaunchRecord(data)
+}
+
+// writeLaunchRecord stores data where the container can read it through the project mount and returns its path.
+func writeLaunchRecord(data []byte) (string, error) {
 	nonce := make([]byte, 8)
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
-	path := filepath.Join(pipelineLaunchDir(), hex.EncodeToString(nonce)+".json")
+	path := filepath.Join(launchRecordDir(), hex.EncodeToString(nonce)+".json")
 	if err := fsutil.AtomicWriteFile(path, data, 0o600); err != nil {
-		return "", fmt.Errorf("write pipeline launch record: %w", err)
+		return "", fmt.Errorf("write launch record: %w", err)
 	}
 	return path, nil
 }
 
-// readPipelineLaunch reads a launch record, accepting only files from this project's launch directory.
-func readPipelineLaunch(path string) (pipelineLaunch, error) {
-	if filepath.Clean(filepath.Dir(path)) != pipelineLaunchDir() || filepath.Ext(path) != ".json" {
-		return pipelineLaunch{}, fmt.Errorf("pipeline launch record %q is not in %s", path, pipelineLaunchDir())
+// readLaunchRecord reads a launch record, accepting only files from this project's launch directory.
+func readLaunchRecord(path string) ([]byte, error) {
+	if filepath.Clean(filepath.Dir(path)) != launchRecordDir() || filepath.Ext(path) != ".json" {
+		return nil, fmt.Errorf("launch record %q is not in %s", path, launchRecordDir())
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return pipelineLaunch{}, fmt.Errorf("read pipeline launch record: %w", err)
+		return nil, fmt.Errorf("read launch record: %w", err)
+	}
+	return data, nil
+}
+
+// readPipelineLaunch reads a pipeline's launch record.
+func readPipelineLaunch(path string) (pipelineLaunch, error) {
+	data, err := readLaunchRecord(path)
+	if err != nil {
+		return pipelineLaunch{}, err
 	}
 	var rec pipelineLaunch
 	if err := json.Unmarshal(data, &rec); err != nil {
@@ -101,17 +117,13 @@ func readPipelineLaunch(path string) (pipelineLaunch, error) {
 }
 
 // planFromLaunch is the container's whole preflight: verify the mounted snapshot and rebuild the configuration the
-// host planned. The pipeline is neither fetched nor resolved here; only the stage packs its flow uses are.
+// host planned. Neither the pipeline nor the stage packs of its flow are fetched or resolved here.
 func planFromLaunch(ctx context.Context, path string, base config.Config) (*pipelinePlan, error) {
 	rec, err := readPipelineLaunch(path)
 	if err != nil {
 		return nil, err
 	}
-	packs := stagepack.Options{Pinned: rec.StagePacks}
-	if rec.Resume != nil {
-		packs.Continue = continueRunIn(filepath.Join(runsDir(), rec.Resume.RunID))
-	}
-	loaded, err := loadPipelineSnapshot(ctx, rec.SnapshotDir, packs)
+	loaded, err := loadPipelineSnapshot(ctx, rec.SnapshotDir, stagepack.Options{Handed: rec.Flow})
 	if err != nil {
 		return nil, fmt.Errorf("load the pipeline snapshot in the container: %w", err)
 	}

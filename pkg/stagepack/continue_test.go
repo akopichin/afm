@@ -309,8 +309,8 @@ func TestContinueReportsRemovedAndAddedStages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := MergeRecipes(config.Config{}, r).Docker.Agents["review-opus"]; !ok {
-		t.Errorf("the recorded pack's recipes are gone with its use: %+v", MergeRecipes(config.Config{}, r).Docker.Agents)
+	if _, ok := MergeConfig(config.Config{}, r).Docker.Agents["review-opus"]; !ok {
+		t.Errorf("the recorded pack's recipes are gone with its use: %+v", MergeConfig(config.Config{}, r).Docker.Agents)
 	}
 	wantChanges(t, p.changes(r), map[string]string{"review": "no longer in the flow file"})
 }

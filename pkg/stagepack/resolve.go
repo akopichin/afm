@@ -46,6 +46,9 @@ type Options struct {
 	// Pinned are packs an earlier run of the same pipeline commit recorded: a Git pack among them takes the recorded
 	// commit instead of resolving its ref again; a continued run that recorded no packs takes them as its own.
 	Pinned []PackRecord
+	// Handed is the flow as another afm process expanded it (HandOver): the container of a Docker run takes the
+	// host's as it is, resolving and fetching nothing.
+	Handed []byte
 }
 
 // PackRecord is the provenance of a pack a flow uses: one record per source.
@@ -106,6 +109,9 @@ type packLoader func(src pipeline.Source) (Pack, error)
 // Resolve expands each stage of the flow file that uses a pack at the pack's current version (an unpinned ref resolved
 // again, a folder snapshotted again), or as recorded for a start that continues a run (see continue.go).
 func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, error) {
+	if opts.Handed != nil {
+		return takeOver(flowPath, opts.Handed)
+	}
 	data, err := os.ReadFile(flowPath)
 	if err != nil {
 		// The flow parser reports an unreadable file the way it always has.

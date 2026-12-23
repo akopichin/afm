@@ -73,7 +73,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	if err != nil {
 		return err
 	}
-	cfg = stagepack.MergeRecipes(cfg, packs)
+	cfg = stagepack.MergeConfig(cfg, packs)
 	if !f.MemoryEnabled() {
 		return fmt.Errorf("flow %q has no memory.path — nothing to build", f.Name)
 	}
