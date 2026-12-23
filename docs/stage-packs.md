@@ -34,9 +34,12 @@ are filled in, and your overrides are applied. The orchestrator never sees a pac
 
 - The expanded flow is written to the run directory as `flow.resolved.yaml`; see it before running with
   [`afm validate --show-resolved`](#inspecting-the-expanded-flow).
-- A flow without `use` is read exactly as before: no expanded file, same errors.
-- Every command that reads a flow does the expansion: `afm run`, `afm validate`, `repeat`, the budget
-  export of the dashboard, `afm memory rebuild`, and the flow of a pipeline package.
+- A flow with neither `use` nor `with` in any stage is read exactly as before: no expanded file, same errors.
+  A `with` without `use` is an error, so a typo does not slip through.
+- These read a flow through the expansion: `afm run`, `afm validate`, `repeat`, the budget export of the
+  dashboard, `afm memory rebuild`, and the flow of a pipeline package. A place that cannot expand refuses a
+  flow with `use` instead of ignoring it: `afm init` only writes flows without packs, and a reader of an
+  already expanded `flow.resolved.yaml` finds no `use` in it.
 
 ## The pack: `stage.yaml`
 
@@ -81,9 +84,10 @@ stage:
 |---|---|
 | `schema_version`, `kind` | `2` and `stage`. Both are required. |
 | `name`, `version` | Required. Names of the pack's agent commands start with `<name>-`. |
-| `agents`, `resources`, `requirements` | As in a pipeline package. `resources` lists what is copied into the snapshot; `agents.yaml` is always included. |
+| `agents`, `resources` | As in a pipeline package. `resources` lists what is copied into the snapshot. `agents` is the path of the recipes file inside the pack (any name, `agents.yaml` in the example); it is copied into the snapshot, and without the key the pack has no recipes. |
+| `requirements` | The same syntax as in a pipeline package, and an unknown key is an error. A stage pack's requirements are not checked when a run starts: only a pipeline package's own manifest is (`afm run --pipeline`, `afm pipelines inspect`). List the tools in `description` as well. |
 | `params` | The parameters of the pack, see below. |
-| `stage` | The stage. Any subset of the [stage fields](flow-reference.md#stage-fields), except `id`, `depends_on` and `inputs`. |
+| `stage` | The stage. A subset of the [stage fields](flow-reference.md#stage-fields) of a flow, except `id`, `depends_on` and `inputs`. |
 
 `entrypoint` and `roles` are not allowed, even empty. An unknown key is an error with its path.
 
@@ -91,8 +95,10 @@ stage:
 
 The pack does not know the other stages of your flow, so `stage` has no `id`, `depends_on` or `inputs`
 (the flow always supplies them). Everything else is optional: the pack may set only a `verify` block and
-leave the agent to the flow. Nothing in `stage` is validated on its own — only the stage that comes out
-of the expansion is, as any other stage.
+leave the agent to the flow. When the pack is loaded, afm checks the structure of `stage`: it is a mapping,
+its keys are known stage fields and appear once, and it does not hold `id`, `depends_on` or `inputs`.
+`use` and `with` are fields of the flow only, and `stage.yaml` rejects them. The values are checked only
+on the stage that comes out of the expansion, after the parameters are substituted, as on any other stage.
 
 ### Parameters
 
@@ -124,8 +130,10 @@ Placeholders are replaced in the **values** of the pack's `stage` (and in the fi
   — are left alone.
 - An unknown `${params.y}` or `${pack.z}` is an error that names the field.
 - Values passed in `with` are inserted as written; a placeholder inside them is not expanded again.
-  A parameter is inserted into shell text without quoting, so quote it where the command needs it, as the
-  example does with `"${params.test_command}"`.
+  A parameter is inserted into shell text as it is, without escaping. The example passes `test_command` as
+  one quoted argument, so it fits a command without double quotes, such as `go test ./...`. A command
+  that has its own quotes (`go test -run "Test A" ./...`) breaks the outer quotes: put it in a script of
+  your project and pass the path (`test_command: ./scripts/test.sh`).
 
 ### Files of the pack
 
@@ -134,7 +142,10 @@ Placeholders are replaced in the **values** of the pack's `stage` (and in the fi
   `skills_dir` (also in `assistants[].skills_dir`) points into the snapshot, and must be a directory inside
   it. `${pack.dir}/skills` works too; a path outside the snapshot is an error. A `skills_dir` written in the
   flow keeps its usual meaning, a path of your project.
-- Other paths — `plan`, `artifacts`, a `script` that names project files — stay paths of your project.
+- Other paths — `plan`, `artifacts`, a `script` that names project files — keep their usual meaning in a
+  flow, they are not rewritten. A `./` path in `plan` or `artifacts` follows the ordinary rules of a flow
+  (the directories of the stages it depends on, the stage's own run directory), not the pack's folder.
+  See [Flow reference](flow-reference.md#stage-fields).
 
 ## Using a pack: `use` and `with`
 
@@ -209,9 +220,11 @@ docker:
   ignored. Pipelines have the opposite priority, because a pipeline package is the base layer under your
   options.
 - Two different packs cannot define the same name.
-- `auth` works as in pipeline recipes: the secret is read from your environment by reference, and the
-  pack gets nothing beyond what its recipe passes. A recipe for a Claude client needs the `auth` block,
-  also when it only sets the model.
+- `auth` works as in pipeline recipes: it hands a credential to the agent that runs this command. The value
+  is named by reference (`from`); the project's and the global `secrets.env` come before your process
+  environment. It does not restrict the environment of the pack's scripts: a verify `run:` step gets the
+  environment of the run, with the secrets afm filters out of every child process, whatever the recipes
+  say. A recipe for a Claude client needs the `auth` block, also when it only sets the model.
 - The recipes of a pack are available to every stage of the flow, not only to the stage that uses it.
 
 ## Inspecting the expanded flow
@@ -240,9 +253,12 @@ afm validate --show-resolved examples/stage-packs/flows/docs-site.yaml
     …
 ```
 
-The whole output is a YAML document, so `afm validate --show-resolved flow.yaml > resolved.yaml` is the
-same flow without packs. For every pack stage the comment names the pack, its version, the source (and the
-commit for Git), the snapshot hash, each parameter with its origin (`flow` or `default`), and the fields that
+The output is the expanded flow as YAML, to read before a run. Saved to a file, it holds the stages
+without `use`, but not what the packs add to the configuration of a run: their agent recipes, helper
+profiles and the mounts of the snapshots. Run from that file, a command such as `review-reviewer` is no
+longer defined, and the snapshot paths must still exist. Run the original flow to get all of it.
+
+For every pack stage the comment names the pack, its version, the source (and the commit for Git), the snapshot hash, each parameter with its origin (`flow` or `default`), and the fields that
 came from the pack and from the flow.
 
 A validation error in the expanded stage says the same, because the YAML that failed is not the file you
@@ -272,8 +288,10 @@ run in progress.
   as it is now.
 - The run directory records every pack: name, version, the source with its `ref`, the commit, the snapshot,
   and each stage with its `use`, `with` and overrides. The record is `stage-packs.json` next to
-  `flow.resolved.yaml` in `.afm/runs/<run>/`. Secret values are never recorded, only the `auth.from`
-  references of the recipes.
+  `flow.resolved.yaml` in `.afm/runs/<run>/`. The recipes' secrets are recorded only as `auth.from`
+  references, never as values. A value you write in `with` or next to `use` is recorded as written, and
+  it is also in `flow.resolved.yaml`: do not put a secret there, pass it by reference or through the
+  environment.
 - A pipeline package that uses Git packs records their commits in its binding as well, so a new run of the
   same pipeline commit takes the same pack commits even if a tag has moved since.
 - A Git source is taken from the local cache when its full commit is there, so no network is needed. A
@@ -297,10 +315,15 @@ stage does not apply to the run that is already going: it applies to a new run.
 afm does not do this silently. Once at the start of a continued run, it compares the record with the flow
 and the sources as they are now, and warns about:
 
-- an edited `use`, `with` or field next to `use`;
-- an edited pack folder, or a tag that now names another commit;
-- a pack stage that was removed from the flow or added to it;
+- an edited `use`, `with` or field next to `use`; a change of `id`, `depends_on`, `inputs` or `budget`
+  alone is not reported, since those come from the flow anyway;
+- an edited pack folder, or a tag that now names a pack with other content. A tag moved to a commit where
+  the pack's files are the same gives no warning;
+- a pack stage that was removed from the flow, or added to it on a pack the run already recorded;
 - a source that changed and no longer loads as a pack.
+
+A stage added on a pack **the run did not record** is the one change that stops the start: `the run afm
+continues did not use this pack`. Remove the stage until the run ends, or start a new run.
 
 ```text
 afm: resuming run review-20261223-101500-ab12
@@ -308,9 +331,11 @@ warning: stage packs changed since run review-20261223-101500-ab12 started:
   stage "review": its source now has other content: version 1.2.1, commit 32afed3cc457, sha256:ab12cd34ef56; this run continues on stage pack review 1.2.0, git https://example.com/team/afm-stages.git//stages/review@v1.2.0, commit 7c2e9a41d0b3, sha256:60bd5f1e9a27, the change applies to a new run
 ```
 
-The same text is a notice in the stage's feed in the dashboard, and it survives a reconnect. There is no
-refusal: the run goes on. To apply the change, start a new run (`--worktree <new name>` or
-`--worktree-clear`).
+The same text is a notice in the stage's feed in the dashboard, and it survives a reconnect. A warning is not
+a refusal: the run goes on. To apply the change, start a new run (`--worktree <new name>` or
+`--worktree-clear`). A run of a **Git pipeline** takes the pack commits from the binding of the same
+pipeline commit, whatever the worktree: a moved tag reaches such a run only when the pipeline itself has a
+new commit.
 
 A source that is unreachable now (no network, the folder is gone) is not reported as a change; checking a Git
 tag asks the repository, for at most 30 seconds.
@@ -327,8 +352,9 @@ resolve `use`, does not go to Git and builds no snapshots of its own.
 - The snapshot of every pack is mounted into the container read-only at the **same absolute path** as on the
   host, so `${pack.dir}` is right inside the container. A pack with a `skills_dir` works in Docker.
 - The host hands the expansion to the container in a launch record (`.afm/pipelines/launch/`, removed after
-  the container exits), the same mechanism that `afm run --pipeline` uses. A flow without packs does not
-  create one.
+  the container exits), the same mechanism that `afm run --pipeline` uses. A direct run of a flow file
+  without packs creates none. `afm run --pipeline` always has its launch record; it carries the
+  expanded flow only when the pipeline's flow uses packs.
 - A continued Docker run mounts the **recorded** snapshots, not the current ones, and the change warning is
   worked out by the host and printed by the container.
 - The container's afm must be of the same version as the host's: an older image rejects a launch record that
