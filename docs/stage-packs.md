@@ -38,7 +38,7 @@ are filled in, and your overrides are applied. The orchestrator never sees a pac
   A `with` without `use` is an error, so a typo does not slip through.
 - These read a flow through the expansion: `afm run`, `afm validate`, `repeat`, the budget export of the
   dashboard, `afm memory rebuild`, and the flow of a pipeline package. A place that cannot expand refuses a
-  flow with `use` instead of ignoring it: `afm init` only writes flows without packs, and a reader of an
+  flow with `use` instead of ignoring it: `afm init` rejects `use` when it validates a draft, and a reader of an
   already expanded `flow.resolved.yaml` finds no `use` in it.
 
 ## The pack: `stage.yaml`
@@ -294,7 +294,9 @@ run in progress.
   references, never as values. Every value you write in `with` or next to `use` is recorded as written in
   `stage-packs.json`. It also reaches `flow.resolved.yaml` when it ends up in a field the expanded stage
   keeps (a `with` value is lost there if the flow replaces the field that used it). Do not put a secret in
-  either place: pass it by reference or through the environment.
+  either place: pass the name of an environment variable and read it in the pack's script. `afm run` and
+  `afm validate` warn when such a value looks like a well-known access token (GitHub, GitLab, OpenAI,
+  Anthropic, Slack, AWS, Google, Telegram); other secrets pass unnoticed.
 - A pipeline package that uses Git packs records their commits in its binding as well, so a new run of the
   same pipeline commit takes the same pack commits even if a tag has moved since.
 - A Git source is taken from the local cache when its full commit is there, so no network is needed. A
@@ -385,5 +387,5 @@ resolve `use`, does not go to Git and builds no snapshots of its own.
 - No `env:` field on a stage.
 - There is no registry or list of trusted sources. A pack's scripts run because your flow names the pack, as
   with `--pipeline`: use only packs you trust, and prefer a tag or a full commit to a branch.
-- The flow schema (`schema/flow.schema.json`) does not know `use` and `with` yet, so an editor that validates
-  against it flags them; `afm validate` is the authority.
+- The flow schema (`schema/flow.schema.json`) knows `use` and `with`, but not the parameters of your pack, and
+  an editor may flag a field that holds `${params.x}` instead of its value; `afm validate` is the authority.

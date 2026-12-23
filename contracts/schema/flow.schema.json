@@ -300,8 +300,35 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id"],
-      "description": "A single stage. Must have at least one of: a planning agent, `plan`, `interactive: true`, `agents: [auto]`, or `script`.",
+      "description": "A single stage. Must have at least one of: a planning agent, `plan`, `interactive: true`, `agents: [auto]`, `script`, or a stage pack in `use`.",
+      "dependencies": { "with": ["use"] },
       "properties": {
+        "use": {
+          "description": "The stage pack this stage comes from: a path to a local pack relative to the flow file, or a pack in a Git repository. Fields next to `use` replace the pack's.",
+          "oneOf": [
+            { "type": "string", "pattern": "\\S", "not": { "pattern": "://|^git@" } },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["git", "ref"],
+              "properties": {
+                "git": { "type": "string", "minLength": 1, "description": "Repository of the pack." },
+                "ref": { "type": "string", "minLength": 1, "description": "Tag, branch or commit of the pack." },
+                "path": { "type": "string", "description": "Directory of the pack in the repository." }
+              }
+            }
+          ]
+        },
+        "with": {
+          "type": "object",
+          "description": "Values of the pack's parameters. Their names and types are declared by the pack and checked by `afm validate`.",
+          "additionalProperties": {
+            "anyOf": [
+              { "type": ["string", "integer", "boolean"] },
+              { "type": "array" }
+            ]
+          }
+        },
         "budget": { "$ref": "#/definitions/budget" },
         "id": {
           "type": "string",
@@ -481,6 +508,7 @@
       "allOf": [
         {
           "anyOf": [
+            { "required": ["use"] },
             {
               "required": ["agents"],
               "properties": { "agents": { "contains": { "const": "planning" } } }

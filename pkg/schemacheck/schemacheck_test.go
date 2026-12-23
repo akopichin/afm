@@ -13,6 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
+	"github.com/akopichin/afm/pkg/stagepack"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
 )
@@ -571,8 +572,12 @@ func TestRepositoryYAMLExamplesMatchSchemas(t *testing.T) {
 	if len(flowExamples) == 0 {
 		t.Fatal("no flow examples found")
 	}
-	for _, path := range flowExamples {
-		t.Run(filepath.Base(filepath.Dir(path)), func(t *testing.T) {
+	packExamples, err := filepath.Glob("../../examples/stage-packs/flows/*.yaml")
+	if err != nil || len(packExamples) == 0 {
+		t.Fatalf("no stage pack examples found: %v", err)
+	}
+	for _, path := range append(flowExamples, packExamples...) {
+		t.Run(strings.TrimPrefix(path, "../../examples/"), func(t *testing.T) {
 			data, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
@@ -843,5 +848,57 @@ func TestConfigSchemaMatchesProfileStageContext(t *testing.T) {
 				t.Errorf("config.LoadFrom accepts = %v, want %v (error: %v)", runtimeAccepts, tt.want, err)
 			}
 		})
+	}
+}
+
+// The schema and the use-site rules of pkg/stagepack agree; the pack's own parameters are known only to afm validate.
+func TestFlowSchemaMatchesStagePackUse(t *testing.T) {
+	sch := compileSchema(t, flowSchemaPath)
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "gate"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "schema_version: 2\nkind: stage\nname: gate\nversion: 1.0.0\nparams:\n  text: {type: string, default: a}\n" +
+		"  parts: {type: list, default: []}\nstage:\n  script: echo ${params.text}\n"
+	if err := os.WriteFile(filepath.Join(dir, "gate", "stage.yaml"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name  string
+		stage string
+		want  bool
+	}{
+		{"local pack", "{id: a, use: ./gate}", true},
+		{"parameters", "{id: a, use: ./gate, with: {text: b, parts: [x]}}", true},
+		{"field next to use", "{id: a, use: ./gate, depends_on: []}", true},
+		{"with without use", "{id: a, script: echo, with: {text: b}}", false},
+		{"no id", "{use: ./gate}", false},
+		{"empty path", "{id: a, use: \"\"}", false},
+		{"null", "{id: a, use: null}", false},
+		{"list", "{id: a, use: [./gate]}", false},
+		{"repository as a path", "{id: a, use: \"https://example.com/packs.git\"}", false},
+		{"git without ref", "{id: a, use: {git: \"https://example.com/packs.git\"}}", false},
+		{"unknown git key", "{id: a, use: {git: \"https://example.com/packs.git\", ref: v1, tag: v1}}", false},
+		{"with is a list", "{id: a, use: ./gate, with: [text]}", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := "name: f\nstages:\n  - " + tt.stage + "\n"
+			if got := schemaAcceptsYAML(t, sch, body); got != tt.want {
+				t.Errorf("schema accepts = %v, want %v", got, tt.want)
+			}
+			path := filepath.Join(dir, "flow.yaml")
+			if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := stagepack.Resolve(t.Context(), path, stagepack.Options{CacheRoot: snapshotCache(t)})
+			if accepts := err == nil; accepts != tt.want {
+				t.Errorf("stagepack.Resolve accepts = %v, want %v (error: %v)", accepts, tt.want, err)
+			}
+		})
+	}
+	if !schemaAcceptsYAML(t, sch, "name: f\nstages:\n  - {id: a, use: {git: \"https://example.com/packs.git\", ref: v1, path: gate}}\n") {
+		t.Error("schema refuses a Git pack")
 	}
 }

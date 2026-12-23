@@ -7,7 +7,7 @@ older ones further down. Dates follow the commits that shipped each change.
 
 ### Improvement:
 
-- Add stage packs: describe a stage once (its agent, verify steps, scripts, skills and agent recipes in a folder with `stage.yaml`) and plug it into any flow with `use:` and `with:`. Fields written next to `use` replace the pack's fields as a whole, `${pack.dir}` points at the pack's read-only snapshot, and a pack from a local folder or a Git tag is recorded in the run, so an interrupted run continues on the version it started with and afm warns about pack changes in the console and the feed. Docker runs mount the snapshots and run the host's expansion; `afm validate --show-resolved` prints the expanded flow. See [Stage packs](docs/stage-packs.md).
+- Add stage packs: describe a stage once (its agent, verify steps, scripts, skills and agent recipes in a folder with `stage.yaml`) and plug it into any flow with `use:` and `with:`. Fields written next to `use` replace the pack's fields as a whole, `${pack.dir}` points at the pack's read-only snapshot, and a pack from a local folder or a Git tag is recorded in the run, so an interrupted run continues on the version it started with and afm warns about pack changes in the console and the feed. Docker runs mount the snapshots and run the host's expansion; `afm validate --show-resolved` prints the expanded flow, the flow schema knows `use` and `with`, and `afm run` and `afm validate` warn when a value there looks like an access token. See [Stage packs](docs/stage-packs.md).
 
 ## 2026-12-22
 
