@@ -130,10 +130,12 @@ Placeholders are replaced in the **values** of the pack's `stage` (and in the fi
   — are left alone.
 - An unknown `${params.y}` or `${pack.z}` is an error that names the field.
 - Values passed in `with` are inserted as written; a placeholder inside them is not expanded again.
-  A parameter is inserted into shell text as it is, without escaping. The example passes `test_command` as
-  one quoted argument, so it fits a command without double quotes, such as `go test ./...`. A command
-  that has its own quotes (`go test -run "Test A" ./...`) breaks the outer quotes: put it in a script of
-  your project and pass the path (`test_command: ./scripts/test.sh`).
+  A parameter is inserted into shell text as it is, without escaping, and the shell then reads it
+  together with the rest of the command. The example passes `test_command` as one quoted argument, which
+  keeps a simple command such as `go test ./...` unchanged. A command with quotes of its own
+  (`go test -run "Test A" ./...`) or with something the shell expands inside double quotes (`$1`, `$(...)`,
+  backticks) changes before the script receives it: put such a command in a script of your project and pass
+  the path (`test_command: ./scripts/test.sh`).
 
 ### Files of the pack
 
@@ -289,9 +291,10 @@ run in progress.
 - The run directory records every pack: name, version, the source with its `ref`, the commit, the snapshot,
   and each stage with its `use`, `with` and overrides. The record is `stage-packs.json` next to
   `flow.resolved.yaml` in `.afm/runs/<run>/`. The recipes' secrets are recorded only as `auth.from`
-  references, never as values. A value you write in `with` or next to `use` is recorded as written, and
-  it is also in `flow.resolved.yaml`: do not put a secret there, pass it by reference or through the
-  environment.
+  references, never as values. Every value you write in `with` or next to `use` is recorded as written in
+  `stage-packs.json`. It also reaches `flow.resolved.yaml` when it ends up in a field the expanded stage
+  keeps (a `with` value is lost there if the flow replaces the field that used it). Do not put a secret in
+  either place: pass it by reference or through the environment.
 - A pipeline package that uses Git packs records their commits in its binding as well, so a new run of the
   same pipeline commit takes the same pack commits even if a tag has moved since.
 - A Git source is taken from the local cache when its full commit is there, so no network is needed. A
@@ -315,15 +318,19 @@ stage does not apply to the run that is already going: it applies to a new run.
 afm does not do this silently. Once at the start of a continued run, it compares the record with the flow
 and the sources as they are now, and warns about:
 
-- an edited `use`, `with` or field next to `use`; a change of `id`, `depends_on`, `inputs` or `budget`
-  alone is not reported, since those come from the flow anyway;
+- an edited `use`, `with` or field next to `use`; a change of `depends_on`, `inputs` or `budget` alone is
+  not reported, since those come from the flow anyway. Renaming the `id` of a pack stage is reported
+  twice: the old id is "no longer in the flow file" and the new one is "not part of this run";
 - an edited pack folder, or a tag that now names a pack with other content. A tag moved to a commit where
   the pack's files are the same gives no warning;
 - a pack stage that was removed from the flow, or added to it on a pack the run already recorded;
 - a source that changed and no longer loads as a pack.
 
-A stage added on a pack **the run did not record** is the one change that stops the start: `the run afm
-continues did not use this pack`. Remove the stage until the run ends, or start a new run.
+A stage added on a pack **the run did not record** stops the start when afm expands the edited flow file on
+the run's record of packs: `the run afm continues did not use this pack`. Remove the stage until the run
+ends, or start a new run. Two cases do not stop: a run that recorded no packs expands the flow afresh
+(a first `use` added to a plain flow takes effect), and a run of a local pipeline continues on its own
+snapshot of the pipeline, so a stage added to the source folder is only reported as a change.
 
 ```text
 afm: resuming run review-20261223-101500-ab12
@@ -333,9 +340,10 @@ warning: stage packs changed since run review-20261223-101500-ab12 started:
 
 The same text is a notice in the stage's feed in the dashboard, and it survives a reconnect. A warning is not
 a refusal: the run goes on. To apply the change, start a new run (`--worktree <new name>` or
-`--worktree-clear`). A run of a **Git pipeline** takes the pack commits from the binding of the same
-pipeline commit, whatever the worktree: a moved tag reaches such a run only when the pipeline itself has a
-new commit.
+`--worktree-clear`). A new run of a **Git pipeline** takes the pack commits from the newest binding of the
+same pipeline commit, whatever the worktree, as long as that binding is in the current afm-root (`--dir`):
+a moved tag reaches such a run only when the pipeline itself has a new commit. In another afm-root with no
+such binding, the same pipeline commit resolves the tags again and may get the new content.
 
 A source that is unreachable now (no network, the folder is gone) is not reported as a change; checking a Git
 tag asks the repository, for at most 30 seconds.
