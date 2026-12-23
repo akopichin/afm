@@ -124,6 +124,32 @@ func TestContinueKeepsTheRecordedRefOfAGitPack(t *testing.T) {
 	}
 }
 
+// A ref YAML reads as the same number as the recorded one is still another tag: the use changed, even when both tags
+// name one commit, so that the source alone looks the same.
+func TestContinueReportsARefThatReadsAsTheRecordedNumber(t *testing.T) {
+	g := newGitPacks(t)
+	g.tag(t, "1.1", g.first)
+	g.tag(t, "1.10", g.first)
+	p := newProject(t)
+	flowText := "name: g\nstages:\n  - use: {git: '" + g.url + "', ref: %s, path: packs/review}\n    id: review\n"
+	path := p.flow("g.yaml", fmt.Sprintf(flowText, "1.1"))
+	runDir, _ := p.startRun(path)
+	p.flow("g.yaml", fmt.Sprintf(flowText, "1.10"))
+
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatalf("continue: %v", err)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"review": "its use in the flow file changed"})
+}
+
+// tag tags commit in the pack repository.
+func (g *gitPacks) tag(t *testing.T, name, commit string) {
+	t.Helper()
+	testenv.Git(t, g.work, "tag", "-a", "-m", name, name, commit)
+	testenv.Git(t, g.work, "push", "--quiet", g.bare, "refs/tags/"+name)
+}
+
 // tagV2 commits version 2.0.0 of the review pack, which declares a required parameter extra, tags it v2 and returns
 // the commit.
 func (g *gitPacks) tagV2(t *testing.T) string {

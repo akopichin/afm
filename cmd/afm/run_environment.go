@@ -45,17 +45,18 @@ func splitAtDash(cmd *cobra.Command, args []string) (flags, tail []string) {
 }
 
 // positionalIndex is the index in args of the first positional argument and of the "--" ending the flags (-1: none),
-// walked as cobra does: the command names come first, and a flag that takes a value consumes the next argument.
+// walked as cobra does: command names first, a flag with a value consumes the next argument, flags may follow a path.
 func positionalIndex(cmd *cobra.Command, args []string) (first, dash int) {
+	first = -1
 	names := len(strings.Fields(cmd.CommandPath())) - 1 // the root's own name is not in args
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--":
-			if i+1 < len(args) {
-				return i + 1, i
+			if first < 0 && i+1 < len(args) {
+				first = i + 1
 			}
-			return -1, i
+			return first, i
 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
 			i += flagValueCount(cmd.Flags().Lookup(arg[2:]))
 		case len(arg) == 2 && arg[0] == '-' && arg[1] != '-':
@@ -64,11 +65,13 @@ func positionalIndex(cmd *cobra.Command, args []string) (first, dash int) {
 			// "--flag=value" or attached short flags carry their value with them.
 		case names > 0:
 			names--
+		case first >= 0:
+			// A later positional argument.
 		default:
-			return i, -1
+			first = i
 		}
 	}
-	return -1, -1
+	return first, -1
 }
 
 // flagValueCount is how many arguments after the flag name the flag consumes: 0 for an unknown flag or a switch.

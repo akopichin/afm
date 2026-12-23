@@ -411,23 +411,53 @@ func continuedSite(recorded, written *yaml.Node) *yaml.Node {
 	return site
 }
 
-// sameValue tells whether two YAML values, both present, decode to the same data.
+// sameValue tells whether two YAML values, both present, are written the same, as plain sees them.
 func sameValue(a, b *yaml.Node) bool {
-	var av, bv any
-	return a != nil && b != nil && a.Decode(&av) == nil && b.Decode(&bv) == nil && reflect.DeepEqual(av, bv)
+	if a == nil || b == nil {
+		return false
+	}
+	av, bv := plain(a), plain(b)
+	return av != nil && bv != nil && reflect.DeepEqual(av, bv)
 }
 
 // sameUse tells whether two use sites name the same pack with the same parameters and overrides.
 func sameUse(a, b *yaml.Node) bool {
-	var av, bv map[string]any
-	if a.Decode(&av) != nil || b.Decode(&bv) != nil {
-		return false
-	}
+	av, aok := plain(a).(map[string]any)
+	bv, bok := plain(b).(map[string]any)
 	for _, k := range append([]string{keyID}, flowSiteKeys...) {
 		delete(av, k)
 		delete(bv, k)
 	}
-	return reflect.DeepEqual(av, bv)
+	return aok && bok && reflect.DeepEqual(av, bv)
+}
+
+// plain is n for a comparison: a scalar is its tag and text, since a pack takes the text (tags 1.1 and 1.10 decode to
+// one number), and a mapping does not keep its order. nil once its aliases expand past maxExpandedNodes.
+func plain(n *yaml.Node) any {
+	n = withAliasesExpanded(n)
+	if n == nil {
+		return nil
+	}
+	var walk func(n *yaml.Node) any
+	walk = func(n *yaml.Node) any {
+		switch n.Kind {
+		case yaml.MappingNode:
+			m := make(map[string]any, len(n.Content)/2)
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				m[n.Content[i].Value] = walk(n.Content[i+1])
+			}
+			return m
+		case yaml.SequenceNode:
+			s := make([]any, len(n.Content))
+			for i, c := range n.Content {
+				s[i] = walk(c)
+			}
+			return s
+		default:
+			return [2]string{n.ShortTag(), n.Value}
+		}
+	}
+	return walk(n)
 }
 
 // siteText is the stage as the flow wrote it, aliases expanded and comments left out, for the run's record.

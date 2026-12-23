@@ -391,10 +391,12 @@ func TestWithAbsoluteFlowArg(t *testing.T) {
 // as positional arguments. A "--" given as a flag's value ends nothing.
 func TestSplitAtDash(t *testing.T) {
 	for name, tc := range map[string]struct{ args, flags, tail string }{
-		"no end of flags":       {"run --debug /p/flow.yaml", "run --debug /p/flow.yaml", ""},
-		"end of flags":          {"run --debug -- /p/flow.yaml", "run --debug", "-- /p/flow.yaml"},
-		"end of flags, no flow": {"--dir .. run --", "--dir .. run", "--"},
-		"dash as a flag value":  {"run --worktree -- /p/flow.yaml", "run --worktree -- /p/flow.yaml", ""},
+		"no end of flags":             {"run --debug /p/flow.yaml", "run --debug /p/flow.yaml", ""},
+		"end of flags":                {"run --debug -- /p/flow.yaml", "run --debug", "-- /p/flow.yaml"},
+		"end of flags, no flow":       {"--dir .. run --", "--dir .. run", "--"},
+		"dash as a flag value":        {"run --worktree -- /p/flow.yaml", "run --worktree -- /p/flow.yaml", ""},
+		"end of flags after the flow": {"run /p/flow.yaml --", "run /p/flow.yaml", "--"},
+		"flags after the flow":        {"run /p/flow.yaml --debug -- x", "run /p/flow.yaml --debug", "-- x"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := newRootCmd()

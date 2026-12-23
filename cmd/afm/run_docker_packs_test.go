@@ -217,25 +217,32 @@ func TestFlowLaunchIsRefusedOutsideTheContainer(t *testing.T) {
 	}
 }
 
-// A flow path after "--" still gets the host's expansion: the launch record's flag goes before the "--", where the
-// container reads it as a flag, so the container never looks for the pack's repository (gone by then).
+// A "--" before or after the flow path keeps the host's expansion: the launch record's flag goes before the "--",
+// where the container reads it as a flag, so the container never looks for the pack's repository (gone by then).
 func TestDockerRunOfAFlowAfterTheEndOfFlagsRunsTheHostsExpansion(t *testing.T) {
-	h := newPackDockerHarness(t)
-	g := newGitGate(t)
-	flowPath := h.write("flow.yaml", h.openableGateFlow(g.use("v1"), "first", ""))
-	h.openGate()
-	h.beforeContainer = func() {
-		if err := os.RemoveAll(g.bare); err != nil {
-			t.Error(err)
-		}
-	}
+	for name, args := range map[string]func(flowPath string) []string{
+		"-- flow.yaml": func(flowPath string) []string { return []string{"--", flowPath} },
+		"flow.yaml --": func(flowPath string) []string { return []string{flowPath, "--"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newPackDockerHarness(t)
+			g := newGitGate(t)
+			flowPath := h.write("flow.yaml", h.openableGateFlow(g.use("v1"), "first", ""))
+			h.openGate()
+			h.beforeContainer = func() {
+				if err := os.RemoveAll(g.bare); err != nil {
+					t.Error(err)
+				}
+			}
 
-	code, stdout, stderr := h.runAfm("--", flowPath)
-	if code != 0 {
-		t.Fatalf("code=%d\n%s%s\n%s", code, stdout, stderr, h.output.String())
-	}
-	if lines := h.logLines(); !slices.Equal(lines, []string{"v1 first"}) {
-		t.Fatalf("gate ran %q, want v1 once\n%s", lines, h.output.String())
+			code, stdout, stderr := h.runAfm(args(flowPath)...)
+			if code != 0 {
+				t.Fatalf("code=%d\n%s%s\n%s", code, stdout, stderr, h.output.String())
+			}
+			if lines := h.logLines(); !slices.Equal(lines, []string{"v1 first"}) {
+				t.Fatalf("gate ran %q, want v1 once\n%s", lines, h.output.String())
+			}
+		})
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/testenv"
 	"github.com/akopichin/afm/pkg/pipeline"
 	"github.com/akopichin/afm/pkg/stagepack"
 )
@@ -126,20 +127,37 @@ func TestRepeatKeepsThePackSnapshotsOfTheStart(t *testing.T) {
 	}
 }
 
-// A reload that names a pack the run did not start with needs a restart.
+// A reload that names a pack the run did not start with needs a restart, also a tag YAML reads as the same number.
 func TestRepeatRefusesAPackTheRunDidNotStartWith(t *testing.T) {
-	pf := newPackFixture(t)
-	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
-	writeGatePack(t, filepath.Join(pf.root, "packs", "other"))
-	flowPath := pf.write("flow.yaml", pf.gateFlow("./packs/gate", ""))
-	f, start, err := loadFlow(t.Context(), flowPath, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pf.write("flow.yaml", pf.gateFlow("./packs/other", ""))
-	next := cycleLoop{flowPath: flowPath, packs: start, cfg: testCycleConfig()}.reload(f, start, nil, 1)
-	if next.err == nil || !strings.Contains(next.err.Error(), "restart") {
-		t.Fatalf("reload error = %v, want a restart hint", next.err)
+	for name, uses := range map[string]func(t *testing.T, pf *pipelineFixture) (start, next string){
+		"another folder": func(t *testing.T, pf *pipelineFixture) (string, string) {
+			writeOpenableGate(t, filepath.Join(pf.root, "packs", "gate"), "v1")
+			writeOpenableGate(t, filepath.Join(pf.root, "packs", "other"), "v1")
+			return "./packs/gate", "./packs/other"
+		},
+		"tag 1.10 after 1.1": func(t *testing.T, _ *pipelineFixture) (string, string) {
+			g := newGitGate(t)
+			for _, tag := range []string{"1.1", "1.10"} {
+				testenv.Git(t, g.work, "tag", "-a", "-m", tag, tag)
+				testenv.Git(t, g.work, "push", "--quiet", g.bare, "refs/tags/"+tag)
+			}
+			return g.use("1.1"), g.use("1.10")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pf := newPackFixture(t)
+			first, second := uses(t, pf)
+			flowPath := pf.write("flow.yaml", pf.openableGateFlow(first, "first", ""))
+			f, start, err := loadFlow(t.Context(), flowPath, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			pf.write("flow.yaml", pf.openableGateFlow(second, "first", ""))
+			next := cycleLoop{flowPath: flowPath, packs: start, cfg: testCycleConfig()}.reload(f, start, nil, 1)
+			if next.err == nil || !strings.Contains(next.err.Error(), "restart") {
+				t.Fatalf("reload error = %v, want a restart hint", next.err)
+			}
+		})
 	}
 }
 

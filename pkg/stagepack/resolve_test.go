@@ -504,6 +504,26 @@ func TestResolvePinnedKeepsTheRecordedSnapshots(t *testing.T) {
 	wantErr(t, err, `stage "review"`, "restart")
 }
 
+// Refs that YAML reads as one number are two tags: within one afm run 1.10 after 1.1 needs a restart, while the same
+// tag quoted is still the pack the run started with.
+func TestResolvePinnedTellsRefsThatReadAsOneNumber(t *testing.T) {
+	g := newGitPacks(t)
+	g.tag(t, "1.1", g.first)
+	g.tag(t, "1.10", g.second)
+	p := newProject(t)
+	flowText := "name: g\nstages:\n  - use: {git: '" + g.url + "', ref: %s, path: packs/review}\n    id: review\n"
+	path := p.flow("g.yaml", fmt.Sprintf(flowText, "1.1"))
+	_, start := p.load(path)
+
+	p.flow("g.yaml", fmt.Sprintf(flowText, "'1.1'"))
+	if r, err := ResolvePinned(path, start); err != nil || !reflect.DeepEqual(r.Packs, start.Packs) {
+		t.Errorf("the quoted tag: packs %+v, %v; want %+v", r.Packs, err, start.Packs)
+	}
+	p.flow("g.yaml", fmt.Sprintf(flowText, "1.10"))
+	_, err := ResolvePinned(path, start)
+	wantErr(t, err, `stage "review"`, "restart")
+}
+
 func TestResolveWithinKeepsLocalPacksInsideAPipeline(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
