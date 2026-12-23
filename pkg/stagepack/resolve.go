@@ -375,6 +375,7 @@ const maxCopiedNodes = 100_000
 type packVersion struct {
 	snapshot pipeline.Snapshot
 	version  string
+	source   pipeline.Source
 	stage    string
 }
 
@@ -436,14 +437,18 @@ func (x *expander) expand(i int, item *yaml.Node, rec *StageRecord) (*yaml.Node,
 	if err != nil {
 		return nil, fmt.Errorf("%s: stage pack %s: %w", site.at, describeSource(src), err)
 	}
+	// The stage id is the flow's, not the pack's name: an error from here on names the pack.
+	inPack := func(err error) error {
+		return fmt.Errorf("%s: stage pack %s: %w", site.at, describePack(packRecord(pack, src)), err)
+	}
 	params, applied, err := bindParams(pack.Manifest.Params, site.with)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", site.at, err)
+		return nil, inPack(err)
 	}
 	sub := substitution{params: params, packDir: pack.Snapshot.Dir, left: &x.left}
 	flowFields, err := sub.overrides(site.fields)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", site.at, err)
+		return nil, inPack(err)
 	}
 	site.expandedID(flowFields)
 	if err := x.addPack(pack, src, site.id); err != nil {
@@ -451,15 +456,15 @@ func (x *expander) expand(i int, item *yaml.Node, rec *StageRecord) (*yaml.Node,
 	}
 	packFields, err := sub.fields(&pack.Manifest.Stage)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", site.at, err)
+		return nil, inPack(err)
 	}
 	fromFlow := keysOf(flowFields)
-	if err := checkStageType(pack.Manifest.Name, keysOf(packFields), fromFlow); err != nil {
-		return nil, fmt.Errorf("%s: %w", site.at, err)
+	if err := checkStageType(keysOf(packFields), fromFlow); err != nil {
+		return nil, inPack(err)
 	}
 	packFields = slices.DeleteFunc(packFields, func(p pair) bool { return slices.Contains(fromFlow, p.key.Value) })
 	if err := pinSkillsDirs(pack.Snapshot.Dir, packFields); err != nil {
-		return nil, fmt.Errorf("%s: %w", site.at, err)
+		return nil, inPack(err)
 	}
 
 	stage := &yaml.Node{
@@ -535,17 +540,17 @@ func readUseSite(i int, m *yaml.Node) (useSite, error) {
 func (x *expander) addPack(p Pack, src pipeline.Source, stageID string) error {
 	m := p.Manifest
 	if v, ok := x.versions[m.Name]; ok && v.snapshot.SHA256 != p.Snapshot.SHA256 {
-		return fmt.Errorf("stage pack %s is used in two versions: stage %q has %s (sha256:%.12s), stage %q has %s (sha256:%.12s); a flow uses one version of a pack",
-			m.Name, v.stage, v.version, v.snapshot.SHA256, stageID, m.Version, p.Snapshot.SHA256)
+		return fmt.Errorf("stage pack %s is used in two versions: stage %q has %s, %s (sha256:%.12s), stage %q has %s, %s (sha256:%.12s); a flow uses one version of a pack",
+			m.Name, v.stage, v.version, describeSource(v.source), v.snapshot.SHA256, stageID, m.Version, describeSource(src), p.Snapshot.SHA256)
 	} else if !ok {
-		x.versions[m.Name] = packVersion{snapshot: p.Snapshot, version: m.Version, stage: stageID}
+		x.versions[m.Name] = packVersion{snapshot: p.Snapshot, version: m.Version, source: src, stage: stageID}
 		if err := x.addLayer(m.Name, p.Layer); err != nil {
 			return err
 		}
 	}
 	i := slices.IndexFunc(x.out.Packs, func(r PackRecord) bool { return r.Source == src })
 	if i < 0 {
-		x.out.Packs = append(x.out.Packs, PackRecord{Name: m.Name, Version: m.Version, Source: src, Commit: p.Commit, Snapshot: p.Snapshot})
+		x.out.Packs = append(x.out.Packs, packRecord(p, src))
 		i = len(x.out.Packs) - 1
 	}
 	x.out.Packs[i].Stages = append(x.out.Packs[i].Stages, stageID)
@@ -574,6 +579,11 @@ func (x *expander) addLayer(name string, l pipeline.Layer) error {
 		x.out.layer.Profiles[id] = l.Profiles[id]
 	}
 	return nil
+}
+
+// packRecord is the record of pack p loaded from src, before any stage uses it.
+func packRecord(p Pack, src pipeline.Source) PackRecord {
+	return PackRecord{Name: p.Manifest.Name, Version: p.Manifest.Version, Source: src, Commit: p.Commit, Snapshot: p.Snapshot}
 }
 
 func (x *expander) recordOf(src pipeline.Source) PackRecord {
@@ -648,7 +658,7 @@ func pinSkillsDirs(snapshotDir string, fields []pair) error {
 			}
 			abs, err := pinPackDir(snapshotDir, dir.Value)
 			if err != nil {
-				return fmt.Errorf("%s.%s of the stage pack: %w", at, keySkillsDir, err)
+				return fmt.Errorf("%s.%s: %w", at, keySkillsDir, err)
 			}
 			dir.Value = abs
 		}
@@ -694,18 +704,18 @@ func pinPackDir(snapshotDir, dir string) (string, error) {
 }
 
 // checkStageType keeps the stage type the pack chose: a script stage runs no agent and an agent stage no script.
-func checkStageType(pack string, packKeys, flowKeys []string) error {
+func checkStageType(packKeys, flowKeys []string) error {
 	agentKeys := []string{"agents", "plan"}
 	packAgent := slices.ContainsFunc(agentKeys, func(k string) bool { return slices.Contains(packKeys, k) })
 	switch {
 	case slices.Contains(packKeys, keyScript):
 		for _, k := range agentKeys {
 			if slices.Contains(flowKeys, k) {
-				return fmt.Errorf("the pack %s is a script stage (script); the flow cannot give it %s", pack, k)
+				return fmt.Errorf("the pack is a script stage (script); the flow cannot give it %s", k)
 			}
 		}
 	case packAgent && slices.Contains(flowKeys, keyScript):
-		return fmt.Errorf("the pack %s is an agent stage (agents or plan); the flow cannot give it a script", pack)
+		return errors.New("the pack is an agent stage (agents or plan); the flow cannot give it a script")
 	default:
 		// A pack that sets neither leaves the type to the flow.
 	}

@@ -303,6 +303,33 @@ func TestResolveRejectsWrongParameters(t *testing.T) {
 	wantErr(t, use("    with: {focus: x, focus: y}\n"), "with.focus: duplicate")
 }
 
+// The stage id is the flow's and need not be the pack's name, so an error found in a loaded pack names the pack.
+func TestResolveErrorsOfALoadedPackNameThePack(t *testing.T) {
+	p := newProject(t)
+	packDir := filepath.Join(p.root, "packs", "focus")
+	writeStagePack(t, packDir, "focus", "  focus: {}\n", "  name: Focus\n  agents: [auto]\n  prompt: Look at ${params.focus}.\n")
+	writeStagePack(t, filepath.Join(p.root, "packs", "sk"), "sk", "", "  name: S\n  agents: [auto]\n  skills_dir: "+t.TempDir()+"\n")
+	use := func(pack, rest string) error {
+		return p.loadErr(p.flow("f.yaml", "name: f\nstages:\n  - use: ../packs/"+pack+"\n    id: check\n"+rest))
+	}
+	pack := "stage pack focus 1.0.0, local " + packDir + ", sha256:"
+	for name, c := range map[string]struct {
+		pack, rest string
+		want       []string
+	}{
+		"unknown parameter":   {"focus", "    with: {focus: x, nope: 1}\n", []string{pack, "with.nope", "no parameter"}},
+		"wrong type":          {"focus", "    with: {focus: 3}\n", []string{pack, "with.focus", "want string, got int"}},
+		"missing parameter":   {"focus", "", []string{pack, "with.focus is required"}},
+		"unknown placeholder": {"focus", "    with: {focus: x}\n    description: ${params.nope}\n", []string{pack, "description", "${params.nope}"}},
+		"stage type":          {"focus", "    with: {focus: x}\n    script: make\n", []string{pack, "agent stage", "script"}},
+		"skills_dir outside":  {"sk", "", []string{"stage pack sk 1.0.0, local ", "stage.skills_dir", "outside the pack"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantErr(t, use(c.pack, c.rest), append([]string{`stage "check"`}, c.want...)...)
+		})
+	}
+}
+
 func TestResolveRejectsUnknownPlaceholders(t *testing.T) {
 	p := newProject(t)
 	for name, prompt := range map[string]string{
@@ -368,7 +395,10 @@ stages:
   - use: ../vendor/review
     id: second
 `))
-	wantErr(t, err, "stage pack review is used in two versions", `"first"`, "1.0.0", `"second"`, "1.1.0")
+	// Each stage's source tells the two use apart, also when both packs carry the same version.
+	wantErr(t, err, "stage pack review is used in two versions",
+		`stage "first" has 1.0.0, local `+filepath.Join(p.root, "packs", "review"),
+		`stage "second" has 1.1.0, local `+filepath.Join(p.root, "vendor", "review"))
 }
 
 func TestResolveUseSiteRules(t *testing.T) {
