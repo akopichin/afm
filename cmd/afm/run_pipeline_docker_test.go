@@ -89,6 +89,12 @@ func newDockerHarness(t *testing.T) *dockerHarness {
 	if _, err := os.Stat("/usr/local/bin/codex-as-claude"); err != nil {
 		t.Skip("the generated Codex wrapper needs /usr/local/bin/codex-as-claude (present in the afm image)")
 	}
+	return newScriptDockerHarness(t)
+}
+
+// newScriptDockerHarness is the harness for flows of script stages only, which start no agent wrapper.
+func newScriptDockerHarness(t *testing.T) *dockerHarness {
+	t.Helper()
 	goCaches := goEnvPaths(t) // before the fixture replaces HOME, which the Go caches derive from
 	pf := newPipelineFixture(t)
 	h := &dockerHarness{goCaches: goCaches, pipelineFixture: pf, testArgs: os.Args, bin: t.TempDir(), marker: filepath.Join(pf.root, "agent.markers"), argvFile: filepath.Join(pf.root, "agent.argv"), release: filepath.Join(pf.root, "agent.release")}

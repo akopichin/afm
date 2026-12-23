@@ -484,7 +484,7 @@ func TestResolvePinnedKeepsTheRecordedSnapshots(t *testing.T) {
 	_, start := p.load(path)
 	writeFile(t, filepath.Join(p.root, "packs", "review"), "scripts/gate.sh", "#!/bin/sh\nexit 1\n")
 
-	r, err := ResolvePinned(path, start.Packs)
+	r, err := ResolvePinned(path, start)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +500,7 @@ func TestResolvePinnedKeepsTheRecordedSnapshots(t *testing.T) {
 	}
 
 	writeReviewPack(t, filepath.Join(p.root, "other", "review"), "1.0.0")
-	_, err = ResolvePinned(p.flow("alpha.yaml", strings.Replace(alphaFlow, "../packs/review", "../other/review", 1)), start.Packs)
+	_, err = ResolvePinned(p.flow("alpha.yaml", strings.Replace(alphaFlow, "../packs/review", "../other/review", 1)), start)
 	wantErr(t, err, `stage "review"`, "restart")
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/fsutil"
+	"github.com/akopichin/afm/pkg/pipeline"
 )
 
 // Parse validates the resolved flow with the flow parser. A flow that uses no pack is parsed straight from its file;
@@ -145,10 +146,7 @@ func MergeConfig(cfg config.Config, r Resolved) config.Config {
 	cfg.Docker.Agents = addMissing(cfg.Docker.Agents, r.layer.Agents)
 	cfg.Collaboration.Profiles = addMissing(cfg.Collaboration.Profiles, r.layer.Profiles)
 	for _, p := range r.Packs {
-		dir := filepath.Clean(p.Snapshot.Dir)
-		if !slices.ContainsFunc(cfg.Docker.ExtraMounts, func(m config.ExtraMount) bool { return filepath.Clean(m.Path) == dir }) {
-			cfg.Docker.ExtraMounts = append(slices.Clip(cfg.Docker.ExtraMounts), config.ExtraMount{Path: dir})
-		}
+		cfg.Docker.ExtraMounts = pipeline.MountSnapshot(cfg.Docker.ExtraMounts, p.Snapshot.Dir)
 	}
 	return cfg
 }

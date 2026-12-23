@@ -386,3 +386,29 @@ func TestWithAbsoluteFlowArg(t *testing.T) {
 		})
 	}
 }
+
+// The flags afm adds for the container go before a "--" that ends the host's flags: after it cobra would read them
+// as positional arguments. A "--" given as a flag's value ends nothing.
+func TestSplitAtDash(t *testing.T) {
+	for name, tc := range map[string]struct{ args, flags, tail string }{
+		"no end of flags":       {"run --debug /p/flow.yaml", "run --debug /p/flow.yaml", ""},
+		"end of flags":          {"run --debug -- /p/flow.yaml", "run --debug", "-- /p/flow.yaml"},
+		"end of flags, no flow": {"--dir .. run --", "--dir .. run", "--"},
+		"dash as a flag value":  {"run --worktree -- /p/flow.yaml", "run --worktree -- /p/flow.yaml", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newRootCmd()
+			run, _, err := root.Find([]string{"run"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := run.ParseFlags(nil); err != nil { // merges the root's persistent flags
+				t.Fatal(err)
+			}
+			flags, tail := splitAtDash(run, strings.Fields(tc.args))
+			if !slices.Equal(flags, strings.Fields(tc.flags)) || !slices.Equal(tail, strings.Fields(tc.tail)) {
+				t.Errorf("got %q %q, want %q %q", flags, tail, tc.flags, tc.tail)
+			}
+		})
+	}
+}

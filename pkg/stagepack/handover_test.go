@@ -185,3 +185,35 @@ func readText(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+// A use written with ~ names a folder under the host's home, and the container's home is another: a re-read there
+// (the next repeat cycle, a budget export) keeps the source the host found for the unchanged use.
+func TestAReReadInTheContainerKeepsTheHostsSourceOfAUseUnderHome(t *testing.T) {
+	p := newProject(t)
+	t.Setenv("HOME", t.TempDir())
+	writeReviewPack(t, filepath.Join(os.Getenv("HOME"), "packs", "review"), "1.0.0")
+	path := p.flow("home.yaml", strings.ReplaceAll(alphaFlow, "../packs/review", "~/packs/review"))
+	_, host := p.load(path)
+	handed, err := HandOver(host, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	taken, err := resolveInContainer(path, handed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, reread := range map[string]func() (Resolved, error){
+		"next cycle":    func() (Resolved, error) { return ResolvePinned(path, taken) },
+		"budget export": func() (Resolved, error) { return ResolveAgain(path, nil, taken) },
+	} {
+		r, err := reread()
+		if err == nil {
+			_, err = Parse(r)
+		}
+		if err != nil || !reflect.DeepEqual(r.Packs, host.Packs) {
+			t.Errorf("%s: packs %+v, %v; want the host's %+v", name, r.Packs, err, host.Packs)
+		}
+	}
+}

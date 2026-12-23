@@ -399,3 +399,20 @@ func TestLayerRejectsCommandNamesThatAreNotPlainFileNames(t *testing.T) {
 		}
 	}
 }
+
+// A snapshot is mounted once at its own path, whichever spelling of it is there already, and the caller's list keeps
+// its backing array: two configurations built from one base must not share a mount.
+func TestMountSnapshotAddsTheSnapshotOnce(t *testing.T) {
+	backing := config.ExtraMounts{{Path: "/cache/snap/"}, {}}
+	base := backing[:1]
+	if got := MountSnapshot(base, "/cache/snap"); !slices.Equal(got, base) {
+		t.Errorf("a mounted snapshot was added again: %+v", got)
+	}
+	got := MountSnapshot(base, "/cache/other")
+	if want := (config.ExtraMounts{{Path: "/cache/snap/"}, {Path: "/cache/other"}}); !slices.Equal(got, want) {
+		t.Errorf("mounts %+v, want %+v", got, want)
+	}
+	if backing[1] != (config.ExtraMount{}) {
+		t.Errorf("the base's backing array was written: %+v", backing[1])
+	}
+}

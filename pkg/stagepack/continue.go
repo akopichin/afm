@@ -84,10 +84,10 @@ func openContinuation(ctx context.Context, runDir string, opts Options) (*contin
 	return c, nil
 }
 
-// expand expands the flow file for the run c continues, with the recipes of every recorded pack: the run's frozen
-// stages still run the packs of stages the flow no longer uses.
-func (c *continuation) expand(flowPath string, data []byte, doc *yaml.Node) (Resolved, error) {
-	r, err := expandDoc(flowPath, data, doc, c.load, c)
+// expand expands the flow file for the run c continues (known as in expandDoc), with the recipes of every recorded
+// pack: the run's frozen stages still run the packs of stages the flow no longer uses.
+func (c *continuation) expand(flowPath string, data []byte, doc *yaml.Node, known []StageRecord) (Resolved, error) {
+	r, err := expandDoc(flowPath, data, doc, c.load, c, known)
 	if err != nil {
 		return Resolved{}, err
 	}
@@ -108,7 +108,7 @@ func continueBound(ctx context.Context, runDir, flowPath string, data []byte, do
 		p, err := load(src)
 		loaded[src] = p
 		return p, err
-	}, nil)
+	}, nil, nil)
 	if err != nil || !r.usesPacks() {
 		return r, err
 	}

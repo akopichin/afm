@@ -334,7 +334,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					launchArgs = append(launchArgs, fmt.Sprintf("--port=%d", port), "--listen-any-port=false")
 					containerStarted = watchContainer(registrar, port)
 				}
-				return reexecFlow(ctx, absRootDir(), f, cfg, hooks, wtDir, saved, launch, withAbsoluteFlowArg(cmd, os.Args[1:]), containerStarted, launchArgs...)
+				// The flags above go before a "--" of the host's arguments, which would make them positional.
+				hostArgs, positionals := splitAtDash(cmd, withAbsoluteFlowArg(cmd, os.Args[1:]))
+				return reexecFlow(ctx, absRootDir(), f, cfg, hooks, wtDir, saved, launch, hostArgs, containerStarted, append(launchArgs, positionals...)...)
 			}
 
 			// reasoning is never a hard error — warn on non-canonical/cursor values and proceed. Emitted

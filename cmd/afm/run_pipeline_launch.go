@@ -16,7 +16,12 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-const pipelineLaunchVersion = 1
+// pipelineLaunchFlowVersion marks a record with Flow: an image's afm that predates the hand-over refuses it instead of
+// running the flow without its stage packs.
+const (
+	pipelineLaunchVersion     = 1
+	pipelineLaunchFlowVersion = 2
+)
 
 // pipelineLaunch is the host's hand-over to the container side of a Docker run. The container rebuilds the same flow
 // and configuration from it, without fetching, copying or re-resolving anything and without the options file. It
@@ -58,6 +63,9 @@ func writePipelineLaunch(plan *pipelinePlan, handed []byte) (string, error) {
 		Resume:        plan.resume,
 		Notices:       plan.notices,
 		Flow:          handed,
+	}
+	if handed != nil {
+		rec.Version = pipelineLaunchFlowVersion
 	}
 	if opts := plan.setup.options; opts != nil {
 		ref := opts.ref
@@ -110,8 +118,8 @@ func readPipelineLaunch(path string) (pipelineLaunch, error) {
 	if err := json.Unmarshal(data, &rec); err != nil {
 		return pipelineLaunch{}, fmt.Errorf("parse pipeline launch record: %w", err)
 	}
-	if rec.Version != pipelineLaunchVersion {
-		return pipelineLaunch{}, fmt.Errorf("pipeline launch record version %d is not supported (expected %d): the image's afm differs from the host's", rec.Version, pipelineLaunchVersion)
+	if rec.Version != pipelineLaunchVersion && rec.Version != pipelineLaunchFlowVersion {
+		return pipelineLaunch{}, fmt.Errorf("pipeline launch record version %d is not supported (expected %d or %d): the image's afm differs from the host's", rec.Version, pipelineLaunchVersion, pipelineLaunchFlowVersion)
 	}
 	return rec, nil
 }

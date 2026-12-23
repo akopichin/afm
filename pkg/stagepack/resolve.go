@@ -129,14 +129,14 @@ func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, erro
 			}
 			if c != nil {
 				c.flow = data
-				return c.expand(flowPath, data, doc)
+				return c.expand(flowPath, data, doc, nil)
 			}
 			if len(opts.Pinned) > 0 {
 				return continueBound(ctx, runDir, flowPath, data, doc, opts)
 			}
 		}
 	}
-	return expandDoc(flowPath, data, doc, opts.loader(ctx), nil)
+	return expandDoc(flowPath, data, doc, opts.loader(ctx), nil, nil)
 }
 
 // loader reads the current version of a pack a use names; a pinned Git pack is read at its recorded commit.
@@ -170,10 +170,10 @@ func parseDoc(data []byte) (*yaml.Node, bool) {
 	return &doc, yaml.Unmarshal(data, &doc) == nil
 }
 
-// ResolvePinned expands the flow file on the packs an earlier resolution recorded: no source is fetched again, so the
-// edits a pack got since then are not seen, and a source that is not among packs is an error.
-func ResolvePinned(flowPath string, packs []PackRecord) (Resolved, error) {
-	return resolveFile(flowPath, pinned(packs))
+// ResolvePinned expands the flow file on the packs of the earlier resolution start: no source is fetched again, so the
+// edits a pack got since then are not seen, and a source that is not among them is an error.
+func ResolvePinned(flowPath string, start Resolved) (Resolved, error) {
+	return resolveFile(flowPath, pinned(start.Packs), start.Stages)
 }
 
 // ResolveAgain expands the flow file at path once more for the run start was expanded for: on start's snapshots and,
@@ -191,9 +191,9 @@ func ResolveAgain(path string, data []byte, start Resolved) (Resolved, error) {
 		return Resolved{FlowPath: path, data: data}, nil
 	}
 	if start.continued != nil {
-		return start.continued.expand(path, data, doc)
+		return start.continued.expand(path, data, doc, start.Stages)
 	}
-	return expandDoc(path, data, doc, pinned(start.Packs), nil)
+	return expandDoc(path, data, doc, pinned(start.Packs), nil, start.Stages)
 }
 
 func pinned(packs []PackRecord) packLoader {
@@ -221,7 +221,7 @@ func inside(dir, path string) bool {
 
 const parentDir = ".."
 
-func resolveFile(flowPath string, load packLoader) (Resolved, error) {
+func resolveFile(flowPath string, load packLoader, known []StageRecord) (Resolved, error) {
 	data, err := os.ReadFile(flowPath)
 	if err != nil {
 		// The flow parser reports an unreadable file the way it always has.
@@ -231,12 +231,12 @@ func resolveFile(flowPath string, load packLoader) (Resolved, error) {
 	if !ok {
 		return Resolved{FlowPath: flowPath, data: data}, nil
 	}
-	return expandDoc(flowPath, data, doc, load, nil)
+	return expandDoc(flowPath, data, doc, load, nil, known)
 }
 
 // expandDoc expands the stages of doc, the flow data, that use a pack; c, for a continued run, holds the stages it
-// recorded.
-func expandDoc(flowPath string, data []byte, doc *yaml.Node, load packLoader, c *continuation) (Resolved, error) {
+// recorded, and known the stages of the expansion the flow is read again for.
+func expandDoc(flowPath string, data []byte, doc *yaml.Node, load packLoader, c *continuation, known []StageRecord) (Resolved, error) {
 	plain := Resolved{FlowPath: flowPath, data: data}
 	uses := packStages(doc)
 	if len(uses) == 0 {
@@ -253,6 +253,7 @@ func expandDoc(flowPath string, data []byte, doc *yaml.Node, load packLoader, c 
 	x := &expander{
 		flowDir:  filepath.Dir(abs),
 		load:     load,
+		known:    known,
 		left:     maxCopiedNodes,
 		versions: map[string]packVersion{},
 		out:      Resolved{FlowPath: flowPath},
@@ -378,8 +379,10 @@ type packVersion struct {
 }
 
 type expander struct {
-	flowDir  string
-	load     packLoader
+	flowDir string
+	load    packLoader
+	// known are the stages of an earlier expansion the flow is read again for, nil for a first one.
+	known    []StageRecord
 	left     int
 	versions map[string]packVersion
 	// owners maps a recipe or profile name to the pack that defines it.
@@ -425,7 +428,7 @@ func (x *expander) expand(i int, item *yaml.Node, rec *StageRecord) (*yaml.Node,
 		return nil, err
 	}
 	if rec == nil {
-		if src, err = ParseSource(site.use, x.flowDir); err != nil {
+		if src, err = x.sourceOf(site.use); err != nil {
 			return nil, fmt.Errorf("%s: %w", site.at, err)
 		}
 	}
@@ -471,6 +474,17 @@ func (x *expander) expand(i int, item *yaml.Node, rec *StageRecord) (*yaml.Node,
 	}
 	x.out.Stages = append(x.out.Stages, StageRecord{ID: site.id, Source: src, Params: applied, FromPack: keysOf(packFields), FromFlow: fromFlow, SiteID: site.writtenID, Site: text})
 	return stage, nil
+}
+
+// sourceOf is the source use names. A flow read again keeps the source found for the same use: a use under ~ names the
+// host's home also in its container.
+func (x *expander) sourceOf(use *yaml.Node) (pipeline.Source, error) {
+	for _, s := range x.known {
+		if site, err := s.siteNode(); err == nil && sameValue(use, valueOf(site, keyUse)) {
+			return s.Source, nil
+		}
+	}
+	return ParseSource(use, x.flowDir)
 }
 
 // expandedID takes the id the parser gets, which a parameter may build, for the records and the errors.

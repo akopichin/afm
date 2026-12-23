@@ -34,7 +34,7 @@ stage:
 // container's own: a pack the container resolved itself would be another snapshot than the host's.
 func newPackDockerHarness(t *testing.T) *dockerHarness {
 	t.Helper()
-	h := newDockerHarness(t)
+	h := newScriptDockerHarness(t)
 	useTestTempDir(t)
 	containerHome := t.TempDir()
 	t.Cleanup(func() { unlockTree(containerHome) })
@@ -214,5 +214,79 @@ func TestFlowLaunchIsRefusedOutsideTheContainer(t *testing.T) {
 	}
 	if runs := pf.runDirs(); len(runs) != 0 {
 		t.Errorf("a refused command started runs %v", runs)
+	}
+}
+
+// A flow path after "--" still gets the host's expansion: the launch record's flag goes before the "--", where the
+// container reads it as a flag, so the container never looks for the pack's repository (gone by then).
+func TestDockerRunOfAFlowAfterTheEndOfFlagsRunsTheHostsExpansion(t *testing.T) {
+	h := newPackDockerHarness(t)
+	g := newGitGate(t)
+	flowPath := h.write("flow.yaml", h.openableGateFlow(g.use("v1"), "first", ""))
+	h.openGate()
+	h.beforeContainer = func() {
+		if err := os.RemoveAll(g.bare); err != nil {
+			t.Error(err)
+		}
+	}
+
+	code, stdout, stderr := h.runAfm("--", flowPath)
+	if code != 0 {
+		t.Fatalf("code=%d\n%s%s\n%s", code, stdout, stderr, h.output.String())
+	}
+	if lines := h.logLines(); !slices.Equal(lines, []string{"v1 first"}) {
+		t.Fatalf("gate ran %q, want v1 once\n%s", lines, h.output.String())
+	}
+}
+
+// A pipeline whose flow uses stage packs is handed over in a launch record of a newer version: an image whose afm
+// predates the hand-over refuses it instead of reading the flow without its packs. Other pipelines keep version 1.
+func TestPipelineLaunchRecordOfAFlowWithPacksHasANewerVersion(t *testing.T) {
+	h := newPackDockerHarness(t)
+	manifest := "schema_version: 2\nname: packed\nversion: 1.0.0\nentrypoint: flow.yaml\nresources: [packs]\n"
+	packed := h.writePackage("packed", "packed", map[string]string{pipeline.ManifestFile: manifest, "flow.yaml": h.openableGateFlow("./packs/gate", "first", "")})
+	writeOpenableGate(t, filepath.Join(packed, "packs", "gate"), "v1")
+	plain := h.writePackage("plain", "plain", nil)
+	var version int
+	docker.SetExecFunc(func(_ string, argv, _ []string) error {
+		for _, arg := range argv {
+			if path, ok := strings.CutPrefix(arg, "--pipeline-launch="); ok {
+				data, err := os.ReadFile(path)
+				var rec struct{ Version int }
+				if err == nil {
+					err = json.Unmarshal(data, &rec)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+				version = rec.Version
+			}
+		}
+		return nil
+	})
+
+	for dir, want := range map[string]int{packed: 2, plain: 1} {
+		version = 0
+		if code, stdout, stderr := h.runAfm("--pipeline", dir); code != 0 || version != want {
+			t.Errorf("%s: launch record version %d, want %d (code=%d)\n%s%s", filepath.Base(dir), version, want, code, stdout, stderr)
+		}
+	}
+}
+
+// A pack under ~ is the host's home; the container has another. Its second repeat cycle reads the flow again on the
+// host's snapshot, as the first cycle did.
+func TestDockerRepeatOfAPackUnderHomeKeepsTheHostsSnapshot(t *testing.T) {
+	h := newPackDockerHarness(t)
+	writeOpenableGate(t, filepath.Join(h.home, "packs", "gate"), "v1")
+	flow := strings.Replace(h.openableGateFlow("~/packs/gate", "first", ""), "stages:", "repeat: {max_cycles: 2}\nstages:", 1)
+	flowPath := h.write("flow.yaml", flow)
+	h.openGate()
+
+	code, stdout, stderr := h.runAfm(flowPath)
+	if code != 0 {
+		t.Fatalf("code=%d\n%s%s\n%s", code, stdout, stderr, h.output.String())
+	}
+	if lines := h.logLines(); !slices.Equal(lines, []string{"v1 first", "v1 first"}) {
+		t.Fatalf("gate ran %q, want v1 in both cycles\n%s", lines, h.output.String())
 	}
 }

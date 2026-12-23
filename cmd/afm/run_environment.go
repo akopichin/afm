@@ -28,25 +28,34 @@ func opensHostBrowser(cfg config.Config, launch launchMode) bool {
 // withAbsoluteFlowArg replaces the positional flow path of cmd's arguments with its absolute path: the container
 // starts in the project root, not in the host's working directory.
 func withAbsoluteFlowArg(cmd *cobra.Command, args []string) []string {
-	i := positionalIndex(cmd, args)
+	i, _ := positionalIndex(cmd, args)
 	if i < 0 {
 		return args
 	}
 	return slices.Concat(args[:i:i], []string{absPath(args[i])}, args[i+1:])
 }
 
-// positionalIndex is the index in args of the first positional argument, -1 when there is none. It walks the
-// arguments as cobra does: the command names come first, and a flag that takes a value consumes the next argument.
-func positionalIndex(cmd *cobra.Command, args []string) int {
+// splitAtDash splits args before the "--" that ends cmd's flags, tail empty without one: flags afm adds for the
+// container go between them, where cobra still reads them as flags.
+func splitAtDash(cmd *cobra.Command, args []string) (flags, tail []string) {
+	if _, dash := positionalIndex(cmd, args); dash >= 0 {
+		return args[:dash:dash], args[dash:]
+	}
+	return args, nil
+}
+
+// positionalIndex is the index in args of the first positional argument and of the "--" ending the flags (-1: none),
+// walked as cobra does: the command names come first, and a flag that takes a value consumes the next argument.
+func positionalIndex(cmd *cobra.Command, args []string) (first, dash int) {
 	names := len(strings.Fields(cmd.CommandPath())) - 1 // the root's own name is not in args
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--":
 			if i+1 < len(args) {
-				return i + 1
+				return i + 1, i
 			}
-			return -1
+			return -1, i
 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
 			i += flagValueCount(cmd.Flags().Lookup(arg[2:]))
 		case len(arg) == 2 && arg[0] == '-' && arg[1] != '-':
@@ -56,10 +65,10 @@ func positionalIndex(cmd *cobra.Command, args []string) int {
 		case names > 0:
 			names--
 		default:
-			return i
+			return i, -1
 		}
 	}
-	return -1
+	return -1, -1
 }
 
 // flagValueCount is how many arguments after the flag name the flag consumes: 0 for an unknown flag or a switch.

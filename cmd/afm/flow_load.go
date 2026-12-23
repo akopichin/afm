@@ -39,7 +39,7 @@ func readFlow(ctx context.Context, path string, opts stagepack.Options) (*flow.F
 // reloadFlow reads the flow file again on the packs of start: no ref is resolved again, so one afm process keeps the
 // pack versions it started with on every cycle and every check.
 func reloadFlow(path string, start stagepack.Resolved) (*flow.Flow, stagepack.Resolved, error) {
-	r, err := stagepack.ResolvePinned(path, start.Packs)
+	r, err := stagepack.ResolvePinned(path, start)
 	if err != nil {
 		return nil, r, err
 	}

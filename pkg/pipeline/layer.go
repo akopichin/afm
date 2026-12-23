@@ -282,7 +282,6 @@ func Assemble(base config.Config, pkg Layer, opts *Layer, snapshotDir string) (c
 	cfg := base
 	cfg.Docker.Agents = maps.Clone(base.Docker.Agents)
 	cfg.Collaboration.Profiles = maps.Clone(base.Collaboration.Profiles)
-	cfg.Docker.ExtraMounts = slices.Clone(base.Docker.ExtraMounts)
 	prov := Provenance{Agents: map[string]LayerOrigin{}, Profiles: map[string]LayerOrigin{}}
 	for name := range cfg.Docker.Agents {
 		prov.Agents[name] = OriginBase
@@ -319,14 +318,21 @@ func Assemble(base config.Config, pkg Layer, opts *Layer, snapshotDir string) (c
 			setProfile(&cfg, prov, id, profile, OriginOptions)
 		}
 	}
-	clean := filepath.Clean(snapshotDir)
-	if !slices.ContainsFunc(cfg.Docker.ExtraMounts, func(m config.ExtraMount) bool { return filepath.Clean(m.Path) == clean }) {
-		cfg.Docker.ExtraMounts = append(cfg.Docker.ExtraMounts, config.ExtraMount{Path: snapshotDir})
-	}
+	cfg.Docker.ExtraMounts = MountSnapshot(cfg.Docker.ExtraMounts, snapshotDir)
 	if err := cfg.Docker.ExtraMounts.Validate(); err != nil {
 		return base, Provenance{}, nil, fmt.Errorf("docker.extra_mounts: %w", err)
 	}
 	return cfg, prov, warnings, nil
+}
+
+// MountSnapshot is mounts with the snapshot at dir added unless one of them mounts it already: a container reads the
+// snapshot at the host's path, read-only. mounts itself is never written.
+func MountSnapshot(mounts config.ExtraMounts, dir string) config.ExtraMounts {
+	clean := filepath.Clean(dir)
+	if slices.ContainsFunc(mounts, func(m config.ExtraMount) bool { return filepath.Clean(m.Path) == clean }) {
+		return mounts
+	}
+	return append(slices.Clip(mounts), config.ExtraMount{Path: dir})
 }
 
 func setAgent(cfg *config.Config, prov Provenance, name string, r config.AgentRecipe, origin LayerOrigin) {
