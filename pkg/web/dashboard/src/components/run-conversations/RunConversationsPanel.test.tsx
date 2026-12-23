@@ -412,6 +412,7 @@ describe('RunConversationsPanel unread signal and linked replies', () => {
     renderPanel({ onSeen, seenSeqs: { old: 2 } })
     fireEvent.click(screen.getByText('Old topic'))
     await screen.findAllByText('Question q1')
+    await waitFor(() => expect(live().flatMap((o) => o.elements)).toHaveLength(1))
     see('q1')
     expect(onSeen).toHaveBeenCalledWith('old', 7)
   })

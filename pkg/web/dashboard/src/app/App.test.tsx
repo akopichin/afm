@@ -4422,6 +4422,7 @@ describe('App', () => {
       await panel.findByText('Which database?')
 
       const bubble = document.querySelector('[data-message-id="mq1"]') as HTMLElement
+      await waitFor(() => expect(observers.some((o) => !o.disconnected && o.elements.includes(bubble))).toBe(true))
       const entry = { target: bubble, isIntersecting: true, intersectionRatio: 1, intersectionRect: { height: 80 }, boundingClientRect: { height: 80 }, rootBounds: { height: 300 } } as unknown as IntersectionObserverEntry
       act(() => observers.filter((o) => !o.disconnected && o.elements.includes(bubble)).forEach((o) => o.callback([entry], {} as IntersectionObserver)))
 
