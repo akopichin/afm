@@ -85,6 +85,10 @@ func LoadManifest(root string) (Manifest, error) {
 		err = rejectPipelineKeys(data)
 	}
 	if err != nil {
+		// The folder and the stage id may differ from the name the pack declares; the error carries that name too.
+		if m.Name != "" {
+			return Manifest{}, fmt.Errorf("%s %s of pack %s: %w", manifestLabel, ManifestFile, m.Name, err)
+		}
 		return Manifest{}, fmt.Errorf("%s %s: %w", manifestLabel, ManifestFile, err)
 	}
 	return m, nil

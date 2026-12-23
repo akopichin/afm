@@ -540,7 +540,7 @@ func readUseSite(i int, m *yaml.Node) (useSite, error) {
 func (x *expander) addPack(p Pack, src pipeline.Source, stageID string) error {
 	m := p.Manifest
 	if v, ok := x.versions[m.Name]; ok && v.snapshot.SHA256 != p.Snapshot.SHA256 {
-		return fmt.Errorf("stage pack %s is used in two versions: stage %q has %s, %s (sha256:%.12s), stage %q has %s, %s (sha256:%.12s); a flow uses one version of a pack",
+		return fmt.Errorf("use: stage pack %s is used in two versions: stage %q has %s, %s (sha256:%.12s), stage %q has %s, %s (sha256:%.12s); a flow uses one version of a pack",
 			m.Name, v.stage, v.version, describeSource(v.source), v.snapshot.SHA256, stageID, m.Version, describeSource(src), p.Snapshot.SHA256)
 	} else if !ok {
 		x.versions[m.Name] = packVersion{snapshot: p.Snapshot, version: m.Version, source: src, stage: stageID}

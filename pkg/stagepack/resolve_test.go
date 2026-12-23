@@ -330,6 +330,15 @@ func TestResolveErrorsOfALoadedPackNameThePack(t *testing.T) {
 	}
 }
 
+// A manifest that fails its own checks is named by the pack name it declares, not only by its folder.
+func TestResolveInvalidManifestNamesThePack(t *testing.T) {
+	p := newProject(t)
+	dir := filepath.Join(p.root, "packs", "outres")
+	writeFile(t, dir, ManifestFile, "schema_version: 2\nkind: stage\nname: gatekeeper\nversion: 1.0.0\nresources: [../shared]\nstage: {agents: [auto]}\n")
+	err := p.loadErr(p.flow("r.yaml", "name: r\nstages:\n  - use: ../packs/outres\n    id: check\n"))
+	wantErr(t, err, `stage "check"`, "local "+dir, "stage pack manifest stage.yaml of pack gatekeeper", `resources[0] "../shared" leaves the package root`)
+}
+
 func TestResolveRejectsUnknownPlaceholders(t *testing.T) {
 	p := newProject(t)
 	for name, prompt := range map[string]string{
@@ -396,7 +405,7 @@ stages:
     id: second
 `))
 	// Each stage's source tells the two use apart, also when both packs carry the same version.
-	wantErr(t, err, "stage pack review is used in two versions",
+	wantErr(t, err, `stage "second": use: stage pack review is used in two versions`,
 		`stage "first" has 1.0.0, local `+filepath.Join(p.root, "packs", "review"),
 		`stage "second" has 1.1.0, local `+filepath.Join(p.root, "vendor", "review"))
 }
