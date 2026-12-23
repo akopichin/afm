@@ -191,6 +191,26 @@ func TestValidateShowsTheExpandedFlow(t *testing.T) {
 	}
 }
 
+// Both commands that read a flow for a run tell once about a token written into it, without printing it.
+func TestATokenInPackParametersIsWarnedAbout(t *testing.T) {
+	pf := newPackFixture(t)
+	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	flowPath := pf.write("flow.yaml", strings.ReplaceAll(pf.gateFlow("./packs/gate", ""), "from-flow", token))
+
+	var validateCode int
+	_, validateErr := captureOutput(t, func() { validateCode = runMain([]string{"validate", flowPath}) })
+	runCode, _, runErr := pf.runAfm(flowPath)
+	for command, got := range map[string]struct {
+		code   int
+		stderr string
+	}{"validate": {validateCode, validateErr}, "run": {runCode, runErr}} {
+		if got.code != 0 || strings.Count(got.stderr, "looks like an access token") != 1 || strings.Contains(got.stderr, token) {
+			t.Errorf("afm %s: code=%d stderr=%q, want one warning without the token", command, got.code, got.stderr)
+		}
+	}
+}
+
 // Saving a budget rewrites the flow file and checks the result the way afm loads it, packs expanded.
 func TestBudgetExportChecksAFlowWithAPack(t *testing.T) {
 	pf := newPackFixture(t)

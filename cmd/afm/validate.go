@@ -27,6 +27,7 @@ import (
 // without running agents or reading a run journal. A non-nil show gets the verdict comment and the flow afm parses.
 func validateFlowFile(ctx context.Context, path string, show io.Writer) (string, error) {
 	f, packs, err := loadFlow(ctx, path, "")
+	warnTokens(os.Stderr, packs)
 	msg, err := checkLoadedFlow(f, packs, err)
 	// A flow whose packs could not be resolved has no expanded form to show.
 	if show != nil && packs.FlowPath != "" {
@@ -37,6 +38,13 @@ func validateFlowFile(ctx context.Context, path string, show io.Writer) (string,
 		stagepack.Show(show, packs)
 	}
 	return msg, err
+}
+
+// warnTokens prints a warning for every pack stage whose parameters or overrides look like an access token.
+func warnTokens(w io.Writer, packs stagepack.Resolved) {
+	for _, text := range stagepack.TokenWarnings(packs) {
+		_, _ = fmt.Fprintf(w, "warning: %s\n", text)
+	}
 }
 
 // checkLoadedFlow is the verdict on a flow loadFlow returned with loadErr.

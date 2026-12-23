@@ -277,6 +277,11 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				fmt.Printf("afm: worktree %s (branch %s)\n", wtDir, runNameFor(worktreeName, f.Name))
 			}
 
+			// The host has already told it before the Docker re-exec.
+			if !config.ReExecedIntoContainer() {
+				warnTokens(os.Stderr, packs)
+			}
+
 			// Skills are synced only on the host (see syncSkillsForRun), so this must run before the Docker re-exec.
 			syncSkillsForRun(home, os.Stderr)
 			// Looked for before the Docker re-exec: the container gets them with the expanded flow and reaches no pack
