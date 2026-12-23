@@ -35,7 +35,7 @@ COPY --from=toolchain /usr/local/go /usr/local/go
 ENV PATH="/usr/local/go/bin:$PATH"
 
 # Run each pinned CLI to catch native package failures on either release architecture.
-ARG CLAUDE_CODE_VERSION=2.1.326
+ARG CLAUDE_CODE_VERSION=2.1.357
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && claude --version
 
 ARG CODEX_VERSION=0.172.0
