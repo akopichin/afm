@@ -311,15 +311,18 @@ Run **the same command** again to continue an interrupted run, as for any run. A
 continues exactly as recorded: the recorded snapshot, source, `use`, `with` and overrides. The Git `ref` is
 not resolved again, and the recipes come from the recorded packs.
 
-What the continued run takes from your `flow.yaml` *now*: the fields that tie a stage to the graph and that
-the engine reads from the flow file anyway — `depends_on`, `inputs` and `budget`. The rest of an edited pack
-stage does not apply to the run that is already going: it applies to a new run.
+When afm expands the flow for a continued run, it takes `depends_on`, `inputs` and `budget` of a pack stage
+from your `flow.yaml` *now*, and the rest from the record. That is only the expanded text: the run itself
+restores its stages and their order from the stage registry it saved. Of these three fields only `budget`
+is applied to the continued run; an edited `depends_on` does not change the order, and an edited `inputs`
+does not change the inputs of a stage that is already registered. The rest of an edited pack stage does
+not apply to the run that is already going either: all of it applies to a new run.
 
 afm does not do this silently. Once at the start of a continued run, it compares the record with the flow
 and the sources as they are now, and warns about:
 
 - an edited `use`, `with` or field next to `use`; a change of `depends_on`, `inputs` or `budget` alone is
-  not reported, since those come from the flow anyway. Renaming the `id` of a pack stage is reported
+  not reported, since afm takes those from the flow file when it expands it. Renaming the `id` of a pack stage is reported
   twice: the old id is "no longer in the flow file" and the new one is "not part of this run";
 - an edited pack folder, or a tag that now names a pack with other content. A tag moved to a commit where
   the pack's files are the same gives no warning;
@@ -329,8 +332,12 @@ and the sources as they are now, and warns about:
 A stage added on a pack **the run did not record** stops the start when afm expands the edited flow file on
 the run's record of packs: `the run afm continues did not use this pack`. Remove the stage until the run
 ends, or start a new run. Two cases do not stop: a run that recorded no packs expands the flow afresh
-(a first `use` added to a plain flow takes effect), and a run of a local pipeline continues on its own
-snapshot of the pipeline, so a stage added to the source folder is only reported as a change.
+(a first `use` added to a plain flow expands without an error), and a run of a local pipeline continues on
+its own snapshot of the pipeline, so a stage added to the source folder is only reported as a change.
+
+Adding a stage to the flow file does not add it to a run that is already going: a run that has saved its
+stage registry continues on the stages it has, so a new pack stage, whether on a recorded pack or on a
+first `use`, runs only in a new run.
 
 ```text
 afm: resuming run review-20261223-101500-ab12
