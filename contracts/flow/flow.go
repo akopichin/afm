@@ -196,6 +196,10 @@ type Stage struct {
 	// Assistants — helper profiles auto-attached at the start of this stage's execution phase, the same way
 	// a manual dashboard Attach click would. See pkg/flow/assistants.go.
 	Assistants StageAssistants `yaml:"assistants,omitempty"`
+	// StagesFrom makes the stage an insertion point: "<stage id>/<file>" is the plan of the stages added here.
+	StagesFrom string `yaml:"stages_from,omitempty" json:",omitempty"`
+	// MaxStages limits the stages one insertion point adds; 0 means DefaultMaxStages.
+	MaxStages int `yaml:"max_stages,omitempty" json:",omitempty"`
 }
 
 // isBuiltIn reports whether the agent type is one of the three built-in phases.
@@ -322,6 +326,8 @@ type Flow struct {
 	// (planning/implementation/review). Empty value does not change behavior.
 	Prompt      string `yaml:"prompt,omitempty"`
 	MaxParallel int    `yaml:"max_parallel,omitempty"`
+	// MaxParallelTotal limits the stages working at once in the whole run, whatever their command; 0 means no limit.
+	MaxParallelTotal int `yaml:"max_parallel_total,omitempty" json:",omitempty"`
 	// RootDir — корень проекта, в котором выполняются агенты. Без него агенты наследуют CWD afm и резолвят
 	// относительные пути проекта (docs/arch и т.п.) в чужом корне.
 	RootDir string       `yaml:"root_dir,omitempty"`
@@ -347,7 +353,9 @@ type Flow struct {
 	Repeat RepeatConfig `yaml:"repeat,omitempty"`
 	// Budget limits the whole run's spend; nil means the flow declares no limit.
 	Budget *budget.Spec `yaml:"budget,omitempty" json:",omitempty"`
-	Stages []Stage      `yaml:"stages"`
+	// Templates are stages by name for the plan files that insertion points read. See Definitions.
+	Templates map[string]Stage `yaml:"templates,omitempty" json:",omitempty"`
+	Stages    []Stage          `yaml:"stages"`
 }
 
 // defaultRepeatKeepRuns is how many successful runs a repeating flow keeps when keep_runs is not set.
@@ -511,17 +519,22 @@ func ParseFile(path string) (*Flow, error) {
 		if err := rejectNullKey(root.Content[0], "repeat", errRepeatInvalid); err != nil {
 			return nil, err
 		}
+		if err := rejectNullKey(root.Content[0], keyTemplates, errTemplatesNotObject); err != nil {
+			return nil, err
+		}
 		if err := rejectNullSkillKeys(root.Content[0]); err != nil {
 			return nil, err
 		}
 		if err := rejectNullBudgetKeys(root.Content[0]); err != nil {
 			return nil, err
 		}
+		if err := rejectNullTemplateKeys(root.Content[0]); err != nil {
+			return nil, err
+		}
 	}
 	if err := f.validate(); err != nil {
 		return nil, err
 	}
-	f.applyScriptTimeoutDefaults()
 	if f.MemoryEnabled() {
 		if f.Memory.MaxRules == 0 {
 			f.Memory.MaxRules = 25
@@ -529,16 +542,17 @@ func ParseFile(path string) (*Flow, error) {
 		if f.Memory.Mode == "" {
 			f.Memory.Mode = ReflectModeRW
 		}
-		// Set default reflect mode to "rw" for any stage with Reflect not nil
-		for i := range f.Stages {
-			s := &f.Stages[i]
-			if s.Reflect != nil && s.Reflect.Mode == "" {
-				s.Reflect.Mode = "rw"
-			}
-		}
+	}
+	for i := range f.Stages {
+		f.Stages[i].applyDefaults()
+	}
+	for name, t := range f.Templates {
+		t.applyDefaults()
+		f.Templates[name] = t
 	}
 	warnDeprecatedSupervisorFields(data, path)
 	warnMemorySettingsWithoutPath(data, path)
+	warnUnusedTemplates(&f, path)
 	return &f, nil
 }
 
@@ -696,20 +710,19 @@ func warnDeprecatedSupervisorFields(data []byte, path string) {
 // configured.
 const defaultScriptTimeout = 5 * time.Minute
 
-// applyScriptTimeoutDefaults fills in defaultScriptTimeout for any script field that is set but whose
-// timeout was left at the Go zero value.
-func (f *Flow) applyScriptTimeoutDefaults() {
-	for i := range f.Stages {
-		s := &f.Stages[i]
-		if s.Script != "" && s.ScriptTimeout == 0 {
-			s.ScriptTimeout = defaultScriptTimeout
-		}
-		if s.ScriptBefore != "" && s.ScriptBeforeTimeout == 0 {
-			s.ScriptBeforeTimeout = defaultScriptTimeout
-		}
-		if s.ScriptAfter != "" && s.ScriptAfterTimeout == 0 {
-			s.ScriptAfterTimeout = defaultScriptTimeout
-		}
+// applyDefaults fills in the timeout of every script field that is set without one, and the reflect mode.
+func (s *Stage) applyDefaults() {
+	if s.Script != "" && s.ScriptTimeout == 0 {
+		s.ScriptTimeout = defaultScriptTimeout
+	}
+	if s.ScriptBefore != "" && s.ScriptBeforeTimeout == 0 {
+		s.ScriptBeforeTimeout = defaultScriptTimeout
+	}
+	if s.ScriptAfter != "" && s.ScriptAfterTimeout == 0 {
+		s.ScriptAfterTimeout = defaultScriptTimeout
+	}
+	if s.Reflect != nil && s.Reflect.Mode == "" {
+		s.Reflect.Mode = ReflectModeRW
 	}
 }
 
@@ -771,13 +784,25 @@ func (f *Flow) validate() error {
 		}
 	}
 
-	for _, s := range f.Stages {
-		if s.Plan == "" && !s.HasAgent(AgentPlanning) && !s.Interactive && !s.IsAuto() && !s.IsScript() {
+	if f.MaxParallelTotal < 0 {
+		return errors.New("max_parallel_total must not be negative")
+	}
+	if err := f.validateInsertionPoints(); err != nil {
+		return err
+	}
+	if err := f.validateTemplates(); err != nil {
+		return err
+	}
+
+	// A template is checked by the rules of the stages that will be made from it.
+	defs := f.Definitions()
+	for _, s := range defs {
+		if s.Plan == "" && !s.HasAgent(AgentPlanning) && !s.Interactive && !s.IsAuto() && !s.IsScript() && !s.IsInsertionPoint() {
 			return fmt.Errorf("stage %q: must have planning agent, a plan path, or script", s.ID)
 		}
 	}
 
-	for _, s := range f.Stages {
+	for _, s := range defs {
 		hasAuto := false
 		for _, a := range s.Agents {
 			if a == AgentAuto {
@@ -793,7 +818,7 @@ func (f *Flow) validate() error {
 		}
 	}
 
-	for _, s := range f.Stages {
+	for _, s := range defs {
 		if !s.IsScript() {
 			continue
 		}
@@ -816,7 +841,7 @@ func (f *Flow) validate() error {
 
 	// verify: сами шаги и требование исполняемой стадии. Стадия без implementation/review/auto (только
 	// planning) не создаёт .done и никогда не "заявляет о завершении" — проверять там нечего.
-	for _, s := range f.Stages {
+	for _, s := range defs {
 		if s.PreCompletion != nil {
 			if !s.IsExecutionStage() {
 				return fmt.Errorf("stage %q: pre_completion requires an execution stage", s.ID)
@@ -836,7 +861,7 @@ func (f *Flow) validate() error {
 		}
 	}
 
-	for _, s := range f.Stages {
+	for _, s := range defs {
 		if len(s.Buttons) == 0 {
 			continue
 		}
@@ -858,7 +883,7 @@ func (f *Flow) validate() error {
 		}
 	}
 
-	for _, s := range f.Stages {
+	for _, s := range defs {
 		if len(s.Assistants) == 0 {
 			continue
 		}
@@ -888,7 +913,7 @@ func (f *Flow) validate() error {
 
 	// Build artifact index: stageID -> artifactName -> true
 	artifactIndex := make(map[string]map[string]bool, len(f.Stages))
-	for _, s := range f.Stages {
+	for _, s := range defs {
 		names := make(map[string]bool, len(s.Artifacts))
 		for _, a := range s.Artifacts {
 			if names[a.Name] {
@@ -919,6 +944,9 @@ func (f *Flow) validate() error {
 			if !depsSet[stageID] {
 				return fmt.Errorf("stage %q: input ref %q references stage %q which is not in depends_on", s.ID, inp.Ref, stageID)
 			}
+			if f.isInsertionPoint(stageID) {
+				return fmt.Errorf("stage %q: input ref %q references insertion point %q, which has no artifacts", s.ID, inp.Ref, stageID)
+			}
 			arts, ok := artifactIndex[stageID]
 			if !ok || !arts[artName] {
 				return fmt.Errorf("stage %q: input ref %q references unknown artifact %q in stage %q", s.ID, inp.Ref, artName, stageID)
@@ -937,7 +965,7 @@ func (f *Flow) validate() error {
 	}
 
 	// Validate Reflect v3 configuration
-	for _, s := range f.Stages {
+	for _, s := range defs {
 		if s.Reflect == nil {
 			continue
 		}
@@ -969,7 +997,7 @@ func (f *Flow) validate() error {
 		return fmt.Errorf("hooks: %w", err)
 	}
 	stageHookIDs := map[string]string{} // hook id -> stage id (первый объявивший)
-	for _, s := range f.Stages {
+	for _, s := range defs {
 		if err := lifecyclehooks.ValidateLayer(s.Hooks, true); err != nil {
 			return fmt.Errorf("stage %q: %w", s.ID, err)
 		}
@@ -985,40 +1013,46 @@ func (f *Flow) validate() error {
 }
 
 func detectCycles(stages []Stage) error {
+	ids := make([]string, len(stages))
 	deps := make(map[string][]string, len(stages))
-	for _, s := range stages {
+	for i, s := range stages {
+		ids[i] = s.ID
 		deps[s.ID] = s.DependsOn
 	}
+	if found := cycles(ids, deps); len(found) > 0 {
+		return fmt.Errorf("cycle detected involving stage %q", found[0])
+	}
+	return nil
+}
 
+// cycles walks deps from every id in order and returns the ids where the walk came back to itself, at least one for
+// every cycle.
+func cycles(ids []string, deps map[string][]string) []string {
 	const (
-		white = 0
-		gray  = 1
-		black = 2
+		white   = 0
+		gray    = 1 // being walked
+		inCycle = 2 // being walked and already returned
+		black   = 3
 	)
-	color := make(map[string]int, len(stages))
-
-	var visit func(id string) error
-	visit = func(id string) error {
-		if color[id] == black {
-			return nil
-		}
+	color := make(map[string]int, len(ids))
+	var found []string
+	var visit func(id string)
+	visit = func(id string) {
 		if color[id] == gray {
-			return fmt.Errorf("cycle detected involving stage %q", id)
+			color[id] = inCycle
+			found = append(found, id)
+		}
+		if color[id] != white {
+			return
 		}
 		color[id] = gray
 		for _, dep := range deps[id] {
-			if err := visit(dep); err != nil {
-				return err
-			}
+			visit(dep)
 		}
 		color[id] = black
-		return nil
 	}
-
-	for _, s := range stages {
-		if err := visit(s.ID); err != nil {
-			return err
-		}
+	for _, id := range ids {
+		visit(id)
 	}
-	return nil
+	return found
 }

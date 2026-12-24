@@ -1,0 +1,300 @@
+package flow_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/contracts/internal/budgetparity"
+)
+
+// plannedFlow has one template and one insertion point; %s adds keys to the point.
+const plannedFlow = `
+name: planned
+max_parallel_total: 4
+templates:
+  bake:
+    name: Bake
+    description: Bakes one cake
+    agents: [auto]
+    prompt: Bake it.
+stages:
+  - {id: pick, agents: [auto]}
+  - id: cakes
+    name: Cakes
+    depends_on: [pick]
+    stages_from: pick/out/cakes.json
+    max_stages: 8
+  - {id: serve, agents: [auto], depends_on: [cakes]}
+`
+
+func parseFlow(t *testing.T, doc string) *flow.Flow {
+	t.Helper()
+	f, err := flow.ParseFile(writeTemp(t, doc))
+	if err != nil {
+		t.Fatalf("ParseFile: %v", err)
+	}
+	return f
+}
+
+func TestParseTemplatesAndInsertionPoint(t *testing.T) {
+	f := parseFlow(t, plannedFlow)
+
+	if f.MaxParallelTotal != 4 {
+		t.Errorf("MaxParallelTotal = %d, want 4", f.MaxParallelTotal)
+	}
+	if got := f.Templates["bake"]; got.Prompt != "Bake it." || got.Description != "Bakes one cake" || got.ID != "" {
+		t.Errorf("template = %+v", got)
+	}
+	point := f.Stages[1]
+	if !point.IsInsertionPoint() || f.Stages[0].IsInsertionPoint() {
+		t.Error("only the stage with stages_from is an insertion point")
+	}
+	if author, file := point.StagePlanFile(); author != "pick" || file != "out/cakes.json" {
+		t.Errorf("StagePlanFile = %q, %q", author, file)
+	}
+	if got := point.StagePlanLimit(); got != 8 {
+		t.Errorf("StagePlanLimit = %d, want 8", got)
+	}
+	point.MaxStages = 0
+	if got := point.StagePlanLimit(); got != 20 {
+		t.Errorf("default StagePlanLimit = %d, want 20", got)
+	}
+}
+
+// Every document gets the same verdict from the parser and the flow schema.
+func TestTemplatesAndPointsSchemaParity(t *testing.T) {
+	const (
+		templates = "templates:\n  t: {agents: [auto]}\n"
+		author    = "  - {id: a, agents: [auto]}\n"
+		head      = "name: f\n" + templates + "stages:\n" + author
+		point     = "  - {id: p, depends_on: [a], stages_from: a/s.json"
+	)
+	template := func(fields string) string {
+		return "name: f\ntemplates:\n  t: {" + fields + "}\nstages:\n" + author + point + "}\n"
+	}
+	cases := []struct {
+		name, doc string
+		err       string // empty: accepted
+	}{
+		{"point", head + point + "}\n", ""},
+		{"point with a name and a limit", head + point + ", name: P, max_stages: 3}\n", ""},
+		{"zero limit is the default", head + point + ", max_stages: 0}\n", ""},
+		{"two points of one author", head + point + "}\n  - {id: q, depends_on: [a], stages_from: a/other.json}\n", ""},
+		{"point without a template", "name: f\nstages:\n" + author + point + "}\n", ""},
+		{"negative limit", head + point + ", max_stages: -1}\n", "max_stages must not be negative"},
+		{"limit without a point", head + "  - {id: p, agents: [auto], max_stages: 3}\n", "max_stages needs stages_from"},
+		{"point with an agent", head + point + ", agents: [auto]}\n", "stages_from cannot be combined with agents"},
+		{"point with a script", head + point + ", script: echo}\n", "stages_from cannot be combined with script"},
+		{"point with a description", head + point + ", description: d}\n", "stages_from cannot be combined with description"},
+		{"point with a budget", head + point + ", budget: {tokens: 1k}}\n", "stages_from cannot be combined with budget"},
+		{"point with a hook", head + point + ", hooks: [{id: h, events: all, command: c}]}\n", "stages_from cannot be combined with hooks"},
+		{"point without a file", head + "  - {id: p, depends_on: [a], stages_from: a}\n", "<stage id>/<file"},
+		{"point with an empty file", head + "  - {id: p, depends_on: [a], stages_from: a/}\n", "<stage id>/<file"},
+		{"point with an absolute path", head + "  - {id: p, depends_on: [a], stages_from: /a/s.json}\n", "<stage id>/<file"},
+		{"point leaving the stage directory", head + "  - {id: p, depends_on: [a], stages_from: a/../b/s.json}\n", "<stage id>/<file"},
+		{"point with a dot segment", head + "  - {id: p, depends_on: [a], stages_from: a/./s.json}\n", "<stage id>/<file"},
+		{"point with a doubled slash", head + "  - {id: p, depends_on: [a], stages_from: a//s.json}\n", "<stage id>/<file"},
+		{"point without depends_on", head + "  - {id: p, stages_from: a/s.json}\n", `needs stage "a" in depends_on`},
+		{"empty stages_from", head + "  - {id: p, depends_on: [a], stages_from: \"\"}\n", "must have planning agent"},
+		{"template without an agent", template("prompt: x"), `stage "templates/t": must have planning agent`},
+		{"template with an id", template("agents: [auto], id: x"), `stage "templates/t": a template cannot set id`},
+		{"template with depends_on", template("agents: [auto], depends_on: [a]"), "a template cannot set depends_on"},
+		{"template with inputs", template("agents: [auto], inputs: [a.x]"), "a template cannot set inputs"},
+		{"template with a plan", template("plan: p.md"), "a template cannot set plan"},
+		{"template with eager_planning", template("agents: [planning], eager_planning: true"), "a template cannot set eager_planning"},
+		{"template as an insertion point", template("stages_from: a/s.json"), "a template cannot set stages_from"},
+		{"template with max_stages", template("agents: [auto], max_stages: 2"), "a template cannot set max_stages"},
+		{"template mixing script and agents", template("agents: [auto], script: echo"), `stage "templates/t": "script" cannot be combined with agents`},
+		{"template with a bad verify step", template("agents: [auto], verify: {run: x, command: y}"), `stage "templates/t": verify[1]`},
+		{"template with a null budget", template("agents: [auto], budget: null"), `stage "templates/t": budget must not be null`},
+		{"template with null skills", template("agents: [auto], skills: null"), `stage "templates/t": skills must not be empty or null`},
+		{"template reflecting without memory", template("agents: [auto], reflect: {file: x.md}"), `stage "templates/t": reflect requires memory.path`},
+		{"template with a button without a prompt", template("agents: [auto], buttons: {B: \"\"}"), `stage "templates/t": button "B" has empty prompt`},
+		{"template without a name", "name: f\ntemplates: {\" \": {agents: [auto]}}\nstages:\n" + author, "template name must not be empty"},
+		{"null templates", "name: f\ntemplates:\nstages:\n" + author, "templates must be an object"},
+		{"templates as a list", "name: f\ntemplates: [{agents: [auto]}]\nstages:\n" + author, "cannot unmarshal"},
+		{"empty templates", "name: f\ntemplates: {}\nstages:\n" + author, ""},
+		{"negative total limit", "name: f\nmax_parallel_total: -1\nstages:\n" + author, "max_parallel_total must not be negative"},
+		{"zero total limit", "name: f\nmax_parallel_total: 0\nstages:\n" + author, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := flow.ParseFile(writeTemp(t, tc.doc))
+			assertError(t, err, tc.err)
+			if got, want := budgetparity.SchemaAccepts(t, flowSchema, tc.doc), tc.err == ""; got != want {
+				t.Errorf("schema accepts = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// assertError checks that err holds want, or is nil when want is empty.
+func assertError(t *testing.T, err error, want string) {
+	t.Helper()
+	if want == "" {
+		if err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+		return
+	}
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %v, want one with %q", err, want)
+	}
+}
+
+// What only the links between stages decide is out of the schema's reach.
+func TestValidateLinksOfInsertionPoints(t *testing.T) {
+	const head = "name: f\ntemplates:\n  t: {agents: [auto], hooks: [{id: h, events: all, command: c}]}\nstages:\n  - {id: a, agents: [auto]}\n"
+	const point = "  - {id: p, depends_on: [a], stages_from: a/s.json}\n"
+	cases := []struct{ name, doc, err string }{
+		{"author missing from depends_on", head + "  - {id: b, agents: [auto]}\n  - {id: p, depends_on: [b], stages_from: a/s.json}\n", `stage "p": stages_from "a/s.json" needs stage "a" in depends_on`},
+		{"author is a point", head + point + "  - {id: q, depends_on: [p], stages_from: p/s.json}\n", `stage "q": stages_from "p/s.json" names insertion point "p", which writes no files`},
+		{"two points share a file", head + point + "  - {id: q, depends_on: [a], stages_from: a/s.json}\n", `stage "q": stages_from "a/s.json" is already read by stage "p"`},
+		{"input from a point", head + point + "  - {id: z, agents: [auto], depends_on: [p], inputs: [p.report]}\n", `stage "z": input ref "p.report" references insertion point "p", which has no artifacts`},
+		{"hook id shared with a template", head + "  - {id: z, agents: [auto], hooks: [{id: h, events: all, command: c}]}\n", `duplicate hook id "h"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := flow.ParseFile(writeTemp(t, tc.doc))
+			assertError(t, err, tc.err)
+		})
+	}
+}
+
+// Every rule of a stage holds for a template too: a stage made from it would break the rule in the middle of a run.
+func TestValidateTemplateLikeStage(t *testing.T) {
+	cases := []struct{ template, err string }{
+		{"agents: [auto, planning]", `"auto" must be the only agent`},
+		{"agents: [auto], command: x, script: echo", `"script" cannot be combined with agents`},
+		{"agents: [auto], pre_completion: {max_failures: -1}", "pre_completion.max_failures must be non-negative"},
+		{"agents: [planning], verify: \"true\"", "verify requires an execution stage"},
+		{"script: echo, buttons: {B: go}", `"buttons" cannot be combined with script`},
+		{"agents: [auto], assistants: [qa, qa]", `duplicate assistant profile "qa"`},
+		{"agents: [auto], artifacts: [{name: r, path: a}, {name: r, path: b}]", `duplicate artifact name "r"`},
+		{"agents: [auto], reflect: {file: ../x.md}", "must be a local relative path"},
+		{"agents: [auto], hooks: [{id: h, events: [flow_started], command: c}]", `flow-level event "flow_started"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.template, func(t *testing.T) {
+			_, err := flow.ParseFile(writeTemp(t, "name: f\nmemory: {path: m}\ntemplates:\n  t: {"+tc.template+"}\nstages:\n  - {id: a, agents: [auto]}\n"))
+			assertError(t, err, tc.err)
+			assertError(t, err, `stage "templates/t"`)
+		})
+	}
+}
+
+// Null keys reached through an alias or a merge are refused in templates as in stages.
+func TestValidateTemplateNullKeysThroughAliases(t *testing.T) {
+	const stages = "stages:\n  - {id: a, agents: [auto]}\n"
+	for _, doc := range []string{
+		"name: f\ntemplates:\n  t: {agents: [auto], <<: {budget: null}}\n" + stages,
+		"name: f\nstages:\n  - &s {agents: [auto], id: a}\ntemplates:\n  <<: {t: {agents: [auto], budget: null}}\n",
+	} {
+		_, err := flow.ParseFile(writeTemp(t, doc))
+		assertError(t, err, `stage "templates/t": budget must not be null`)
+	}
+}
+
+// A template gets the defaults a stage gets, so a stage made from it needs no second pass.
+func TestParseTemplateDefaults(t *testing.T) {
+	f := parseFlow(t, `
+name: f
+memory: {path: mem}
+templates:
+  t: {script: echo, script_before: echo, script_after: echo, script_after_timeout: 1m, reflect: {file: t.md}}
+stages:
+  - {id: a, agents: [auto]}
+  - {id: p, depends_on: [a], stages_from: a/s.json}
+`)
+	got := f.Templates["t"]
+	if got.ScriptTimeout != 5*time.Minute || got.ScriptBeforeTimeout != 5*time.Minute || got.ScriptAfterTimeout != time.Minute {
+		t.Errorf("timeouts = %v, %v, %v", got.ScriptTimeout, got.ScriptBeforeTimeout, got.ScriptAfterTimeout)
+	}
+	if got.Reflect.Mode != flow.ReflectModeRW {
+		t.Errorf("reflect mode = %q", got.Reflect.Mode)
+	}
+}
+
+// parseStderr parses doc and returns what the parser printed to stderr.
+func parseStderr(t *testing.T, doc string) string {
+	t.Helper()
+	path := writeTemp(t, doc)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stderr
+	os.Stderr = w
+	_, parseErr := flow.ParseFile(path)
+	os.Stderr = orig
+	w.Close()
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(r)
+	if parseErr != nil {
+		t.Fatalf("ParseFile: %v", parseErr)
+	}
+	return buf.String()
+}
+
+func TestParseFile_WarnsOnTemplatesWithoutInsertionPoint(t *testing.T) {
+	unused := "name: f\ntemplates:\n  t: {agents: [auto]}\nstages:\n  - {id: a, agents: [auto]}\n"
+	if got := parseStderr(t, unused); !strings.Contains(got, "WARN") || !strings.Contains(got, "stages_from") {
+		t.Errorf("stderr = %q, want a warning that no stage uses the templates", got)
+	}
+	if got := parseStderr(t, plannedFlow); got != "" {
+		t.Errorf("stderr = %q, want nothing for a flow with an insertion point", got)
+	}
+}
+
+func TestDefinitions(t *testing.T) {
+	f := parseFlow(t, `
+name: f
+templates:
+  zeta: {agents: [auto], skills: [glaze], skills_dir: ./lib, hooks: [{id: h, events: all, command: notify, env: {TOKEN: "env:BAKERY_TOKEN"}}]}
+  alpha: {agents: [auto], command: oven}
+stages:
+  - {id: alpha, agents: [auto]}
+  - {id: p, depends_on: [alpha], stages_from: alpha/s.json}
+`)
+	defs := f.Definitions()
+
+	ids := make([]string, len(defs))
+	for i, d := range defs {
+		ids[i] = d.ID
+	}
+	// A template may be named as a stage: its id here must stay apart for every map keyed by id.
+	if want := []string{"alpha", "p", "templates/alpha", "templates/zeta"}; !slices.Equal(ids, want) {
+		t.Fatalf("ids = %v, want %v", ids, want)
+	}
+	zeta := defs[3]
+	if !slices.Equal(zeta.Skills, []string{"glaze"}) || zeta.SkillsDir != "./lib" || len(zeta.Hooks) != 1 || zeta.Hooks[0].Env["TOKEN"] != "env:BAKERY_TOKEN" {
+		t.Errorf("skills and hooks of a template are lost: %+v", zeta)
+	}
+	if flow.StageIDSafe(defs[2].ID) {
+		t.Errorf("template id %q could also be a stage id", defs[2].ID)
+	}
+	if f.Templates["zeta"].ID != "" || len(f.Stages) != 2 {
+		t.Error("Definitions changed the flow")
+	}
+}
+
+// Without the new fields a flow and its stages serialize as before: runs keep both as JSON.
+func TestNewFieldsAreOmittedWhenUnset(t *testing.T) {
+	for _, v := range []any{flow.Flow{Name: "f"}, flow.Stage{ID: "a"}} {
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"Templates", "MaxParallelTotal", "StagesFrom", "MaxStages"} {
+			if strings.Contains(string(data), key) {
+				t.Errorf("%T: unset %s is written: %s", v, key, data)
+			}
+		}
+	}
+}

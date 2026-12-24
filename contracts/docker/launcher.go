@@ -192,7 +192,7 @@ func ScanCommands(f *flow.Flow, globalCmd string, generated map[string]bool) []C
 }
 
 // ScanCommandsWithExtra is ScanCommands plus extra command names to scan for mounting — T8.5: assistant
-// (helper-agent) profile commands are not part of f.Stages, so without this they never got a Docker mount
+// (helper-agent) profile commands are not part of the flow, so without this they never got a Docker mount
 // even when the flow had collaboration enabled with a non-standard profile command. extra commands go
 // through the exact same PATH lookup / generated / claude-bare exclusion rules as flow-stage commands; a
 // command present in both a stage and extra is only mounted once (shared `seen` dedup).
@@ -205,13 +205,13 @@ func ScanCommandsWithExtra(f *flow.Flow, globalCmd string, generated map[string]
 }
 
 // CommandNames — единый перечень команд агентов, которые Docker-подготовка ищет на хосте: глобальная команда,
-// команды стадий и их verify-агентов, extra. Без пустых имён, встроенного claude и повторов; отсортирован,
+// команды стадий, шаблонов и их verify-агентов, extra. Без пустых имён, встроенного claude и повторов; отсортирован,
 // поэтому порядок монтирований и сравнение проекций не зависят от порядка map. Сравнивать надо имена, а не
 // найденные mount'ы: в контейнере хостовых бинарников нет в PATH.
 func CommandNames(f *flow.Flow, globalCmd string, extra []string) []string {
 	names := map[string]bool{globalCmd: true}
 	if f != nil {
-		for _, s := range f.Stages {
+		for _, s := range f.Definitions() {
 			names[s.Command] = true
 			for _, cmd := range stageVerifyCommands(s) {
 				names[cmd] = true
@@ -271,7 +271,7 @@ func UsedRecipeCommands(f *flow.Flow, globalCmd string, recipes map[string]confi
 	}
 	check(globalCmd)
 	if f != nil {
-		for _, s := range f.Stages {
+		for _, s := range f.Definitions() {
 			check(s.Command)
 			for _, cmd := range stageVerifyCommands(s) {
 				check(cmd)
@@ -307,7 +307,7 @@ func UsesCodex(f *flow.Flow, globalCmd string, usedRecipes map[string]config.Age
 		return true
 	}
 	if f != nil {
-		for _, s := range f.Stages {
+		for _, s := range f.Definitions() {
 			if s.Command == codexAdapterCommand {
 				return true
 			}

@@ -144,7 +144,7 @@ func HelperReadonlyEnforcement(cmd string, cfg Config) string {
 // ValidateVerifySpecs проверяет ДО старта рана, что каждый агентский verify-шаг резолвится в
 // поддерживаемый verify-адаптер. Shell-шаги (Kind==VerifyShell) не резолвятся вовсе.
 func ValidateVerifySpecs(f *flow.Flow, cfg Config) error {
-	for _, s := range f.Stages {
+	for _, s := range f.Definitions() {
 		for i, step := range s.Verify.Steps {
 			if step.Kind != flow.VerifyAgent {
 				continue

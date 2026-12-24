@@ -25,6 +25,11 @@
       "minimum": 0,
       "description": "Maximum number of stages running in parallel (0 = unlimited)."
     },
+    "max_parallel_total": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Maximum number of stages working at the same time in the whole run, whatever command they use. 0 or omitted = no limit of its own."
+    },
     "root_dir": {
       "type": "string",
       "description": "Project root = agents' working directory. A relative path is resolved from the afm root (--dir); empty inherits the afm process CWD."
@@ -90,6 +95,12 @@
         }
       ]
     },
+    "templates": {
+      "type": "object",
+      "description": "Stages by name that do not run themselves: a stage plan file picks them for the stages it adds at an insertion point (a stage with stages_from).",
+      "propertyNames": { "pattern": "\\S" },
+      "additionalProperties": { "$ref": "#/definitions/template" }
+    },
     "stages": {
       "type": "array",
       "description": "The stages of the flow.",
@@ -99,11 +110,23 @@
   "allOf": [
     {
       "if": {
-        "properties": {
-          "stages": {
-            "contains": { "required": ["reflect"] }
+        "anyOf": [
+          {
+            "properties": {
+              "stages": {
+                "contains": { "required": ["reflect"] }
+              }
+            }
+          },
+          {
+            "required": ["templates"],
+            "properties": {
+              "templates": {
+                "not": { "additionalProperties": { "not": { "required": ["reflect"] } } }
+              }
+            }
           }
-        }
+        ]
       },
       "then": {
         "required": ["memory"],
@@ -297,11 +320,22 @@
       }
     },
     "stage": {
+      "description": "A single stage. Must have at least one of: a planning agent, `plan`, `interactive: true`, `agents: [auto]`, `script`, `stages_from`, or a stage pack in `use`.",
+      "allOf": [{ "$ref": "#/definitions/stageFields" }],
+      "required": ["id"]
+    },
+    "template": {
+      "description": "A stage without an id and without links to other stages: each stage made from it gets its own.",
+      "allOf": [{ "$ref": "#/definitions/stageFields" }],
+      "propertyNames": {
+        "not": { "enum": ["id", "depends_on", "inputs", "plan", "eager_planning", "stages_from", "max_stages"] }
+      }
+    },
+    "stageFields": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id"],
-      "description": "A single stage. Must have at least one of: a planning agent, `plan`, `interactive: true`, `agents: [auto]`, `script`, or a stage pack in `use`.",
-      "dependencies": { "with": ["use"] },
+      "description": "The fields of a stage or a template.",
+      "dependencies": { "with": ["use"], "max_stages": ["stages_from"] },
       "properties": {
         "use": {
           "description": "The stage pack this stage comes from: a path to a local pack relative to the flow file, or a pack in a Git repository. Fields next to `use` replace the pack's.",
@@ -380,6 +414,17 @@
         "eager_planning": {
           "type": "boolean",
           "description": "Start planning immediately when the flow runs, without waiting for depends_on."
+        },
+        "stages_from": {
+          "type": "string",
+          "description": "Makes the stage an insertion point: \"<stage id>/<file>\" names a stage plan file in the directory of a stage from depends_on. When the run gets here, the stages of that plan are added, made from the flow's templates; stages that depend on this one wait for all of them. Only id, name, depends_on and max_stages may stand next to it.",
+          "pattern": "^[A-Za-z0-9._-]+(/[^/]+)+$",
+          "not": { "pattern": "(^|/)\\.\\.?(/|$)" }
+        },
+        "max_stages": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many stages this insertion point may add. 0 or omitted = 20."
         },
         "plan": {
           "type": "string",
@@ -528,8 +573,16 @@
             {
               "required": ["script"],
               "properties": { "script": { "minLength": 1 } }
-            }
+            },
+            { "required": ["stages_from"] }
           ]
+        },
+        {
+          "if": { "required": ["stages_from"] },
+          "then": {
+            "required": ["depends_on"],
+            "propertyNames": { "enum": ["id", "name", "depends_on", "stages_from", "max_stages"] }
+          }
         },
         {
           "if": {

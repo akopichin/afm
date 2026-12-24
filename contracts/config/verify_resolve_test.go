@@ -177,6 +177,14 @@ func TestValidateVerifySpecs_RejectsTextOnlyRecipe(t *testing.T) {
 	}
 }
 
+func TestValidateVerifySpecs_ChecksTemplates(t *testing.T) {
+	f := &flow.Flow{Templates: map[string]flow.Stage{"t": {Verify: agentVerify(t, "mytextonly", "")}}}
+	err := config.ValidateVerifySpecs(f, verifyRejectionCfg())
+	if err == nil || !strings.Contains(err.Error(), `stage "templates/t": verify[1]: command "mytextonly"`) {
+		t.Fatalf("error = %v, want the template's verify step named", err)
+	}
+}
+
 func TestValidateVerifySpecs_IgnoresShellSteps(t *testing.T) {
 	cfg := verifyRejectionCfg()
 	// "mytextonly" would be rejected if resolved as a command; a shell step must never attempt resolution.
