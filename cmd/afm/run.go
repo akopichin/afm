@@ -212,9 +212,10 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					return err
 				}
 				if flowLaunch == "" {
-					// Read once: a pipe such as /dev/stdin has nothing left for a second preparation. The parser tells why a
-					// file cannot be read.
-					flowData, _ = os.ReadFile(flowPath)
+					// Read once: a pipe such as /dev/stdin has nothing left for a second preparation.
+					if flowData, err = os.ReadFile(flowPath); err != nil {
+						return preparationError(ctx, fmt.Errorf("parse flow: read flow file: %w", err))
+					}
 				}
 			}
 			prepareAndRun := func(cfg config.Config) error {
@@ -270,29 +271,35 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					return err
 				}
 				forceNew := mode != worktree.ClearNone || task != "" || plan != nil && plan.forceNew
-				choice := runChoice{flow: f}
+				choice := chooseRun(nil, f, packs, held)
 				if !forceNew {
 					saved, err := engine.SavedRunFor(mode, runsDir(), runNameFor(worktreeName, f.Name), f)
 					switch {
 					case err == nil:
-						choice = chooseRun(saved, f, held)
+						choice = chooseRun(saved, f, packs, held)
 					case cfg.Docker.IsDockerEnabled():
 						return err
 					default:
 						// Without Docker the engine itself decides about a run it cannot read.
+						choice.isFinal = false
 					}
 				}
-				if isPrepared {
+				switch {
+				case isPrepared:
 					if choice, err = choice.asPrepared(preparedRun, f); err != nil {
 						return err
 					}
+				case choice.isFinal && config.ReExecedIntoContainer():
+					return errors.New("the flow or the run to continue has got templates since the host prepared the container; nothing was started, run the command again")
+				default:
+					// The host chooses itself, and a container without templates lets the engine choose.
 				}
 				// The flow, its packs and its pipeline are read before the run is chosen, for the run there was to continue then.
 				readFor := packs.ContinuedRun()
 				if plan != nil && plan.resume != nil {
 					readFor = plan.resume.RunID
 				}
-				if err := choice.checkReadFor(readFor); err != nil {
+				if err := choice.checkReadFor(readFor, f, packs); err != nil {
 					return err
 				}
 				if err := config.ValidateVerifySpecs(choice.flow, cfg); err != nil {
@@ -544,6 +551,8 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		RunName:   opts.runName,
 		ForceNew:  opts.forceNewRun,
 		ResumeRun: opts.resumeRun,
+		// f and hooks are of the templates of the run chosen; without any the engine still picks the run itself.
+		MatchTemplates: true,
 		Policies: engine.Policies{
 			HumanControl:       humanControl,
 			RequireApproval:    opts.requireApproval,

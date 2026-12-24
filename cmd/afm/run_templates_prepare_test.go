@@ -186,6 +186,24 @@ func TestARunBesideAHeldOneHasTheHooksOfTheFlow(t *testing.T) {
 	}
 }
 
+// A run this afm cannot read stops a start with templates too: a new run would leave its work behind in silence.
+func TestARunOfANewerVersionIsNotReplacedByANewOne(t *testing.T) {
+	pf := newPipelineFixture(t)
+	flowPath, _ := pf.runWithBake("script: 'true'", "script: 'true'")
+	journal := filepath.Join(pf.root, ".afm", "runs", pf.runDirs()[0], "events.jsonl")
+	data, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq := strings.Count(string(data), "\n") + 1
+	writeTestFile(t, journal, string(data)+fmt.Sprintf(`{"seq":%d,"kind":"from_a_newer_version"}`, seq)+"\n")
+
+	code, stdout, stderr := pf.runAfm(flowPath)
+	if code == 0 || !strings.Contains(stderr, "from_a_newer_version") || len(pf.runDirs()) != 1 {
+		t.Errorf("code=%d, runs %v; want an error about the record and no new run\n%s%s", code, pf.runDirs(), stdout, stderr)
+	}
+}
+
 // runWithBake leaves a run to continue that began with stage as the template bake, then edits the template to edited, whose
 // hook logs "edited" instead of the secret. hold holds the run as another afm does.
 func (pf *pipelineFixture) runWithBake(stage, edited string) (flowPath string, hold func() (release func())) {
@@ -207,6 +225,18 @@ func (pf *pipelineFixture) runWithBake(stage, edited string) (flowPath string, h
 		}
 		return func() { _ = lock.Close() }
 	}
+}
+
+// beforeFirstOpen runs others once a start is prepared and its run is not open yet; the starts others makes pass by.
+func beforeFirstOpen(t *testing.T, others func()) {
+	t.Helper()
+	executeCycle = func(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, opts runOptions) (cycleResult, error) {
+		once := others
+		others = func() {}
+		once()
+		return executeFlow(ctx, f, cfg, hooks, opts)
+	}
+	t.Cleanup(func() { executeCycle = executeFlow })
 }
 
 // Two starts continue one run, and the other one takes it once this one is prepared: this one is prepared again and starts
@@ -237,15 +267,7 @@ func TestTheStartThatLosesTheRunIsPreparedAgain(t *testing.T) {
 					}
 				}
 			}
-			isPrepared := false
-			executeCycle = func(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, opts runOptions) (cycleResult, error) {
-				if !isPrepared { // the other start comes here too
-					isPrepared = true
-					otherStart()
-				}
-				return executeFlow(ctx, f, cfg, hooks, opts)
-			}
-			t.Cleanup(func() { executeCycle = executeFlow })
+			beforeFirstOpen(t, otherStart)
 
 			if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 2 {
 				t.Fatalf("code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)

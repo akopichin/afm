@@ -121,52 +121,185 @@ func TestTheRunChosenIsTheOneThePacksAreReadFor(t *testing.T) {
 	}
 }
 
-// A run another start began and left since the flow was read goes on with the packs it recorded, not with those read here.
+// A run another start began and left since the flow was read goes on with what it started with, not with the packs read
+// here: with the packs it recorded, or with none.
 func TestARunBegunMeanwhileKeepsItsPacks(t *testing.T) {
-	pf := newPipelineFixture(t)
-	lib := filepath.Join(pf.root, "stages")
-	pf.writeLibraryStep(lib, "step", "read", "")
-	flowPath := pf.libraryFlow("use: ./stages")
-	pf.write("plan.json", noPlanYet)
+	const library = "templates_from:\n  - use: ./stages\n"
+	const own = "templates:\n  step: {description: Own, script: echo own >> %s}\n"
+	const packed = "  - {id: packed, use: ./stages/step}\n"
+	for name, tc := range map[string]struct {
+		templates string // of the flow this start reads
+		begun     string // those of the flow the other run began with
+		stages    string // added to both
+		want      []string
+	}{
+		"a library on other packs":        {templates: library, begun: library, want: []string{"recorded"}},
+		"a library when it began without": {templates: library, begun: own, want: []string{"own"}},
+		"a stage from a pack on others":   {templates: own, begun: own, stages: packed, want: []string{"recorded", "own"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pf := newPipelineFixture(t)
+			pf.openGate()
+			lib := filepath.Join(pf.root, "stages")
+			flowText := func(templates string) string {
+				return strings.Replace(pf.libraryFlowText(""), "templates_from:\n  - \n", strings.Replace(templates, "%s", pf.log, 1), 1) + tc.stages
+			}
+			pf.writeLibraryStep(lib, "step", "read", "")
+			flowPath := pf.write("flow.yaml", flowText(tc.templates))
 
-	stderr, err := pf.runAfmBetween(func() {
-		pf.writeLibraryStep(lib, "step", "recorded", "")
-		pf.openGate()
-		if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
-			t.Fatalf("the other start: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
-		}
-		pf.libraryFlow("use: ./stages")
-	}, flowPath)
-	if err != nil || len(pf.runDirs()) != 1 {
-		t.Fatalf("%v, runs %v\n%s", err, pf.runDirs(), stderr)
-	}
-	if got := pf.logLines(); len(got) != 1 || !strings.HasSuffix(got[0], " recorded") {
-		t.Errorf("the added stages logged %q, want that of the pack the run recorded", got)
+			stderr, err := pf.runAfmBetween(func() {
+				pf.writeLibraryStep(lib, "step", "recorded", "")
+				pf.write("flow.yaml", flowText(tc.begun))
+				pf.write("plan.json", noPlanYet)
+				if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+					t.Fatalf("the other start: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+				}
+				pf.write("plan.json", `{"version": 1, "stages": [{"id": "added", "template": "step"}]}`)
+			}, flowPath)
+			if err != nil || len(pf.runDirs()) != 1 {
+				t.Fatalf("%v, runs %v\n%s", err, pf.runDirs(), stderr)
+			}
+			got := pf.logLines()
+			for i, line := range got {
+				got[i] = line[strings.LastIndex(line, " ")+1:]
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the stages logged %q, want %q", got, tc.want)
+			}
+			hasPacks := slices.Contains(tc.want, "recorded")
+			for _, file := range []string{stagepack.ProvenanceFile, stagepack.ResolvedFile} {
+				if _, err := os.Stat(filepath.Join(pf.root, ".afm", "runs", pf.runDirs()[0], file)); (err == nil) != hasPacks {
+					t.Errorf("%s of the run: %v, want it only for a run that began with packs", file, err)
+				}
+			}
+		})
 	}
 }
 
-// A flow with a pack and no templates starts beside a held run as well, on the pack there is now.
-func TestAFlowWithAPackStartsBesideAHeldRun(t *testing.T) {
-	h := newDockerHarness(t)
-	h.releaseAgents()
-	// Its verify leaves the run one to continue; the gate of the pack is open from the start.
-	unfinished := "  - {id: write, agents: [auto], command: " + harnessCommand + ", verify: {max_failures: 0, steps: [{run: test -f " + h.root + "/none}]}}\n"
-	pack := filepath.Join(h.root, "packed")
-	h.openGate()
-	writeOpenableGate(t, pack, "v1")
-	flowPath := h.write("flow.yaml", h.openableGateFlow("./packed", "hi", "")+unfinished)
-	if code, stdout, stderr := h.runAfm(flowPath); code != 0 || len(h.runDirs()) != 1 {
-		t.Fatalf("first start: code=%d, runs %v\n%s%s", code, h.runDirs(), stdout, stderr)
+// runBeforeTheLibrary leaves a run to continue that began without templates, then adds a library to its flow and a plan
+// that takes a stage from it.
+func (pf *pipelineFixture) runBeforeTheLibrary() (flowPath string) {
+	pf.t.Helper()
+	pf.openGate()
+	pf.writeLibraryStep(filepath.Join(pf.root, "stages"), "step", "library", "")
+	pf.write("plan.json", noPlanYet)
+	flowPath = pf.write("flow.yaml", strings.Replace(pf.libraryFlowText(""), "templates_from:\n  - \n", "", 1))
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+		pf.t.Fatalf("first start: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
 	}
-	writeOpenableGate(t, pack, "v2")
-	h.write("flow.yaml", h.openableGateFlow("./packed", "hi", ", extra: x")+unfinished)
-	t.Cleanup(h.holdRun())
+	pf.libraryFlow("use: ./stages")
+	return flowPath
+}
 
-	if code, stdout, stderr := h.runAfm(flowPath); code != 0 || len(h.runDirs()) != 2 {
-		t.Fatalf("second start: code=%d, runs %v\n%s%s", code, h.runDirs(), stdout, stderr)
+// A run that began without templates gets none of a library the flow has taken since. When another start holds that run
+// before this one opens it, a new run is prepared from the flow itself, library included.
+func TestTheStartThatLosesARunWithoutTemplatesTakesTheLibrary(t *testing.T) {
+	pf := newPipelineFixture(t)
+	flowPath := pf.runBeforeTheLibrary()
+	beforeFirstOpen(t, func() { t.Cleanup(pf.holdRun()) })
+
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 2 {
+		t.Fatalf("second start: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
 	}
-	if got := h.logLines(); !slices.Equal(got, []string{"v1 hi", "v2 hi"}) {
-		t.Errorf("the gate ran %q, want the current pack in the new run", got)
+	pf.wantStepRuns(1, "library")
+}
+
+// The container of such a start creates nothing: the flow it was handed lacks the library a new run would take.
+func TestDockerRunRefusesToStartWithoutTheRunItsLibraryIsLeftOutFor(t *testing.T) {
+	h := newDockerHarness(t)
+	h.configureDocker("")
+	flowPath := h.runBeforeTheLibrary()
+	h.beforeContainer = func() { t.Cleanup(h.holdRun()) }
+
+	code, stdout, stderr := h.runAfm(flowPath)
+	if out := stdout + stderr + h.output.String(); code == 0 || !strings.Contains(out, "run the command again") || len(h.runDirs()) != 1 {
+		t.Errorf("code=%d, runs %v; want a refusal and no new run\n%s", code, h.runDirs(), out)
+	}
+}
+
+// A run with templates that another start leaves behind is continued by a flow without any only once the start is
+// prepared for them: their hooks are the run's.
+func TestARunWithTemplatesBegunMeanwhileKeepsItsHooks(t *testing.T) {
+	const plain = "name: library\nstages:\n  - {id: choose, script: 'true'}\n"
+	t.Run("natively", func(t *testing.T) {
+		pf := newPipelineFixture(t)
+		flowPath := pf.write("flow.yaml", plain)
+		beforeFirstOpen(t, func() { pf.runWithBake("script: 'true'", "script: 'true'") })
+
+		if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+			t.Fatalf("code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+		}
+		if got := pf.logLines(); !slices.Equal(got, []string{"added " + bakeHookSecret}) {
+			t.Errorf("the hook logged %q, want that of the run's template", got)
+		}
+	})
+	t.Run("in Docker", func(t *testing.T) {
+		h := newDockerHarness(t)
+		h.configureDocker("")
+		flowPath := h.write("flow.yaml", plain)
+		h.beforeContainer = func() {
+			h.beforeContainer = nil
+			h.runWithBake("script: 'true'", "script: 'true'")
+			h.write("flow.yaml", plain)
+		}
+
+		code, stdout, stderr := h.runAfm(flowPath)
+		if out := stdout + stderr + h.output.String(); code == 0 || !strings.Contains(out, "run the command again") {
+			t.Errorf("code=%d, want a refusal: the container is not prepared for the templates\n%s", code, out)
+		}
+		if len(h.runDirs()) != 1 || len(h.logLines()) != 0 {
+			t.Errorf("runs %v, hooks logged %q; want the run left as it was", h.runDirs(), h.logLines())
+		}
+	})
+}
+
+// A flow that cannot be read stops the start with the reason, and nothing is created.
+func TestAFlowThatCannotBeReadStopsTheStart(t *testing.T) {
+	pf := newPipelineFixture(t)
+	folder := filepath.Join(pf.root, "folder.yaml")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{folder: "is a directory", filepath.Join(pf.root, "missing.yaml"): "no such file"} {
+		code, stdout, stderr := pf.runAfm(path)
+		if code == 0 || !strings.Contains(stderr, "read flow file: ") || !strings.Contains(stderr, path) || !strings.Contains(stderr, want) || len(pf.runDirs()) != 0 {
+			t.Errorf("code=%d, runs %v; want an error with %s and %q\n%s%s", code, pf.runDirs(), path, want, stdout, stderr)
+		}
+	}
+}
+
+// A flow with a pack and no templates starts beside a held run as well, on the pack there is now, whether the run is held
+// from the start or taken before this start opens it.
+func TestAFlowWithAPackStartsBesideAHeldRun(t *testing.T) {
+	for name, isTakenLate := range map[string]bool{"held": false, "taken before it is opened": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newDockerHarness(t)
+			h.releaseAgents()
+			// Its verify leaves the run one to continue; the gate of the pack is open from the start.
+			unfinished := "  - {id: write, agents: [auto], command: " + harnessCommand + ", verify: {max_failures: 0, steps: [{run: test -f " + h.root + "/none}]}}\n"
+			pack := filepath.Join(h.root, "packed")
+			h.openGate()
+			writeOpenableGate(t, pack, "v1")
+			flowPath := h.write("flow.yaml", h.openableGateFlow("./packed", "hi", "")+unfinished)
+			if code, stdout, stderr := h.runAfm(flowPath); code != 0 || len(h.runDirs()) != 1 {
+				t.Fatalf("first start: code=%d, runs %v\n%s%s", code, h.runDirs(), stdout, stderr)
+			}
+			writeOpenableGate(t, pack, "v2")
+			h.write("flow.yaml", h.openableGateFlow("./packed", "hi", ", extra: x")+unfinished)
+			if isTakenLate {
+				t.Setenv("AFM_USE_DOCKER", "0") // the run is opened in this process
+				beforeFirstOpen(t, func() { t.Cleanup(h.holdRun()) })
+			} else {
+				t.Cleanup(h.holdRun())
+			}
+
+			if code, stdout, stderr := h.runAfm(flowPath); code != 0 || len(h.runDirs()) != 2 {
+				t.Fatalf("second start: code=%d, runs %v\n%s%s", code, h.runDirs(), stdout, stderr)
+			}
+			if got := h.logLines(); !slices.Equal(got, []string{"v1 hi", "v2 hi"}) {
+				t.Errorf("the gate ran %q, want the current pack in the new run", got)
+			}
+		})
 	}
 }
 
@@ -251,7 +384,14 @@ func TestDockerRunTakesTheFlowTheHostPrepared(t *testing.T) {
 		hook := "\n    hooks:\n      - {id: first, events: [stage_finished], command: 'true', env: {TOKEN: \"env:EDITED_TOKEN\"}}\n    script: test"
 		return strings.Replace(text, "\n    script: test", hook, 1)
 	}
-	for name, isContinued := range map[string]bool{"a new run": false, "a continued run": true} {
+	for name, tc := range map[string]struct {
+		isBegun bool     // there is a run to continue
+		args    []string // of the start in question
+	}{
+		"a new run":             {},
+		"a continued run":       {isBegun: true},
+		"a new run with a task": {args: []string{"--task", "Bake."}},
+	} {
 		t.Run(name, func(t *testing.T) {
 			h := newDockerHarness(t)
 			h.configureDocker("")
@@ -260,7 +400,7 @@ func TestDockerRunTakesTheFlowTheHostPrepared(t *testing.T) {
 			t.Setenv("EDITED_TOKEN", "edited")
 			prepared := h.bakeFlow(stage, bakeHookVar)
 			flowPath := h.write("flow.yaml", prepared)
-			if isContinued {
+			if tc.isBegun {
 				h.write("plan.json", noPlanYet)
 				if code, stdout, stderr := h.runAfm(flowPath); code != 0 || len(h.runDirs()) != 1 {
 					t.Fatalf("first start: code=%d, runs %v\n%s%s%s", code, h.runDirs(), stdout, stderr, h.output.String())
@@ -269,7 +409,7 @@ func TestDockerRunTakesTheFlowTheHostPrepared(t *testing.T) {
 			h.write("plan.json", bakePlan)
 			h.beforeContainer = func() { h.write("flow.yaml", otherHook(h.bakeFlow(stage, "EDITED_TOKEN"))) }
 
-			if code, stdout, stderr := h.runAfm(flowPath); code != 0 || len(h.runDirs()) != 1 {
+			if code, stdout, stderr := h.runAfm(append(tc.args, flowPath)...); code != 0 || len(h.runDirs()) != 1 {
 				t.Fatalf("code=%d, runs %v\n%s%s%s", code, h.runDirs(), stdout, stderr, h.output.String())
 			}
 			if got := h.logLines(); !slices.Equal(got, []string{"added " + bakeHookSecret}) {

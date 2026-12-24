@@ -62,20 +62,20 @@ func rereadFlowOfRun(path string, run stagepack.Resolved) (*flow.Flow, error) {
 type runChoice struct {
 	saved *engine.SavedRun // the run to continue; nil for a new one
 	flow  *flow.Flow       // the flow as that run executes it: a continued run keeps the templates it started with
-	// isFinal is set once templates are involved: the hooks, the checks and the container then fit this run alone, and the
-	// engine may open no other one.
+	// isFinal is set once templates or the packs of a continued run are involved: the flow, its hooks and the container
+	// then fit this run alone, and the engine may open no other one.
 	isFinal bool
 }
 
-// chooseRun is the run a start of f is prepared for, given the one the engine would resume (nil for none). Beside a run
-// another afm holds the engine starts a new one.
-func chooseRun(saved *engine.SavedRun, f *flow.Flow, held heldRuns) runChoice {
+// chooseRun is the run a start of f, read with packs, is prepared for, given the one the engine would resume (nil for
+// none). Beside a run another afm holds the engine starts a new one.
+func chooseRun(saved *engine.SavedRun, f *flow.Flow, packs stagepack.Resolved, held heldRuns) runChoice {
 	own := f
 	if saved != nil {
 		own = saved.Flow(f)
 	}
 	switch {
-	case len(f.Templates) == 0 && len(own.Templates) == 0:
+	case len(f.Templates) == 0 && len(own.Templates) == 0 && packs.ContinuedRun() == "":
 		// The engine takes any run it finds when it opens one: Docker is prepared for saved, even a held one, and for f.
 		return runChoice{saved: saved, flow: f}
 	case saved == nil || held.has(saved.RunID()):
@@ -111,14 +111,18 @@ func (c runChoice) asPrepared(runID string, f *flow.Flow) (runChoice, error) {
 	}
 }
 
-// checkReadFor refuses c when the flow was read for another run: for readFor, or for a new one when readFor is empty. A
-// run that recorded its stage packs goes on with those only.
-func (c runChoice) checkReadFor(readFor string) error {
+// checkReadFor refuses c when the flow f was read with packs for another run: for readFor, or for a new one when readFor
+// is empty. A run goes on with the stage packs it recorded and gets no pack template once it has templates of its own.
+func (c runChoice) checkReadFor(readFor string, f *flow.Flow, packs stagepack.Resolved) error {
 	chosen := c.saved.RunID()
 	if readFor != "" && readFor != chosen {
 		return errRunLost(readFor)
 	}
-	if readFor == "" && chosen != "" && c.isFinal && recordedPacks(filepath.Join(runsDir(), chosen)) {
+	if readFor != "" || chosen == "" || !c.isFinal {
+		return nil
+	}
+	hasOwnTemplates := c.flow != f
+	if recordedPacks(filepath.Join(runsDir(), chosen)) || hasOwnTemplates && packs.HasPackTemplates() {
 		return fmt.Errorf("run %s was not there to continue when the flow was read: %w", chosen, engine.ErrRunChanged)
 	}
 	return nil

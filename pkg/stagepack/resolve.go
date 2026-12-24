@@ -137,6 +137,9 @@ func (r Resolved) ContinuedRun() string {
 	return filepath.Base(r.continued.runDir)
 }
 
+// HasPackTemplates is true for a flow with templates from stage packs; for a continued run those are the ones it recorded.
+func (r Resolved) HasPackTemplates() bool { return slices.ContainsFunc(r.Stages, isTemplate) }
+
 // packLoader reads the pack a use names.
 type packLoader func(src pipeline.Source) (Pack, error)
 

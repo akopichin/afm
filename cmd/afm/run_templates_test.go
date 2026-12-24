@@ -205,6 +205,8 @@ func TestAContinuedRunWithoutPacksTakesNoLibrary(t *testing.T) {
 func TestARunWithoutFixedTemplatesTakesTheLibrary(t *testing.T) {
 	pf := newPackFixture(t)
 	flowPath := pf.write("flow.yaml", pf.ownStepFlow())
+	pf.openGate()
+	pf.write("plan.json", noPlanYet)
 	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 {
 		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
 	}
@@ -234,6 +236,13 @@ func TestARunWithoutFixedTemplatesTakesTheLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantNamed("")
+
+	pf.writeLibraryStep(filepath.Join(pf.root, "stages"), "step", "library", "")
+	pf.libraryFlow("use: ./stages")
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+		t.Fatalf("start with the library: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+	}
+	pf.wantStepRuns(1, "library")
 }
 
 // A pipeline run killed between its binding and the record of its stage packs continues on the snapshots alone, its
