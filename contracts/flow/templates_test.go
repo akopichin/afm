@@ -249,30 +249,52 @@ stages:
 func parseStderr(t *testing.T, doc string) string {
 	t.Helper()
 	path := writeTemp(t, doc)
+	return stderrOf(t, func() (*flow.Flow, error) { return flow.ParseFile(path) })
+}
+
+// stderrOf returns what parse, which must succeed, printed to stderr.
+func stderrOf(t *testing.T, parse func() (*flow.Flow, error)) string {
+	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	orig := os.Stderr
 	os.Stderr = w
-	_, parseErr := flow.ParseFile(path)
+	_, parseErr := parse()
 	os.Stderr = orig
 	w.Close()
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(r)
 	if parseErr != nil {
-		t.Fatalf("ParseFile: %v", parseErr)
+		t.Fatalf("parse: %v", parseErr)
 	}
 	return buf.String()
 }
 
 func TestParseFile_WarnsOnTemplatesWithoutInsertionPoint(t *testing.T) {
 	unused := "name: f\ntemplates:\n  t: {agents: [auto]}\nstages:\n  - {id: a, agents: [auto]}\n"
-	if got := parseStderr(t, unused); !strings.Contains(got, "WARN") || !strings.Contains(got, "stages_from") {
+	if got := parseStderr(t, unused); !strings.Contains(got, "WARN: "+os.TempDir()) || !strings.Contains(got, "stages_from") {
 		t.Errorf("stderr = %q, want a warning that no stage uses the templates", got)
 	}
 	if got := parseStderr(t, plannedFlow); got != "" {
 		t.Errorf("stderr = %q, want nothing for a flow with an insertion point", got)
+	}
+}
+
+// Bytes already read are parsed like their file, which is not touched: the path only names the flow in warnings.
+func TestParse_TakesTheBytesOfAFile(t *testing.T) {
+	const unused = "name: f\ntemplates:\n  t: {agents: [auto]}\nstages:\n  - {id: a, agents: [auto]}\n"
+	var got *flow.Flow
+	stderr := stderrOf(t, func() (f *flow.Flow, err error) {
+		got, err = flow.Parse([]byte(unused), "no/such/flow.yaml")
+		return got, err
+	})
+	if want := parseFlow(t, unused); !reflect.DeepEqual(got, want) {
+		t.Errorf("flow = %+v, want %+v", got, want)
+	}
+	if !strings.HasPrefix(stderr, "WARN: no/such/flow.yaml: ") {
+		t.Errorf("stderr = %q, want a warning that names the path", stderr)
 	}
 }
 

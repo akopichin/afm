@@ -515,6 +515,11 @@ func ParseFile(path string) (*Flow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read flow file: %w", err)
 	}
+	return Parse(data, path)
+}
+
+// Parse is ParseFile for a flow already read as data; path names it in warnings.
+func Parse(data []byte, path string) (*Flow, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
 		return nil, fmt.Errorf("parse yaml: %w", err)

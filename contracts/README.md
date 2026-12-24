@@ -132,6 +132,7 @@ which templates. Public API, in `flow` unless named otherwise:
 - `Stage.Template` is the name of the template a stage is made from, set by the engine like
   `Stage.Task`. `lifecyclehooks.Event.Template` carries the template's ID, so a hook
   registered under that ID gets the events of every stage made from the template.
+- `Parse` is `ParseFile` for a flow already read into memory, such as one from a pipe.
 - `CheckStagePlan` reads and validates a stage plan and names every error at once,
   one per line. `ParseStagePlan` and `StagePlan.Validate` are its two halves. When
   you bound the reading, read `MaxStagePlanBytes + 1` bytes: a file cut at the limit
