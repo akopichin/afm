@@ -133,7 +133,7 @@ func (b Buttons) Labels() []string {
 
 // Stage represents a single stage in a flow.
 type Stage struct {
-	ID          string      `yaml:"id"`
+	ID          string      `yaml:"id,omitempty"` // empty only in a template
 	Name        string      `yaml:"name"`
 	Description string      `yaml:"description,omitempty"`
 	Agents      []AgentType `yaml:"agents,omitempty,flow"`
@@ -528,7 +528,7 @@ func ParseFile(path string) (*Flow, error) {
 		if err := rejectNullBudgetKeys(root.Content[0]); err != nil {
 			return nil, err
 		}
-		if err := rejectNullTemplateKeys(root.Content[0]); err != nil {
+		if err := checkWrittenKeys(root.Content[0]); err != nil {
 			return nil, err
 		}
 	}
@@ -784,13 +784,7 @@ func (f *Flow) validate() error {
 		}
 	}
 
-	if f.MaxParallelTotal < 0 {
-		return errors.New("max_parallel_total must not be negative")
-	}
 	if err := f.validateInsertionPoints(); err != nil {
-		return err
-	}
-	if err := f.validateTemplates(); err != nil {
 		return err
 	}
 

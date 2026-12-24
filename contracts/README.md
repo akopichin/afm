@@ -124,8 +124,9 @@ which templates. Public API, all in `flow`:
   before it starts must be collected over it, not over `Flow.Stages`. A template's
   ID there is `templates/<name>`, which no stage can have.
 - `CheckStagePlan` reads and validates a stage plan and names every error at once,
-  one per line. `ParseStagePlan` and `StagePlan.Validate` are its two halves. Read
-  at most `MaxStagePlanBytes` of the file.
+  one per line. `ParseStagePlan` and `StagePlan.Validate` are its two halves. When
+  you bound the reading, read `MaxStagePlanBytes + 1` bytes: a file cut at the limit
+  itself could pass as a whole one.
 
 The parser accepts these fields; adding the stages, enforcing the limit and
 keeping the templates with the run are the engine's work. Unset fields are left

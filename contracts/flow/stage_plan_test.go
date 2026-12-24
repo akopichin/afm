@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/akopichin/afm/contracts/flow"
 )
@@ -16,7 +17,7 @@ func TestCheckStagePlan(t *testing.T) {
 	plan, err := flow.CheckStagePlan([]byte(`{
   "version": 1,
   "stages": [
-    {"id": "rye", "template": "bake", "name": "Rye", "task": "Dark & <dense>."},
+    {"id": "rye", "template": "bake", "name": "Rye", "task": "Dark & <dense>, not �."},
     {"id": "glaze", "template": "ice", "depends_on": ["rye"]}
   ]
 }`), bakery, []string{"pick", "cakes"}, 2)
@@ -24,7 +25,7 @@ func TestCheckStagePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := flow.StagePlan{Stages: []flow.PlannedStage{
-		{ID: "rye", Template: "bake", Name: "Rye", Task: "Dark & <dense>."},
+		{ID: "rye", Template: "bake", Name: "Rye", Task: "Dark & <dense>, not �."},
 		{ID: "glaze", Template: "ice", DependsOn: []string{"rye"}},
 	}}
 	if !reflect.DeepEqual(plan, want) {
@@ -73,7 +74,16 @@ func TestCheckStagePlan_Errors(t *testing.T) {
 			`stages[0] ("rye"): task must be a string`,
 			`stages[0] ("rye"): depends_on must be a list of stage ids`,
 		}},
-		{"null dependency", one(`{"id": "rye", "template": "bake", "depends_on": [null]}`), []string{`stages[0] ("rye"): depends_on must be a list of stage ids`}},
+		{"wrong dependencies hide nothing", one(`{"id": "rye", "template": "bake", "depends_on": [null, "gone", 7, "rye"]}`), []string{
+			`stages[0] ("rye"): depends_on[0] must be a string`,
+			`stages[0] ("rye"): depends_on[2] must be a string`,
+			`stages[0] ("rye"): depends_on "gone" is not a stage of this plan`,
+			`depends_on has a cycle through "rye"`,
+		}},
+		{"empty dependency next to a stage without id", one(`{"template": "bake", "depends_on": [""]}`), []string{
+			`stages[0]: id is required`,
+			`stages[0]: depends_on "" is not a stage of this plan`,
+		}},
 		{"id of a wrong type", one(`{"id": 7, "template": "bake"}`), []string{`stages[0]: id must be a string`, `stages[0]: id is required`}},
 		{"no id, no template", one(`{"task": "x"}`), []string{`stages[0]: id is required`, `stages[0]: template is required`}},
 		{"unsafe id", one(`{"id": "../rye", "template": "bake"}`), []string{`stages[0] ("../rye"): id must match [A-Za-z0-9._-] (not "." or ".."), at most 100 characters`}},
@@ -81,6 +91,18 @@ func TestCheckStagePlan_Errors(t *testing.T) {
 		{"id longer than a directory name", one(`{"id": "` + strings.Repeat("r", 101) + `", "template": "bake"}`), []string{`at most 100 characters`}},
 		{"id of the flow", one(`{"id": "Pick", "template": "bake"}`), []string{`stages[0] ("Pick"): id is taken by stage "pick" of the run; letter case does not count`}},
 		{"repeated id", one(rye + `, {"id": "RYE", "template": "bake"}`), []string{`stages[1] ("RYE"): id is taken by stages[0] ("rye"); letter case does not count`}},
+		{"repeated id hides no cycle", one(`{"id": "rye", "template": "bake", "depends_on": ["rye"]}, ` + rye), []string{
+			`stages[1] ("rye"): id is taken by stages[0] ("rye")`,
+			`depends_on has a cycle through "rye"`,
+		}},
+		{"repeated unsafe id", one(`{"id": "a b", "template": "bake"}, {"id": "a b", "template": "bake"}`), []string{
+			`stages[0] ("a b"): id must match`,
+			`stages[1] ("a b"): id must match`,
+			`stages[1] ("a b"): id is taken by stages[0] ("a b")`,
+		}},
+		{"task in another encoding", "{\"version\": 1,\n\"stages\": [{\"id\": \"rye\", \"template\": \"bake\", \"task\": \"\xff\"}]}", []string{`line 2: not valid UTF-8`}},
+		{"another encoding hides nothing", one("{\"id\": \"rye\", \"template\": \"\xff\"}"), []string{`line 1: not valid UTF-8`, `unknown template`}},
+		{"another encoding and broken JSON", "{\"note\": \"\xff\",\n}", []string{`line 1: not valid UTF-8`, `line 2: not valid JSON`}},
 		{"unknown template", one(`{"id": "rye", "template": "Bake"}`), []string{`stages[0] ("rye"): unknown template "Bake"; the flow has "bake", "ice"`}},
 		{"dependency outside the plan", one(`{"id": "rye", "template": "bake", "depends_on": ["pick"]}`), []string{`stages[0] ("rye"): depends_on "pick" is not a stage of this plan`}},
 		{"dependency on itself", one(`{"id": "rye", "template": "bake", "depends_on": ["rye"]}`), []string{`depends_on has a cycle through "rye"`}},
@@ -155,6 +177,9 @@ func FuzzCheckStagePlan(f *testing.F) {
 		plan, err := flow.CheckStagePlan(data, bakery, taken, 3)
 		if err != nil {
 			return
+		}
+		if !utf8.Valid(data) {
+			t.Fatal("a file that is not UTF-8 accepted: its text was changed")
 		}
 		if len(plan.Stages) > 3 {
 			t.Fatalf("%d stages accepted over the limit", len(plan.Stages))

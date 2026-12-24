@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -20,10 +19,11 @@ import (
 const DefaultMaxStages = 20
 
 const (
-	keyTemplates  = "templates"
-	keyStagesFrom = "stages_from"
-	keyMaxStages  = "max_stages"
-	keyDependsOn  = "depends_on"
+	keyTemplates        = "templates"
+	keyStagesFrom       = "stages_from"
+	keyMaxStages        = "max_stages"
+	keyDependsOn        = "depends_on"
+	keyMaxParallelTotal = "max_parallel_total"
 )
 
 // pointKeys are the only fields of an insertion point.
@@ -67,91 +67,129 @@ func (f *Flow) Definitions() []Stage {
 
 func templateID(name string) string { return keyTemplates + "/" + name }
 
-// setKeys lists the YAML keys of the fields s sets, in the order Stage declares them.
-func setKeys(s Stage) []string {
-	var keys []string
-	v := reflect.ValueOf(s)
-	for i := range v.NumField() {
-		if !v.Field(i).IsZero() {
-			key, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("yaml"), ",")
-			keys = append(keys, key)
+// checkWrittenKeys checks what decoding into Flow loses: an empty or false value looks like an absent key, an unknown key
+// is dropped and a fraction is cut to an integer.
+func checkWrittenKeys(doc *yaml.Node) error {
+	var written struct {
+		MaxParallelTotal yaml.Node              `yaml:"max_parallel_total"`
+		Templates        map[string]yaml.Node   `yaml:"templates"`
+		Stages           []map[string]yaml.Node `yaml:"stages"`
+	}
+	if err := doc.Decode(&written); err != nil {
+		return err
+	}
+	if !written.MaxParallelTotal.IsZero() {
+		if err := checkLimit(keyMaxParallelTotal, written.MaxParallelTotal); err != nil {
+			return err
 		}
 	}
-	return keys
-}
-
-// validateTemplates checks what only a template must not have; the rules shared with stages run over Definitions.
-func (f *Flow) validateTemplates() error {
-	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
+	for _, fields := range written.Stages {
+		if err := checkStageKeys(fields); err != nil {
+			id := fields["id"]
+			return fmt.Errorf("stage %q: %w", resolveAlias(&id).Value, err)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(written.Templates)) {
 		if strings.TrimSpace(name) == "" {
 			return errors.New("templates: a template name must not be empty")
 		}
-		extra := slices.DeleteFunc(setKeys(f.Templates[name]), func(key string) bool { return !slices.Contains(notTemplateKeys, key) })
-		if len(extra) > 0 {
-			return fmt.Errorf("stage %q: a template cannot set %s", templateID(name), strings.Join(extra, ", "))
+		template := written.Templates[name]
+		if err := checkTemplateKeys(resolveAlias(&template)); err != nil {
+			return fmt.Errorf("stage %q: %w", templateID(name), err)
 		}
+	}
+	return nil
+}
+
+// checkStageKeys checks an insertion point, and that no other stage has a key of one.
+func checkStageKeys(fields map[string]yaml.Node) error {
+	from, isPoint := fields[keyStagesFrom]
+	limit, isLimited := fields[keyMaxStages]
+	if !isPoint {
+		if isLimited {
+			return errors.New("max_stages needs stages_from")
+		}
+		return nil
+	}
+	extra := slices.DeleteFunc(slices.Sorted(maps.Keys(fields)), func(key string) bool { return slices.Contains(pointKeys, key) })
+	if len(extra) > 0 {
+		return fmt.Errorf("stages_from cannot be combined with %s: an insertion point runs nothing itself", strings.Join(extra, ", "))
+	}
+	if isLimited {
+		if err := checkLimit(keyMaxStages, limit); err != nil {
+			return err
+		}
+	}
+	var point Stage
+	if err := from.Decode(&point.StagesFrom); err != nil {
+		return err
+	}
+	author, file := point.StagePlanFile()
+	if !StageIDSafe(author) || !fs.ValidPath(file) || file == "." || !filepath.IsLocal(file) {
+		return fmt.Errorf("stages_from %q must be <stage id>/<file in that stage's directory>", point.StagesFrom)
+	}
+	return nil
+}
+
+// checkTemplateKeys checks what only a template must not have, and its null keys as in a stage (rejectNullSkillKeys,
+// rejectNullBudgetKeys). The other rules of a stage run over Definitions.
+func checkTemplateKeys(template *yaml.Node) error {
+	if err := skills.RejectNullKeys(template, keySkills, keySkillsDir); err != nil {
+		return err
+	}
+	if err := rejectNullBudget(template); err != nil {
+		return err
+	}
+	var fields map[string]yaml.Node
+	if err := template.Decode(&fields); err != nil {
+		return err
+	}
+	extra := slices.DeleteFunc(slices.Clone(notTemplateKeys), func(key string) bool {
+		_, isSet := fields[key]
+		return !isSet
+	})
+	if len(extra) > 0 {
+		return fmt.Errorf("a template cannot set %s", strings.Join(extra, ", "))
+	}
+	return nil
+}
+
+func checkLimit(key string, value yaml.Node) error {
+	n, err := decodeInteger(resolveAlias(&value))
+	if err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	if n < 0 {
+		return fmt.Errorf("%s must not be negative", key)
 	}
 	return nil
 }
 
 // validateInsertionPoints runs after the depends_on check, so every stage a point depends on exists.
 func (f *Flow) validateInsertionPoints() error {
-	readBy := map[string]string{} // stages_from → the point that reads it
+	readBy := map[string]string{} // stages_from in lower case → the point that reads it
 	for _, s := range f.Stages {
 		if !s.IsInsertionPoint() {
-			if s.MaxStages != 0 {
-				return fmt.Errorf("stage %q: max_stages needs stages_from", s.ID)
-			}
 			continue
 		}
-		extra := slices.DeleteFunc(setKeys(s), func(key string) bool { return slices.Contains(pointKeys, key) })
-		if len(extra) > 0 {
-			return fmt.Errorf("stage %q: stages_from cannot be combined with %s: an insertion point runs nothing itself", s.ID, strings.Join(extra, ", "))
-		}
-		if s.MaxStages < 0 {
-			return fmt.Errorf("stage %q: max_stages must not be negative", s.ID)
-		}
-		author, file := s.StagePlanFile()
-		if !StageIDSafe(author) || !fs.ValidPath(file) || file == "." || !filepath.IsLocal(file) {
-			return fmt.Errorf("stage %q: stages_from %q must be <stage id>/<file in that stage's directory>", s.ID, s.StagesFrom)
-		}
+		author, _ := s.StagePlanFile()
 		if !slices.Contains(s.DependsOn, author) {
 			return fmt.Errorf("stage %q: stages_from %q needs stage %q in depends_on", s.ID, s.StagesFrom, author)
 		}
 		if f.isInsertionPoint(author) {
 			return fmt.Errorf("stage %q: stages_from %q names insertion point %q, which writes no files", s.ID, s.StagesFrom, author)
 		}
-		if other, ok := readBy[s.StagesFrom]; ok {
-			return fmt.Errorf("stage %q: stages_from %q is already read by stage %q; each insertion point needs its own file", s.ID, s.StagesFrom, other)
+		file := strings.ToLower(s.StagesFrom) // one file where the file system ignores letter case
+		if other, ok := readBy[file]; ok {
+			return fmt.Errorf("stage %q: stages_from %q is already read by stage %q; each insertion point needs its own file, letter case does not count", s.ID, s.StagesFrom, other)
 		}
-		readBy[s.StagesFrom] = s.ID
+		readBy[file] = s.ID
 	}
 	return nil
 }
 
 func (f *Flow) isInsertionPoint(stageID string) bool {
 	return slices.ContainsFunc(f.Stages, func(s Stage) bool { return s.ID == stageID && s.IsInsertionPoint() })
-}
-
-// rejectNullTemplateKeys is rejectNullSkillKeys and rejectNullBudgetKeys for templates.
-func rejectNullTemplateKeys(doc *yaml.Node) error {
-	var probe struct {
-		Templates map[string]yaml.Node `yaml:"templates"`
-	}
-	if err := doc.Decode(&probe); err != nil {
-		return err
-	}
-	for _, name := range slices.Sorted(maps.Keys(probe.Templates)) {
-		node := probe.Templates[name]
-		template := resolveAlias(&node)
-		if err := skills.RejectNullKeys(template, keySkills, keySkillsDir); err != nil {
-			return fmt.Errorf("stage %q: %w", templateID(name), err)
-		}
-		if err := rejectNullBudget(template); err != nil {
-			return fmt.Errorf("stage %q: %w", templateID(name), err)
-		}
-	}
-	return nil
 }
 
 // warnUnusedTemplates tells the author that no stage of the flow can use its templates.

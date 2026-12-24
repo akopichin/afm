@@ -9,9 +9,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-// MaxStagePlanBytes is the largest stage plan file that is read.
+// MaxStagePlanBytes is the largest stage plan file. Read one byte more: a file cut at the limit could pass as whole.
 const MaxStagePlanBytes = 256 << 10
 
 const (
@@ -57,16 +58,21 @@ func ParseStagePlan(data []byte) (StagePlan, error) {
 	if len(data) > MaxStagePlanBytes {
 		return StagePlan{}, fmt.Errorf("the file is %d bytes, the limit is %d", len(data), MaxStagePlanBytes)
 	}
+	var errs []error
+	if valid := validUTF8Len(data); valid < len(data) { // encoding/json would replace the bad bytes silently
+		errs = append(errs, fmt.Errorf("line %d: not valid UTF-8", lineAt(data, valid)))
+	}
 	var syntax *json.SyntaxError
 	if err := json.Unmarshal(data, new(json.RawMessage)); errors.As(err, &syntax) {
-		line := 1 + bytes.Count(data[:syntax.Offset], []byte("\n"))
-		return StagePlan{}, fmt.Errorf("line %d: not valid JSON: %w", line, err)
+		errs = append(errs, fmt.Errorf("line %d: not valid JSON: %w", lineAt(data, int(syntax.Offset)), err))
+		return StagePlan{}, errors.Join(errs...)
 	}
 	fields, repeated, ok := jsonFields(data)
 	if !ok {
-		return StagePlan{}, errors.New("the plan must be an object with version and stages")
+		errs = append(errs, errors.New("the plan must be an object with version and stages"))
+		return StagePlan{}, errors.Join(errs...)
 	}
-	errs := checkFieldNames("", "a plan", fields, repeated, stagePlanKeys)
+	errs = append(errs, checkFieldNames("", "a plan", fields, repeated, stagePlanKeys)...)
 	var version int
 	if json.Unmarshal(fields["version"], &version) != nil || version != stagePlanVersion {
 		errs = append(errs, fmt.Errorf("version must be %d", stagePlanVersion))
@@ -84,6 +90,21 @@ func ParseStagePlan(data []byte) (StagePlan, error) {
 	return plan, errors.Join(errs...)
 }
 
+// validUTF8Len returns how many bytes at the start of data are valid UTF-8.
+func validUTF8Len(data []byte) int {
+	n := 0
+	for n < len(data) {
+		r, size := utf8.DecodeRune(data[n:])
+		if r == utf8.RuneError && size == 1 {
+			break
+		}
+		n += size
+	}
+	return n
+}
+
+func lineAt(data []byte, offset int) int { return 1 + bytes.Count(data[:offset], []byte("\n")) }
+
 func parsePlannedStage(index int, data []byte) (PlannedStage, []error) {
 	fields, repeated, ok := jsonFields(data)
 	if !ok {
@@ -93,13 +114,14 @@ func parsePlannedStage(index int, data []byte) (PlannedStage, []error) {
 	idErr := decodeText(fields, "id", &s.ID)
 	at := s.at(index) + ": "
 	errs := checkFieldNames(at, "a stage", fields, repeated, plannedStageKeys)
-	for _, err := range []error{
+	fieldErrs := []error{
 		idErr,
 		decodeText(fields, "template", &s.Template),
 		decodeText(fields, "name", &s.Name),
 		decodeText(fields, "task", &s.Task),
-		decodeDependsOn(fields, &s.DependsOn),
-	} {
+	}
+	fieldErrs = append(fieldErrs, decodeDependsOn(fields, &s.DependsOn)...)
+	for _, err := range fieldErrs {
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s%w", at, err))
 		}
@@ -122,21 +144,24 @@ func (p StagePlan) Validate(templates map[string]Stage, taken []string, limit in
 	deps := make(map[string][]string, len(p.Stages))
 	for i, s := range p.Stages {
 		ids[i] = s.ID
-		deps[s.ID] = s.DependsOn
+		if s.ID != "" { // nothing can depend on a stage without an id
+			deps[s.ID] = append(deps[s.ID], s.DependsOn...) // a repeated id must not hide a cycle
+		}
 	}
 	for i, s := range p.Stages {
 		at := s.at(i)
-		fold := strings.ToLower(s.ID)
-		owner, isTaken := owners[fold]
-		switch {
-		case s.ID == "":
+		if s.ID == "" {
 			errs = append(errs, fmt.Errorf("%s: id is required", at))
-		case !StageIDSafe(s.ID) || len(s.ID) > maxPlannedIDBytes:
-			errs = append(errs, fmt.Errorf("%s: id must match [A-Za-z0-9._-] (not \".\" or \"..\"), at most %d characters", at, maxPlannedIDBytes))
-		case isTaken:
-			errs = append(errs, fmt.Errorf("%s: id is taken by %s; letter case does not count", at, owner))
-		default:
-			owners[fold] = at
+		} else {
+			if !StageIDSafe(s.ID) || len(s.ID) > maxPlannedIDBytes {
+				errs = append(errs, fmt.Errorf("%s: id must match [A-Za-z0-9._-] (not \".\" or \"..\"), at most %d characters", at, maxPlannedIDBytes))
+			}
+			fold := strings.ToLower(s.ID)
+			if owner, isTaken := owners[fold]; isTaken {
+				errs = append(errs, fmt.Errorf("%s: id is taken by %s; letter case does not count", at, owner))
+			} else {
+				owners[fold] = at
+			}
 		}
 		if s.Template == "" {
 			errs = append(errs, fmt.Errorf("%s: template is required", at))
@@ -221,31 +246,43 @@ func checkFieldNames(at, what string, fields map[string]json.RawMessage, repeate
 	return errs
 }
 
-// decodeText reads an optional string field; null is refused, as it says nothing an absent key does not.
+// decodeText reads an optional string field.
 func decodeText(fields map[string]json.RawMessage, key string, dst *string) error {
 	raw, ok := fields[key]
 	if !ok {
 		return nil
 	}
+	return decodeString(raw, key, dst)
+}
+
+// decodeString refuses null: it says nothing an absent value does not.
+func decodeString(raw []byte, what string, dst *string) error {
 	var text *string
 	if json.Unmarshal(raw, &text) != nil || text == nil {
-		return fmt.Errorf("%s must be a string", key)
+		return fmt.Errorf("%s must be a string", what)
 	}
 	*dst = *text
 	return nil
 }
 
-func decodeDependsOn(fields map[string]json.RawMessage, dst *[]string) error {
+// decodeDependsOn keeps every id it can read, so that a wrong one does not hide what is wrong with the others.
+func decodeDependsOn(fields map[string]json.RawMessage, dst *[]string) []error {
 	raw, ok := fields[keyDependsOn]
 	if !ok {
 		return nil
 	}
-	var list []*string
-	if json.Unmarshal(raw, &list) != nil || list == nil || slices.Contains(list, nil) {
-		return errors.New("depends_on must be a list of stage ids")
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || items == nil {
+		return []error{errors.New("depends_on must be a list of stage ids")}
 	}
-	for _, id := range list {
-		*dst = append(*dst, *id)
+	var errs []error
+	for i, item := range items {
+		var id string
+		if err := decodeString(item, fmt.Sprintf("depends_on[%d]", i), &id); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		*dst = append(*dst, id)
 	}
-	return nil
+	return errs
 }

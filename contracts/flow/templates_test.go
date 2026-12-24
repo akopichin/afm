@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/internal/budgetparity"
@@ -101,7 +104,19 @@ func TestTemplatesAndPointsSchemaParity(t *testing.T) {
 		{"point with a dot segment", head + "  - {id: p, depends_on: [a], stages_from: a/./s.json}\n", "<stage id>/<file"},
 		{"point with a doubled slash", head + "  - {id: p, depends_on: [a], stages_from: a//s.json}\n", "<stage id>/<file"},
 		{"point without depends_on", head + "  - {id: p, stages_from: a/s.json}\n", `needs stage "a" in depends_on`},
-		{"empty stages_from", head + "  - {id: p, depends_on: [a], stages_from: \"\"}\n", "must have planning agent"},
+		{"empty stages_from", head + "  - {id: p, depends_on: [a], stages_from: \"\"}\n", "<stage id>/<file"},
+		{"empty stages_from next to an agent", head + "  - {id: p, agents: [auto], stages_from: \"\"}\n", "stages_from cannot be combined with agents"},
+		{"null stages_from", head + "  - {id: p, depends_on: [a], stages_from: null}\n", "<stage id>/<file"},
+		{"point with a false field", head + point + ", interactive: false}\n", "stages_from cannot be combined with interactive"},
+		{"point with an empty field", head + point + ", prompt: \"\"}\n", "stages_from cannot be combined with prompt"},
+		{"point with an unknown field", head + point + ", max_stage: 3, foo: 1}\n", "stages_from cannot be combined with foo, max_stage"},
+		{"point with a merged field", head + point + ", <<: {interactive: false}}\n", "stages_from cannot be combined with interactive"},
+		{"fractional limit", head + point + ", max_stages: 0.5}\n", `stage "p": max_stages: expected an integer, got "0.5"`},
+		{"negative fractional limit", head + point + ", max_stages: -0.5}\n", `max_stages: expected an integer, got "-0.5"`},
+		{"limit of a point named through an alias", "name: &n p\n" + templates + "stages:\n" + author + "  - {id: *n, depends_on: [a], stages_from: a/s.json, max_stages: -1}\n", `stage "p": max_stages must not be negative`},
+		{"null limit", head + point + ", max_stages: null}\n", "max_stages: expected an integer"},
+		{"limit written as a float", head + point + ", max_stages: 3.0}\n", ""},
+		{"zero limit without a point", head + "  - {id: p, agents: [auto], max_stages: 0}\n", "max_stages needs stages_from"},
 		{"template without an agent", template("prompt: x"), `stage "templates/t": must have planning agent`},
 		{"template with an id", template("agents: [auto], id: x"), `stage "templates/t": a template cannot set id`},
 		{"template with depends_on", template("agents: [auto], depends_on: [a]"), "a template cannot set depends_on"},
@@ -110,6 +125,9 @@ func TestTemplatesAndPointsSchemaParity(t *testing.T) {
 		{"template with eager_planning", template("agents: [planning], eager_planning: true"), "a template cannot set eager_planning"},
 		{"template as an insertion point", template("stages_from: a/s.json"), "a template cannot set stages_from"},
 		{"template with max_stages", template("agents: [auto], max_stages: 2"), "a template cannot set max_stages"},
+		{"template with a false field of a stage", template("agents: [auto], eager_planning: false"), "a template cannot set eager_planning"},
+		{"template with empty fields of a stage", template("agents: [auto], plan: \"\", id: \"\", depends_on: []"), "a template cannot set id, depends_on, plan"},
+		{"template with a merged field of a stage", template("agents: [auto], <<: {max_stages: 0}"), "a template cannot set max_stages"},
 		{"template mixing script and agents", template("agents: [auto], script: echo"), `stage "templates/t": "script" cannot be combined with agents`},
 		{"template with a bad verify step", template("agents: [auto], verify: {run: x, command: y}"), `stage "templates/t": verify[1]`},
 		{"template with a null budget", template("agents: [auto], budget: null"), `stage "templates/t": budget must not be null`},
@@ -121,6 +139,11 @@ func TestTemplatesAndPointsSchemaParity(t *testing.T) {
 		{"templates as a list", "name: f\ntemplates: [{agents: [auto]}]\nstages:\n" + author, "cannot unmarshal"},
 		{"empty templates", "name: f\ntemplates: {}\nstages:\n" + author, ""},
 		{"negative total limit", "name: f\nmax_parallel_total: -1\nstages:\n" + author, "max_parallel_total must not be negative"},
+		{"fractional total limit", "name: f\nmax_parallel_total: 0.5\nstages:\n" + author, `max_parallel_total: expected an integer, got "0.5"`},
+		{"negative fractional total limit", "name: f\nmax_parallel_total: -0.5\nstages:\n" + author, `max_parallel_total: expected an integer, got "-0.5"`},
+		{"fractional total limit behind an alias", "name: f\ndescription: &n 0.5\nmax_parallel_total: *n\nstages:\n" + author, `expected an integer, got "0.5"`},
+		{"null total limit", "name: f\nmax_parallel_total:\nstages:\n" + author, "max_parallel_total: expected an integer"},
+		{"total limit written as a float", "name: f\nmax_parallel_total: 4.0\nstages:\n" + author, ""},
 		{"zero total limit", "name: f\nmax_parallel_total: 0\nstages:\n" + author, ""},
 	}
 	for _, tc := range cases {
@@ -156,6 +179,7 @@ func TestValidateLinksOfInsertionPoints(t *testing.T) {
 		{"author missing from depends_on", head + "  - {id: b, agents: [auto]}\n  - {id: p, depends_on: [b], stages_from: a/s.json}\n", `stage "p": stages_from "a/s.json" needs stage "a" in depends_on`},
 		{"author is a point", head + point + "  - {id: q, depends_on: [p], stages_from: p/s.json}\n", `stage "q": stages_from "p/s.json" names insertion point "p", which writes no files`},
 		{"two points share a file", head + point + "  - {id: q, depends_on: [a], stages_from: a/s.json}\n", `stage "q": stages_from "a/s.json" is already read by stage "p"`},
+		{"two points share a file in another letter case", head + point + "  - {id: q, depends_on: [a], stages_from: a/S.json}\n", `stage "q": stages_from "a/S.json" is already read by stage "p"`},
 		{"input from a point", head + point + "  - {id: z, agents: [auto], depends_on: [p], inputs: [p.report]}\n", `stage "z": input ref "p.report" references insertion point "p", which has no artifacts`},
 		{"hook id shared with a template", head + "  - {id: z, agents: [auto], hooks: [{id: h, events: all, command: c}]}\n", `duplicate hook id "h"`},
 	}
@@ -281,6 +305,21 @@ stages:
 	}
 	if f.Templates["zeta"].ID != "" || len(f.Stages) != 2 {
 		t.Error("Definitions changed the flow")
+	}
+}
+
+// A flow with templates that is written back to YAML stays a flow: for the schema and for the parser.
+func TestTemplatesSurviveMarshal(t *testing.T) {
+	want := parseFlow(t, plannedFlow)
+	data, err := yaml.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !budgetparity.SchemaAccepts(t, flowSchema, string(data)) {
+		t.Errorf("the schema refuses the written flow:\n%s", data)
+	}
+	if got := parseFlow(t, string(data)); !reflect.DeepEqual(got, want) {
+		t.Errorf("read again as %+v, want %+v", got, want)
 	}
 }
 
