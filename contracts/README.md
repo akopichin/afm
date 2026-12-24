@@ -122,6 +122,8 @@ which templates. Public API, in `flow` unless named otherwise:
   `Stage.StagePlanLimit`.
 - `config.ExecutorConfig.MaxParallelTotal` (`executor.max_parallel_total`): the limit the engine
   applies. Whoever starts the run puts the flow's `MaxParallelTotal` there when the flow sets one.
+  `LoadFrom` takes the limit of the last file that writes the key, so a project's 0 lifts the global
+  limit, and rejects a value that is not a whole number of 0 or more (`flow.ReadLimit`).
 - `Flow.Definitions` returns the stages and the templates. Anything a run prepares
   before it starts must be collected over it, not over `Flow.Stages`. A template's
   ID there is `templates/<name>`, which no stage can have.

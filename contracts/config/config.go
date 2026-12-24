@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/akopichin/afm/contracts/accounting"
+	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 	"github.com/akopichin/afm/contracts/skills"
 )
@@ -766,6 +767,24 @@ func validateRateCard(label string, rc accounting.RateCard) error {
 	return nil
 }
 
+// mergeMaxParallelTotal takes the limit a layer writes, a 0 included: it lifts the limit of the layer below.
+func mergeMaxParallelTotal(dst *Config, root *yaml.Node) error {
+	executor := findMapValue(root, "executor")
+	if executor == nil {
+		return nil
+	}
+	written := findMapValue(executor, "max_parallel_total")
+	if written == nil {
+		return nil
+	}
+	limit, err := flow.ReadLimit("executor.max_parallel_total", written)
+	if err != nil {
+		return err
+	}
+	dst.Executor.MaxParallelTotal = limit
+	return nil
+}
+
 func mergeFile(dst *Config, path string, layer string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -789,6 +808,9 @@ func mergeFile(dst *Config, path string, layer string) error {
 		if err := doc.Decode(&overlay); err != nil {
 			return fmt.Errorf("parse %s config %s: %w", layer, path, err)
 		}
+		if err := mergeMaxParallelTotal(dst, doc.Content[0]); err != nil {
+			return fmt.Errorf("parse %s config %s: %w", layer, path, err)
+		}
 	}
 	if overlay.Client.Command != "" {
 		dst.Client.Command = overlay.Client.Command
@@ -807,9 +829,6 @@ func mergeFile(dst *Config, path string, layer string) error {
 	}
 	if overlay.Executor.MaxParallel != 0 {
 		dst.Executor.MaxParallel = overlay.Executor.MaxParallel
-	}
-	if overlay.Executor.MaxParallelTotal != 0 {
-		dst.Executor.MaxParallelTotal = overlay.Executor.MaxParallelTotal
 	}
 	if overlay.Executor.TruncateOutput != 0 {
 		dst.Executor.TruncateOutput = overlay.Executor.TruncateOutput

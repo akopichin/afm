@@ -79,7 +79,7 @@ func checkWrittenKeys(doc *yaml.Node) error {
 		return err
 	}
 	if !written.MaxParallelTotal.IsZero() {
-		if err := checkLimit(keyMaxParallelTotal, written.MaxParallelTotal); err != nil {
+		if _, err := ReadLimit(keyMaxParallelTotal, &written.MaxParallelTotal); err != nil {
 			return err
 		}
 	}
@@ -116,7 +116,7 @@ func checkStageKeys(fields map[string]yaml.Node) error {
 		return fmt.Errorf("stages_from cannot be combined with %s: an insertion point runs nothing itself", strings.Join(extra, ", "))
 	}
 	if isLimited {
-		if err := checkLimit(keyMaxStages, limit); err != nil {
+		if _, err := ReadLimit(keyMaxStages, &limit); err != nil {
 			return err
 		}
 	}
@@ -154,15 +154,17 @@ func checkTemplateKeys(template *yaml.Node) error {
 	return nil
 }
 
-func checkLimit(key string, value yaml.Node) error {
-	n, err := decodeInteger(resolveAlias(&value))
+// ReadLimit reads the limit written under key as a whole number of 0 or more. Decoding into an int would lose what is
+// wrong with it: a fraction is cut and a null is dropped.
+func ReadLimit(key string, value *yaml.Node) (int, error) {
+	n, err := decodeInteger(resolveAlias(value))
 	if err != nil {
-		return fmt.Errorf("%s: %w", key, err)
+		return 0, fmt.Errorf("%s: %w", key, err)
 	}
 	if n < 0 {
-		return fmt.Errorf("%s must not be negative", key)
+		return 0, fmt.Errorf("%s must not be negative", key)
 	}
-	return nil
+	return n, nil
 }
 
 // validateInsertionPoints runs after the depends_on check, so every stage a point depends on exists.

@@ -90,10 +90,12 @@ func TestMaxParallelTotal(t *testing.T) {
 		global, project string
 		want            int
 	}{
-		"not set":              {want: 0},
-		"global only":          {global: "executor:\n  max_parallel_total: 4\n", want: 4},
-		"project over global":  {global: "executor:\n  max_parallel_total: 4\n", project: "executor:\n  max_parallel_total: 2\n", want: 2},
-		"apart from the other": {global: "executor:\n  max_parallel: 3\n", want: 0},
+		"not set":                  {want: 0},
+		"global only":              {global: "executor:\n  max_parallel_total: 4\n", want: 4},
+		"project over global":      {global: "executor:\n  max_parallel_total: 4\n", project: "executor:\n  max_parallel_total: 2\n", want: 2},
+		"apart from the other":     {global: "executor:\n  max_parallel: 3\n", want: 0},
+		"project without the key":  {global: "executor:\n  max_parallel_total: 4\n", project: "executor:\n  max_parallel: 2\n", want: 4},
+		"project lifts the global": {global: "executor:\n  max_parallel_total: 4\n", project: "executor:\n  max_parallel_total: 0\n", want: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			globalDir, projectDir := t.TempDir(), t.TempDir()
@@ -110,11 +112,33 @@ func TestMaxParallelTotal(t *testing.T) {
 	}
 }
 
+// A value that is no whole number of 0 or more is an error in either layer, not a run without a limit.
+func TestMaxParallelTotal_WrongValueIsRejected(t *testing.T) {
+	const limited = "executor:\n  max_parallel_total: 4\n"
+	for _, wrong := range []string{"-1", "0.5", "-0.5", "null", "many"} {
+		for name, layers := range map[string][2]string{
+			"global":  {"executor:\n  max_parallel_total: " + wrong + "\n", limited},
+			"project": {limited, "executor:\n  max_parallel_total: " + wrong + "\n"},
+		} {
+			t.Run(name+" "+wrong, func(t *testing.T) {
+				globalDir, projectDir := t.TempDir(), t.TempDir()
+				writeYAML(t, globalDir, "config.yaml", layers[0])
+				writeYAML(t, projectDir, "config.yaml", layers[1])
+				if _, err := config.LoadFrom(globalDir, projectDir); err == nil || !strings.Contains(err.Error(), name+" config") {
+					t.Errorf("LoadFrom = %v, want an error of the %s layer", err, name)
+				}
+			})
+		}
+	}
+}
+
 func TestMaxParallelTotal_Schema(t *testing.T) {
 	for doc, want := range map[string]bool{
-		"executor:\n  max_parallel_total: 4\n":  true,
-		"executor:\n  max_parallel_total: 0\n":  true,
-		"executor:\n  max_parallel_total: -1\n": false,
+		"executor:\n  max_parallel_total: 4\n":    true,
+		"executor:\n  max_parallel_total: 0\n":    true,
+		"executor:\n  max_parallel_total: -1\n":   false,
+		"executor:\n  max_parallel_total: 0.5\n":  false,
+		"executor:\n  max_parallel_total: null\n": false,
 	} {
 		if got := budgetparity.SchemaAccepts(t, configSchema, doc); got != want {
 			t.Errorf("%q: schema accepts = %v, want %v", doc, got, want)
