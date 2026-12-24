@@ -109,3 +109,24 @@ Embedding engines can expose `state.StatusAwaitingPreCompletion` and the
 current round in `StageState.PreCompletion`. Its task IDs refer to the helper
 results. The engine owns scheduling, feedback delivery and replay of the
 recorded decision.
+
+## Planned stages (v0.5.0)
+
+A flow can declare stages by name in `templates` and mark a stage with
+`stages_from: <stage id>/<file>` as an insertion point. The file is a stage plan
+that the named stage writes during the run: which stages to add there, made from
+which templates. Public API, all in `flow`:
+
+- `Flow.Templates`, `Flow.MaxParallelTotal`, `Stage.StagesFrom`, `Stage.MaxStages`
+  (default `DefaultMaxStages`), `Stage.IsInsertionPoint`, `Stage.StagePlanFile` and
+  `Stage.StagePlanLimit`.
+- `Flow.Definitions` returns the stages and the templates. Anything a run prepares
+  before it starts must be collected over it, not over `Flow.Stages`. A template's
+  ID there is `templates/<name>`, which no stage can have.
+- `CheckStagePlan` reads and validates a stage plan and names every error at once,
+  one per line. `ParseStagePlan` and `StagePlan.Validate` are its two halves. Read
+  at most `MaxStagePlanBytes` of the file.
+
+The parser accepts these fields; adding the stages, enforcing the limit and
+keeping the templates with the run are the engine's work. Unset fields are left
+out of JSON, so runs without them are stored as before.
