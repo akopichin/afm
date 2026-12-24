@@ -18,6 +18,7 @@ case "$release_tag" in
   *-*) ;;
   v1.*) set -- "$@" -t akopichin/afm:1 ;;
   v2.*) set -- "$@" -t akopichin/afm:2 ;;
+  v3.*) set -- "$@" -t akopichin/afm:3 ;;
   v*) major=${release_tag#v}; major=${major%%.*}; set -- "$@" -t "akopichin/afm:$major" -t akopichin/afm:latest ;;
 esac
 platforms=linux/amd64,linux/arm64

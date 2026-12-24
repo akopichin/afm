@@ -194,5 +194,14 @@ usually enough to reproduce.
 vendored dependencies, and CI. Base fixes on that branch and validate them there.
 Use `make release-patch v2.x` or `make release-minor v2.x` only when publication
 is intended; major bumps on maintenance branches are rejected. Maintenance
-releases update `afm@2` / `afm-2` and Docker `:2`, leaving 3.x channels unchanged.
+releases update `afm@2` / `afm-2` and Docker `:2`, leaving the primary channels unchanged.
 See [the release guide](docs/releases.md) for dry runs and channel routing.
+
+## Maintaining the 3.x release line
+
+`v3.x` starts from the 3.5.0 release and stays on its own pinned private engine
+version. Base fixes on that branch and validate them there. An engine fix for 3.x
+needs an engine branch from the pinned tag, not the engine's `main`.
+Use `make release-patch v3.x` or `make release-minor v3.x` only when publication
+is intended. Maintenance releases update `afm@3` / `afm-3` and Docker `:3`,
+leaving the primary channels unchanged.

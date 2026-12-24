@@ -6,23 +6,29 @@ Each channel has its own cask and command. They can be installed together:
 
 | Channel | Install | Command | Update |
 |---|---|---|---|
-| Primary stable (3.x after the transition) | `brew install --cask akopichin/afm/afm` | `afm` | `brew upgrade --cask afm` |
+| Primary stable (4.x after the transition) | `brew install --cask akopichin/afm/afm` | `afm` | `brew upgrade --cask afm` |
+| Stable (3.x maintenance) | `brew install --cask akopichin/afm/afm@3` | `afm-3` | `brew upgrade --cask afm@3` |
 | Stable (2.x maintenance) | `brew install --cask akopichin/afm/afm@2` | `afm-2` | `brew upgrade --cask afm@2` |
 | Stable (1.x) | `brew install --cask akopichin/afm/afm@1` | `afm-1` | `brew upgrade --cask afm@1` |
 | Alpha | `brew install --cask akopichin/afm/afm-alpha` | `afm-alpha` | `brew upgrade --cask afm-alpha` |
 | Beta | `brew install --cask akopichin/afm/afm-beta` | `afm-beta` | `brew upgrade --cask afm-beta` |
 
-The `afm@1`/`afm@2` casks and Docker `1`/`2` tags become available after the first
-maintenance release of each line published with this configuration. Until 3.0.0
-is published, the primary stable installation remains the previously released
-2.x version; preparing these settings does not publish or switch any channel.
+The `afm@1`, `afm@2` and `afm@3` casks become available after the first
+maintenance release of each line published with this configuration. Until 4.0.0
+is published, the primary stable installation remains 3.5.0; preparing these
+settings does not publish or switch any channel.
 
 The `v2.x` branch starts at `v2.2.6`. Use `make release-patch v2.x` or
 `make release-minor v2.x` after pushing the reviewed maintenance commit. Major
 bumps are rejected. A later 2.x release updates only its versioned artifacts,
-`afm@2`, and Docker `:2`; it cannot replace the primary 3.x channels.
-Prereleases of 1.x and 2.x publish versioned artifacts only. Alpha and beta casks
-belong to the current product line.
+`afm@2`, and Docker `:2`; it cannot replace the primary channels.
+
+The `v3.x` branch starts from the 3.5.0 release and follows the same rules:
+`make release-patch v3.x` or `make release-minor v3.x` updates only its versioned
+artifacts, `afm@3`, and Docker `:3`. This already applies before 4.0.0, so a fix
+released as 3.5.1 reaches `afm@3` users but not the `afm` cask or Docker `latest`.
+Prereleases of 1.x, 2.x and 3.x publish versioned artifacts only. Alpha and beta
+casks belong to the current product line.
 
 An alpha or beta cask becomes available after the first release of that channel
 has been published. For example:
@@ -253,10 +259,10 @@ Preview the next version without creating or pushing a tag:
 
 Alpha and beta versions are marked as prereleases in GitHub. They update only
 their own Homebrew cask, and their Docker image is available by its exact tag,
-for example `akopichin/afm:v2.0.0-alpha.1`. Stable `2.x` releases update the
-`afm` cask and Docker `latest`. Stable `1.x` releases update only `afm@1` and Docker `1`, as well as their exact version tag.
-They are stable GitHub Releases, but never replace GitHub's Latest release.
-`1.x` prereleases publish exact-tag artifacts without updating any Homebrew cask
+for example `akopichin/afm:v2.0.0-alpha.1`. Stable `4.x` releases update the
+`afm` cask and Docker `latest`. Stable `1.x`, `2.x` and `3.x` releases update only `afm@1`, `afm@2` or `afm@3` and Docker `1`, `2` or `3`,
+as well as their exact version tag. They are stable GitHub Releases, but never replace GitHub's Latest release.
+`1.x`, `2.x` and `3.x` prereleases publish exact-tag artifacts without updating any Homebrew cask
 or floating Docker tag.
 
 Release archives contain a binary named `afm` (`afm.exe` on Windows). Homebrew

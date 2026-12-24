@@ -17,7 +17,7 @@ def image_tags(tag):
     tags = ["akopichin/afm:" + tag]
     if "-" not in tag:
         tags.append("akopichin/afm:" + match[1])
-        if int(match[1]) >= 3:
+        if int(match[1]) >= 4:
             tags.append("akopichin/afm:latest")
     return tags
 

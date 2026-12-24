@@ -29,9 +29,9 @@ else:
     if not match:
         sys.exit("Unsupported release tag")
     major, channel = int(match[1]), match[2]
-    if major < 3 and channel:
+    if major < 4 and channel:
         sys.exit(0)
-    name = f"afm@{major}" if major < 3 else ("afm-" + channel if channel else "afm")
+    name = f"afm@{major}" if major < 4 else ("afm-" + channel if channel else "afm")
     content = (directory / "homebrew" / "Casks" / (name + ".rb")).read_bytes()
 endpoint = f"repos/akopichin/homebrew-afm/contents/Casks/{name}.rb"
 probe = subprocess.run(["gh", "api", endpoint], text=True, capture_output=True)

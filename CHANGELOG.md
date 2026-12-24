@@ -3,6 +3,12 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-24
+
+### Improvement:
+
+- Prepare the 3.x maintenance line. Stable 3.x releases from the `v3.x` branch update only the `afm@3` cask (command `afm-3`) and Docker `:3`; the `afm` cask, Docker `latest` and GitHub's Latest release now belong to 4.x. See [Releases](docs/releases.md).
+
 ## 2026-12-23
 
 ### Improvement:

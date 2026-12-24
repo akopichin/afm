@@ -141,13 +141,13 @@ $(DESKTOP_RELEASE_TARGETS):
 	./scripts/release.sh --desktop $(patsubst ds-release-%,%,$@) --branch main
 
 # Проверяем все цели до выполнения рецептов, чтобы опечатка ветки не выпустила HEAD.
-RELEASE_BRANCH := $(filter main v1.x v2.x,$(MAKECMDGOALS))
+RELEASE_BRANCH := $(filter main v1.x v2.x v3.x,$(MAKECMDGOALS))
 ifneq ($(filter $(RELEASE_TARGETS),$(MAKECMDGOALS)),)
 ifneq ($(words $(filter $(RELEASE_TARGETS),$(MAKECMDGOALS))),1)
 $(error Specify exactly one release target)
 endif
-ifneq ($(filter-out $(RELEASE_TARGETS) main v1.x v2.x,$(MAKECMDGOALS)),)
-$(error Release targets accept only an optional main, v1.x or v2.x branch)
+ifneq ($(filter-out $(RELEASE_TARGETS) main v1.x v2.x v3.x,$(MAKECMDGOALS)),)
+$(error Release targets accept only an optional main, v1.x, v2.x or v3.x branch)
 endif
 endif
 ifneq ($(RELEASE_BRANCH),)

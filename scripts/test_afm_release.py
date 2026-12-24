@@ -167,6 +167,19 @@ class DesktopReleaseWorkflowTests(unittest.TestCase):
             self.assertNotIn(dependency, json.dumps(build))
 
 
+    def test_cli_cask_follows_the_release_line(self):
+        script = pathlib.Path(__file__).parents[1] / "scripts/publish-cask.py"
+        for tag, name in (("v2.2.7", "afm@2"), ("v3.5.1", "afm@3"), ("v4.0.0", "afm"), ("v4.0.0-alpha.1", "afm-alpha")):
+            with self.subTest(tag), tempfile.TemporaryDirectory() as folder:
+                casks = pathlib.Path(folder, "homebrew", "Casks")
+                casks.mkdir(parents=True)
+                (casks / (name + ".rb")).write_text(name)
+                missing = subprocess.CompletedProcess([], 1, "", "HTTP 404")
+                with mock.patch.object(sys, "argv", [str(script), tag, folder]), \
+                        mock.patch.object(subprocess, "run", side_effect=[missing, None]) as gh:
+                    runpy.run_path(str(script))
+                self.assertIn(f"repos/akopichin/homebrew-afm/contents/Casks/{name}.rb", gh.call_args.args[0])
+
     def test_desktop_cask_matches_both_mac_archives(self):
         script = pathlib.Path(__file__).parents[1] / "scripts/publish-cask.py"
         with tempfile.TemporaryDirectory() as folder:
@@ -302,10 +315,10 @@ class DockerContextTests(unittest.TestCase):
 
     def prepare(self, commit="reviewed-commit"):
         with mock.patch.object(docker_context.subprocess, "check_output", return_value=commit):
-            return docker_context.prepare(self.product, self.archives, self.destination, "v3.0.0")
+            return docker_context.prepare(self.product, self.archives, self.destination, "v4.0.0")
 
     def test_context_contains_only_public_runtime_files_and_verified_binaries(self):
-        self.assertEqual(self.prepare(), ["akopichin/afm:v3.0.0", "akopichin/afm:3", "akopichin/afm:latest"])
+        self.assertEqual(self.prepare(), ["akopichin/afm:v4.0.0", "akopichin/afm:4", "akopichin/afm:latest"])
         files = {str(p.relative_to(self.destination)) for p in self.destination.rglob("*") if p.is_file()}
         self.assertEqual(files, {"Dockerfile.runtime", "docker-entrypoint.sh", "scripts/telegram-notify.sh",
                                 "scripts/install-cursor-agent.sh", "scripts/test-as-claude.sh",
@@ -346,8 +359,8 @@ class DockerContextTests(unittest.TestCase):
             self.prepare()
 
     def test_channels_and_invalid_tags(self):
-        for tag, channels in (("v1.2.18", ["1"]), ("v2.2.7", ["2"]), ("v3.0.1", ["3", "latest"]),
-                              ("v3.1.0-alpha.1", []), ("v3.1.0-beta.2", [])):
+        for tag, channels in (("v1.2.18", ["1"]), ("v2.2.7", ["2"]), ("v3.5.1", ["3"]),
+                              ("v4.0.1", ["4", "latest"]), ("v4.1.0-alpha.1", []), ("v4.1.0-beta.2", [])):
             self.assertEqual(docker_context.image_tags(tag), ["akopichin/afm:" + x for x in [tag] + channels])
         for tag in ("", "main", "v3.0.0\ntags=other", "v3.0.0,other"):
             with self.assertRaises(ValueError):
