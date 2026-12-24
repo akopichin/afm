@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/pkg/pipeline"
 )
@@ -131,6 +132,9 @@ func inspectPipeline(cmd *cobra.Command, arg, optionsPath string) (inspectReport
 		return inspectReport{}, fmt.Errorf("verify: %w", err)
 	}
 	if err := checkHelperProfiles(loaded.Flow, setup.cfg, ""); err != nil {
+		return inspectReport{}, err
+	}
+	if err := engine.CheckTemplates(loaded.Flow, setup.cfg); err != nil {
 		return inspectReport{}, err
 	}
 	checks, err := checkPipelineRequirements(loaded.Flow, setup.cfg, loaded.Manifest)

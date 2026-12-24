@@ -25,11 +25,12 @@ import (
 )
 
 // validateFlowFile checks a flow.yaml as a fresh afm run would, packs expanded and every helper's profile present,
-// without running agents or reading a run journal. A non-nil show gets the verdict comment and the flow afm parses.
-func validateFlowFile(ctx context.Context, path string, show io.Writer) (string, error) {
+// without running agents or reading a run journal, and returns the flow with the verdict on it. A non-nil show gets the
+// verdict comment and the flow afm parses.
+func validateFlowFile(ctx context.Context, path string, show io.Writer) (*flow.Flow, string, error) {
 	f, packs, err := loadFlow(ctx, path, "")
 	warnTokens(os.Stderr, packs)
-	warnUndescribedTemplates(os.Stderr, f)
+	warnTemplates(os.Stderr, f)
 	msg, err := checkLoadedFlow(f, packs, err)
 	// A flow whose packs could not be resolved has no expanded form to show.
 	if show != nil && packs.FlowPath != "" {
@@ -39,7 +40,7 @@ func validateFlowFile(ctx context.Context, path string, show io.Writer) (string,
 		}
 		stagepack.Show(show, packs)
 	}
-	return msg, err
+	return f, msg, err
 }
 
 // warnTokens prints a warning for every pack stage whose parameters or overrides look like an access token.
@@ -49,11 +50,16 @@ func warnTokens(w io.Writer, packs stagepack.Resolved) {
 	}
 }
 
-// warnUndescribedTemplates prints a warning for every template without a description. f is nil for a flow that does not
-// load.
-func warnUndescribedTemplates(w io.Writer, f *flow.Flow) {
+// warnTemplates prints a warning for every template without a description and for every insertion point that has no
+// template to make a stage from. f is nil for a flow that does not load.
+func warnTemplates(w io.Writer, f *flow.Flow) {
 	if f == nil {
 		return
+	}
+	if len(f.Templates) == 0 {
+		for _, point := range insertionPoints(f) {
+			_, _ = fmt.Fprintf(w, "warning: insertion point %q can add nothing: the flow has no templates, so only an empty stage plan passes\n", point.ID)
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
 		if strings.TrimSpace(f.Templates[name].Description) == "" {
@@ -73,7 +79,65 @@ func checkLoadedFlow(f *flow.Flow, packs stagepack.Resolved, loadErr error) (str
 	if err := validateMoneyBudgetRates(f, packs); err != nil {
 		return "", fmt.Errorf("invalid flow.yaml: %w", err)
 	}
-	return fmt.Sprintf("OK: %q — %d stage(s), valid", f.Name, len(f.Stages)), nil
+	if err := validateTemplates(f, packs); err != nil {
+		return "", fmt.Errorf("invalid flow.yaml: %w", err)
+	}
+	size := fmt.Sprintf("%d stage(s)", len(f.Stages))
+	if len(f.Templates) > 0 {
+		size += fmt.Sprintf(", %d template(s)", len(f.Templates))
+	}
+	return fmt.Sprintf("OK: %q — %s, valid", f.Name, size), nil
+}
+
+// validateTemplates refuses the templates engine Open refuses before it creates a run.
+func validateTemplates(f *flow.Flow, packs stagepack.Resolved) error {
+	if len(f.Templates) == 0 {
+		return nil
+	}
+	cfg, err := loadValidateConfig(packs)
+	if err != nil {
+		return err
+	}
+	return engine.CheckTemplates(f, cfg)
+}
+
+func insertionPoints(f *flow.Flow) []flow.Stage {
+	return slices.DeleteFunc(slices.Clone(f.Stages), func(s flow.Stage) bool { return !s.IsInsertionPoint() })
+}
+
+// validateStagePlan checks the stage plan file at path as its insertion point would, in a run of f that has added no
+// stage yet.
+func validateStagePlan(f *flow.Flow, path string) (string, error) {
+	points := insertionPoints(f)
+	if len(points) == 0 {
+		return "", fmt.Errorf("stage plan %s: the flow has no insertion point (a stage with stages_from) to read it", path)
+	}
+	point := pointOfPlan(points, path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("stage plan: %w", err)
+	}
+	ids := make([]string, len(f.Stages))
+	for i, s := range f.Stages {
+		ids[i] = s.ID
+	}
+	plan, err := flow.CheckStagePlan(data, f.Templates, ids, point.StagePlanLimit())
+	if err != nil {
+		return "", fmt.Errorf("stage plan %s is not valid for insertion point %q:\n%w", path, point.ID, err)
+	}
+	return fmt.Sprintf("OK: stage plan %s — %d stage(s) for insertion point %q, valid", path, len(plan.Stages), point.ID), nil
+}
+
+// pointOfPlan returns the point whose stages_from ends path, as in a run's directory; for any other file the one that
+// takes the fewest stages, since a plan it accepts fits every point.
+func pointOfPlan(points []flow.Stage, path string) flow.Stage {
+	file := filepath.ToSlash(absPath(path))
+	for _, point := range points {
+		if strings.HasSuffix(file, "/"+point.StagesFrom) {
+			return point
+		}
+	}
+	return slices.MinFunc(points, func(a, b flow.Stage) int { return cmp.Compare(a.StagePlanLimit(), b.StagePlanLimit()) })
 }
 
 // planningOnlyAssistantsError is the contracts message for helpers on a stage that never reaches completion.
@@ -90,7 +154,7 @@ func nameMisplacedPreCompletion(raw []byte, err error) error {
 		return err
 	}
 	isPreCompletion := func(a flow.StageAssistant) bool { return a.Trigger == assistants.TriggerPreCompletion }
-	for _, s := range doc.Stages {
+	for _, s := range doc.Definitions() {
 		if !strings.Contains(err.Error(), fmt.Sprintf("stage %q:", s.ID)) {
 			continue
 		}
@@ -125,7 +189,7 @@ func loadValidateConfig(packs stagepack.Resolved) (config.Config, error) {
 }
 
 func declaresHelpers(f *flow.Flow) bool {
-	return len(f.Team) > 0 || slices.ContainsFunc(f.Stages, func(s flow.Stage) bool { return len(s.Assistants) > 0 })
+	return len(f.Team) > 0 || slices.ContainsFunc(f.Definitions(), func(s flow.Stage) bool { return len(s.Assistants) > 0 })
 }
 
 // teamOperationPrefix is the engine's request-id namespace of the agent a team member creates; its presence in a
@@ -137,7 +201,7 @@ const teamOperationPrefix = "team/"
 // created the run. runDir is the run being continued, or "" for a new one: members it already created need no profile.
 func checkHelperProfiles(f *flow.Flow, cfg config.Config, runDir string) error {
 	if !cfg.Collaboration.IsEnabled() {
-		engine.WarnAssistantsWithoutCollaboration(f.Stages)
+		engine.WarnAssistantsWithoutCollaboration(f.Definitions())
 		engine.WarnTeamWithoutCollaboration(f.Team)
 		return nil
 	}
@@ -216,10 +280,10 @@ func moneyBudgetScope(f *flow.Flow, stage flow.Stage) budget.ScopeID {
 }
 
 // stageAgentCommands lists the agent commands a stage runs: its own or the default client, and the commands of
-// its verify agent steps. A script stage runs no agent.
+// its verify agent steps.
 func stageAgentCommands(stage flow.Stage, cfg config.Config) []string {
 	var commands []string
-	if !stage.IsScript() {
+	if !stage.RunsNoAgent() {
 		commands = append(commands, cmp.Or(stage.Command, cfg.Client.Command))
 	}
 	for _, step := range stage.Verify.Steps {
@@ -232,11 +296,14 @@ func stageAgentCommands(stage flow.Stage, cfg config.Config) []string {
 
 func newValidateCmd() *cobra.Command {
 	var showResolved bool
+	var stagePlan string
 	cmd := &cobra.Command{
 		Use:   "validate <flow.yaml>",
 		Short: "Validate a flow.yaml for a fresh run without running it",
 		Long: "Validate a flow.yaml without running it: the flow itself with its stage packs expanded and, for stage\n" +
 			"assistants: and a team:, that every helper's profile exists — the checks a fresh afm run does at startup.\n" +
+			"The templates of its insertion points are checked like stages. --stage-plan checks a stage plan file as well: for\n" +
+			"the insertion point whose stages_from ends the file's path, otherwise for the one with the lowest max_stages.\n" +
 			"It reads no run journal, so it does not know which team agents an existing run already added.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -244,9 +311,16 @@ func newValidateCmd() *cobra.Command {
 			if showResolved {
 				show = cmd.OutOrStdout()
 			}
-			msg, err := validateFlowFile(commandContext(cmd), args[0], show)
+			f, msg, err := validateFlowFile(commandContext(cmd), args[0], show)
 			if err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("stage-plan") {
+				planMsg, err := validateStagePlan(f, stagePlan)
+				if err != nil {
+					return err
+				}
+				msg += "\n" + planMsg
 			}
 			// With the flow shown, the verdict already leads it as a comment.
 			if !showResolved {
@@ -256,5 +330,7 @@ func newValidateCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&showResolved, "show-resolved", false, "print the flow as afm runs it: stage packs expanded, with each pack's source, parameters and overridden fields")
+	cmd.Flags().StringVar(&stagePlan, "stage-plan", "", "also check this stage plan file against the flow, without a run")
+	cmd.MarkFlagsMutuallyExclusive("show-resolved", "stage-plan") // the verdict on the plan would end the shown flow
 	return cmd
 }

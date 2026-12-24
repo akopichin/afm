@@ -33,7 +33,7 @@ stages:
     description: "do the thing"
     agents: [planning, implementation, review]
 `)
-	msg, err := validateFlowFile(t.Context(), path, nil)
+	_, msg, err := validateFlowFile(t.Context(), path, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -54,7 +54,7 @@ stages:
     agents: [planning, implementation]
     depends_on: [a]
 `)
-	_, err := validateFlowFile(t.Context(), path, nil)
+	_, _, err := validateFlowFile(t.Context(), path, nil)
 	if err == nil {
 		t.Fatal("expected error for cyclic depends_on")
 	}
@@ -71,7 +71,7 @@ stages:
     agents: [planning, implementation]
     depends_on: [nonexistent]
 `)
-	_, err := validateFlowFile(t.Context(), path, nil)
+	_, _, err := validateFlowFile(t.Context(), path, nil)
 	if err == nil {
 		t.Fatal("expected error for unknown depends_on")
 	}
@@ -110,14 +110,14 @@ stages:
 
 func TestValidateFlowFile_TeamWithKnownProfile(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  profiles:\n    rev-arch:\n      command: codex-as-claude\n")
-	if _, err := validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil); err != nil {
+	if _, _, err := validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil); err != nil {
 		t.Fatalf("validateFlowFile: %v", err)
 	}
 }
 
 func TestValidateFlowFile_TeamUnknownProfile(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  profiles:\n    qa:\n      command: codex-as-claude\n")
-	_, err := validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil)
+	_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil)
 	if err == nil || !strings.Contains(err.Error(), `team member "arch"`) || !strings.Contains(err.Error(), "rev-arch") {
 		t.Fatalf("validateFlowFile = %v, want an unknown-profile error for arch", err)
 	}
@@ -137,7 +137,7 @@ stages:
   - id: s
     agents: [auto]
 `)
-	_, err := validateFlowFile(t.Context(), path, nil)
+	_, _, err := validateFlowFile(t.Context(), path, nil)
 	if err == nil || !strings.Contains(err.Error(), `duplicate team member id "qa"`) {
 		t.Fatalf("validateFlowFile = %v, want a duplicate id error", err)
 	}
@@ -146,7 +146,7 @@ stages:
 func TestValidateFlowFile_TeamWithDisabledCollaborationWarns(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  enabled: false\n")
 	var err error
-	stderr := captureStderr(t, func() { _, err = validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil) })
+	stderr := captureStderr(t, func() { _, _, err = validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil) })
 	if err != nil {
 		t.Fatalf("validateFlowFile: %v, want OK with a warning", err)
 	}
@@ -159,7 +159,7 @@ func TestValidateFlowFile_TeamWithDisabledCollaborationWarns(t *testing.T) {
 // off at run time fails validation even when the team's own profile is fine.
 func TestValidateFlowFile_TeamWithMalformedProfileRegistry(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  profiles:\n    rev-arch:\n      command: codex-as-claude\n    \"bad/id\":\n      command: codex-as-claude\n")
-	_, err := validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil)
+	_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil)
 	if err == nil || !strings.Contains(err.Error(), "bad/id") {
 		t.Fatalf("validateFlowFile = %v, want the registry error for bad/id", err)
 	}
@@ -179,7 +179,7 @@ stages:
     agents: [auto]
     assistants: default
 `)
-	if _, err := validateFlowFile(t.Context(), path, nil); err != nil {
+	if _, _, err := validateFlowFile(t.Context(), path, nil); err != nil {
 		t.Fatalf("validateFlowFile: %v", err)
 	}
 }
@@ -194,7 +194,7 @@ stages:
 // A stage's assistants are checked as afm run's preflight checks them.
 func TestValidateFlowFile_StageAssistantUnknownProfile(t *testing.T) {
 	writeValidateConfig(t, "")
-	_, err := validateFlowFile(t.Context(), writeTestFlow(t, validateStageAssistantFlow), nil)
+	_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, validateStageAssistantFlow), nil)
 	if err == nil || !strings.Contains(err.Error(), `stage "s"`) || !strings.Contains(err.Error(), "ghost") {
 		t.Fatalf("validateFlowFile = %v, want an unknown-profile error for stage s", err)
 	}
@@ -203,7 +203,7 @@ func TestValidateFlowFile_StageAssistantUnknownProfile(t *testing.T) {
 func TestValidateFlowFile_StageAssistantWithDisabledCollaborationWarns(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  enabled: false\n")
 	var err error
-	stderr := captureStderr(t, func() { _, err = validateFlowFile(t.Context(), writeTestFlow(t, validateStageAssistantFlow), nil) })
+	stderr := captureStderr(t, func() { _, _, err = validateFlowFile(t.Context(), writeTestFlow(t, validateStageAssistantFlow), nil) })
 	if err != nil {
 		t.Fatalf("validateFlowFile: %v, want OK with a warning", err)
 	}
@@ -230,7 +230,7 @@ stages:
 
 func TestValidateFlowFile_StageAssistantLoopReturnsOK(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  profiles:\n    watcher:\n      command: codex-as-claude\n")
-	if _, err := validateFlowFile(t.Context(), writeTestFlow(t, loopFlow("        trigger: on_message\n")), nil); err != nil {
+	if _, _, err := validateFlowFile(t.Context(), writeTestFlow(t, loopFlow("        trigger: on_message\n")), nil); err != nil {
 		t.Fatalf("validateFlowFile: %v", err)
 	}
 }
@@ -238,7 +238,7 @@ func TestValidateFlowFile_StageAssistantLoopReturnsOK(t *testing.T) {
 // The message names the stage, the profile and the missing trigger, never the prompt.
 func TestValidateFlowFile_StageAssistantLoopWithoutTriggerNamesTheFix(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  profiles:\n    watcher:\n      command: codex-as-claude\n")
-	_, err := validateFlowFile(t.Context(), writeTestFlow(t, loopFlow("")), nil)
+	_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, loopFlow("")), nil)
 	if err == nil {
 		t.Fatal("validateFlowFile accepted a loop without a trigger")
 	}
@@ -328,7 +328,7 @@ func TestValidateFlowFile_MoneyRatesMatchEngineOpen(t *testing.T) {
 			t.Setenv("AFM_TEST_TOKEN", "x")
 			path := writeTestFlow(t, tc.flow)
 
-			_, validateErr := validateFlowFile(t.Context(), path, nil)
+			_, _, validateErr := validateFlowFile(t.Context(), path, nil)
 			openErr := openBudgetRun(t, path)
 
 			var engineErr *engine.Error
@@ -352,7 +352,7 @@ func TestValidateFlowFile_MoneyRatesMatchEngineOpen(t *testing.T) {
 func TestValidateFlowFile_MissingRatesNameScopeCommandModelAndCategories(t *testing.T) {
 	writeValidateConfig(t, budgetParityRecipes+"pricing:\n  models:\n    budget-m: {input: 1, output: 2}\n")
 	path := writeTestFlow(t, "name: f\nstages:\n  - id: a\n    agents: [auto]\n    command: bcmd\n    budget:\n      money: 3\n")
-	_, err := validateFlowFile(t.Context(), path, nil)
+	_, _, err := validateFlowFile(t.Context(), path, nil)
 	if err == nil {
 		t.Fatal("validateFlowFile passed a money budget without explicit rates")
 	}
@@ -426,7 +426,7 @@ func TestValidateFlowFile_PreCompletionHelperOnPlanningOnlyStageNamesTrigger(t *
 			} else if named != original {
 				t.Errorf("error %q, want the original %q", named, original)
 			}
-			if _, err := validateFlowFile(t.Context(), path, nil); err == nil || err.Error() != "invalid flow.yaml: "+named.Error() {
+			if _, _, err := validateFlowFile(t.Context(), path, nil); err == nil || err.Error() != "invalid flow.yaml: "+named.Error() {
 				t.Errorf("validateFlowFile = %v, want invalid flow.yaml: %v", err, named)
 			}
 		})
@@ -453,7 +453,7 @@ func TestValidateFlowFile_PreCompletionNamingKeepsErrorItCannotExplain(t *testin
 func TestValidateFlowFile_PreCompletionHelperOnExecutionStageReturnsOK(t *testing.T) {
 	writeValidateConfig(t, "")
 	path := writeTestFlow(t, "name: test-flow\nstages:\n  - id: build\n    agents: [auto]\n    assistants: {profile: default, trigger: pre_completion}\n")
-	if _, err := validateFlowFile(t.Context(), path, nil); err != nil {
+	if _, _, err := validateFlowFile(t.Context(), path, nil); err != nil {
 		t.Fatalf("validateFlowFile: %v", err)
 	}
 }
@@ -496,14 +496,14 @@ stages:
 
 func TestValidateFlowFile_StageContextValidBlocksReturnOK(t *testing.T) {
 	writeValidateConfig(t, stageContextConfig)
-	if _, err := validateFlowFile(t.Context(), writeTestFlow(t, stageContextFlow("picky", "bare")), nil); err != nil {
+	if _, _, err := validateFlowFile(t.Context(), writeTestFlow(t, stageContextFlow("picky", "bare")), nil); err != nil {
 		t.Fatalf("validateFlowFile: %v", err)
 	}
 }
 
 func TestValidateFlowFile_StageContextUnknownReferenceOfDeclaredHelper(t *testing.T) {
 	writeValidateConfig(t, stageContextConfig)
-	_, err := validateFlowFile(t.Context(), writeTestFlow(t, stageContextFlow("bad", "bare")), nil)
+	_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, stageContextFlow("bad", "bare")), nil)
 	for _, want := range []string{`stage "work"`, "bad", "prep.missing"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("validateFlowFile = %v, want an error containing %q", err, want)
@@ -513,7 +513,7 @@ func TestValidateFlowFile_StageContextUnknownReferenceOfDeclaredHelper(t *testin
 
 func TestValidateFlowFile_StageContextTeamMemberSelectsNothing(t *testing.T) {
 	writeValidateConfig(t, stageContextConfig)
-	_, err := validateFlowFile(t.Context(), writeTestFlow(t, stageContextFlow("picky", "picky")), nil)
+	_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, stageContextFlow("picky", "picky")), nil)
 	for _, want := range []string{"team member", "picky", "prep.rules"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("validateFlowFile = %v, want an error containing %q", err, want)
@@ -529,7 +529,7 @@ func TestValidateFlowFile_StageContextMalformedBlockStopsConfigLoading(t *testin
 	for name, block := range cases {
 		t.Run(name, func(t *testing.T) {
 			writeValidateConfig(t, "collaboration:\n  profiles:\n    p:\n      command: codex-as-claude\n      "+block+"\n")
-			_, err := validateFlowFile(t.Context(), writeTestFlow(t, stageContextFlow("p", "p")), nil)
+			_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, stageContextFlow("p", "p")), nil)
 			if err == nil || !strings.Contains(err.Error(), "stage_context") {
 				t.Fatalf("validateFlowFile = %v, want a config error naming stage_context", err)
 			}

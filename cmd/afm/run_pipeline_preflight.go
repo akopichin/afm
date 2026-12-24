@@ -218,6 +218,11 @@ func pipelinePreflight(f *flow.Flow, cfg config.Config, m pipeline.Manifest, con
 	if err := checkHelperProfiles(f, cfg, continuedRunDir); err != nil {
 		return err
 	}
+	if continuedRunDir == "" { // a continued run may need its templates no more: the engine knows
+		if err := engine.CheckTemplates(f, cfg); err != nil {
+			return err
+		}
+	}
 	checks, err := checkPipelineRequirements(f, cfg, m)
 	if err != nil {
 		return err

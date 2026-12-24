@@ -51,6 +51,39 @@ func TestPipelineNewRunStillNeedsTheTeamProfile(t *testing.T) {
 	}
 }
 
+// What a template needs is checked before a run or a binding exists, and by the inspection of the package: the engine
+// would refuse the start later.
+func TestPipelineRefusesATemplateNoRunCanUse(t *testing.T) {
+	for name, tc := range map[string]struct{ template, want string }{
+		"an unknown helper profile": {"{agents: [auto], assistants: ghost}", `"templates/work": unknown assistant profile "ghost"`},
+		"money without rates":       {"{agents: [auto], command: tpkg-writer, budget: {money: 5}}", "money budget of stage:templates/work needs explicit rates"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pf := newPipelineFixture(t)
+			dir := pf.writePackage("tpkg", "planned", map[string]string{
+				pipeline.ManifestFile: "schema_version: 2\nname: tpkg\nversion: 1\nentrypoint: flow.yaml\nagents: agents.yaml\n",
+				"agents.yaml":         "docker:\n  agents:\n    tpkg-writer: {type: claude, model: unpriced-model, auth: {from: \"env:CLAUDE_CODE_OAUTH_TOKEN\", to: \"env:CLAUDE_CODE_OAUTH_TOKEN\"}}\n",
+				"flow.yaml":           validatePlannedFlow("", tc.template),
+			})
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "tpkg-writer"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			// The banner is printed once the preflight has passed, before a worktree or a container is made.
+			code, stdout, stderr := pf.runAfm("--pipeline", dir)
+			if code == 0 || !strings.Contains(stderr, tc.want) || stdout != "" || len(pf.runDirs()) != 0 || len(pf.bindings()) != 0 {
+				t.Errorf("run: code=%d runs=%v stdout=%s stderr=%s; want %q from the preflight", code, pf.runDirs(), stdout, stderr, tc.want)
+			}
+			_, stderr = captureOutput(t, func() { code = runMain([]string{"pipelines", "inspect", dir}) })
+			if code == 0 || !strings.Contains(stderr, tc.want) {
+				t.Errorf("inspect: code=%d stderr=%s; want %q", code, stderr, tc.want)
+			}
+		})
+	}
+}
+
 // Options with an invalid profile id are refused before a run exists even when the flow declares no helpers.
 func TestPipelineRejectsInvalidProfileRegistryWithoutDeclaredHelpers(t *testing.T) {
 	pf := newPipelineFixture(t)

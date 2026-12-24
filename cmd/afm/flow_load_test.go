@@ -285,7 +285,7 @@ func TestValidateReadsAFlowFromAPipe(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	msg, err := validateFlowFile(t.Context(), fmt.Sprintf("/dev/fd/%d", r.Fd()), nil)
+	_, msg, err := validateFlowFile(t.Context(), fmt.Sprintf("/dev/fd/%d", r.Fd()), nil)
 	if err != nil || msg != `OK: "example" — 1 stage(s), valid` {
 		t.Fatalf("validate from a pipe: %q, %v", msg, err)
 	}
