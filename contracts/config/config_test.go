@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/akopichin/afm/contracts/config"
+	"github.com/akopichin/afm/contracts/internal/budgetparity"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 )
 
@@ -80,6 +81,44 @@ client:
 	}
 	if cfg.Executor.IdleTimeout != 10*time.Minute {
 		t.Errorf("global idle_timeout should carry over: got %v", cfg.Executor.IdleTimeout)
+	}
+}
+
+// The limit of the whole run follows max_parallel: none by default, the project over the global value.
+func TestMaxParallelTotal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		global, project string
+		want            int
+	}{
+		"not set":              {want: 0},
+		"global only":          {global: "executor:\n  max_parallel_total: 4\n", want: 4},
+		"project over global":  {global: "executor:\n  max_parallel_total: 4\n", project: "executor:\n  max_parallel_total: 2\n", want: 2},
+		"apart from the other": {global: "executor:\n  max_parallel: 3\n", want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			globalDir, projectDir := t.TempDir(), t.TempDir()
+			writeYAML(t, globalDir, "config.yaml", tc.global)
+			writeYAML(t, projectDir, "config.yaml", tc.project)
+			cfg, err := config.LoadFrom(globalDir, projectDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Executor.MaxParallelTotal != tc.want {
+				t.Errorf("max_parallel_total = %d, want %d", cfg.Executor.MaxParallelTotal, tc.want)
+			}
+		})
+	}
+}
+
+func TestMaxParallelTotal_Schema(t *testing.T) {
+	for doc, want := range map[string]bool{
+		"executor:\n  max_parallel_total: 4\n":  true,
+		"executor:\n  max_parallel_total: 0\n":  true,
+		"executor:\n  max_parallel_total: -1\n": false,
+	} {
+		if got := budgetparity.SchemaAccepts(t, configSchema, doc); got != want {
+			t.Errorf("%q: schema accepts = %v, want %v", doc, got, want)
+		}
 	}
 }
 

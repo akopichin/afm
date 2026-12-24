@@ -115,11 +115,13 @@ recorded decision.
 A flow can declare stages by name in `templates` and mark a stage with
 `stages_from: <stage id>/<file>` as an insertion point. The file is a stage plan
 that the named stage writes during the run: which stages to add there, made from
-which templates. Public API, all in `flow`:
+which templates. Public API, in `flow` unless named otherwise:
 
 - `Flow.Templates`, `Flow.MaxParallelTotal`, `Stage.StagesFrom`, `Stage.MaxStages`
   (default `DefaultMaxStages`), `Stage.IsInsertionPoint`, `Stage.StagePlanFile` and
   `Stage.StagePlanLimit`.
+- `config.ExecutorConfig.MaxParallelTotal` (`executor.max_parallel_total`): the limit the engine
+  applies. Whoever starts the run puts the flow's `MaxParallelTotal` there when the flow sets one.
 - `Flow.Definitions` returns the stages and the templates. Anything a run prepares
   before it starts must be collected over it, not over `Flow.Stages`. A template's
   ID there is `templates/<name>`, which no stage can have.

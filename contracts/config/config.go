@@ -53,9 +53,12 @@ func (c ClientConfig) IsClaudeBare() bool {
 
 // ExecutorConfig controls agent execution parameters.
 type ExecutorConfig struct {
-	IdleTimeout    time.Duration `yaml:"idle_timeout"`
-	MaxParallel    int           `yaml:"max_parallel"`
-	TruncateOutput int           `yaml:"truncate_output"`
+	IdleTimeout time.Duration `yaml:"idle_timeout"`
+	MaxParallel int           `yaml:"max_parallel"`
+	// MaxParallelTotal limits the stages working at once in the whole run, whatever their command; 0 means no limit.
+	// An engine reads only this value: a flow's own max_parallel_total is applied here by whoever starts the run.
+	MaxParallelTotal int `yaml:"max_parallel_total"`
+	TruncateOutput   int `yaml:"truncate_output"`
 }
 
 // defaultVerifyMaxFailures — сколько отклонений verify допускает по умолчанию: N = число retry-коррекций
@@ -804,6 +807,9 @@ func mergeFile(dst *Config, path string, layer string) error {
 	}
 	if overlay.Executor.MaxParallel != 0 {
 		dst.Executor.MaxParallel = overlay.Executor.MaxParallel
+	}
+	if overlay.Executor.MaxParallelTotal != 0 {
+		dst.Executor.MaxParallelTotal = overlay.Executor.MaxParallelTotal
 	}
 	if overlay.Executor.TruncateOutput != 0 {
 		dst.Executor.TruncateOutput = overlay.Executor.TruncateOutput

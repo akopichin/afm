@@ -348,6 +348,11 @@
           "minimum": 0,
           "description": "Max stages running in parallel (0 = unlimited)."
         },
+        "max_parallel_total": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Max stages working at once in the whole run, whatever their command (0 = unlimited). Works together with max_parallel."
+        },
         "truncate_output": {
           "type": "integer",
           "minimum": 0,
