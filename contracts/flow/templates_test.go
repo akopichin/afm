@@ -337,3 +337,41 @@ func TestNewFieldsAreOmittedWhenUnset(t *testing.T) {
 		}
 	}
 }
+
+// The task of a stage made from a template is journaled with the stage; a flow file cannot write one.
+func TestStage_TaskIsJournaledAndNotAFlowField(t *testing.T) {
+	stage := flow.Stage{ID: "s", Task: "compare prices"}
+	data, err := json.Marshal(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored flow.Stage
+	if err := json.Unmarshal(data, &restored); err != nil || restored.Task != stage.Task {
+		t.Errorf("task after a restart = %q, %v; want %q", restored.Task, err, stage.Task)
+	}
+	stage.Task = ""
+	if data, err = json.Marshal(stage); err != nil || strings.Contains(string(data), "Task") {
+		t.Errorf("a stage without a task is journaled as %s, %v; want no Task", data, err)
+	}
+	var written flow.Stage
+	if err := yaml.Unmarshal([]byte("id: s\ntask: compare prices\n"), &written); err != nil || written.Task != "" {
+		t.Errorf("task of a flow file = %q, %v; want none", written.Task, err)
+	}
+}
+
+func TestStage_RunsNoAgent(t *testing.T) {
+	tests := []struct {
+		stage flow.Stage
+		want  bool
+	}{
+		{flow.Stage{ID: "point", StagesFrom: "a/plan.json"}, true},
+		{flow.Stage{ID: "script", Script: "true"}, true},
+		{flow.Stage{ID: "auto", Agents: []flow.AgentType{flow.AgentAuto}}, false},
+		{flow.Stage{ID: "plain"}, false},
+	}
+	for _, tt := range tests {
+		if got := tt.stage.RunsNoAgent(); got != tt.want {
+			t.Errorf("%s: RunsNoAgent = %v, want %v", tt.stage.ID, got, tt.want)
+		}
+	}
+}

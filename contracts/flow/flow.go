@@ -200,6 +200,8 @@ type Stage struct {
 	StagesFrom string `yaml:"stages_from,omitempty" json:",omitempty"`
 	// MaxStages limits the stages one insertion point adds; 0 means DefaultMaxStages.
 	MaxStages int `yaml:"max_stages,omitempty" json:",omitempty"`
+	// Task is the work a stage plan gave a stage made from a template; no flow file can set it.
+	Task string `yaml:"-" json:",omitempty"`
 }
 
 // isBuiltIn reports whether the agent type is one of the three built-in phases.
@@ -257,6 +259,11 @@ func (s *Stage) IsAuto() bool {
 // agent (agents: [] entirely absent, replaced by the Script field).
 func (s *Stage) IsScript() bool {
 	return s.Script != ""
+}
+
+// RunsNoAgent reports whether the stage has no agent to talk to: a script or an insertion point.
+func (s *Stage) RunsNoAgent() bool {
+	return s.IsScript() || s.IsInsertionPoint()
 }
 
 // IsExecutionStage reports whether the stage ever runs an implementation/review/autonomous pass — as
