@@ -219,12 +219,12 @@ func TestARunWithoutFixedTemplatesTakesTheLibrary(t *testing.T) {
 	}
 	wantNamed := func(want string) {
 		t.Helper()
-		if got := continuedRun("")("library", []string{"chosen", "choose"}); got != "" && filepath.Base(got) != want || got == "" && want != "" {
+		if got := continuedRun("", heldRuns{})("library", []string{"chosen", "choose"}); got != "" && filepath.Base(got) != want || got == "" && want != "" {
 			t.Errorf("continued run %q, want %q", got, want)
 		}
 	}
 	wantNamed(filepath.Base(runDir))
-	if got := continuedRun("")("library", nil); got != "" {
+	if got := continuedRun("", heldRuns{})("library", nil); got != "" {
 		t.Errorf("a flow without pack templates continues %q as a run with stage packs", got)
 	}
 	remove("graph_registry.json", "stage_templates~.json")

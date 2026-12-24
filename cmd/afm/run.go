@@ -69,10 +69,11 @@ type runOptions struct {
 // runDeps are the steps of `afm run` a test replaces to stop the command at a known point.
 type runDeps struct {
 	preparePipeline func(ctx context.Context, pf pipelineFlags, base config.Config, worktreeName string, clearWorktree, clearForce, forceNew bool) (*pipelinePlan, error)
+	readFlow        func(ctx context.Context, path string, opts stagepack.Options) (*flow.Flow, stagepack.Resolved, error)
 }
 
 func newRunCmd() *cobra.Command {
-	return newRunCmdWith(runDeps{preparePipeline: preparePipelineRun})
+	return newRunCmdWith(runDeps{preparePipeline: preparePipelineRun, readFlow: readFlow})
 }
 
 func newRunCmdWith(deps runDeps) *cobra.Command {
@@ -204,217 +205,233 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				return errors.New("--no-worktree and --worktree cannot be used together")
 			}
 
-			var f *flow.Flow
 			var flowPath string
-			var plan *pipelinePlan
-			var packs stagepack.Resolved
-			if pf.active() {
-				// The package's flow and agents are assembled in memory; no config file is read for them or written.
-				if plan, err = deps.preparePipeline(ctx, pf, cfg, worktreeName, worktreeClear, worktreeClearForce, task != ""); err != nil {
-					return preparationError(ctx, err)
-				}
-				f, cfg, packs = plan.setup.loaded.Flow, plan.setup.cfg, plan.setup.loaded.packs
-				announcePipeline(plan)
-			} else {
+			var flowData []byte
+			if !pf.active() {
 				if flowPath, err = resolveFlowPath(args); err != nil {
 					return err
 				}
-				var opts stagepack.Options
-				switch {
-				case flowLaunch != "":
-					// The container runs the flow as the host expanded it: no pack is resolved here.
-					if opts.Handed, err = readLaunchRecord(flowLaunch); err != nil {
+				if flowLaunch == "" {
+					// Read once: a pipe such as /dev/stdin has nothing left for a second preparation. The parser tells why a
+					// file cannot be read.
+					flowData, _ = os.ReadFile(flowPath)
+				}
+			}
+			prepareAndRun := func(cfg config.Config) error {
+				var err error
+				held := heldRuns{}
+				var f *flow.Flow
+				var plan *pipelinePlan
+				var packs stagepack.Resolved
+				if pf.active() {
+					// The package's flow and agents are assembled in memory; no config file is read for them or written.
+					if plan, err = deps.preparePipeline(ctx, pf, cfg, worktreeName, worktreeClear, worktreeClearForce, task != ""); err != nil {
+						return preparationError(ctx, err)
+					}
+					f, cfg, packs = plan.setup.loaded.Flow, plan.setup.cfg, plan.setup.loaded.packs
+					announcePipeline(plan)
+				} else {
+					opts := stagepack.Options{Data: flowData}
+					switch {
+					case flowLaunch != "":
+						// The container runs the flow as the host expanded it: no pack is resolved here.
+						if opts.Handed, err = readLaunchRecord(flowLaunch); err != nil {
+							return err
+						}
+					case worktreeClear || worktreeClearForce || task != "":
+						// A clear flag or a task starts a new run.
+					default:
+						// A run that recorded its stage packs is continued on them.
+						opts.Continue = continuedRun(worktreeName, held)
+					}
+					if f, packs, err = deps.readFlow(ctx, flowPath, opts); err != nil {
+						return preparationError(ctx, fmt.Errorf("parse flow: %w", err))
+					}
+				}
+				// The cycles get the configuration without the packs' recipes and add those of their own flow's packs.
+				loopCfg := cfg
+				cfg = stagepack.MergeConfig(cfg, packs)
+
+				if noWorktree {
+					disableWorktrees(f)
+				}
+
+				// Fail fast before anything is created — the name becomes part of a run directory even when
+				// worktrees themselves end up unused in-container (resolveWorktree's ReExecedIntoContainer
+				// branch never reaches worktree.PlanFor to validate it there).
+				if worktreeName != "" {
+					if err := worktree.ValidateName(worktreeName); err != nil {
 						return err
 					}
-				case worktreeClear || worktreeClearForce || task != "":
-					// A clear flag or a task starts a new run.
-				default:
-					// A run that recorded its stage packs is continued on them.
-					opts.Continue = continuedRun(worktreeName)
 				}
-				if f, packs, err = readFlow(ctx, flowPath, opts); err != nil {
-					return preparationError(ctx, fmt.Errorf("parse flow: %w", err))
-				}
-			}
-			// The cycles get the configuration without the packs' recipes and add those of their own flow's packs.
-			loopCfg := cfg
-			cfg = stagepack.MergeConfig(cfg, packs)
 
-			if noWorktree {
-				disableWorktrees(f)
-			}
-
-			// Fail fast before anything is created — the name becomes part of a run directory even when
-			// worktrees themselves end up unused in-container (resolveWorktree's ReExecedIntoContainer
-			// branch never reaches worktree.PlanFor to validate it there).
-			if worktreeName != "" {
-				if err := worktree.ValidateName(worktreeName); err != nil {
-					return err
-				}
-			}
-
-			mode, err := clearModeFromFlags(worktreeClear, worktreeClearForce)
-			if err != nil {
-				return err
-			}
-			forceNew := mode != worktree.ClearNone || task != "" || plan != nil && plan.forceNew
-			choice := runChoice{flow: f}
-			if !forceNew {
-				saved, err := engine.SavedRunFor(mode, runsDir(), runNameFor(worktreeName, f.Name), f)
-				switch {
-				case err == nil:
-					choice = chooseRun(saved, f)
-				case cfg.Docker.IsDockerEnabled():
-					return err
-				default:
-					// Without Docker the engine itself decides about a run it cannot read.
-				}
-			}
-			if isPrepared {
-				if choice, err = choice.asPrepared(preparedRun, f); err != nil {
-					return err
-				}
-			}
-			if err := config.ValidateVerifySpecs(choice.flow, cfg); err != nil {
-				return fmt.Errorf("verify: %w", err)
-			}
-			// Combine before re-exec: host and container must use identical secret indices.
-			hooks := combineRunHooks(cfg, choice.flow)
-			wtDir, wtLock, err := resolveWorktree(ctx, absRootDir(), f, cfg, mode, worktreeName)
-			if err != nil {
-				return preparationError(ctx, err) // resolveWorktree's own errors already carry a "worktree: " prefix
-			}
-			registrar.SetProject(runNameFor(worktreeName, f.Name), wtDir)
-			// Held for the entire run so a concurrent --worktree-clear always sees this flow's lock held
-			// — never released right after resolveWorktree returns, which would leave the run's whole
-			// lifetime unprotected. docker.ReExec spawns `docker run` as a child process and blocks on
-			// it (not a process-image replacement), so this defer spans the container's whole lifetime
-			// too when Docker is enabled; the re-exec'd container's own resolveWorktree call always
-			// returns a nil lock (see its doc comment), so wtLock is only ever non-nil on the host.
-			if wtLock != nil {
-				defer wtLock.Close() //nolint:errcheck
-			}
-			// In Docker mode the host process re-execs into the container, which re-runs RunE and
-			// reaches this point a second time (resolveWorktree's ReExecedIntoContainer branch just
-			// reads the transport env) — skip the print there so it isn't shown twice.
-			if wtDir != "" && !config.ReExecedIntoContainer() {
-				fmt.Printf("afm: worktree %s (branch %s)\n", wtDir, runNameFor(worktreeName, f.Name))
-			}
-
-			// The host has already told it before the Docker re-exec.
-			if !config.ReExecedIntoContainer() {
-				warnTokens(os.Stderr, packs)
-			}
-
-			// Skills are synced only on the host (see syncSkillsForRun), so this must run before the Docker re-exec.
-			syncSkillsForRun(home, os.Stderr)
-			// Looked for before the Docker re-exec: the container gets them with the expanded flow and reaches no pack
-			// source. They are reported once the engine opened the continued run.
-			packChanges := packChangesOf(ctx, packs, plan)
-
-			if cfg.Docker.IsDockerEnabled() {
-				releaseOwnerTokenForDocker(os.Stdout)
-				handed, err := stagepack.HandOver(packs, packChanges)
+				mode, err := clearModeFromFlags(worktreeClear, worktreeClearForce)
 				if err != nil {
 					return err
 				}
-				var launchArgs []string
-				switch {
-				case plan != nil:
-					launchPath, err := writePipelineLaunch(plan, handed)
-					if err != nil {
+				forceNew := mode != worktree.ClearNone || task != "" || plan != nil && plan.forceNew
+				choice := runChoice{flow: f}
+				if !forceNew {
+					saved, err := engine.SavedRunFor(mode, runsDir(), runNameFor(worktreeName, f.Name), f)
+					switch {
+					case err == nil:
+						choice = chooseRun(saved, f, held)
+					case cfg.Docker.IsDockerEnabled():
 						return err
+					default:
+						// Without Docker the engine itself decides about a run it cannot read.
 					}
-					defer os.Remove(launchPath) //nolint:errcheck
-					launchArgs = []string{"--pipeline-launch=" + launchPath}
-				case handed != nil:
-					launchPath, err := writeLaunchRecord(handed)
-					if err != nil {
-						return err
-					}
-					defer os.Remove(launchPath) //nolint:errcheck
-					launchArgs = []string{"--flow-launch=" + launchPath}
-				default:
-					// A flow without stage packs: the container reads it as written.
 				}
-				if task != "" {
-					// The container reads the task from a file: the text must not appear in docker's argv.
-					taskPath, err := writeTaskSnapshot(absRootDir(), task)
-					if err != nil {
+				if isPrepared {
+					if choice, err = choice.asPrepared(preparedRun, f); err != nil {
 						return err
 					}
-					defer os.Remove(taskPath) //nolint:errcheck
-					launchArgs = append(launchArgs, "--task=@"+taskPath)
+				}
+				// The flow, its packs and its pipeline are read before the run is chosen, for the run there was to continue then.
+				readFor := packs.ContinuedRun()
+				if plan != nil && plan.resume != nil {
+					readFor = plan.resume.RunID
+				}
+				if err := choice.checkReadFor(readFor); err != nil {
+					return err
+				}
+				if err := config.ValidateVerifySpecs(choice.flow, cfg); err != nil {
+					return fmt.Errorf("verify: %w", err)
+				}
+				// Combine before re-exec: host and container must use identical secret indices.
+				hooks := combineRunHooks(cfg, choice.flow)
+				wtDir, wtLock, err := resolveWorktree(ctx, absRootDir(), f, cfg, mode, worktreeName)
+				if err != nil {
+					return preparationError(ctx, err) // resolveWorktree's own errors already carry a "worktree: " prefix
+				}
+				registrar.SetProject(runNameFor(worktreeName, f.Name), wtDir)
+				// Held for the entire run, a container's included (docker.ReExec blocks on it), so a concurrent
+				// --worktree-clear always sees it. Only the host has a lock: resolveWorktree returns nil in the container.
+				if wtLock != nil {
+					defer wtLock.Close() //nolint:errcheck
+				}
+				// In Docker mode the host process re-execs into the container, which re-runs RunE and
+				// reaches this point a second time (resolveWorktree's ReExecedIntoContainer branch just
+				// reads the transport env) — skip the print there so it isn't shown twice.
+				if wtDir != "" && !config.ReExecedIntoContainer() {
+					fmt.Printf("afm: worktree %s (branch %s)\n", wtDir, runNameFor(worktreeName, f.Name))
+				}
+
+				// The host has already told it before the Docker re-exec.
+				if !config.ReExecedIntoContainer() {
+					warnTokens(os.Stderr, packs)
+				}
+
+				// Skills are synced only on the host (see syncSkillsForRun), so this must run before the Docker re-exec.
+				syncSkillsForRun(home, os.Stderr)
+				// Looked for before the Docker re-exec: the container gets them with the expanded flow and reaches no pack
+				// source. They are reported once the engine opened the continued run.
+				packChanges := packChangesOf(ctx, packs, plan)
+
+				if cfg.Docker.IsDockerEnabled() {
+					releaseOwnerTokenForDocker(os.Stdout)
+					var handed []byte
+					// The container is prepared for the templates read here: an edit of the file made since must not reach it.
+					if packs.HasPacks() || choice.isFinal {
+						if handed, err = stagepack.HandOver(packs, packChanges); err != nil {
+							return err
+						}
+					}
+					var launchArgs []string
+					switch {
+					case plan != nil:
+						launchPath, err := writePipelineLaunch(plan, handed)
+						if err != nil {
+							return err
+						}
+						defer os.Remove(launchPath) //nolint:errcheck
+						launchArgs = []string{"--pipeline-launch=" + launchPath}
+					case handed != nil:
+						launchPath, err := writeLaunchRecord(handed)
+						if err != nil {
+							return err
+						}
+						defer os.Remove(launchPath) //nolint:errcheck
+						launchArgs = []string{"--flow-launch=" + launchPath}
+					default:
+						// A flow without stage packs and templates: the container reads it as written.
+					}
+					if task != "" {
+						// The container reads the task from a file: the text must not appear in docker's argv.
+						taskPath, err := writeTaskSnapshot(absRootDir(), task)
+						if err != nil {
+							return err
+						}
+						defer os.Remove(taskPath) //nolint:errcheck
+						launchArgs = append(launchArgs, "--task=@"+taskPath)
+					}
+					if choice.isFinal {
+						launchArgs = append(launchArgs, "--prepared-run="+choice.saved.RunID())
+					}
+					launchArgs = append(launchArgs, "--instance-id="+instanceID)
+					containerStarted := func() bool { return false }
+					if port := cfg.Server.GetPort(); port > 0 {
+						// Docker publishes the port itself: release it, and keep the container on the same one.
+						if apiListener != nil {
+							_ = apiListener.Close()
+						}
+						launchArgs = append(launchArgs, fmt.Sprintf("--port=%d", port), "--listen-any-port=false")
+						containerStarted = watchContainer(registrar, port)
+					}
+					// The flags above go before a "--" of the host's arguments, which would make them positional.
+					hostArgs, positionals := splitAtDash(cmd, withAbsoluteFlowArg(cmd, os.Args[1:]))
+					return reexecFlow(ctx, absRootDir(), f, choice, cfg, hooks, wtDir, launch, hostArgs, containerStarted, append(launchArgs, positionals...)...)
+				}
+
+				// reasoning is never a hard error — warn on non-canonical/cursor values and proceed. Emitted
+				// after the Docker re-exec branch so it prints exactly once: on a Docker run the in-container
+				// afm reaches this point, not the host (which returned above).
+				for _, w := range cfg.ReasoningWarnings() {
+					fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+				}
+
+				if err := preparationError(ctx, ctx.Err()); err != nil {
+					return err
+				}
+				loop := cycleLoop{
+					flowPath:        flowPath,
+					packs:           packs,
+					packChanges:     packChanges,
+					cfg:             loopCfg,
+					limits:          limits,
+					launch:          launch,
+					worktreeName:    worktreeName,
+					noWorktree:      noWorktree,
+					worktreeDir:     wtDir,
+					requireApproval: requireApproval,
+					exitOnFail:      resolvedExitOnFail,
+					forceNewRun:     forceNew || choice.isFinal && choice.saved == nil,
+					mcp:             mcp,
+					task:            task,
+					instanceID:      instanceID,
+					registrar:       registrar,
+					listener:        apiListener,
 				}
 				if choice.isFinal {
-					launchArgs = append(launchArgs, "--prepared-run="+choice.saved.RunID())
+					loop.resumeRun = choice.saved.RunID()
 				}
-				launchArgs = append(launchArgs, "--instance-id="+instanceID)
-				containerStarted := func() bool { return false }
-				if port := cfg.Server.GetPort(); port > 0 {
-					// Docker publishes the port itself: release it, and keep the container on the same one.
-					if apiListener != nil {
-						_ = apiListener.Close()
-					}
-					launchArgs = append(launchArgs, fmt.Sprintf("--port=%d", port), "--listen-any-port=false")
-					containerStarted = watchContainer(registrar, port)
+				if plan != nil {
+					loop.binder = newPipelineBinder(plan.setup, plan.runName, worktreeName, plan.resume)
+					loop.loadFlow = func() (*flow.Flow, stagepack.Resolved, error) { return reloadPipelineFlow(plan.setup.loaded) }
 				}
-				// The flags above go before a "--" of the host's arguments, which would make them positional.
-				hostArgs, positionals := splitAtDash(cmd, withAbsoluteFlowArg(cmd, os.Args[1:]))
-				return reexecFlow(ctx, absRootDir(), f, choice, cfg, hooks, wtDir, launch, hostArgs, containerStarted, append(launchArgs, positionals...)...)
-			}
-
-			// reasoning is never a hard error — warn on non-canonical/cursor values and proceed. Emitted
-			// after the Docker re-exec branch so it prints exactly once: on a Docker run the in-container
-			// afm reaches this point, not the host (which returned above).
-			for _, w := range cfg.ReasoningWarnings() {
-				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
-			}
-
-			if err := preparationError(ctx, ctx.Err()); err != nil {
+				_, err = loop.run(ctx, choice.flow, hooks)
 				return err
 			}
-			loop := cycleLoop{
-				flowPath:        flowPath,
-				packs:           packs,
-				packChanges:     packChanges,
-				cfg:             loopCfg,
-				limits:          limits,
-				launch:          launch,
-				worktreeName:    worktreeName,
-				noWorktree:      noWorktree,
-				worktreeDir:     wtDir,
-				requireApproval: requireApproval,
-				exitOnFail:      resolvedExitOnFail,
-				forceNewRun:     forceNew || choice.isFinal && choice.saved == nil,
-				mcp:             mcp,
-				task:            task,
-				instanceID:      instanceID,
-				registrar:       registrar,
-				listener:        apiListener,
+			err = prepareAndRun(cfg)
+			if errors.Is(err, engine.ErrRunChanged) && !config.ReExecedIntoContainer() {
+				// Nothing exists yet: prepare again, for the run there is to continue now. A container cannot: the host prepared it.
+				err = prepareAndRun(cfg)
 			}
-			if choice.isFinal {
-				loop.resumeRun = choice.saved.RunID()
+			if errors.Is(err, engine.ErrRunChanged) {
+				return fmt.Errorf("%w; nothing was started, run the command again", err)
 			}
-			if plan != nil {
-				loop.binder = newPipelineBinder(plan.setup, plan.runName, worktreeName, plan.resume)
-				loop.loadFlow = func() (*flow.Flow, stagepack.Resolved, error) { return reloadPipelineFlow(plan.setup.loaded) }
-			}
-			_, err = loop.run(ctx, choice.flow, hooks)
 			return err
 		},
-	}
-	start := cmd.RunE
-	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		err := start(cmd, args)
-		if errors.Is(err, engine.ErrRunChanged) && !config.ReExecedIntoContainer() {
-			// Nothing exists yet: prepare again, for the run there is to continue now. A container cannot: the host prepared it.
-			err = start(cmd, args)
-		}
-		if errors.Is(err, engine.ErrRunChanged) {
-			return fmt.Errorf("%w; nothing was started, run the command again", err)
-		}
-		return err
 	}
 	cmd.Flags().IntVar(&limits.maxParallel, "max-parallel", 0, "max parallel stages per agent command (env: AFM_MAX_PARALLEL; 0=not set here)")
 	cmd.Flags().IntVar(&limits.total, "max-parallel-total", 0, "max stages working at once in the whole run, whatever their command; 0 lifts a limit set elsewhere (env: AFM_MAX_PARALLEL_TOTAL)")

@@ -138,6 +138,20 @@ func TestAContinuedRunIsPreparedForItsOwnTemplates(t *testing.T) {
 	}
 }
 
+// The templates of a run and their hooks stay with it when the flow has none any more.
+func TestAContinuedRunKeepsTheTemplatesTheFlowLost(t *testing.T) {
+	pf := newPipelineFixture(t)
+	flowPath, _ := pf.runWithBake("script: 'true'", "script: 'true'")
+	pf.write("flow.yaml", "name: library\nstages:\n  - {id: choose, script: 'true'}\n")
+
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+		t.Fatalf("code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+	}
+	if got := pf.logLines(); !slices.Equal(got, []string{"added " + bakeHookSecret}) {
+		t.Errorf("the hook logged %q, want that of the template the run started with", got)
+	}
+}
+
 // A run another afm holds is not continued, readable or not: the new run beside it has the templates the flow has now.
 func TestARunBesideAHeldOneHasTheHooksOfTheFlow(t *testing.T) {
 	for _, isReadable := range []bool{true, false} {

@@ -20,44 +20,18 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// Parse validates the resolved flow with the flow parser. A flow that uses no pack is parsed straight from its file;
-// an error in an expanded flow names the pack each failing stage came from and the fields the flow set.
+// Parse validates the resolved flow with the flow parser, from the bytes the packs were looked for in: a pipe such as
+// /dev/stdin has none left for a second read. An error in an expanded flow names the pack each failing stage came from
+// and the fields the flow set.
 func Parse(r Resolved) (*flow.Flow, error) {
-	if !r.expanded {
-		if r.data == nil || regularFile(r.FlowPath) {
-			return flow.ParseFile(r.FlowPath)
-		}
-		// A pipe such as /dev/stdin gave its bytes to the check for packs and has none left for the parser.
-		return parseBytes(r.data)
+	if r.data == nil {
+		return flow.ParseFile(r.FlowPath) // tells why the file cannot be read
 	}
-	f, err := parseBytes(r.data)
-	if err != nil {
+	f, err := flow.Parse(r.data, r.FlowPath)
+	if err != nil && r.expanded {
 		return nil, r.attribute(err)
 	}
-	return f, nil
-}
-
-// regularFile is true for a file the parser can read again, a symlink to one included.
-func regularFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
-}
-
-// parseBytes hands data to the flow parser, which reads only files.
-func parseBytes(data []byte) (*flow.Flow, error) {
-	tmp, err := os.CreateTemp("", "afm-*-"+ResolvedFile)
-	if err != nil {
-		return nil, fmt.Errorf("write the flow for the parser: %w", err)
-	}
-	defer os.Remove(tmp.Name()) //nolint:errcheck
-	_, err = tmp.Write(data)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return nil, fmt.Errorf("write the flow for the parser: %w", err)
-	}
-	return flow.ParseFile(tmp.Name())
+	return f, err
 }
 
 // ParseWithoutPacks is flow.ParseFile for a place that cannot expand stage packs: a flow that uses one is refused,
@@ -277,7 +251,7 @@ func parseAlone(item stageItem) string {
 	if err != nil {
 		return ""
 	}
-	if _, err := parseBytes(data); err != nil {
+	if _, err := flow.Parse(data, ResolvedFile); err != nil {
 		return err.Error()
 	}
 	return ""

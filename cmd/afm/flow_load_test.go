@@ -68,7 +68,7 @@ func newPackFixture(t *testing.T) *pipelineFixture {
 	return pf
 }
 
-// useTestTempDir keeps temporary files, the flow the parser reads among them, in the test's own directory.
+// useTestTempDir keeps temporary files in the test's own directory.
 func useTestTempDir(t *testing.T) {
 	t.Helper()
 	tmp := t.TempDir()

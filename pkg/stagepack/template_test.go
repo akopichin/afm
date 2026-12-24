@@ -360,6 +360,9 @@ func TestContinueOfARunWithoutPacksTakesNoPackTemplate(t *testing.T) {
 			if len(f.Stages) != c.stages || len(r.Packs) != c.packs {
 				t.Errorf("stages %+v on packs %+v", f.Stages, r.Packs)
 			}
+			if !r.HasPacks() {
+				t.Error("the flow counts as one afm parses as written, want the libraries it leaves out known")
+			}
 			changes := p.changes(r)
 			wantChanges(t, changes, c.changes)
 

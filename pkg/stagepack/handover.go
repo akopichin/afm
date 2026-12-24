@@ -30,11 +30,8 @@ type handedRun struct {
 }
 
 // HandOver writes r and the changes Changes found for the container of a Docker run, which takes it (Options.Handed)
-// instead of resolving the packs: no source is reached there. nil for a flow without packs, read there as written.
+// instead of reading the flow file: it runs the flow the host has read, and no source of a pack is reached there.
 func HandOver(r Resolved, changes []Change) ([]byte, error) {
-	if len(r.Packs) == 0 && !r.expanded {
-		return nil, nil
-	}
 	h := handover{Version: handoverVersion, Flow: r.data, Packs: r.Packs, Stages: r.Stages, Expanded: r.expanded, Libraries: r.Libraries}
 	if c := r.continued; c != nil {
 		h.Continued = &handedRun{RunDir: c.runDir, Recorded: c.recorded, Stages: c.stages, Bound: c.unrecorded, Changes: changes}

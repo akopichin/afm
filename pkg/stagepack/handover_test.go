@@ -85,12 +85,31 @@ func TestAHandOverOfAnEarlierVersionIsStillExpanded(t *testing.T) {
 	}
 }
 
-// A flow without packs is not handed over: the container reads it as written, the way it always has.
-func TestHandOverOfAFlowWithoutPacksIsNothing(t *testing.T) {
+// A flow without packs is handed over as the host read it, with no trace of packs: an edit of the file made since does
+// not reach the container.
+func TestAHandedOverFlowWithoutPacksIsTheOneTheHostRead(t *testing.T) {
 	p := newProject(t)
-	_, r := p.load(p.flow("plain.yaml", "name: plain\nstages:\n  - id: a\n    name: A\n    agents: [auto]\n"))
-	if handed, err := HandOver(r, nil); handed != nil || err != nil {
-		t.Errorf("HandOver = %q, %v; want nothing", handed, err)
+	const plain = "name: plain\nstages:\n  - id: a\n    name: A\n    agents: [auto]\n"
+	path := p.flow("plain.yaml", plain)
+	_, host := p.load(path)
+	handed, err := HandOver(host, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.flow("plain.yaml", strings.Replace(plain, "id: a", "id: edited", 1))
+	r, err := resolveInContainer(path, handed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := mustParse(t, r); f.Stages[0].ID != "a" || r.HasPacks() || r.ContinuedRun() != "" {
+		t.Errorf("the container runs %+v, packs %v, continued run %q; want the flow the host read alone", f.Stages, r.HasPacks(), r.ContinuedRun())
+	}
+	runDir := t.TempDir()
+	if err := Record(runDir, r, nil); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(runDir); len(entries) != 0 {
+		t.Errorf("a plain flow wrote %v", entries)
 	}
 }
 

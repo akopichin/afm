@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
@@ -332,6 +334,16 @@ func TestRunRegistry_RefusedFlagsCreateNothing(t *testing.T) {
 	}
 }
 
+// newRootCmdWith is the root command with an `afm run` of these deps.
+func newRootCmdWith(deps runDeps) *cobra.Command {
+	root := newRootCmd()
+	if run, _, err := root.Find([]string{"run"}); err == nil {
+		root.RemoveCommand(run)
+	}
+	root.AddCommand(newRunCmdWith(deps))
+	return root
+}
+
 // The run registry record must exist while the pipeline is being prepared, so a process that hangs or dies there
 // is still discoverable. Preparation is held at its entry; moving openRegistrar below it fails this.
 func TestRunDiscovery_RegistersBeforePipelinePreparation(t *testing.T) {
@@ -354,11 +366,7 @@ func TestRunDiscovery_RegistersBeforePipelinePreparation(t *testing.T) {
 		}
 		return nil, errHeld
 	}
-	root := newRootCmd()
-	if run, _, err := root.Find([]string{"run"}); err == nil {
-		root.RemoveCommand(run)
-	}
-	root.AddCommand(newRunCmdWith(runDeps{preparePipeline: prepare}))
+	root := newRootCmdWith(runDeps{preparePipeline: prepare})
 	root.SetArgs([]string{"run", "--pipeline", t.TempDir(), "--dir", t.TempDir()})
 	root.SetOut(io.Discard)
 	root.SetErr(io.Discard)

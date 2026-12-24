@@ -30,7 +30,8 @@ stage:
   script: sh ${pack.dir}/scripts/gate.sh >> ${params.log}
 `
 
-// newPackDockerHarness is the Docker harness with a home and temporary files of the container's own: a pack the container resolved itself would be another snapshot than the host's.
+// newPackDockerHarness is the Docker harness with a home and temporary files of the container's own: a pack the container
+// resolved itself would be another snapshot than the host's.
 func newPackDockerHarness(t *testing.T) *dockerHarness {
 	t.Helper()
 	h := newScriptDockerHarness(t)

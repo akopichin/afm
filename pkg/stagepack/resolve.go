@@ -56,6 +56,8 @@ type Options struct {
 	// Handed is the flow as another afm process expanded it (HandOver): the container of a Docker run takes the
 	// host's as it is, resolving and fetching nothing.
 	Handed []byte
+	// Data is the flow file as the caller has read it; nil reads it from its path.
+	Data []byte
 }
 
 // PackRecord is the provenance of a pack a flow uses: one record per source.
@@ -124,6 +126,17 @@ func (r Resolved) libraryHint(id string) string {
 // Bytes is the flow as afm parses it: the expanded flow, or the flow file's own bytes when it uses no pack.
 func (r Resolved) Bytes() []byte { return r.data }
 
+// HasPacks is false for a flow afm parses as written, for a new run or one that recorded no packs.
+func (r Resolved) HasPacks() bool { return len(r.Packs) > 0 || r.expanded }
+
+// ContinuedRun is the ID of the run whose packs the flow was expanded on; "" when it took the current ones.
+func (r Resolved) ContinuedRun() string {
+	if r.continued == nil {
+		return ""
+	}
+	return filepath.Base(r.continued.runDir)
+}
+
 // packLoader reads the pack a use names.
 type packLoader func(src pipeline.Source) (Pack, error)
 
@@ -142,10 +155,13 @@ func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, erro
 	if opts.Handed != nil {
 		return takeOver(flowPath, opts.Handed)
 	}
-	data, err := os.ReadFile(flowPath)
-	if err != nil {
-		// The flow parser reports an unreadable file the way it always has.
-		return Resolved{FlowPath: flowPath}, nil
+	data := opts.Data
+	if data == nil {
+		var err error
+		if data, err = os.ReadFile(flowPath); err != nil {
+			// The flow parser reports an unreadable file the way it always has.
+			return Resolved{FlowPath: flowPath}, nil
+		}
 	}
 	doc, ok := parseDoc(data)
 	if !ok {

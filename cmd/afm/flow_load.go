@@ -67,18 +67,35 @@ type runChoice struct {
 	isFinal bool
 }
 
-// chooseRun is the run a start of f is prepared for, given the one the engine would resume. Beside a run another afm
-// holds the engine starts a new one.
-func chooseRun(saved *engine.SavedRun, f *flow.Flow) runChoice {
-	if saved == nil {
-		return runChoice{flow: f, isFinal: len(f.Templates) > 0}
+// chooseRun is the run a start of f is prepared for, given the one the engine would resume (nil for none). Beside a run
+// another afm holds the engine starts a new one.
+func chooseRun(saved *engine.SavedRun, f *flow.Flow, held heldRuns) runChoice {
+	own := f
+	if saved != nil {
+		own = saved.Flow(f)
 	}
-	own := saved.Flow(f)
-	isFinal := len(f.Templates) > 0 || len(own.Templates) > 0
-	if implstate.RunLockHeld(filepath.Join(runsDir(), saved.RunID())) {
-		return runChoice{flow: f, isFinal: isFinal}
+	switch {
+	case len(f.Templates) == 0 && len(own.Templates) == 0:
+		// The engine takes any run it finds when it opens one: Docker is prepared for saved, even a held one, and for f.
+		return runChoice{saved: saved, flow: f}
+	case saved == nil || held.has(saved.RunID()):
+		return runChoice{flow: f, isFinal: true}
+	default:
+		return runChoice{saved: saved, flow: own, isFinal: true}
 	}
-	return runChoice{saved: saved, flow: own, isFinal: isFinal}
+}
+
+// heldRuns remembers for one preparation of a start which runs another afm holds: a run released meanwhile must not be
+// passed over when the packs are read and continued when the run is chosen.
+type heldRuns map[string]bool
+
+func (h heldRuns) has(runID string) bool {
+	held, isKnown := h[runID]
+	if !isKnown {
+		held = implstate.RunLockHeld(filepath.Join(runsDir(), runID))
+		h[runID] = held
+	}
+	return held
 }
 
 // asPrepared is c, chosen in the container, turned into the run the host has prepared the container for: runID, empty for
@@ -90,22 +107,45 @@ func (c runChoice) asPrepared(runID string, f *flow.Flow) (runChoice, error) {
 	case c.saved.RunID():
 		return c, nil
 	default:
-		return c, fmt.Errorf("continue run %s: %w", runID, engine.ErrRunChanged)
+		return c, errRunLost(runID)
 	}
+}
+
+// checkReadFor refuses c when the flow was read for another run: for readFor, or for a new one when readFor is empty. A
+// run that recorded its stage packs goes on with those only.
+func (c runChoice) checkReadFor(readFor string) error {
+	chosen := c.saved.RunID()
+	if readFor != "" && readFor != chosen {
+		return errRunLost(readFor)
+	}
+	if readFor == "" && chosen != "" && c.isFinal && recordedPacks(filepath.Join(runsDir(), chosen)) {
+		return fmt.Errorf("run %s was not there to continue when the flow was read: %w", chosen, engine.ErrRunChanged)
+	}
+	return nil
+}
+
+// recordedPacks tells whether the run in runDir began with stage packs.
+func recordedPacks(runDir string) bool {
+	_, err := os.Stat(filepath.Join(runDir, stagepack.ProvenanceFile))
+	return err == nil
+}
+
+// errRunLost tells that the start was prepared to continue runID, which it can no longer do.
+func errRunLost(runID string) error {
+	return fmt.Errorf("continue run %s: %w", runID, engine.ErrRunChanged)
 }
 
 // continuedRun names the run a start under worktreeName continues (see stagepack.Options.Continue), given the flow's
 // declared name, when the engine reopens the newest run of that run name and it recorded stage packs or, for stageIDs,
 // has fixed its templates; only such a run costs a look at its journal.
-func continuedRun(worktreeName string) func(flowName string, stageIDs []string) string {
+func continuedRun(worktreeName string, held heldRuns) func(flowName string, stageIDs []string) string {
 	return func(flowName string, stageIDs []string) string {
 		runName := runNameFor(worktreeName, flowName)
 		if runName == "" {
 			return ""
 		}
 		latest := latestRunOf(runName)
-		_, err := os.Stat(filepath.Join(latest, stagepack.ProvenanceFile))
-		recorded := err == nil
+		recorded := recordedPacks(latest)
 		if latest == "" || !recorded && stageIDs == nil {
 			return ""
 		}
@@ -117,7 +157,7 @@ func continuedRun(worktreeName string) func(flowName string, stageIDs []string) 
 			f.Stages = append(f.Stages, flow.Stage{ID: id})
 		}
 		saved, err := engine.SavedRunFor(worktree.ClearNone, runsDir(), runName, f)
-		if err != nil || filepath.Join(runsDir(), saved.RunID()) != latest || implstate.RunLockHeld(latest) {
+		if err != nil || filepath.Join(runsDir(), saved.RunID()) != latest || held.has(saved.RunID()) {
 			return ""
 		}
 		// The engine takes the flow as it is for a run that has not fixed its templates.
