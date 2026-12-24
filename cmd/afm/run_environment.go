@@ -84,8 +84,8 @@ func flagValueCount(f *pflag.Flag) int {
 
 // reexecFlow runs the flow in a Docker container. afm catches the stop signal until docker.ReExec returns: a stop
 // before the container starts ends the command with its cleanups, a later one docker.ReExec forwards to the container.
-func reexecFlow(ctx context.Context, afmRoot string, f, runFlow *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, launch launchMode, hostArgs []string, containerStarted func() bool, extraArgs ...string) error {
-	rc, err := dockerRunConfig(afmRoot, f, runFlow, cfg, hooks, worktreeDir, saved, hostArgs, extraArgs)
+func reexecFlow(ctx context.Context, afmRoot string, f *flow.Flow, choice runChoice, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, launch launchMode, hostArgs []string, containerStarted func() bool, extraArgs ...string) error {
+	rc, err := dockerRunConfig(afmRoot, f, choice, cfg, hooks, worktreeDir, hostArgs, extraArgs)
 	if err != nil {
 		return preparationError(ctx, err)
 	}
@@ -121,10 +121,9 @@ func reexecFlow(ctx context.Context, afmRoot string, f, runFlow *flow.Flow, cfg 
 // to drain, and Docker's default 10 s would kill it midway.
 const containerStopTimeout = runstop.Interrupted + 10*time.Second
 
-// dockerRunConfig checks and prepares what `docker run` needs. runFlow is f as this run executes it (flowOfRun); saved,
-// the run being resumed (nil for a new one), adds its frozen skill libraries and unfinished helper task commands.
-// extraArgs win over a repeated flag of hostArgs.
-func dockerRunConfig(afmRoot string, f, runFlow *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, saved *engine.SavedRun, hostArgs, extraArgs []string) (docker.ReExecConfig, error) {
+// dockerRunConfig checks and prepares what `docker run` needs for the run of choice; a resumed one adds its frozen skill
+// libraries and unfinished helper task commands. extraArgs win over a repeated flag of hostArgs.
+func dockerRunConfig(afmRoot string, f *flow.Flow, choice runChoice, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, hostArgs, extraArgs []string) (docker.ReExecConfig, error) {
 	absDir, err := filepath.Abs(afmRoot)
 	if err != nil {
 		return docker.ReExecConfig{}, fmt.Errorf("resolve project dir: %w", err)
@@ -132,7 +131,7 @@ func dockerRunConfig(afmRoot string, f, runFlow *flow.Flow, cfg config.Config, h
 	if err := docker.CheckClaudeDockerAuth(cfg.Client.Command); err != nil {
 		return docker.ReExecConfig{}, err
 	}
-	proj, err := engine.ProjectDocker(runFlow, cfg, engine.ResumeTaskCommands(saved, runFlow, cfg))
+	proj, err := engine.ProjectDocker(choice.flow, cfg, engine.ResumeTaskCommands(choice.saved, choice.flow, cfg))
 	if err != nil {
 		return docker.ReExecConfig{}, err
 	}
@@ -140,9 +139,9 @@ func dockerRunConfig(afmRoot string, f, runFlow *flow.Flow, cfg config.Config, h
 	if err != nil {
 		return docker.ReExecConfig{}, fmt.Errorf("resolve home dir: %w", err)
 	}
-	// Checked here, before docker -v could create a missing source as an empty root-owned directory. f, not runFlow: the
-	// next cycle of repeat starts from it.
-	skillMounts, skillLibraries, err := engine.PrepareSkillMounts(absDir, worktreeDir, home, f, cfg, saved)
+	// Checked here, before docker -v could create a missing source as an empty root-owned directory. f, not the flow of
+	// the run: the next cycle of repeat starts from it.
+	skillMounts, skillLibraries, err := engine.PrepareSkillMounts(absDir, worktreeDir, home, f, cfg, choice.saved)
 	if err != nil {
 		return docker.ReExecConfig{}, err
 	}
@@ -159,7 +158,7 @@ func dockerRunConfig(afmRoot string, f, runFlow *flow.Flow, cfg config.Config, h
 	return docker.ReExecConfig{
 		Image:         cfg.Docker.GetImage(),
 		ProjectDir:    absDir,
-		Commands:      docker.ScanCommandsWithExtra(runFlow, cfg.Client.Command, proj.Generated, proj.Extra),
+		Commands:      docker.ScanCommandsWithExtra(choice.flow, cfg.Client.Command, proj.Generated, proj.Extra),
 		DashboardPort: cfg.Server.GetPort(),
 		ExtraMounts:   slices.Concat(cfg.Docker.ExtraMounts, skillMounts),
 		// The absolute, final --dir wins over a user's relative flag inside Docker.

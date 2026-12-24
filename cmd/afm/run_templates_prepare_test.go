@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
+	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/contracts/lifecyclehooks"
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
@@ -166,6 +169,148 @@ func TestARunBesideAHeldOneHasTheHooksOfTheFlow(t *testing.T) {
 				t.Errorf("the hook logged %q, want that of the edited flow", got)
 			}
 		})
+	}
+}
+
+// runWithBake leaves a run to continue that began with stage as the template bake, then edits the template to edited, whose
+// hook logs "edited" instead of the secret. hold holds the run as another afm does.
+func (pf *pipelineFixture) runWithBake(stage, edited string) (flowPath string, hold func() (release func())) {
+	pf.t.Helper()
+	pf.t.Setenv(bakeHookVar, bakeHookSecret)
+	pf.t.Setenv("EDITED_TOKEN", "edited")
+	pf.write("plan.json", noPlanYet)
+	flowPath = pf.write("flow.yaml", pf.bakeFlow(stage, bakeHookVar))
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+		pf.t.Fatalf("first start: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+	}
+	pf.write("flow.yaml", pf.bakeFlow(edited, "EDITED_TOKEN"))
+	pf.write("plan.json", bakePlan)
+	runDir := filepath.Join(pf.root, ".afm", "runs", pf.runDirs()[0])
+	return flowPath, func() func() {
+		lock, err := implstate.TryLockRun(runDir)
+		if err != nil {
+			pf.t.Fatal(err)
+		}
+		return func() { _ = lock.Close() }
+	}
+}
+
+// Two starts continue one run, and the other one takes it once this one is prepared: this one is prepared again and starts
+// a run of its own, with the templates and the hooks the flow has now.
+func TestTheStartThatLosesTheRunIsPreparedAgain(t *testing.T) {
+	const script = "script: 'true'"
+	for name, tc := range map[string]struct {
+		isFinished bool   // the other start has run to the end; otherwise it still holds the run
+		flow       string // replaces the edited flow
+		want       []string
+	}{
+		"held":                         {want: []string{"added edited"}},
+		"finished":                     {isFinished: true, want: []string{"added " + bakeHookSecret, "added edited"}},
+		"held, the templates are gone": {flow: "name: library\nstages:\n  - {id: only, script: 'true'}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pf := newPipelineFixture(t)
+			flowPath, hold := pf.runWithBake(script, script)
+			if tc.flow != "" {
+				pf.write("flow.yaml", tc.flow)
+			}
+			first := pf.runDirs()[0]
+			otherStart := func() { t.Cleanup(hold()) }
+			if tc.isFinished {
+				otherStart = func() {
+					if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+						t.Fatalf("the other start: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+					}
+				}
+			}
+			isPrepared := false
+			executeCycle = func(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, opts runOptions) (cycleResult, error) {
+				if !isPrepared { // the other start comes here too
+					isPrepared = true
+					otherStart()
+				}
+				return executeFlow(ctx, f, cfg, hooks, opts)
+			}
+			t.Cleanup(func() { executeCycle = executeFlow })
+
+			if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 2 {
+				t.Fatalf("code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+			}
+			if got := pf.logLines(); !slices.Equal(got, tc.want) {
+				t.Errorf("the hooks logged %q, want %q", got, tc.want)
+			}
+			for _, run := range pf.runDirs() {
+				kept, _ := os.ReadFile(filepath.Join(pf.root, ".afm", "runs", run, "stage_templates~.json")) // none without templates
+				if isFirst := run == first; strings.Contains(string(kept), bakeHookVar) != isFirst {
+					t.Errorf("run %s, the first = %v, keeps the templates %s", run, isFirst, kept)
+				}
+			}
+		})
+	}
+}
+
+// The cycle after a continued run is a new run of the flow as it is now.
+func TestRepeatAfterAContinuedRunTakesTheTemplatesOfTheFlow(t *testing.T) {
+	const script = "script: 'true'"
+	pf := newPipelineFixture(t)
+	flowPath, _ := pf.runWithBake(script, script)
+	pf.write("flow.yaml", "repeat: {max_cycles: 2}\n"+pf.bakeFlow(script, "EDITED_TOKEN"))
+
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 2 {
+		t.Fatalf("code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+	}
+	if got, want := pf.logLines(), []string{"added " + bakeHookSecret, "added edited"}; !slices.Equal(got, want) {
+		t.Errorf("the hooks logged %q, want %q", got, want)
+	}
+}
+
+// Beside a held run the container is prepared for a new run of the flow as it is now, and starts one even when the held
+// run is free again by then: the container has nothing that run needs.
+func TestDockerRunBesideAHeldOneIsPreparedForTheFlow(t *testing.T) {
+	for name, isReleased := range map[string]bool{"still held": false, "released meanwhile": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newDockerHarness(t)
+			h.configureDocker("")
+			h.releaseAgents()
+			lib := filepath.Join(h.root, "lib")
+			writeCLISkill(t, lib, "kneading")
+			stage := "agents: [auto]\n    command: " + harnessCommand
+			flowPath, hold := h.runWithBake(stage, stage+"\n    skills_dir: "+lib)
+			release := hold()
+			if isReleased {
+				h.beforeContainer = release
+			} else {
+				defer release()
+			}
+
+			if code, stdout, stderr := h.runAfm(flowPath); code != 0 || len(h.runDirs()) != 2 {
+				t.Fatalf("code=%d, runs %v\n%s%s%s", code, h.runDirs(), stdout, stderr, h.output.String())
+			}
+			if argv := h.lastCall().argv; indexOf(argv, docker.SkillLibrariesEnvVar+"="+lib) < 0 {
+				t.Errorf("argv lacks the skill library %s of the edited template:\n%v", lib, argv)
+			}
+			if got := h.logLines(); !slices.Equal(got, []string{"added edited"}) {
+				t.Errorf("the hook logged %q, want that of the edited flow", got)
+			}
+		})
+	}
+}
+
+// A container prepared for a run another afm has taken since starts nothing: its commands and secrets are of that run.
+func TestDockerRunRefusesToStartWithoutTheRunItIsPreparedFor(t *testing.T) {
+	h := newDockerHarness(t)
+	h.configureDocker("")
+	h.releaseAgents()
+	stage := "agents: [auto]\n    command: " + harnessCommand
+	flowPath, hold := h.runWithBake(stage, stage)
+	h.beforeContainer = func() { t.Cleanup(hold()) }
+
+	code, stdout, stderr := h.runAfm(flowPath)
+	if out := stdout + stderr + h.output.String(); code == 0 || !strings.Contains(out, "continue run "+h.runDirs()[0]) || !strings.Contains(out, "run the command again") {
+		t.Errorf("code=%d, want a refusal naming the run\n%s", code, out)
+	}
+	if len(h.runDirs()) != 1 || len(h.logLines()) != 0 {
+		t.Errorf("runs %v, hooks logged %q; want nothing started", h.runDirs(), h.logLines())
 	}
 }
 

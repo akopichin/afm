@@ -30,12 +30,10 @@ stage:
   script: sh ${pack.dir}/scripts/gate.sh >> ${params.log}
 `
 
-// newPackDockerHarness is the Docker harness with temporary files kept in the test's directories and a home of the
-// container's own: a pack the container resolved itself would be another snapshot than the host's.
+// newPackDockerHarness is the Docker harness with a home and temporary files of the container's own: a pack the container resolved itself would be another snapshot than the host's.
 func newPackDockerHarness(t *testing.T) *dockerHarness {
 	t.Helper()
 	h := newScriptDockerHarness(t)
-	useTestTempDir(t)
 	containerHome := t.TempDir()
 	t.Cleanup(func() { unlockTree(containerHome) })
 	h.containerEnv = []string{"HOME=" + containerHome, "TMPDIR=" + t.TempDir()}
@@ -204,13 +202,15 @@ func warningLines(out string) string {
 	return strings.Join(lines, "\n")
 }
 
-// The launch record is the host's hand-over to its own container: a run on the host refuses it.
-func TestFlowLaunchIsRefusedOutsideTheContainer(t *testing.T) {
+// The launch record and the chosen run are the host's hand-over to its own container: a run on the host refuses them.
+func TestHandOverIsRefusedOutsideTheContainer(t *testing.T) {
 	pf := newPackFixture(t)
 	flowPath := pf.write("flow.yaml", pf.packageFlow("plain"))
-	code, _, stderr := pf.runAfm("--flow-launch="+filepath.Join(launchRecordDir(), "x.json"), flowPath)
-	if code == 0 || !strings.Contains(stderr, "--flow-launch is internal") {
-		t.Fatalf("code=%d stderr=%s", code, stderr)
+	for flag, value := range map[string]string{"--flow-launch": filepath.Join(launchRecordDir(), "x.json"), "--prepared-run": ""} {
+		code, _, stderr := pf.runAfm(flag+"="+value, flowPath)
+		if code == 0 || !strings.Contains(stderr, flag+" is internal") {
+			t.Fatalf("%s: code=%d stderr=%s", flag, code, stderr)
+		}
 	}
 	if runs := pf.runDirs(); len(runs) != 0 {
 		t.Errorf("a refused command started runs %v", runs)

@@ -242,7 +242,7 @@ func (h *dockerHarness) dockerRun(_ string, argv, env []string) error {
 // containerEnvFor is what the container process gets from `docker run`: the -e values, bare names taken from the
 // host's environment, and the variables the image itself provides.
 func (h *dockerHarness) containerEnvFor(args, hostEnv []string) []string {
-	env := []string{"HOME=" + h.home, "AFM_IN_DOCKER=1", "AFM_WORKTREES=0", "PATH=" + os.Getenv("PATH"),
+	env := []string{"HOME=" + h.home, "TMPDIR=" + os.TempDir(), "AFM_IN_DOCKER=1", "AFM_WORKTREES=0", "PATH=" + os.Getenv("PATH"),
 		"FAKE_AGENT_MARKER_FILE=" + h.marker, "FAKE_AGENT_ARGV_FILE=" + h.argvFile, "FAKE_AGENT_RELEASE_FILE=" + h.release, "FAKE_AGENT_RELEASE_TIMEOUT=120"}
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] != "-e" {

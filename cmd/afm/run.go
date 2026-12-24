@@ -34,6 +34,7 @@ type runOptions struct {
 	launch          launchMode
 	worktreeDir     string // "" = agents run in the main checkout
 	forceNewRun     bool   // set by the clear flags: never resume
+	resumeRun       string // the only run the engine may resume; "" = any
 	runName         string // run directory prefix; f.Name when --worktree was not given
 	// cycle — номер прохода с 1; метаданные repeat публикуются только при f.Repeat.Enabled. previousRunID —
 	// ран предыдущего цикла. afterRun вызывается после успешного рана, до паузы dashboard, и оценивает, последует
@@ -93,6 +94,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 	var launchID string
 	var listenAnyPort bool
 	var flowLaunch string
+	var preparedRun string
 	var pf pipelineFlags
 
 	cmd := &cobra.Command{
@@ -110,6 +112,10 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			}
 			if flowLaunch != "" && (pf.active() || !config.ReExecedIntoContainer()) {
 				return errors.New("--flow-launch is internal: only the container side of a Docker run of a flow file accepts it")
+			}
+			isPrepared := cmd.Flags().Changed("prepared-run")
+			if isPrepared && !config.ReExecedIntoContainer() {
+				return errors.New("--prepared-run is internal: only the container side of a Docker run accepts it")
 			}
 			resolvedExitOnFail, err := resolveExitOnFail(exitOnFail, cmd.Flags().Changed("exit-on-fail"), os.Getenv("AFM_EXIT_ON_FAIL"))
 			if err != nil {
@@ -251,20 +257,29 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// A task starts a new run, so there is nothing saved to continue.
-			var saved *engine.SavedRun
-			if task == "" {
-				saved, err = engine.SavedRunFor(mode, runsDir(), runNameFor(worktreeName, f.Name), f)
-				if err != nil && cfg.Docker.IsDockerEnabled() {
-					return err // without Docker the engine itself decides about a run it cannot read
+			forceNew := mode != worktree.ClearNone || task != "" || plan != nil && plan.forceNew
+			choice := runChoice{flow: f}
+			if !forceNew {
+				saved, err := engine.SavedRunFor(mode, runsDir(), runNameFor(worktreeName, f.Name), f)
+				switch {
+				case err == nil:
+					choice = chooseRun(saved, f)
+				case cfg.Docker.IsDockerEnabled():
+					return err
+				default:
+					// Without Docker the engine itself decides about a run it cannot read.
 				}
 			}
-			runFlow := flowOfRun(saved, f)
-			if err := config.ValidateVerifySpecs(runFlow, cfg); err != nil {
+			if isPrepared {
+				if choice, err = choice.asPrepared(preparedRun, f); err != nil {
+					return err
+				}
+			}
+			if err := config.ValidateVerifySpecs(choice.flow, cfg); err != nil {
 				return fmt.Errorf("verify: %w", err)
 			}
 			// Combine before re-exec: host and container must use identical secret indices.
-			hooks := combineRunHooks(cfg, runFlow)
+			hooks := combineRunHooks(cfg, choice.flow)
 			wtDir, wtLock, err := resolveWorktree(ctx, absRootDir(), f, cfg, mode, worktreeName)
 			if err != nil {
 				return preparationError(ctx, err) // resolveWorktree's own errors already carry a "worktree: " prefix
@@ -331,6 +346,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					defer os.Remove(taskPath) //nolint:errcheck
 					launchArgs = append(launchArgs, "--task=@"+taskPath)
 				}
+				if choice.isFinal {
+					launchArgs = append(launchArgs, "--prepared-run="+choice.saved.RunID())
+				}
 				launchArgs = append(launchArgs, "--instance-id="+instanceID)
 				containerStarted := func() bool { return false }
 				if port := cfg.Server.GetPort(); port > 0 {
@@ -343,7 +361,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				}
 				// The flags above go before a "--" of the host's arguments, which would make them positional.
 				hostArgs, positionals := splitAtDash(cmd, withAbsoluteFlowArg(cmd, os.Args[1:]))
-				return reexecFlow(ctx, absRootDir(), f, runFlow, cfg, hooks, wtDir, saved, launch, hostArgs, containerStarted, append(launchArgs, positionals...)...)
+				return reexecFlow(ctx, absRootDir(), f, choice, cfg, hooks, wtDir, launch, hostArgs, containerStarted, append(launchArgs, positionals...)...)
 			}
 
 			// reasoning is never a hard error — warn on non-canonical/cursor values and proceed. Emitted
@@ -368,21 +386,35 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				worktreeDir:     wtDir,
 				requireApproval: requireApproval,
 				exitOnFail:      resolvedExitOnFail,
-				forceNewRun:     mode != worktree.ClearNone || task != "",
+				forceNewRun:     forceNew || choice.isFinal && choice.saved == nil,
 				mcp:             mcp,
 				task:            task,
 				instanceID:      instanceID,
 				registrar:       registrar,
 				listener:        apiListener,
 			}
+			if choice.isFinal {
+				loop.resumeRun = choice.saved.RunID()
+			}
 			if plan != nil {
-				loop.forceNewRun = loop.forceNewRun || plan.forceNew
 				loop.binder = newPipelineBinder(plan.setup, plan.runName, worktreeName, plan.resume)
 				loop.loadFlow = func() (*flow.Flow, stagepack.Resolved, error) { return reloadPipelineFlow(plan.setup.loaded) }
 			}
-			_, err = loop.run(ctx, runFlow, hooks)
+			_, err = loop.run(ctx, choice.flow, hooks)
 			return err
 		},
+	}
+	start := cmd.RunE
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		err := start(cmd, args)
+		if errors.Is(err, engine.ErrRunChanged) && !config.ReExecedIntoContainer() {
+			// Nothing exists yet: prepare again, for the run there is to continue now. A container cannot: the host prepared it.
+			err = start(cmd, args)
+		}
+		if errors.Is(err, engine.ErrRunChanged) {
+			return fmt.Errorf("%w; nothing was started, run the command again", err)
+		}
+		return err
 	}
 	cmd.Flags().IntVar(&limits.maxParallel, "max-parallel", 0, "max parallel stages per agent command (env: AFM_MAX_PARALLEL; 0=not set here)")
 	cmd.Flags().IntVar(&limits.total, "max-parallel-total", 0, "max stages working at once in the whole run, whatever their command; 0 lifts a limit set elsewhere (env: AFM_MAX_PARALLEL_TOTAL)")
@@ -409,6 +441,8 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 	_ = cmd.Flags().MarkHidden("pipeline-launch")
 	cmd.Flags().StringVar(&flowLaunch, "flow-launch", "", "internal: the flow the host expanded, handed to the container")
 	_ = cmd.Flags().MarkHidden("flow-launch")
+	cmd.Flags().StringVar(&preparedRun, "prepared-run", "", "internal: the run the host prepared the container for, empty for a new one")
+	_ = cmd.Flags().MarkHidden("prepared-run")
 	cmd.Flags().BoolVar(&noWorktree, "no-worktree", false, "run in the checkout itself even if the flow or config enables worktrees; cannot be combined with --worktree")
 	cmd.Flags().StringVar(&worktreeName, "worktree", "", "worktree/branch name (default: flow name); implies worktrees are enabled and isolates this run under .afm/runs/<name>-…")
 	return cmd
@@ -489,9 +523,10 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		}
 	}
 	engineOpts := engine.Options{
-		Paths:    enginePaths(opts.worktreeDir),
-		RunName:  opts.runName,
-		ForceNew: opts.forceNewRun,
+		Paths:     enginePaths(opts.worktreeDir),
+		RunName:   opts.runName,
+		ForceNew:  opts.forceNewRun,
+		ResumeRun: opts.resumeRun,
 		Policies: engine.Policies{
 			HumanControl:       humanControl,
 			RequireApproval:    opts.requireApproval,

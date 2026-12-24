@@ -32,6 +32,7 @@ func newPipelineFixture(t *testing.T) *pipelineFixture {
 	// Registered after the TempDir so it runs first: snapshots are read-only and TempDir's RemoveAll cannot enter them.
 	t.Cleanup(func() { unlockTree(home) })
 	t.Setenv("HOME", home)
+	useTestTempDir(t)
 	t.Setenv(pipelineDirEnv, "") // package mode exports it process-wide; register the restore
 	for _, kv := range [][2]string{{"AFM_WORKTREES", "0"}, {"AFM_USE_DOCKER", "0"}, {"AFM_BROWSER", "0"}, {"AFM_EXIT_ON_FAIL", ""}, {"AFM_COLLABORATION", "1"}} {
 		t.Setenv(kv[0], kv[1])

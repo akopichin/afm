@@ -58,13 +58,40 @@ func rereadFlowOfRun(path string, run stagepack.Resolved) (*flow.Flow, error) {
 	return stagepack.Parse(r)
 }
 
-// flowOfRun is f as the run this start continues executes it, with the templates that run started with; f itself for a
-// new run (saved is nil), which also starts beside a run another afm holds.
-func flowOfRun(saved *engine.SavedRun, f *flow.Flow) *flow.Flow {
-	if saved == nil || implstate.RunLockHeld(filepath.Join(runsDir(), saved.RunID())) {
-		return f
+// runChoice is the run a start is prepared for.
+type runChoice struct {
+	saved *engine.SavedRun // the run to continue; nil for a new one
+	flow  *flow.Flow       // the flow as that run executes it: a continued run keeps the templates it started with
+	// isFinal is set once templates are involved: the hooks, the checks and the container then fit this run alone, and the
+	// engine may open no other one.
+	isFinal bool
+}
+
+// chooseRun is the run a start of f is prepared for, given the one the engine would resume. Beside a run another afm
+// holds the engine starts a new one.
+func chooseRun(saved *engine.SavedRun, f *flow.Flow) runChoice {
+	if saved == nil {
+		return runChoice{flow: f, isFinal: len(f.Templates) > 0}
 	}
-	return saved.Flow(f)
+	own := saved.Flow(f)
+	isFinal := len(f.Templates) > 0 || len(own.Templates) > 0
+	if implstate.RunLockHeld(filepath.Join(runsDir(), saved.RunID())) {
+		return runChoice{flow: f, isFinal: isFinal}
+	}
+	return runChoice{saved: saved, flow: own, isFinal: isFinal}
+}
+
+// asPrepared is c, chosen in the container, turned into the run the host has prepared the container for: runID, empty for
+// a new one.
+func (c runChoice) asPrepared(runID string, f *flow.Flow) (runChoice, error) {
+	switch runID {
+	case "":
+		return runChoice{flow: f, isFinal: true}, nil
+	case c.saved.RunID():
+		return c, nil
+	default:
+		return c, fmt.Errorf("continue run %s: %w", runID, engine.ErrRunChanged)
+	}
 }
 
 // continuedRun names the run a start under worktreeName continues (see stagepack.Options.Continue), given the flow's

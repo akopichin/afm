@@ -59,7 +59,8 @@ type cycleLoop struct {
 	worktreeDir     string
 	requireApproval bool
 	exitOnFail      bool
-	forceNewRun     bool // clear-флаги: первый цикл не продолжает чужой ран
+	forceNewRun     bool   // clear-флаги: первый цикл не продолжает чужой ран
+	resumeRun       string // единственный ран, который может продолжить первый цикл; "" — любой
 	// loadFlow перечитывает флоу перед следующим циклом; nil — из flowPath. Пакет читает тот же снимок, поэтому
 	// пути его skills_dir не теряются, а путь экспорта бюджета (flowPath) остаётся пустым.
 	loadFlow func() (*flow.Flow, stagepack.Resolved, error)
@@ -74,7 +75,7 @@ type cycleLoop struct {
 }
 
 // run проходит флоу и, пока включён repeat, повторяет его после каждого успешного рана. f — флоу первого цикла
-// (flowOfRun): с ним же готовился контейнер, поэтому с ним сверяется флоу следующего. Единственный
+// (runChoice.flow): с ним же готовился контейнер, поэтому с ним сверяется флоу следующего. Единственный
 // signal-контекст охватывает все циклы и межцикловое ожидание dashboard. created — ID существующих ранов,
 // созданных этим процессом (продолженный при старте ран и уже удалённые в него не входят): allowlist для
 // очистки старых ранов. Очистка (keep_runs выполнившегося flow) идёт после создания run dir следующего цикла и
@@ -92,6 +93,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		exitOnFail:      l.exitOnFail,
 		worktreeDir:     l.worktreeDir,
 		forceNewRun:     l.forceNewRun,
+		resumeRun:       l.resumeRun,
 		flowPath:        l.flowPath,
 		packs:           l.packs,
 		packChanges:     l.packChanges,
@@ -174,7 +176,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 		keepRuns := f.Repeat.KeepRuns // правило завершившегося цикла; created не включает новый ран
 		opts.onRunCreated = func(string) { created, unfinished = prune(created, unfinished, keepRuns) }
 		f, hooks, opts.packs, opts.packChanges = next.flow, next.hooks, next.packs, nil
-		opts.forceNewRun = true // продолжать можно только ран первого входа процесса
+		opts.forceNewRun, opts.resumeRun = true, "" // продолжать можно только ран первого входа процесса
 		opts.previousRunID = res.RunID
 		opts.task = res.Task
 		fmt.Printf("afm: starting cycle %d\n", completed+1)
