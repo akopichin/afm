@@ -121,13 +121,17 @@ which templates. Public API, in `flow` unless named otherwise:
   (default `DefaultMaxStages`), `Stage.IsInsertionPoint`, `Stage.StagePlanFile` and
   `Stage.StagePlanLimit`.
 - `config.ExecutorConfig.MaxParallelTotal` (`executor.max_parallel_total`): the limit the engine
-  applies. Whoever starts the run puts the flow's `MaxParallelTotal` there when the flow sets one.
+  applies. Whoever starts the run puts the flow's limit there when the flow sets one:
+  `Flow.TotalLimit` tells a written 0, which lifts the configured limit, from an absent key.
   `LoadFrom` takes the limit of the last file that writes the key, so a project's 0 lifts the global
   limit, and rejects a value that is not a whole number of 0 or more (`flow.ReadLimit`).
 - `Flow.Definitions` returns the stages and the templates. Anything a run prepares
   before it starts must be collected over it, not over `Flow.Stages`. A template's
   ID there is `flow.TemplateID` of its name, `templates/<name>`, which no stage
   can have.
+- `Stage.Template` is the name of the template a stage is made from, set by the engine like
+  `Stage.Task`. `lifecyclehooks.Event.Template` carries the template's ID, so a hook
+  registered under that ID gets the events of every stage made from the template.
 - `CheckStagePlan` reads and validates a stage plan and names every error at once,
   one per line. `ParseStagePlan` and `StagePlan.Validate` are its two halves. When
   you bound the reading, read `MaxStagePlanBytes + 1` bytes: a file cut at the limit

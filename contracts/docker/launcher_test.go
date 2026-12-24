@@ -764,6 +764,49 @@ func TestReExec_ForwardsAddStageEnv(t *testing.T) {
 	})
 }
 
+// The run in the container reads the limits again: without the variables it would work under other ones than the host.
+func TestReExec_ForwardsParallelLimitsEnv(t *testing.T) {
+	names := []string{"AFM_MAX_PARALLEL", "AFM_MAX_PARALLEL_TOTAL"}
+	run := func(t *testing.T, value string) []string {
+		var capturedArgs []string
+		docker.SetExecFunc(func(_ string, argv []string, _ []string) error {
+			capturedArgs = argv
+			return nil
+		})
+		defer docker.ResetExecFunc()
+
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+		for _, name := range names {
+			t.Setenv(name, value)
+		}
+		if err := docker.ReExec(docker.ReExecConfig{
+			Image:      "akopichin/afm:latest",
+			ProjectDir: "/tmp/proj",
+			ExtraArgs:  []string{"run", "flow.yaml"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return capturedArgs
+	}
+	for _, value := range []string{"0", "3"} {
+		args := run(t, value)
+		for _, name := range names {
+			if !slices.Contains(args, name+"="+value) {
+				t.Errorf("%s=%s is not forwarded by value: %q", name, value, args)
+			}
+		}
+	}
+	for _, name := range names {
+		if got := strings.Join(run(t, ""), " "); strings.Contains(got, name) {
+			t.Errorf("an empty %s must not appear: %s", name, got)
+		}
+	}
+}
+
 func TestReExec_ForwardsHideAttachHelpersEnv(t *testing.T) {
 	run := func(t *testing.T, set bool, envVal string) string {
 		var capturedArgs []string

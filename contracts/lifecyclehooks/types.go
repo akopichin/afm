@@ -132,7 +132,7 @@ type Hook struct {
 	ResolvedEnv map[string]string `yaml:"-"`
 }
 
-// RegisteredHook — хук, вписанный в итоговый список: StageID "" = все стадии.
+// RegisteredHook — хук, вписанный в итоговый список: StageID "" = все стадии, ID шаблона = все стадии из него.
 type RegisteredHook struct {
 	Hook    Hook
 	StageID string
@@ -144,12 +144,15 @@ type Event struct {
 	Type      EventType
 	StageID   string
 	StageName string
-	From      string
-	To        string
-	Phase     string
-	Reason    string
-	Seq       uint64
-	Time      time.Time
+	// Template — flow.TemplateID шаблона, из которого создана стадия: по нему стадия получает хуки шаблона.
+	// В payload не попадает.
+	Template string
+	From     string
+	To       string
+	Phase    string
+	Reason   string
+	Seq      uint64
+	Time     time.Time
 	// Key — необязательный дискриминатор для не-FSM stage-событий, которые внутри одной активации стадии
 	// могут повториться с разной семантикой.
 	Key string

@@ -126,3 +126,25 @@ func TestRegisteredHookScope(t *testing.T) {
 		t.Error("stage scope must match own stage")
 	}
 }
+
+// A hook of a template belongs to every stage made from that template, and to no other one.
+func TestRegisteredHookScope_Template(t *testing.T) {
+	scoped := RegisteredHook{Hook: Hook{Events: EventSelector{All: true}}, StageID: "templates/bake"}
+	for name, tc := range map[string]struct {
+		ev   Event
+		want bool
+	}{
+		"made from the template":         {Event{Type: EventStageFailed, StageID: "rye", Template: "templates/bake"}, true},
+		"made from another template":     {Event{Type: EventStageFailed, StageID: "soup", Template: "templates/cook"}, false},
+		"not made from a template":       {Event{Type: EventStageFailed, StageID: "bake"}, false},
+		"an event of the flow, no stage": {Event{Type: EventFlowFinished}, false},
+	} {
+		if got := scoped.MatchesEvent(tc.ev); got != tc.want {
+			t.Errorf("%s: matches = %v, want %v", name, got, tc.want)
+		}
+	}
+	own := RegisteredHook{Hook: scoped.Hook, StageID: "rye"}
+	if !own.MatchesEvent(Event{Type: EventStageFailed, StageID: "rye", Template: "templates/bake"}) {
+		t.Error("a stage scope must match its own stage whatever it is made from")
+	}
+}

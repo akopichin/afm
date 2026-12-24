@@ -338,24 +338,47 @@ func TestNewFieldsAreOmittedWhenUnset(t *testing.T) {
 	}
 }
 
-// The task of a stage made from a template is journaled with the stage; a flow file cannot write one.
-func TestStage_TaskIsJournaledAndNotAFlowField(t *testing.T) {
-	stage := flow.Stage{ID: "s", Task: "compare prices"}
+// A written 0 is told from an absent key: it lifts the limit of the configuration.
+func TestFlow_TotalLimit(t *testing.T) {
+	const stages = "stages: [{id: a, agents: [auto]}]\n"
+	for doc, want := range map[string]struct {
+		limit int
+		isSet bool
+	}{
+		"name: f\n":                        {0, false},
+		"name: f\nmax_parallel_total: 4\n": {4, true},
+		"name: f\nmax_parallel_total: 0\n": {0, true},
+		"name: f\ndescription: &none 0\nmax_parallel_total: *none\n": {0, true},
+	} {
+		limit, isSet := parseFlow(t, doc+stages).TotalLimit()
+		if limit != want.limit || isSet != want.isSet {
+			t.Errorf("%q: limit = %d, set = %v; want %d, %v", doc, limit, isSet, want.limit, want.isSet)
+		}
+	}
+	built := flow.Flow{MaxParallelTotal: 3} // a flow no file was read for
+	if limit, isSet := built.TotalLimit(); limit != 3 || !isSet {
+		t.Errorf("limit of a flow built in code = %d, %v; want 3, set", limit, isSet)
+	}
+}
+
+// The task and the template of a stage made from a template are journaled with the stage; a flow file can write neither.
+func TestStage_PlannedFieldsAreJournaledAndNotFlowFields(t *testing.T) {
+	stage := flow.Stage{ID: "s", Task: "compare prices", Template: "shop"}
 	data, err := json.Marshal(stage)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var restored flow.Stage
-	if err := json.Unmarshal(data, &restored); err != nil || restored.Task != stage.Task {
-		t.Errorf("task after a restart = %q, %v; want %q", restored.Task, err, stage.Task)
+	if err := json.Unmarshal(data, &restored); err != nil || restored.Task != stage.Task || restored.Template != stage.Template {
+		t.Errorf("after a restart task = %q, template = %q, %v; want %q, %q", restored.Task, restored.Template, err, stage.Task, stage.Template)
 	}
-	stage.Task = ""
-	if data, err = json.Marshal(stage); err != nil || strings.Contains(string(data), "Task") {
-		t.Errorf("a stage without a task is journaled as %s, %v; want no Task", data, err)
+	stage.Task, stage.Template = "", ""
+	if data, err = json.Marshal(stage); err != nil || strings.Contains(string(data), "Task") || strings.Contains(string(data), "Template") {
+		t.Errorf("a stage of the flow is journaled as %s, %v; want no Task and no Template", data, err)
 	}
 	var written flow.Stage
-	if err := yaml.Unmarshal([]byte("id: s\ntask: compare prices\n"), &written); err != nil || written.Task != "" {
-		t.Errorf("task of a flow file = %q, %v; want none", written.Task, err)
+	if err := yaml.Unmarshal([]byte("id: s\ntask: compare prices\ntemplate: shop\n"), &written); err != nil || written.Task != "" || written.Template != "" {
+		t.Errorf("a flow file wrote task %q, template %q, %v; want none", written.Task, written.Template, err)
 	}
 }
 

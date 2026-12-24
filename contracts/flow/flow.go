@@ -202,6 +202,8 @@ type Stage struct {
 	MaxStages int `yaml:"max_stages,omitempty" json:",omitempty"`
 	// Task is the work a stage plan gave a stage made from a template; no flow file can set it.
 	Task string `yaml:"-" json:",omitempty"`
+	// Template is the name of the template the stage is made from; no flow file can set it.
+	Template string `yaml:"-" json:",omitempty"`
 }
 
 // isBuiltIn reports whether the agent type is one of the three built-in phases.
@@ -335,6 +337,8 @@ type Flow struct {
 	MaxParallel int    `yaml:"max_parallel,omitempty"`
 	// MaxParallelTotal limits the stages working at once in the whole run, whatever their command; 0 means no limit.
 	MaxParallelTotal int `yaml:"max_parallel_total,omitempty" json:",omitempty"`
+	// writesTotalLimit tells a written 0, which lifts the limit of the configuration, from an absent key.
+	writesTotalLimit bool
 	// RootDir — корень проекта, в котором выполняются агенты. Без него агенты наследуют CWD afm и резолвят
 	// относительные пути проекта (docs/arch и т.п.) в чужом корне.
 	RootDir string       `yaml:"root_dir,omitempty"`
@@ -535,7 +539,7 @@ func ParseFile(path string) (*Flow, error) {
 		if err := rejectNullBudgetKeys(root.Content[0]); err != nil {
 			return nil, err
 		}
-		if err := checkWrittenKeys(root.Content[0]); err != nil {
+		if err := f.checkWrittenKeys(root.Content[0]); err != nil {
 			return nil, err
 		}
 	}

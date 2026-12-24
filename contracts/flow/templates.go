@@ -65,12 +65,17 @@ func (f *Flow) Definitions() []Stage {
 	return defs
 }
 
+// TotalLimit returns max_parallel_total and whether the flow sets it.
+func (f *Flow) TotalLimit() (limit int, isSet bool) {
+	return f.MaxParallelTotal, f.writesTotalLimit || f.MaxParallelTotal != 0
+}
+
 // TemplateID names a template among the stages, in Definitions and in errors: no stage can have such an ID.
 func TemplateID(name string) string { return keyTemplates + "/" + name }
 
 // checkWrittenKeys checks what decoding into Flow loses: an empty or false value looks like an absent key, an unknown key
 // is dropped and a fraction is cut to an integer.
-func checkWrittenKeys(doc *yaml.Node) error {
+func (f *Flow) checkWrittenKeys(doc *yaml.Node) error {
 	var written struct {
 		MaxParallelTotal yaml.Node              `yaml:"max_parallel_total"`
 		Templates        map[string]yaml.Node   `yaml:"templates"`
@@ -83,6 +88,7 @@ func checkWrittenKeys(doc *yaml.Node) error {
 		if _, err := ReadLimit(keyMaxParallelTotal, &written.MaxParallelTotal); err != nil {
 			return err
 		}
+		f.writesTotalLimit = true
 	}
 	for _, fields := range written.Stages {
 		if err := checkStageKeys(fields); err != nil {

@@ -7,10 +7,10 @@ func (h Hook) Matches(ev EventType) bool {
 	return in && !containsEvent(h.SkipEvents, ev)
 }
 
-// MatchesEvent — scope-матчинг: StageID "" получает события всех стадий,
-// непустой — только своей.
+// MatchesEvent — scope-матчинг: StageID "" получает события всех стадий, непустой — только своей, а ID шаблона —
+// всех стадий, созданных из него.
 func (rh RegisteredHook) MatchesEvent(ev Event) bool {
-	return (rh.StageID == "" || rh.StageID == ev.StageID) && rh.Hook.Matches(ev.Type)
+	return (rh.StageID == "" || rh.StageID == ev.StageID || rh.StageID == ev.Template) && rh.Hook.Matches(ev.Type)
 }
 
 func containsEvent(list []EventType, ev EventType) bool {
