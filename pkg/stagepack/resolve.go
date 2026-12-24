@@ -179,7 +179,7 @@ func (opts Options) sources(ctx context.Context) sources {
 	commits := refCommits{}
 	return sources{
 		pack: func(src pipeline.Source) (Pack, error) {
-			if err := opts.check(src); err != nil {
+			if err := opts.check(src, "the pack"); err != nil {
 				return Pack{}, err
 			}
 			if i := slices.IndexFunc(opts.Pinned, func(p PackRecord) bool { return p.Source == src && p.Commit != "" }); i >= 0 {
@@ -192,7 +192,7 @@ func (opts Options) sources(ctx context.Context) sources {
 			if err != nil {
 				return LibraryRecord{}, err
 			}
-			if err := opts.check(src); err != nil {
+			if err := opts.check(src, "it"); err != nil {
 				return LibraryRecord{}, fmt.Errorf("library %s: %w", describeSource(src), err)
 			}
 			if lib, ok := libraryOf(opts.PinnedLibraries, use); ok {
@@ -207,10 +207,10 @@ func (opts Options) sources(ctx context.Context) sources {
 	}
 }
 
-// check refuses a source these options do not let a flow read.
-func (opts Options) check(src pipeline.Source) error {
+// check refuses a source these options do not let a flow read; what names it in the error.
+func (opts Options) check(src pipeline.Source, what string) error {
 	if src.Kind == pipeline.SourceLocal && opts.Within != "" && !inside(opts.Within, src.Location) {
-		return errors.New("outside the pipeline package; a pipeline flow uses packs from its own resources")
+		return fmt.Errorf("%s is outside the pipeline package; a pipeline flow uses packs from its own resources", what)
 	}
 	if opts.CacheRoot == "" {
 		return errors.New("no cache directory for stage pack snapshots")

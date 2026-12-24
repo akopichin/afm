@@ -567,7 +567,7 @@ func TestResolveWithinKeepsLocalPacksInsideAPipeline(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
 	_, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Within: filepath.Join(p.root, "flows")})
-	wantErr(t, err, `stage "review"`, "outside the pipeline package")
+	wantErr(t, err, `stage "review"`, "the pack is outside the pipeline package")
 	if _, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Within: p.root}); err != nil {
 		t.Fatal(err)
 	}
