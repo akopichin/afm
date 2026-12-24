@@ -127,7 +127,7 @@ func TestTemplateErrorsNameThePack(t *testing.T) {
 	writeStagePack(t, filepath.Join(p.root, "packs", "ask"), "ask", "  topic: {}\n", "  script: echo ${params.topic}\n")
 	err := p.loadErr(p.flow("p.yaml", "name: p\ntemplates:\n  x: {use: ../packs/ask}\nstages:\n  - {id: a, agents: [auto]}\n"))
 	wantErr(t, err, "with.topic is required")
-	if strings.Contains(err.Error(), "templates_from") {
+	if strings.Contains(err.Error(), "the template comes from") {
 		t.Errorf("error %q sends the author of a declared template to a library", err)
 	}
 
