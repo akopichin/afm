@@ -1,6 +1,7 @@
 package stagepack
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"maps"
@@ -22,7 +23,7 @@ import (
 // Parse validates the resolved flow with the flow parser. A flow that uses no pack is parsed straight from its file;
 // an error in an expanded flow names the pack each failing stage came from and the fields the flow set.
 func Parse(r Resolved) (*flow.Flow, error) {
-	if !r.usesPacks() {
+	if !r.expanded {
 		if r.data == nil || regularFile(r.FlowPath) {
 			return flow.ParseFile(r.FlowPath)
 		}
@@ -60,23 +61,39 @@ func parseBytes(data []byte) (*flow.Flow, error) {
 }
 
 // ParseWithoutPacks is flow.ParseFile for a place that cannot expand stage packs: a flow that uses one is refused,
-// since the parser would skip use and run the stage without its pack.
+// since the parser would skip use and templates_from and run the flow without its packs.
 func ParseWithoutPacks(path string) (*flow.Flow, error) {
 	if data, err := os.ReadFile(path); err == nil {
-		var doc yaml.Node
-		if yaml.Unmarshal(data, &doc) == nil {
-			for i, stage := range decodeStages(&doc) {
-				if usesPack(stage) {
-					label := fmt.Sprintf("stages[%d]", i)
-					if id := stage[keyID]; id.Value != "" {
-						label = fmt.Sprintf("stage %q", id.Value)
-					}
-					return nil, fmt.Errorf("%s uses a stage pack (use, with), which is not expanded here", label)
-				}
+		if doc, ok := parseDoc(data); ok {
+			if used := usedPack(doc); used != "" {
+				return nil, fmt.Errorf("%s, which is not expanded here", used)
 			}
 		}
 	}
 	return flow.ParseFile(path)
+}
+
+// usedPack names the first thing in the flow that takes a stage pack, "" when nothing does.
+func usedPack(doc *yaml.Node) string {
+	f, _ := decodeFlow(doc)
+	for i, stage := range f.Stages {
+		if usesPack(stage) {
+			label := fmt.Sprintf("stages[%d]", i)
+			if id := stage[keyID]; id.Value != "" {
+				label = fmt.Sprintf("stage %q", id.Value)
+			}
+			return label + " uses a stage pack (use, with)"
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
+		if usesPack(f.Templates[name]) {
+			return fmt.Sprintf("stage %q uses a stage pack (use, with)", flow.TemplateID(name))
+		}
+	}
+	if from := resolveAlias(&f.TemplatesFrom); !from.IsZero() && (from.Kind != yaml.SequenceNode || len(from.Content) > 0) {
+		return "templates_from takes templates from a stage pack library"
+	}
+	return ""
 }
 
 // Record writes flow.resolved.yaml and stage-packs.json, each replaced whole, into dir, the run afm opened. A continued
@@ -93,7 +110,7 @@ func Record(dir string, r Resolved, changes []Change) error {
 
 // recordRun writes the expanded flow and the stage packs of r into the run directory dir, each replaced whole.
 func recordRun(dir string, r Resolved) error {
-	if !r.usesPacks() {
+	if !r.expanded {
 		return nil
 	}
 	if err := fsutil.AtomicWriteFile(filepath.Join(dir, ResolvedFile), r.data, 0o644); err != nil {
@@ -108,7 +125,7 @@ func recordRun(dir string, r Resolved) error {
 // Show prints the flow as afm parses it, after a comment per stage that uses a pack: the pack version, the
 // parameters the stage gave it and which fields the pack and the flow set.
 func Show(w io.Writer, r Resolved) {
-	if !r.usesPacks() {
+	if !r.expanded {
 		comment(w, r.FlowPath+" uses no stage packs; afm parses it as written.")
 	}
 	for _, s := range r.Stages {
@@ -190,8 +207,8 @@ func (r Resolved) attribute(err error) error {
 	byLine := false
 	for _, s := range r.Stages {
 		var node *yaml.Node
-		if i := slices.IndexFunc(items, func(n *yaml.Node) bool { return stageID(n) == s.ID }); i >= 0 {
-			node = items[i]
+		if i := slices.IndexFunc(items, func(item stageItem) bool { return item.id == s.ID }); i >= 0 {
+			node = items[i].node
 		}
 		switch {
 		case strings.Contains(msg, strconv.Quote(s.ID)):
@@ -212,8 +229,8 @@ func (r Resolved) attribute(err error) error {
 	}
 	notes := make([]string, len(named))
 	for i, s := range named {
-		notes[i] = fmt.Sprintf("  stage %q comes from stage pack %s; from the pack: %s; from the flow: %s",
-			s.ID, describePack(r.packOf(s)), fieldList(s.FromPack), fieldList(s.FromFlow))
+		notes[i] = fmt.Sprintf("  stage %q comes from stage pack %s; from the pack: %s; from the flow: %s%s",
+			s.ID, describePack(r.packOf(s)), fieldList(s.FromPack), fieldList(s.FromFlow), r.libraryHint(s.ID))
 	}
 	if byLine {
 		notes = append(notes, "  line numbers are those of the expanded flow: afm validate --show-resolved prints it")
@@ -223,12 +240,12 @@ func (r Resolved) attribute(err error) error {
 
 // rejectedAlone finds the stage behind an error with no line or id. The parser reports the first stage that fails,
 // so it is the first stage that fails the same way parsed alone; only one from a pack is returned.
-func (r Resolved) rejectedAlone(msg string, items []*yaml.Node) (StageRecord, bool) {
+func (r Resolved) rejectedAlone(msg string, items []stageItem) (StageRecord, bool) {
 	for _, item := range items {
 		if parseAlone(item) != msg {
 			continue
 		}
-		i := slices.IndexFunc(r.Stages, func(s StageRecord) bool { return s.ID == stageID(item) })
+		i := slices.IndexFunc(r.Stages, func(s StageRecord) bool { return s.ID == item.id })
 		if i < 0 {
 			return StageRecord{}, false
 		}
@@ -239,9 +256,9 @@ func (r Resolved) rejectedAlone(msg string, items []*yaml.Node) (StageRecord, bo
 
 // parseAlone is the parser's error for a flow of this stage alone, its links to other stages left out; "" when that
 // flow parses or the stage is too large to copy.
-func parseAlone(stage *yaml.Node) string {
+func parseAlone(item stageItem) string {
 	// Aliases are expanded: their anchors may stand in other stages, which the flow of one stage lacks.
-	m := withAliasesExpanded(stage)
+	m := withAliasesExpanded(item.node)
 	if m == nil {
 		return ""
 	}
@@ -250,6 +267,10 @@ func parseAlone(stage *yaml.Node) string {
 		if key := m.Content[j].Value; key == keyID || !slices.Contains(useSiteKeys, key) {
 			alone.Content = append(alone.Content, m.Content[j], m.Content[j+1])
 		}
+	}
+	if item.template {
+		// Without an id it would fail the way a stage that forgot its id does.
+		setKey(alone, keyID, textNode(keyTemplates))
 	}
 	data, err := yaml.Marshal(map[string][]*yaml.Node{"stages": {alone}})
 	if err != nil {
@@ -286,16 +307,33 @@ func withAliasesExpanded(n *yaml.Node) *yaml.Node {
 	return copyNode(n)
 }
 
-// stageItems are the stage nodes of the expanded flow in order.
-func (r Resolved) stageItems() []*yaml.Node {
-	var doc yaml.Node
-	if yaml.Unmarshal(r.data, &doc) != nil {
+// stageItem is a stage or a template of the expanded flow by the id its record has.
+type stageItem struct {
+	id       string
+	node     *yaml.Node
+	template bool
+}
+
+// stageItems are the stages and templates of the expanded flow in the order the parser reads them.
+func (r Resolved) stageItems() []stageItem {
+	doc, ok := parseDoc(r.data)
+	if !ok {
 		return nil
 	}
-	if list := stageList(&doc); list != nil {
-		return list.Content
+	var items []stageItem
+	if list := stageList(doc); list != nil {
+		for _, node := range list.Content {
+			items = append(items, stageItem{id: stageID(node), node: node})
+		}
 	}
-	return nil
+	f, _ := decodeFlow(doc)
+	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
+		if slot := templateSlot(doc, name); slot != nil {
+			items = append(items, stageItem{id: flow.TemplateID(name), node: *slot, template: true})
+		}
+	}
+	slices.SortStableFunc(items, func(a, b stageItem) int { return cmp.Compare(a.node.Line, b.node.Line) })
+	return items
 }
 
 // stageID is the id a stage node declares, "" without one.

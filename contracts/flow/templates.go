@@ -54,18 +54,19 @@ func (s *Stage) StagePlanLimit() int {
 }
 
 // Definitions returns the stages, then the templates by name: whatever a run must have ready before it starts is
-// collected over them. A template's ID is "templates/<name>", which no stage can have.
+// collected over them. A template's ID is its TemplateID.
 func (f *Flow) Definitions() []Stage {
 	defs := slices.Clip(f.Stages)
 	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
 		t := f.Templates[name]
-		t.ID = templateID(name)
+		t.ID = TemplateID(name)
 		defs = append(defs, t)
 	}
 	return defs
 }
 
-func templateID(name string) string { return keyTemplates + "/" + name }
+// TemplateID names a template among the stages, in Definitions and in errors: no stage can have such an ID.
+func TemplateID(name string) string { return keyTemplates + "/" + name }
 
 // checkWrittenKeys checks what decoding into Flow loses: an empty or false value looks like an absent key, an unknown key
 // is dropped and a fraction is cut to an integer.
@@ -95,7 +96,7 @@ func checkWrittenKeys(doc *yaml.Node) error {
 		}
 		template := written.Templates[name]
 		if err := checkTemplateKeys(resolveAlias(&template)); err != nil {
-			return fmt.Errorf("stage %q: %w", templateID(name), err)
+			return fmt.Errorf("stage %q: %w", TemplateID(name), err)
 		}
 	}
 	return nil

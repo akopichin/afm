@@ -101,6 +101,28 @@
       "propertyNames": { "pattern": "\\S" },
       "additionalProperties": { "$ref": "#/definitions/template" }
     },
+    "templates_from": {
+      "type": "array",
+      "description": "Folders of stage packs. Every folder right under one that holds a stage.yaml becomes a template named after it.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["use"],
+        "properties": {
+          "use": {
+            "description": "The folder: a path relative to the flow file, or a directory of a Git repository. The packs take their default parameters; a pack that needs a value is declared in `templates` with `use` and `with`.",
+            "allOf": [{ "$ref": "#/definitions/packSource" }]
+          },
+          "pick": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "Names of the packs to take. Without it every pack of the folder is taken.",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
     "stages": {
       "type": "array",
       "description": "The stages of the flow.",
@@ -331,6 +353,22 @@
         "not": { "enum": ["id", "depends_on", "inputs", "plan", "eager_planning", "stages_from", "max_stages"] }
       }
     },
+    "packSource": {
+      "description": "A local directory or a directory in a Git repository.",
+      "oneOf": [
+        { "type": "string", "pattern": "\\S", "not": { "pattern": "://|^git@" } },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["git", "ref"],
+          "properties": {
+            "git": { "type": "string", "minLength": 1, "description": "The repository." },
+            "ref": { "type": "string", "minLength": 1, "description": "Tag, branch or commit." },
+            "path": { "type": "string", "description": "The directory in the repository." }
+          }
+        }
+      ]
+    },
     "stageFields": {
       "type": "object",
       "additionalProperties": false,
@@ -339,19 +377,7 @@
       "properties": {
         "use": {
           "description": "The stage pack this stage comes from: a path to a local pack relative to the flow file, or a pack in a Git repository. Fields next to `use` replace the pack's.",
-          "oneOf": [
-            { "type": "string", "pattern": "\\S", "not": { "pattern": "://|^git@" } },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["git", "ref"],
-              "properties": {
-                "git": { "type": "string", "minLength": 1, "description": "Repository of the pack." },
-                "ref": { "type": "string", "minLength": 1, "description": "Tag, branch or commit of the pack." },
-                "path": { "type": "string", "description": "Directory of the pack in the repository." }
-              }
-            }
-          ]
+          "allOf": [{ "$ref": "#/definitions/packSource" }]
         },
         "with": {
           "type": "object",

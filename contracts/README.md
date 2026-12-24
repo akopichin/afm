@@ -126,7 +126,8 @@ which templates. Public API, in `flow` unless named otherwise:
   limit, and rejects a value that is not a whole number of 0 or more (`flow.ReadLimit`).
 - `Flow.Definitions` returns the stages and the templates. Anything a run prepares
   before it starts must be collected over it, not over `Flow.Stages`. A template's
-  ID there is `templates/<name>`, which no stage can have.
+  ID there is `flow.TemplateID` of its name, `templates/<name>`, which no stage
+  can have.
 - `CheckStagePlan` reads and validates a stage plan and names every error at once,
   one per line. `ParseStagePlan` and `StagePlan.Validate` are its two halves. When
   you bound the reading, read `MaxStagePlanBytes + 1` bytes: a file cut at the limit

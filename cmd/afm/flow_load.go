@@ -132,7 +132,7 @@ func warnPackChanges(runID string, changes []stagepack.Change) {
 	}
 	fmt.Fprintf(os.Stderr, "warning: stage packs changed since run %s started:\n", runID)
 	for _, c := range changes {
-		fmt.Fprintf(os.Stderr, "  stage %q: %s\n", c.StageID, c.Text)
+		fmt.Fprintf(os.Stderr, "  %s\n", c)
 	}
 }
 

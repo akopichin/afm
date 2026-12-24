@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,6 +64,27 @@ func TestLoadFlowPinsSkillsDirsInsideSnapshot(t *testing.T) {
 	}
 	if f.Prompt != "keep $AFM_PIPELINE_DIR and skills/ as text" || f.Stages[0].Prompt != "run scripts/run.sh" {
 		t.Errorf("prompt text was rewritten: %q / %q", f.Prompt, f.Stages[0].Prompt)
+	}
+}
+
+// A template's libraries lie in the snapshot like a stage's: the stages made from it are added long after the start.
+func TestLoadFlowPinsSkillsDirsOfTemplates(t *testing.T) {
+	const flowYAML = "name: demo\ntemplates:\n  t: {agents: [auto], skills_dir: %s, assistants: [{profile: demo-pipe-writer, skills_dir: %s}]}\n" +
+		"stages:\n  - {id: s, agents: [auto]}\n  - {id: p, depends_on: [s], stages_from: s/plan.json}\n"
+	snap, m := loadablePackage(t, fmt.Sprintf(flowYAML, "skills", "skills"))
+	f, err := LoadFlow(snap, m, flow.ParseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(snap.Dir, "skills")
+	if got := f.Templates["t"]; string(got.SkillsDir) != want || string(got.Assistants[0].SkillsDir) != want {
+		t.Errorf("template skills %q, its helper's %q; want %q", got.SkillsDir, got.Assistants[0].SkillsDir, want)
+	}
+	for _, dirs := range [][]any{{"nope", "skills"}, {"skills", "nope"}} {
+		snap, m = loadablePackage(t, fmt.Sprintf(flowYAML, dirs...))
+		if _, err := LoadFlow(snap, m, flow.ParseFile); err == nil || !strings.Contains(err.Error(), "stage templates/t") || !strings.Contains(err.Error(), `"nope"`) {
+			t.Errorf("a missing library: %v, want an error naming the template", err)
+		}
 	}
 }
 

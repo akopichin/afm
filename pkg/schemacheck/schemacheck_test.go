@@ -902,3 +902,50 @@ func TestFlowSchemaMatchesStagePackUse(t *testing.T) {
 		t.Error("schema refuses a Git pack")
 	}
 }
+
+// templates_from takes the same sources as use; what is in the folder is known only to the resolver.
+func TestFlowSchemaMatchesTemplateLibraries(t *testing.T) {
+	sch := compileSchema(t, flowSchemaPath)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "stages", "gate"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "schema_version: 2\nkind: stage\nname: gate\nversion: 1.0.0\nstage:\n  script: echo\n"
+	if err := os.WriteFile(filepath.Join(dir, "stages", "gate", "stage.yaml"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, value string
+		want        bool
+	}{
+		{"local folder", "[{use: ./stages}]", true},
+		{"pick", "[{use: ./stages, pick: [gate]}]", true},
+		{"no libraries", "[]", true},
+		{"empty pick", "[{use: ./stages, pick: []}]", false},
+		{"pick a text", "[{use: ./stages, pick: gate}]", false},
+		{"picked twice", "[{use: ./stages, pick: [gate, gate]}]", false},
+		{"no use", "[{pick: [gate]}]", false},
+		{"parameters", "[{use: ./stages, with: {a: b}}]", false},
+		{"unknown key", "[{use: ./stages, only: [gate]}]", false},
+		{"path alone", "[./stages]", false},
+		{"not a list", "{use: ./stages}", false},
+		{"null", "", false},
+		{"repository as a path", "[{use: \"https://example.com/stages.git\"}]", false},
+		{"git without ref", "[{use: {git: \"https://example.com/stages.git\"}}]", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := "name: f\ntemplates_from: " + tt.value + "\nstages:\n  - {id: a, agents: [auto]}\n"
+			if got := schemaAcceptsYAML(t, sch, body); got != tt.want {
+				t.Errorf("schema accepts = %v, want %v", got, tt.want)
+			}
+			path := filepath.Join(dir, "flow.yaml")
+			if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := stagepack.Resolve(t.Context(), path, stagepack.Options{CacheRoot: snapshotCache(t)})
+			if accepts := err == nil; accepts != tt.want {
+				t.Errorf("stagepack.Resolve accepts = %v, want %v (error: %v)", accepts, tt.want, err)
+			}
+		})
+	}
+}

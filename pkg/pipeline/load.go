@@ -2,8 +2,10 @@ package pipeline
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/akopichin/afm/contracts/flow"
@@ -100,16 +102,28 @@ func LoadFlow(snap Snapshot, m Manifest, parse func(path string) (*flow.Flow, er
 	if err := pin("flow", &f.SkillsDir); err != nil {
 		return nil, err
 	}
-	for i := range f.Stages {
-		stage := &f.Stages[i]
-		if err := pin("stage "+stage.ID, &stage.SkillsDir); err != nil {
-			return nil, err
+	pinStage := func(id string, stage *flow.Stage) error {
+		if err := pin("stage "+id, &stage.SkillsDir); err != nil {
+			return err
 		}
-		for j := range stage.Assistants {
-			if err := pin(fmt.Sprintf("stage %s assistant %s", stage.ID, stage.Assistants[j].Profile), &stage.Assistants[j].SkillsDir); err != nil {
-				return nil, err
+		for i := range stage.Assistants {
+			if err := pin(fmt.Sprintf("stage %s assistant %s", id, stage.Assistants[i].Profile), &stage.Assistants[i].SkillsDir); err != nil {
+				return err
 			}
 		}
+		return nil
+	}
+	for i := range f.Stages {
+		if err := pinStage(f.Stages[i].ID, &f.Stages[i]); err != nil {
+			return nil, err
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
+		template := f.Templates[name]
+		if err := pinStage(flow.TemplateID(name), &template); err != nil {
+			return nil, err
+		}
+		f.Templates[name] = template
 	}
 	for i := range f.Team {
 		if err := pin("team "+f.Team[i].ID, &f.Team[i].SkillsDir); err != nil {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -141,6 +142,43 @@ func TestResolveCommitPinsTheRefWithoutExtracting(t *testing.T) {
 	gone.Location = "file://" + filepath.Join(t.TempDir(), "missing.git")
 	if _, err := ResolveCommit(context.Background(), gone, f.cacheRoot); err == nil {
 		t.Error("an unreachable repository gave a commit")
+	}
+}
+
+// ListGitPackages names the folders right under the source's one that hold the manifest, whatever their names need
+// quoted, and only at the given commit.
+func TestListGitPackages(t *testing.T) {
+	f := newGitFixture(t)
+	cleanupCache(t, f)
+	for _, dir := range []string{"pipelines/кофе beans", "pipelines/demo/nested", "tools"} {
+		writeTestFile(t, filepath.Join(f.workDir, dir, ManifestFile), gitTestManifest)
+	}
+	writeTestFile(t, filepath.Join(f.workDir, "pipelines", "notes", "README.md"), "no manifest\n")
+	testenv.Git(t, f.workDir, "add", ".")
+	testenv.Git(t, f.workDir, "commit", "--quiet", "-m", "more")
+	testenv.Git(t, f.workDir, "push", "--quiet", f.bareDir, "main")
+	commit, err := ResolveCommit(context.Background(), f.source("main"), f.cacheRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := f.source("main")
+	for _, c := range []struct {
+		subdir, commit string
+		want           []string
+	}{
+		{"pipelines", commit, []string{"demo", "кофе beans"}},
+		{"", commit, []string{"tools"}},
+		{"pipelines/notes", commit, nil},
+	} {
+		src.Subdir = c.subdir
+		if got, err := ListGitPackages(context.Background(), src, f.cacheRoot, c.commit, ManifestFile); err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%q at %s: packages %q, %v; want %q", c.subdir, c.commit, got, err, c.want)
+		}
+	}
+	src.Subdir = "none"
+	if _, err := ListGitPackages(context.Background(), src, f.cacheRoot, commit, ManifestFile); err == nil ||
+		!strings.Contains(err.Error(), `"none" not found in commit `+commit) {
+		t.Errorf("a folder the commit lacks: %v", err)
 	}
 }
 

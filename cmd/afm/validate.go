@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +29,7 @@ import (
 func validateFlowFile(ctx context.Context, path string, show io.Writer) (string, error) {
 	f, packs, err := loadFlow(ctx, path, "")
 	warnTokens(os.Stderr, packs)
+	warnUndescribedTemplates(os.Stderr, f)
 	msg, err := checkLoadedFlow(f, packs, err)
 	// A flow whose packs could not be resolved has no expanded form to show.
 	if show != nil && packs.FlowPath != "" {
@@ -44,6 +46,19 @@ func validateFlowFile(ctx context.Context, path string, show io.Writer) (string,
 func warnTokens(w io.Writer, packs stagepack.Resolved) {
 	for _, text := range stagepack.TokenWarnings(packs) {
 		_, _ = fmt.Fprintf(w, "warning: %s\n", text)
+	}
+}
+
+// warnUndescribedTemplates prints a warning for every template without a description. f is nil for a flow that does not
+// load.
+func warnUndescribedTemplates(w io.Writer, f *flow.Flow) {
+	if f == nil {
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
+		if strings.TrimSpace(f.Templates[name].Description) == "" {
+			_, _ = fmt.Fprintf(w, "warning: template %q has no description: the stage that writes a stage plan chooses templates by it\n", name)
+		}
 	}
 }
 

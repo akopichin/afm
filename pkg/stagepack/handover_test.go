@@ -63,6 +63,28 @@ func TestAHandedOverFlowIsTakenAsTheHostExpandedIt(t *testing.T) {
 	}
 }
 
+// An afm of an earlier version did not say that the flow is expanded; its stages do.
+func TestAHandOverOfAnEarlierVersionIsStillExpanded(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	hostFlow, host := p.load(path)
+	handed, err := HandOver(host, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier := strings.Replace(string(handed), `,"expanded":true`, "", 1)
+	if earlier == string(handed) {
+		t.Fatal("the hand-over does not say that the flow is expanded")
+	}
+	r, err := resolveInContainer(path, []byte(earlier))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mustParse(t, r); !reflect.DeepEqual(got, hostFlow) {
+		t.Errorf("the container parsed %+v, want the host's %+v", got, hostFlow)
+	}
+}
+
 // A flow without packs is not handed over: the container reads it as written, the way it always has.
 func TestHandOverOfAFlowWithoutPacksIsNothing(t *testing.T) {
 	p := newProject(t)

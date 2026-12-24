@@ -26,6 +26,7 @@ import (
 
 const (
 	gitCacheDir  = "git"
+	gitRepoDir   = "repo.git"
 	gitLockPoll  = 50 * time.Millisecond
 	gitFetchWait = 5 * time.Minute
 	// Only these transports may run: git's ext:: and other helpers execute commands.
@@ -56,8 +57,7 @@ func ResolveGitOf(ctx context.Context, src Source, cacheRoot, offlineCommit stri
 	if err := checkGitSource(src, offlineCommit); err != nil {
 		return Resolved{}, err
 	}
-	gitRoot := filepath.Join(cacheRoot, gitCacheDir)
-	repoRoot := filepath.Join(gitRoot, sha256Hex(src.Location))
+	gitRoot, repoRoot := filepath.Join(cacheRoot, gitCacheDir), gitRepoRoot(src, cacheRoot)
 	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
 		return Resolved{}, fmt.Errorf("create git cache: %w", err)
 	}
@@ -91,7 +91,7 @@ func ResolveCommit(ctx context.Context, src Source, cacheRoot string) (string, e
 	if err := checkGitSource(src, ""); err != nil {
 		return "", err
 	}
-	repoRoot := filepath.Join(cacheRoot, gitCacheDir, sha256Hex(src.Location))
+	repoRoot := gitRepoRoot(src, cacheRoot)
 	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
 		return "", fmt.Errorf("create git cache: %w", err)
 	}
@@ -100,7 +100,28 @@ func ResolveCommit(ctx context.Context, src Source, cacheRoot string) (string, e
 		return "", err
 	}
 	defer unlock()
-	return initAndPin(ctx, src, filepath.Join(repoRoot, "repo.git"), "")
+	return initAndPin(ctx, src, filepath.Join(repoRoot, gitRepoDir), "")
+}
+
+// gitRepoRoot holds the cached clone of src's repository and its lock.
+func gitRepoRoot(src Source, cacheRoot string) string {
+	return filepath.Join(cacheRoot, gitCacheDir, sha256Hex(src.Location))
+}
+
+// ListGitPackages lists the folders right under src's subdirectory that hold the file manifest at commit, which
+// ResolveCommit pinned in the cache.
+func ListGitPackages(ctx context.Context, src Source, cacheRoot, commit, manifest string) ([]string, error) {
+	out, err := runGit(ctx, filepath.Join(gitRepoRoot(src, cacheRoot), gitRepoDir), "ls-tree", "-r", "-z", "--name-only", commit+":"+src.Subdir)
+	if err != nil {
+		return nil, fmt.Errorf("directory %q not found in commit %s: %w", src.Subdir, commit, err)
+	}
+	var names []string
+	for file := range strings.SplitSeq(out, "\x00") {
+		if name, ok := strings.CutSuffix(file, "/"+manifest); ok && !strings.Contains(name, "/") {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 func checkGitSource(src Source, offlineCommit string) error {
@@ -176,7 +197,7 @@ func stageCommit(ctx context.Context, src Source, repoRoot, offlineCommit, stagi
 	}
 	defer unlock()
 
-	gitDir := filepath.Join(repoRoot, "repo.git")
+	gitDir := filepath.Join(repoRoot, gitRepoDir)
 	commit, err = initAndPin(ctx, src, gitDir, offlineCommit)
 	if err != nil {
 		return "", nil, err

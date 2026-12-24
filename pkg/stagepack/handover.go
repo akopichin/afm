@@ -13,6 +13,9 @@ type handover struct {
 	Flow    []byte        `json:"flow"`
 	Packs   []PackRecord  `json:"packs"`
 	Stages  []StageRecord `json:"stages,omitempty"`
+	// Expanded is Resolved.expanded: a continued run may have it without any stage that uses a pack.
+	Expanded  bool            `json:"expanded,omitempty"`
+	Libraries []LibraryRecord `json:"libraries,omitempty"`
 	// Continued is the run the flow was expanded to continue, nil for a new run.
 	Continued *handedRun `json:"continued,omitempty"`
 }
@@ -32,7 +35,7 @@ func HandOver(r Resolved, changes []Change) ([]byte, error) {
 	if len(r.Packs) == 0 {
 		return nil, nil
 	}
-	h := handover{Version: handoverVersion, Flow: r.data, Packs: r.Packs, Stages: r.Stages}
+	h := handover{Version: handoverVersion, Flow: r.data, Packs: r.Packs, Stages: r.Stages, Expanded: r.expanded, Libraries: r.Libraries}
 	if c := r.continued; c != nil {
 		h.Continued = &handedRun{RunDir: c.runDir, Recorded: c.recorded, Stages: c.stages, Bound: c.bound, Changes: changes}
 	}
@@ -65,9 +68,9 @@ func takeOver(flowPath string, data []byte) (Resolved, error) {
 	if err != nil {
 		return Resolved{}, err
 	}
-	r := Resolved{FlowPath: flowPath, Packs: h.Packs, Stages: h.Stages, data: h.Flow, layer: layer}
+	r := Resolved{FlowPath: flowPath, Packs: h.Packs, Stages: h.Stages, Libraries: h.Libraries, data: h.Flow, expanded: h.Expanded || len(h.Stages) > 0, layer: layer}
 	if run := h.Continued; run != nil {
-		r.continued = &continuation{runDir: run.RunDir, recorded: run.Recorded, records: h.Packs, packs: packs, stages: run.Stages, bound: run.Bound, handed: run.Changes, takenOver: true}
+		r.continued = &continuation{runDir: run.RunDir, recorded: run.Recorded, records: h.Packs, packs: packs, stages: run.Stages, libraries: h.Libraries, bound: run.Bound, handed: run.Changes, takenOver: true}
 	}
 	return r, nil
 }

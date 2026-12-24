@@ -2,6 +2,7 @@ package stagepack
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,6 +32,8 @@ const (
 	keyHelpers   = "assistants"
 	keyScript    = "script"
 	mergeKey     = "<<"
+
+	keyDescription = "description"
 )
 
 // Options say where a resolution takes the packs from.
@@ -43,8 +46,9 @@ type Options struct {
 	// Continue, when set, names the run directory a start of the flow continues, given the name the flow declares;
 	// "" starts a new run. A run that recorded its stage packs continues on them.
 	Continue func(flowName string) string
-	// Pinned are packs an earlier run of the same pipeline commit recorded: a Git pack among them takes the recorded
-	// commit instead of resolving its ref again; a continued run that recorded no packs takes them as its own.
+	// Pinned are packs an earlier run of the same pipeline commit recorded: a Git pack among them, or a library with one
+	// of them, takes the recorded commit instead of resolving its ref again; a continued run that recorded no packs
+	// takes them as its own.
 	Pinned []PackRecord
 	// Handed is the flow as another afm process expanded it (HandOver): the container of a Docker run takes the
 	// host's as it is, resolving and fetching nothing.
@@ -61,8 +65,9 @@ type PackRecord struct {
 	Stages   []string          `json:"stages"`
 }
 
-// StageRecord tells where the fields of a stage that uses a pack came from.
+// StageRecord tells where the fields of a stage or a template that uses a pack came from.
 type StageRecord struct {
+	// ID of a template is its flow.TemplateID.
 	ID     string          `json:"id"`
 	Source pipeline.Source `json:"source"`
 	Params []ParamValue    `json:"params,omitempty"`
@@ -87,27 +92,47 @@ type ParamValue struct {
 type Resolved struct {
 	// FlowPath is the flow file as written.
 	FlowPath string
-	// Packs and Stages are empty for a flow that uses no pack.
-	Packs  []PackRecord
-	Stages []StageRecord
+	// Packs, Stages and Libraries are empty for a flow that uses no pack.
+	Packs     []PackRecord
+	Stages    []StageRecord
+	Libraries []LibraryRecord
 	// data is what the flow parser reads: the expanded flow, or the flow file itself when it uses no pack.
-	data  []byte
-	layer pipeline.Layer
+	data []byte
+	// expanded tells an expanded flow from one afm parses as written.
+	expanded bool
+	layer    pipeline.Layer
+	// fromLibrary is the entry of templates_from a template comes from, by its id in Stages.
+	fromLibrary map[string]string
 	// continued is the run the flow was expanded to continue; nil for a new run.
 	continued *continuation
+}
+
+// libraryHint ends an error about a template the flow took from a library, whose pack the flow does not name itself.
+func (r Resolved) libraryHint(id string) string {
+	entry := r.fromLibrary[id]
+	if entry == "" {
+		return ""
+	}
+	return fmt.Sprintf("; the template comes from %s: leave its pack out with pick there, or declare the template in templates, with use and with", entry)
 }
 
 // Bytes is the flow as afm parses it: the expanded flow, or the flow file's own bytes when it uses no pack.
 func (r Resolved) Bytes() []byte { return r.data }
 
-// usesPacks tells a flow afm parses as written from one it expands.
-func (r Resolved) usesPacks() bool { return len(r.Stages) > 0 }
-
 // packLoader reads the pack a use names.
 type packLoader func(src pipeline.Source) (Pack, error)
 
-// Resolve expands each stage of the flow file that uses a pack at the pack's current version (an unpinned ref resolved
-// again, a folder snapshotted again), or as recorded for a start that continues a run (see continue.go).
+// libraryReader lists the packs of the folder an entry of templates_from uses.
+type libraryReader func(use *yaml.Node, flowDir string) (LibraryRecord, error)
+
+// sources read what a flow names.
+type sources struct {
+	pack    packLoader
+	library libraryReader
+}
+
+// Resolve expands each stage and template of the flow file that uses a pack at the pack's current version (an unpinned
+// ref resolved again, a folder snapshotted again), or as recorded for a start that continues a run (see continue.go).
 func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, error) {
 	if opts.Handed != nil {
 		return takeOver(flowPath, opts.Handed)
@@ -136,23 +161,56 @@ func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, erro
 			}
 		}
 	}
-	return expandDoc(flowPath, data, doc, opts.loader(ctx), nil, nil)
+	return expandDoc(flowPath, data, doc, opts.sources(ctx), nil, nil)
 }
 
-// loader reads the current version of a pack a use names; a pinned Git pack is read at its recorded commit.
-func (opts Options) loader(ctx context.Context) packLoader {
-	return func(src pipeline.Source) (Pack, error) {
-		if src.Kind == pipeline.SourceLocal && opts.Within != "" && !inside(opts.Within, src.Location) {
-			return Pack{}, errors.New("the pack is outside the pipeline package; a pipeline flow uses packs from its own resources")
-		}
-		if opts.CacheRoot == "" {
-			return Pack{}, errors.New("no cache directory for stage pack snapshots")
-		}
-		if i := slices.IndexFunc(opts.Pinned, func(p PackRecord) bool { return p.Source == src && p.Commit != "" }); i >= 0 {
-			return pinnedPack(ctx, opts.Pinned[i], opts.CacheRoot)
-		}
-		return Load(ctx, src, opts.CacheRoot, "")
+// sources read the current version of what a flow names; a pinned Git pack is read at its recorded commit, and the
+// packs of a Git library all at the commit the library was listed at.
+func (opts Options) sources(ctx context.Context) sources {
+	commits := refCommits{}
+	return sources{
+		pack: func(src pipeline.Source) (Pack, error) {
+			if err := opts.check(src); err != nil {
+				return Pack{}, err
+			}
+			if i := slices.IndexFunc(opts.Pinned, func(p PackRecord) bool { return p.Source == src && p.Commit != "" }); i >= 0 {
+				return pinnedPack(ctx, opts.Pinned[i], opts.CacheRoot)
+			}
+			return Load(ctx, src, opts.CacheRoot, commits[repositoryOf(src)].id)
+		},
+		library: func(use *yaml.Node, flowDir string) (LibraryRecord, error) {
+			src, err := ParseSource(use, flowDir)
+			if err != nil {
+				return LibraryRecord{}, err
+			}
+			if err := opts.check(src); err != nil {
+				return LibraryRecord{}, fmt.Errorf("library %s: %w", describeSource(src), err)
+			}
+			repo := repositoryOf(src)
+			if i := slices.IndexFunc(opts.Pinned, func(p PackRecord) bool { return repositoryOf(p.Source) == repo && p.Commit != "" }); i >= 0 {
+				pinned := src
+				pinned.Ref = opts.Pinned[i].Commit
+				id, err := pipeline.ResolveCommit(ctx, pinned, opts.CacheRoot)
+				commits[repo] = refCommit{id, err}
+			}
+			lib, err := readLibrary(ctx, use, src, opts.CacheRoot, commits)
+			if err != nil {
+				return LibraryRecord{}, fmt.Errorf("library %s: %w", describeSource(src), err)
+			}
+			return lib, nil
+		},
 	}
+}
+
+// check refuses a source these options do not let a flow read.
+func (opts Options) check(src pipeline.Source) error {
+	if src.Kind == pipeline.SourceLocal && opts.Within != "" && !inside(opts.Within, src.Location) {
+		return errors.New("outside the pipeline package; a pipeline flow uses packs from its own resources")
+	}
+	if opts.CacheRoot == "" {
+		return errors.New("no cache directory for stage pack snapshots")
+	}
+	return nil
 }
 
 // declaredName is the name the flow declares at its top level, "" without one.
@@ -173,7 +231,7 @@ func parseDoc(data []byte) (*yaml.Node, bool) {
 // ResolvePinned expands the flow file on the packs of the earlier resolution start: no source is fetched again, so the
 // edits a pack got since then are not seen, and a source that is not among them is an error.
 func ResolvePinned(flowPath string, start Resolved) (Resolved, error) {
-	return resolveFile(flowPath, pinned(start.Packs), start.Stages)
+	return resolveFile(flowPath, pinned(start), start.Stages)
 }
 
 // ResolveAgain expands the flow file at path once more for the run start was expanded for: on start's snapshots and,
@@ -193,24 +251,35 @@ func ResolveAgain(path string, data []byte, start Resolved) (Resolved, error) {
 	if start.continued != nil {
 		return start.continued.expand(path, data, doc, start.Stages)
 	}
-	return expandDoc(path, data, doc, pinned(start.Packs), nil, start.Stages)
+	return expandDoc(path, data, doc, pinned(start), nil, start.Stages)
 }
 
-func pinned(packs []PackRecord) packLoader {
-	return func(src pipeline.Source) (Pack, error) {
-		i := slices.IndexFunc(packs, func(p PackRecord) bool { return p.Source == src })
-		if i < 0 {
-			return Pack{}, errors.New("this afm run did not start with this pack; a new pack or version takes effect after a restart")
-		}
-		p, err := loadSnapshot(packs[i].Snapshot.Dir)
-		if err != nil {
-			return Pack{}, err
-		}
-		if p.Snapshot.SHA256 != packs[i].Snapshot.SHA256 {
-			return Pack{}, fmt.Errorf("snapshot %s has content %s, recorded %s", p.Snapshot.Dir, p.Snapshot.SHA256, packs[i].Snapshot.SHA256)
-		}
-		p.Commit = packs[i].Commit
-		return p, nil
+// pinned reads the packs and libraries start found, whatever became of their sources.
+func pinned(start Resolved) sources {
+	packs := start.Packs
+	return sources{
+		pack: func(src pipeline.Source) (Pack, error) {
+			i := slices.IndexFunc(packs, func(p PackRecord) bool { return p.Source == src })
+			if i < 0 {
+				return Pack{}, errors.New("this afm run did not start with this pack; a new pack or version takes effect after a restart")
+			}
+			p, err := loadSnapshot(packs[i].Snapshot.Dir)
+			if err != nil {
+				return Pack{}, err
+			}
+			if p.Snapshot.SHA256 != packs[i].Snapshot.SHA256 {
+				return Pack{}, fmt.Errorf("snapshot %s has content %s, recorded %s", p.Snapshot.Dir, p.Snapshot.SHA256, packs[i].Snapshot.SHA256)
+			}
+			p.Commit = packs[i].Commit
+			return p, nil
+		},
+		library: func(use *yaml.Node, _ string) (LibraryRecord, error) {
+			lib, ok := libraryOf(start.Libraries, use)
+			if !ok {
+				return LibraryRecord{}, fmt.Errorf("this afm run did not start with the library %s; a new library or version takes effect after a restart", yamlText(use))
+			}
+			return lib, nil
+		},
 	}
 }
 
@@ -221,7 +290,7 @@ func inside(dir, path string) bool {
 
 const parentDir = ".."
 
-func resolveFile(flowPath string, load packLoader, known []StageRecord) (Resolved, error) {
+func resolveFile(flowPath string, from sources, known []StageRecord) (Resolved, error) {
 	data, err := os.ReadFile(flowPath)
 	if err != nil {
 		// The flow parser reports an unreadable file the way it always has.
@@ -231,51 +300,54 @@ func resolveFile(flowPath string, load packLoader, known []StageRecord) (Resolve
 	if !ok {
 		return Resolved{FlowPath: flowPath, data: data}, nil
 	}
-	return expandDoc(flowPath, data, doc, load, nil, known)
+	return expandDoc(flowPath, data, doc, from, nil, known)
 }
 
-// expandDoc expands the stages of doc, the flow data, that use a pack; c, for a continued run, holds the stages it
-// recorded, and known the stages of the expansion the flow is read again for.
-func expandDoc(flowPath string, data []byte, doc *yaml.Node, load packLoader, c *continuation, known []StageRecord) (Resolved, error) {
-	plain := Resolved{FlowPath: flowPath, data: data}
-	uses := packStages(doc)
-	if len(uses) == 0 {
-		return plain, nil
-	}
-	list := stageList(doc)
-	if list == nil || len(list.Content) != len(uses) {
-		return Resolved{}, errors.New("stages: a flow that uses stage packs writes its stages list directly, not through a merge key")
-	}
+// expandDoc expands the stages and templates of doc, the flow data, that use a pack; c, for a continued run, holds the
+// ones it recorded, and known those of the expansion the flow is read again for.
+func expandDoc(flowPath string, data []byte, doc *yaml.Node, from sources, c *continuation, known []StageRecord) (Resolved, error) {
 	abs, err := filepath.Abs(flowPath)
 	if err != nil {
 		return Resolved{}, err
 	}
 	x := &expander{
 		flowDir:  filepath.Dir(abs),
-		load:     load,
+		load:     from.pack,
 		known:    known,
 		left:     maxCopiedNodes,
 		versions: map[string]packVersion{},
 		out:      Resolved{FlowPath: flowPath},
 	}
-	var recorded []int // per stage, the recorded stage it continues; -1 for none
+	rewritten := false
 	if c != nil {
-		written, _ := writtenSites(doc)
-		recorded = c.matchSites(written)
+		rewritten, err = c.keepTemplates(doc)
+	} else {
+		x.out.Libraries, x.out.fromLibrary, err = expandLibraries(doc, x.flowDir, from.library)
 	}
-	for i, used := range uses {
-		if !used {
-			continue
+	if err != nil {
+		return Resolved{}, err
+	}
+	uses, err := packUses(doc)
+	if err != nil {
+		return Resolved{}, err
+	}
+	if len(uses) == 0 && !rewritten {
+		return Resolved{FlowPath: flowPath, data: data}, nil
+	}
+	recorded := make([]*StageRecord, len(uses)) // the recorded stage each use continues, nil for none
+	if c != nil {
+		for i, j := range c.matchSites(uses) {
+			if j >= 0 {
+				recorded[i] = &c.stages[j]
+			}
 		}
-		var rec *StageRecord
-		if recorded != nil && recorded[i] >= 0 {
-			rec = &c.stages[recorded[i]]
-		}
-		stage, err := x.expand(i, list.Content[i], rec)
+	}
+	for i, use := range uses {
+		stage, err := x.expand(use, recorded[i])
 		if err != nil {
-			return Resolved{}, err
+			return Resolved{}, fmt.Errorf("%w%s", err, x.out.libraryHint(use.template))
 		}
-		list.Content[i] = stage
+		*use.slot = stage
 	}
 	if err := checkAliases(doc, map[string]bool{}); err != nil {
 		return Resolved{}, err
@@ -290,33 +362,71 @@ func expandDoc(flowPath string, data []byte, doc *yaml.Node, load packLoader, c 
 	if err := enc.Close(); err != nil {
 		return Resolved{}, fmt.Errorf("write the expanded flow: %w", err)
 	}
-	x.out.data = buf.Bytes()
+	x.out.data, x.out.expanded = buf.Bytes(), true
 	return x.out, nil
 }
 
-// packStages reports, per stage as the flow parser reads the stages, whether it uses a pack; nil when none does.
-func packStages(doc *yaml.Node) []bool {
-	stages := decodeStages(doc)
-	if !slices.ContainsFunc(stages, usesPack) {
-		return nil
-	}
-	uses := make([]bool, len(stages))
-	for i, stage := range stages {
-		uses[i] = usesPack(stage)
-	}
-	return uses
+// packUse is a stage or a template of the flow that uses a pack.
+type packUse struct {
+	// slot is where the flow holds it, which takes the ordinary stage.
+	slot **yaml.Node
+	// at is its place in the flow, for errors about a stage without an id.
+	at string
+	// template is the flow.TemplateID of a template; "" for a stage, which writes its id itself.
+	template string
 }
 
-// decodeStages reads the stages the flow parser's way, so a use that only a merge key or an alias brings in is seen
-// as well; nil when the flow does not decode.
-func decodeStages(doc *yaml.Node) []map[string]yaml.Node {
-	var parsed struct {
-		Stages []map[string]yaml.Node `yaml:"stages"`
+func (u packUse) written() *yaml.Node { return resolveAlias(*u.slot) }
+
+// writtenID is the id before parameters.
+func (u packUse) writtenID() string { return cmp.Or(u.template, writtenID(u.written())) }
+
+// packUses are the stages, then the templates of the flow that use a pack.
+func packUses(doc *yaml.Node) ([]packUse, error) {
+	f, _ := decodeFlow(doc)
+	var uses []packUse
+	if slices.ContainsFunc(f.Stages, usesPack) {
+		list := stageList(doc)
+		if list == nil || len(list.Content) != len(f.Stages) {
+			return nil, errors.New("stages: a flow that uses stage packs writes its stages list directly, not through a merge key")
+		}
+		for i, stage := range f.Stages {
+			if usesPack(stage) {
+				uses = append(uses, packUse{slot: &list.Content[i], at: fmt.Sprintf("stages[%d]", i)})
+			}
+		}
 	}
-	if doc.Decode(&parsed) != nil {
-		return nil
+	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
+		if !usesPack(f.Templates[name]) {
+			continue
+		}
+		slot := templateSlot(doc, name)
+		if slot == nil {
+			return nil, errTemplatesMerged
+		}
+		id := flow.TemplateID(name)
+		uses = append(uses, packUse{slot: slot, at: fmt.Sprintf("stage %q", id), template: id})
 	}
-	return parsed.Stages
+	return uses, nil
+}
+
+var errTemplatesMerged = errors.New("templates: a flow that takes templates from stage packs writes them directly in templates, not through a merge key")
+
+// writtenFlow is what of a flow may use packs, read the flow parser's way: a use that only a merge key or an alias
+// brings in is seen as well.
+type writtenFlow struct {
+	Stages        []map[string]yaml.Node          `yaml:"stages"`
+	Templates     map[string]map[string]yaml.Node `yaml:"templates"`
+	TemplatesFrom yaml.Node                       `yaml:"templates_from"`
+}
+
+// decodeFlow is false for a flow that does not decode, which the flow parser rejects itself.
+func decodeFlow(doc *yaml.Node) (writtenFlow, bool) {
+	var f writtenFlow
+	if doc.Decode(&f) != nil {
+		return writtenFlow{}, false
+	}
+	return f, true
 }
 
 // usesPack is true for a stage with use, and for one with with, which only a pack can take.
@@ -326,25 +436,44 @@ func usesPack(stage map[string]yaml.Node) bool {
 	return use || with
 }
 
+// rootMapping is the flow's top-level mapping, or nil.
+func rootMapping(doc *yaml.Node) *yaml.Node {
+	if len(doc.Content) == 0 || resolveAlias(doc.Content[0]).Kind != yaml.MappingNode {
+		return nil
+	}
+	return resolveAlias(doc.Content[0])
+}
+
 // stageList is the stages sequence written in the flow's top-level mapping, or nil.
 func stageList(doc *yaml.Node) *yaml.Node {
-	if len(doc.Content) == 0 {
+	root := rootMapping(doc)
+	if root == nil {
 		return nil
 	}
-	root := resolveAlias(doc.Content[0])
-	if root.Kind != yaml.MappingNode {
+	list := valueOf(root, "stages")
+	if list == nil || resolveAlias(list).Kind != yaml.SequenceNode {
 		return nil
 	}
-	var list *yaml.Node
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value == "stages" {
-			list = resolveAlias(root.Content[i+1])
+	return resolveAlias(list)
+}
+
+// templateSlot is where the flow's templates mapping holds the template name, nil when it is not written there.
+func templateSlot(doc *yaml.Node, name string) **yaml.Node {
+	root := rootMapping(doc)
+	if root == nil {
+		return nil
+	}
+	templates := valueOf(root, keyTemplates)
+	if templates == nil {
+		return nil
+	}
+	m := resolveAlias(templates)
+	for j := 0; j+1 < len(m.Content); j += 2 {
+		if m.Content[j].Value == name {
+			return &m.Content[j+1]
 		}
 	}
-	if list == nil || list.Kind != yaml.SequenceNode {
-		return nil
-	}
-	return list
+	return nil
 }
 
 // checkAliases requires every alias of the expanded flow to follow its anchor: an anchor inside use, with or a
@@ -352,7 +481,7 @@ func stageList(doc *yaml.Node) *yaml.Node {
 func checkAliases(n *yaml.Node, anchors map[string]bool) error {
 	if n.Kind == yaml.AliasNode {
 		if !anchors[n.Value] {
-			return fmt.Errorf("alias *%s (line %d) refers to an anchor in a field a stage pack replaces (use, with, a pack field, or one a continued run keeps as recorded); write the value out", n.Value, n.Line)
+			return fmt.Errorf("alias *%s (line %d) refers to an anchor in a field a stage pack replaces (use, with, templates_from, a pack field, or one a continued run keeps as recorded); write the value out", n.Value, n.Line)
 		}
 		return nil
 	}
@@ -396,7 +525,7 @@ type pair struct {
 	key, value *yaml.Node
 }
 
-// useSite is a stage as the flow writes it next to use.
+// useSite is a stage or a template as the flow writes it next to use.
 type useSite struct {
 	at string
 	id string
@@ -408,23 +537,23 @@ type useSite struct {
 	comments  *yaml.Node
 }
 
-// expand turns the i-th stage, which uses a pack, into an ordinary stage. rec, for a continued run, is the stage it
+// expand turns a stage or a template that uses a pack into an ordinary one. rec, for a continued run, is what it
 // recorded there: its use, with and overrides are taken, and its source, wherever the flow file is now.
-func (x *expander) expand(i int, item *yaml.Node, rec *StageRecord) (*yaml.Node, error) {
-	written := resolveAlias(item)
+func (x *expander) expand(use packUse, rec *StageRecord) (*yaml.Node, error) {
+	written := use.written()
 	var text string
 	var src pipeline.Source
 	var recorded *yaml.Node
 	var err error
 	if rec != nil {
 		if recorded, err = rec.siteNode(); err != nil {
-			return nil, fmt.Errorf("stages[%d]: %w", i, err)
+			return nil, fmt.Errorf("%s: %w", use.at, err)
 		}
-		written, text, src = continuedSite(recorded, written), rec.Site, rec.Source
+		written, text, src = continuedSite(recorded, written, use.flowKeys()), rec.Site, rec.Source
 	} else if text, err = siteText(written); err != nil {
-		return nil, fmt.Errorf("stages[%d]: %w", i, err)
+		return nil, fmt.Errorf("%s: %w", use.at, err)
 	}
-	site, err := readUseSite(i, written)
+	site, err := readUseSite(use, written)
 	if err != nil {
 		return nil, err
 	}
@@ -450,13 +579,18 @@ func (x *expander) expand(i int, item *yaml.Node, rec *StageRecord) (*yaml.Node,
 	if err != nil {
 		return nil, inPack(err)
 	}
-	site.expandedID(flowFields)
+	if use.template == "" {
+		site.expandedID(flowFields)
+	}
 	if err := x.addPack(pack, src, site.id); err != nil {
 		return nil, fmt.Errorf("%s: %w", site.at, err)
 	}
 	packFields, err := sub.fields(&pack.Manifest.Stage)
 	if err != nil {
 		return nil, inPack(err)
+	}
+	if use.template != "" {
+		packFields = describedByPack(packFields, pack.Manifest.Description)
 	}
 	fromFlow := keysOf(flowFields)
 	if err := checkStageType(keysOf(packFields), fromFlow); err != nil {
@@ -481,6 +615,15 @@ func (x *expander) expand(i int, item *yaml.Node, rec *StageRecord) (*yaml.Node,
 	return stage, nil
 }
 
+// describedByPack gives a template whose pack does not describe its stage the description of the pack: the stage that
+// writes a stage plan chooses a template by it.
+func describedByPack(fields []pair, description string) []pair {
+	if description == "" || slices.Contains(keysOf(fields), keyDescription) {
+		return fields
+	}
+	return append(fields, pair{textNode(keyDescription), textNode(description)})
+}
+
 // sourceOf is the source use names. A flow read again keeps the source found for the same use: a use under ~ names the
 // host's home also in its container.
 func (x *expander) sourceOf(use *yaml.Node) (pipeline.Source, error) {
@@ -501,13 +644,13 @@ func (site *useSite) expandedID(fields []pair) {
 	}
 }
 
-// readUseSite reads the use-site stage m, the i-th of the flow, and checks what only the flow can get wrong.
-func readUseSite(i int, m *yaml.Node) (useSite, error) {
-	site := useSite{at: fmt.Sprintf("stages[%d]", i), comments: m}
+// readUseSite reads the stage or template m written at use and checks what only the flow can get wrong.
+func readUseSite(use packUse, m *yaml.Node) (useSite, error) {
+	site := useSite{at: use.at, id: use.template, writtenID: use.template, comments: m}
 	if m.Kind != yaml.MappingNode {
 		return site, fmt.Errorf("%s: a stage that uses a pack must be a mapping", site.at)
 	}
-	if id := writtenID(m); id != "" {
+	if id := writtenID(m); id != "" && use.template == "" {
 		site.id, site.writtenID, site.at = id, id, fmt.Sprintf("stage %q", id)
 	}
 	// A duplicate key never gets here: the flow parser's own decoding of the stages refused it first.

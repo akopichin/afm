@@ -80,8 +80,8 @@ Linux-only код и тесты (например, `pkg/server/workspace`) тр�
   прерывания, `dashboard` добавляет UI. Режим не выводи из порта или наличия UI;
   `core` без API (порт 0) отвергается при валидации. Границы — [server](pkg/server/AGENTS.md).
 - Флоу читается только общим загрузчиком `loadFlow` (`cmd/afm/flow_load.go`): он разворачивает пакеты стадий
-  (`pkg/stagepack`) до `flow.ParseFile`. Прямой `flow.ParseFile` молча пропустил бы `use` и запустил стадию без
-  пакета; где развернуть нельзя — `stagepack.ParseWithoutPacks`, который отказывает. Старт, продолжающий ран, читает
+  (`pkg/stagepack`) до `flow.ParseFile`. Прямой `flow.ParseFile` молча пропустил бы `use` и `templates_from` и запустил
+  флоу без пакетов; где развернуть нельзя — `stagepack.ParseWithoutPacks`, который отказывает. Старт, продолжающий ран, читает
   флоу через `readFlow` с `stagepack.Options.Continue`: ран для продолжения выбирается по имени из тех же байтов,
   до разворота, и флоу разворачивается на записанных пакетах этого рана. Контейнер Docker-рана флоу не разворачивает:
   хост передаёт свой разворот в launch record (`stagepack.HandOver` → `Options.Handed`).

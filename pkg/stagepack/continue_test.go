@@ -783,6 +783,8 @@ func TestChangesOfAPipelineLookAtItsSource(t *testing.T) {
 	wantChanges(t, Changes(context.Background(), r, p.cache, source), map[string]string{"review": "now has other content"})
 	writeFile(t, source, "flow.yaml", strings.Replace(pipeFlow, "max_failures: 1", "max_failures: 2", 1))
 	wantChanges(t, Changes(context.Background(), r, p.cache, source), map[string]string{"review": "its use in the flow file changed"})
+	writeFile(t, source, "flow.yaml", "stages: being edited\n")
+	wantChanges(t, Changes(context.Background(), r, p.cache, source), nil)
 	if changes := Changes(context.Background(), r, p.cache, ""); len(changes) != 0 {
 		t.Errorf("the snapshot itself never changes: %+v", changes)
 	}
