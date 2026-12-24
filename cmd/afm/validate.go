@@ -89,7 +89,7 @@ func checkLoadedFlow(f *flow.Flow, packs stagepack.Resolved, loadErr error) (str
 	return fmt.Sprintf("OK: %q — %s, valid", f.Name, size), nil
 }
 
-// validateTemplates refuses the templates engine Open refuses before it creates a run.
+// validateTemplates refuses the templates afm run and engine Open refuse before a run exists.
 func validateTemplates(f *flow.Flow, packs stagepack.Resolved) error {
 	if len(f.Templates) == 0 {
 		return nil
@@ -97,6 +97,10 @@ func validateTemplates(f *flow.Flow, packs stagepack.Resolved) error {
 	cfg, err := loadValidateConfig(packs)
 	if err != nil {
 		return err
+	}
+	// The templates alone: validate leaves the verify commands of the stages to the run.
+	if err := config.ValidateVerifySpecs(&flow.Flow{Templates: f.Templates}, cfg); err != nil {
+		return fmt.Errorf("verify: %w", err)
 	}
 	return engine.CheckTemplates(f, cfg)
 }
@@ -112,11 +116,16 @@ func validateStagePlan(f *flow.Flow, path string) (string, error) {
 	if len(points) == 0 {
 		return "", fmt.Errorf("stage plan %s: the flow has no insertion point (a stage with stages_from) to read it", path)
 	}
-	point := pointOfPlan(points, path)
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return "", fmt.Errorf("stage plan: %w", err)
 	}
+	defer file.Close() //nolint:errcheck
+	data, err := readStagePlan(file)
+	if err != nil {
+		return "", fmt.Errorf("stage plan %s: %w", path, err)
+	}
+	point := pointOfPlan(points, path)
 	ids := make([]string, len(f.Stages))
 	for i, s := range f.Stages {
 		ids[i] = s.ID
@@ -128,14 +137,23 @@ func validateStagePlan(f *flow.Flow, path string) (string, error) {
 	return fmt.Sprintf("OK: stage plan %s — %d stage(s) for insertion point %q, valid", path, len(plan.Stages), point.ID), nil
 }
 
-// pointOfPlan returns the point whose stages_from ends path, as in a run's directory; for any other file the one that
-// takes the fewest stages, since a plan it accepts fits every point.
+// readStagePlan reads no more of the file than tells that it is over the limit.
+func readStagePlan(file io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(file, flow.MaxStagePlanBytes+1))
+	if err == nil && len(data) > flow.MaxStagePlanBytes {
+		err = fmt.Errorf("the file is larger than %d bytes", flow.MaxStagePlanBytes)
+	}
+	return data, err
+}
+
+// pointOfPlan returns the point whose stages_from ends path, as in a run's directory: the longest one, since a/b.json
+// ends the path of c/a/b.json too. For any other file it is the point that takes the fewest stages: a plan it accepts
+// fits every point.
 func pointOfPlan(points []flow.Stage, path string) flow.Stage {
 	file := filepath.ToSlash(absPath(path))
-	for _, point := range points {
-		if strings.HasSuffix(file, "/"+point.StagesFrom) {
-			return point
-		}
+	readers := slices.DeleteFunc(slices.Clone(points), func(p flow.Stage) bool { return !strings.HasSuffix(file, "/"+p.StagesFrom) })
+	if len(readers) > 0 {
+		return slices.MaxFunc(readers, func(a, b flow.Stage) int { return cmp.Compare(len(a.StagesFrom), len(b.StagesFrom)) })
 	}
 	return slices.MinFunc(points, func(a, b flow.Stage) int { return cmp.Compare(a.StagePlanLimit(), b.StagePlanLimit()) })
 }

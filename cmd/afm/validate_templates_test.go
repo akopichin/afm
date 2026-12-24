@@ -45,6 +45,7 @@ func TestValidateFlowFile_TemplatesMatchEngineOpen(t *testing.T) {
 			t.Setenv("AFM_SIDEAGENT", "0")
 			t.Setenv("AFM_IN_DOCKER", "")
 			t.Setenv("AFM_TEST_TOKEN", "x")
+			useTestTempDir(t)
 			path := writeTestFlow(t, tc.flow)
 
 			_, _, validateErr := validateFlowFile(t.Context(), path, nil)
@@ -62,6 +63,33 @@ func TestValidateFlowFile_TemplatesMatchEngineOpen(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A template whose verify command cannot give a verdict is refused as afm run refuses it; a stage is left to the run.
+func TestValidateFlowFile_TemplateVerifyMatchesRun(t *testing.T) {
+	writeValidateConfig(t, `docker:
+  agents:
+    oracle: {type: cursor, model: composer, auth: {from: "env:AFM_TEST_TOKEN", to: "env:CURSOR_API_KEY"}}
+`)
+	useTestTempDir(t)
+	const refusal = `verify[1]: command "oracle" cannot act as a verify adapter`
+	path := writeTestFlow(t, validatePlannedFlow("", "{description: Works, agents: [auto], verify: [{command: oracle}]}"))
+
+	_, _, validateErr := validateFlowFile(t.Context(), path, nil)
+	cmd := newRunCmd()
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	cmd.SetArgs([]string{path, "--port=0"})
+	runErr := cmd.ExecuteContext(t.Context())
+
+	for who, err := range map[string]error{"validate": validateErr, "run": runErr} {
+		if err == nil || !strings.Contains(err.Error(), `verify: stage "templates/work": `+refusal) {
+			t.Errorf("%s = %v, want the template refused", who, err)
+		}
+	}
+	stage := writeTestFlow(t, "name: f\ntemplates:\n  work: {description: Works, script: 'true'}\nstages:\n  - {id: a, agents: [auto], verify: [{command: oracle}]}\n")
+	if _, _, err := validateFlowFile(t.Context(), stage, nil); err != nil {
+		t.Errorf("validate of the same step on a stage = %v, want none", err)
 	}
 }
 
@@ -140,6 +168,7 @@ func TestValidateStagePlan_LimitOfTheInsertionPoint(t *testing.T) {
 		"any file, within every limit":    {flow: planned, file: "draft.json", plan: stagePlanOf("a"), want: `1 stage(s) for insertion point "few", valid`},
 		"any file, over the lowest limit": {flow: planned, file: "draft.json", plan: stagePlanOf("a", "b"), wantErr: "the limit is 1"},
 		"any file of the only point":      {flow: onePoint, file: "draft.json", plan: stagePlanOf("a", "b", "c"), want: `3 stage(s) for insertion point "many", valid`},
+		"a file of the size limit":        {flow: planned, file: "draft.json", plan: stagePlanOf("a") + strings.Repeat(" ", flow.MaxStagePlanBytes-len(stagePlanOf("a"))), want: "1 stage(s)"},
 		"an empty plan":                   {flow: planned, file: "draft.json", plan: stagePlanOf(), want: "0 stage(s)"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -155,6 +184,32 @@ func TestValidateStagePlan_LimitOfTheInsertionPoint(t *testing.T) {
 				t.Fatalf("output %q, %v; want the verdict on the flow and %q", out, err, tc.want)
 			}
 		})
+	}
+}
+
+// Of two points whose files end the same, the one with the longer path reads the plan, in either order of the points.
+func TestValidateStagePlan_NestedPathsOfInsertionPoints(t *testing.T) {
+	const (
+		outer = "  - {id: outer, depends_on: [build], stages_from: build/plan.json, max_stages: 3}\n"
+		inner = "  - {id: inner, depends_on: [select], stages_from: select/build/plan.json, max_stages: 1}\n"
+	)
+	for _, points := range []string{outer + inner, inner + outer} {
+		writeValidateConfig(t, "")
+		nested := "name: nested\ntemplates:\n  work: {description: Works, script: 'true'}\nstages:\n  - {id: build, script: 'true'}\n  - {id: select, script: 'true'}\n" + points
+		if _, err := runValidate(t, nested, "run/select/build/plan.json", stagePlanOf("a", "b")); err == nil || !strings.Contains(err.Error(), `insertion point "inner"`) {
+			t.Errorf("points %q: error = %v, want the limit of inner", points, err)
+		}
+		if out, err := runValidate(t, nested, "run/build/plan.json", stagePlanOf("a", "b")); err != nil || !strings.Contains(out, `insertion point "outer"`) {
+			t.Errorf("points %q: output %q, %v; want the plan valid for outer", points, out, err)
+		}
+	}
+}
+
+// A file of any size takes no more memory than the limit.
+func TestReadStagePlan_StopsAtTheLimit(t *testing.T) {
+	file := strings.NewReader(strings.Repeat(" ", 4*flow.MaxStagePlanBytes))
+	if _, err := readStagePlan(file); err == nil || file.Len() < 2*flow.MaxStagePlanBytes {
+		t.Errorf("error = %v with %d bytes left unread, want a refusal at the limit", err, file.Len())
 	}
 }
 
@@ -181,10 +236,9 @@ func TestValidateStagePlan_RefusedRequests(t *testing.T) {
 		flags      []string
 		want       string
 	}{
-		"a flow without points": {flow: "name: f\nstages:\n  - {id: a, script: 'true'}\n", plan: stagePlanOf(), want: "no insertion point"},
-		"an invalid flow":       {flow: "name: f\nstages:\n  - {id: a, script: 'true', depends_on: [nobody]}\n", plan: stagePlanOf(), want: "invalid flow.yaml"},
-		// Valid JSON up to the limit: a file cut there would pass.
-		"a file over the size limit": {flow: planned, plan: stagePlanOf() + strings.Repeat(" ", flow.MaxStagePlanBytes) + "x", want: "the limit is"},
+		"a flow without points":      {flow: "name: f\nstages:\n  - {id: a, script: 'true'}\n", plan: stagePlanOf(), want: "no insertion point"},
+		"an invalid flow":            {flow: "name: f\nstages:\n  - {id: a, script: 'true', depends_on: [nobody]}\n", plan: stagePlanOf(), want: "invalid flow.yaml"},
+		"a file over the size limit": {flow: planned, plan: stagePlanOf() + strings.Repeat(" ", flow.MaxStagePlanBytes), want: "is larger than 262144 bytes"},
 		"together with the flow":     {flow: planned, plan: stagePlanOf(), flags: []string{"--show-resolved"}, want: "show-resolved"},
 		"no file":                    {flow: planned, plan: stagePlanOf(), flags: []string{"--stage-plan", "nowhere.json"}, want: "nowhere.json"},
 	} {
