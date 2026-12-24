@@ -75,7 +75,7 @@ func newRunCmd() *cobra.Command {
 }
 
 func newRunCmdWith(deps runDeps) *cobra.Command {
-	var maxParallel int
+	var limits limitFlags
 	var idleTimeout time.Duration
 	var port int
 	var modeFlag string
@@ -120,8 +120,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if maxParallel > 0 {
-				cfg.Executor.MaxParallel = maxParallel
+			limits.isTotalSet = cmd.Flags().Changed("max-parallel-total")
+			if err := limits.apply(&cfg.Executor); err != nil {
+				return err
 			}
 			if idleTimeout > 0 {
 				cfg.Executor.IdleTimeout = idleTimeout
@@ -237,12 +238,6 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				disableWorktrees(f)
 			}
 
-			if err := config.ValidateVerifySpecs(f, cfg); err != nil {
-				return fmt.Errorf("verify: %w", err)
-			}
-			// Combine before re-exec: host and container must use identical secret indices.
-			hooks := combineRunHooks(cfg, f)
-
 			// Fail fast before anything is created — the name becomes part of a run directory even when
 			// worktrees themselves end up unused in-container (resolveWorktree's ReExecedIntoContainer
 			// branch never reaches worktree.PlanFor to validate it there).
@@ -256,6 +251,20 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// A task starts a new run, so there is nothing saved to continue.
+			var saved *engine.SavedRun
+			if task == "" {
+				saved, err = engine.SavedRunFor(mode, runsDir(), runNameFor(worktreeName, f.Name), f)
+				if err != nil && cfg.Docker.IsDockerEnabled() {
+					return err // without Docker the engine itself decides about a run it cannot read
+				}
+			}
+			runFlow := flowOfRun(saved, f)
+			if err := config.ValidateVerifySpecs(runFlow, cfg); err != nil {
+				return fmt.Errorf("verify: %w", err)
+			}
+			// Combine before re-exec: host and container must use identical secret indices.
+			hooks := combineRunHooks(cfg, runFlow)
 			wtDir, wtLock, err := resolveWorktree(ctx, absRootDir(), f, cfg, mode, worktreeName)
 			if err != nil {
 				return preparationError(ctx, err) // resolveWorktree's own errors already carry a "worktree: " prefix
@@ -289,13 +298,6 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			packChanges := packChangesOf(ctx, packs, plan)
 
 			if cfg.Docker.IsDockerEnabled() {
-				// A task starts a new run, so there is nothing saved to continue.
-				var saved *engine.SavedRun
-				if task == "" {
-					if saved, err = engine.SavedRunFor(mode, runsDir(), runNameFor(worktreeName, f.Name), f); err != nil {
-						return err
-					}
-				}
 				releaseOwnerTokenForDocker(os.Stdout)
 				handed, err := stagepack.HandOver(packs, packChanges)
 				if err != nil {
@@ -341,7 +343,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				}
 				// The flags above go before a "--" of the host's arguments, which would make them positional.
 				hostArgs, positionals := splitAtDash(cmd, withAbsoluteFlowArg(cmd, os.Args[1:]))
-				return reexecFlow(ctx, absRootDir(), f, cfg, hooks, wtDir, saved, launch, hostArgs, containerStarted, append(launchArgs, positionals...)...)
+				return reexecFlow(ctx, absRootDir(), f, runFlow, cfg, hooks, wtDir, saved, launch, hostArgs, containerStarted, append(launchArgs, positionals...)...)
 			}
 
 			// reasoning is never a hard error — warn on non-canonical/cursor values and proceed. Emitted
@@ -359,7 +361,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				packs:           packs,
 				packChanges:     packChanges,
 				cfg:             loopCfg,
-				cliMaxParallel:  maxParallel != 0,
+				limits:          limits,
 				launch:          launch,
 				worktreeName:    worktreeName,
 				noWorktree:      noWorktree,
@@ -378,11 +380,12 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				loop.binder = newPipelineBinder(plan.setup, plan.runName, worktreeName, plan.resume)
 				loop.loadFlow = func() (*flow.Flow, stagepack.Resolved, error) { return reloadPipelineFlow(plan.setup.loaded) }
 			}
-			_, err = loop.run(ctx, f, hooks)
+			_, err = loop.run(ctx, runFlow, hooks)
 			return err
 		},
 	}
-	cmd.Flags().IntVar(&maxParallel, "max-parallel", 0, "max parallel stages (0=unlimited)")
+	cmd.Flags().IntVar(&limits.maxParallel, "max-parallel", 0, "max parallel stages per agent command (env: AFM_MAX_PARALLEL; 0=not set here)")
+	cmd.Flags().IntVar(&limits.total, "max-parallel-total", 0, "max stages working at once in the whole run, whatever their command; 0 lifts a limit set elsewhere (env: AFM_MAX_PARALLEL_TOTAL)")
 	cmd.Flags().DurationVar(&idleTimeout, "idle-timeout", 0, "agent idle timeout")
 	cmd.Flags().IntVar(&port, "port", 0, "dashboard port (0=use config)")
 	cmd.Flags().StringVar(&modeFlag, "mode", "", "launch mode: dashboard (HTTP API and Web UI, default) or core (HTTP API only)")

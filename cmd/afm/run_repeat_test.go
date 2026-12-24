@@ -660,20 +660,23 @@ func TestRepeatLoop_RootDirChangeAppliesToNextRun(t *testing.T) {
 }
 
 func TestCycleConfig_FlowMaxParallelDoesNotLeakAcrossCycles(t *testing.T) {
-	base := config.Config{Executor: config.ExecutorConfig{MaxParallel: 5}}
+	base := config.Config{Executor: config.ExecutorConfig{MaxParallel: 5, MaxParallelTotal: 6}}
 
-	withFlow := cycleConfig(base, &flow.Flow{MaxParallel: 2}, false)
+	withFlow := cycleConfig(base, &flow.Flow{MaxParallel: 2, MaxParallelTotal: 3}, limitFlags{})
 	if withFlow.Executor.MaxParallel != 2 {
 		t.Fatalf("flow max_parallel: got %d, want 2", withFlow.Executor.MaxParallel)
 	}
-	if got := cycleConfig(base, &flow.Flow{}, false).Executor.MaxParallel; got != 5 {
-		t.Fatalf("flow max_parallel removed: got %d, want the config value 5", got)
+	if withFlow.Executor.MaxParallelTotal != 3 {
+		t.Fatalf("flow max_parallel_total: got %d, want 3", withFlow.Executor.MaxParallelTotal)
 	}
-	if got := cycleConfig(base, &flow.Flow{MaxParallel: 2}, true).Executor.MaxParallel; got != 5 {
+	if got := cycleConfig(base, &flow.Flow{}, limitFlags{}).Executor; got.MaxParallel != 5 || got.MaxParallelTotal != 6 {
+		t.Fatalf("limits removed from the flow: got %d and %d, want the config values 5 and 6", got.MaxParallel, got.MaxParallelTotal)
+	}
+	if got := cycleConfig(base, &flow.Flow{MaxParallel: 2}, limitFlags{maxParallel: 5}).Executor.MaxParallel; got != 5 {
 		t.Fatalf("--max-parallel must outrank the flow: got %d, want 5", got)
 	}
-	if base.Executor.MaxParallel != 5 {
-		t.Fatalf("base config mutated: %d", base.Executor.MaxParallel)
+	if base.Executor.MaxParallel != 5 || base.Executor.MaxParallelTotal != 6 {
+		t.Fatalf("base config mutated: %+v", base.Executor)
 	}
 }
 

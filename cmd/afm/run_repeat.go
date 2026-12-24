@@ -49,10 +49,10 @@ type cycleLoop struct {
 	packs stagepack.Resolved
 	// packChanges — изменения пакетов стадий рана, который продолжает первый цикл; следующим циклам их не сообщают.
 	packChanges []stagepack.Change
-	// cfg — CLI > config без рецептов пакетов стадий обычного флоу: каждый цикл добавляет рецепты пакетов своего
-	// флоу, а max_parallel флоу накладывается заново. Флоу пайплайна между циклами не меняется, его рецепты уже здесь.
+	// cfg — CLI > env > config без рецептов пакетов стадий обычного флоу: каждый цикл добавляет рецепты пакетов своего
+	// флоу, а лимиты стадий флоу накладываются заново. Флоу пайплайна между циклами не меняется, его рецепты уже здесь.
 	cfg             config.Config
-	cliMaxParallel  bool // --max-parallel задан и сильнее max_parallel флоу
+	limits          limitFlags // уже в cfg; здесь — чтобы лимиты флоу их не перекрыли
 	launch          launchMode
 	worktreeName    string
 	noWorktree      bool
@@ -73,7 +73,8 @@ type cycleLoop struct {
 	listener   *net.TCPListener
 }
 
-// run проходит флоу и, пока включён repeat, повторяет его после каждого успешного рана. Единственный
+// run проходит флоу и, пока включён repeat, повторяет его после каждого успешного рана. f — флоу первого цикла
+// (flowOfRun): с ним же готовился контейнер, поэтому с ним сверяется флоу следующего. Единственный
 // signal-контекст охватывает все циклы и межцикловое ожидание dashboard. created — ID существующих ранов,
 // созданных этим процессом (продолженный при старте ран и уже удалённые в него не входят): allowlist для
 // очистки старых ранов. Очистка (keep_runs выполнившегося flow) идёт после создания run dir следующего цикла и
@@ -120,7 +121,7 @@ func (l cycleLoop) run(ctx context.Context, f *flow.Flow, hooks []lifecyclehooks
 			next = l.decideNext(ctx, f, opts.packs, hooks, opts.cycle)
 			return next.continues()
 		}
-		res, err := executeCycle(ctx, f, cycleConfig(stagepack.MergeConfig(l.cfg, opts.packs), f, l.cliMaxParallel), hooks, opts)
+		res, err := executeCycle(ctx, f, cycleConfig(stagepack.MergeConfig(l.cfg, opts.packs), f, l.limits), hooks, opts)
 		stopErr = res.StopErr
 		if res.RunID != "" && !res.Resumed {
 			created = append(created, res.RunID)
@@ -209,15 +210,6 @@ func (l cycleLoop) decideNext(ctx context.Context, f *flow.Flow, packs stagepack
 // repeatContinues сообщает, нужен ли ещё один цикл после completed успешных.
 func repeatContinues(r flow.RepeatConfig, completed int) bool {
 	return r.Enabled && (r.MaxCycles == 0 || completed < r.MaxCycles)
-}
-
-// cycleConfig накладывает max_parallel флоу на копию базовой конфигурации: CLI > flow > config. База не
-// меняется, поэтому удалённый из flow.yaml max_parallel возвращает значение конфигурации.
-func cycleConfig(base config.Config, f *flow.Flow, cliMaxParallel bool) config.Config {
-	if !cliMaxParallel && f.MaxParallel > 0 {
-		base.Executor.MaxParallel = f.MaxParallel
-	}
-	return base
 }
 
 // reload перечитывает flow.yaml перед циклом completed+1. Непустой stopReason — повторение закончено без

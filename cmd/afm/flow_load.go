@@ -58,6 +58,15 @@ func rereadFlowOfRun(path string, run stagepack.Resolved) (*flow.Flow, error) {
 	return stagepack.Parse(r)
 }
 
+// flowOfRun is f as the run this start continues executes it, with the templates that run started with; f itself for a
+// new run (saved is nil), which also starts beside a run another afm holds.
+func flowOfRun(saved *engine.SavedRun, f *flow.Flow) *flow.Flow {
+	if saved == nil || implstate.RunLockHeld(filepath.Join(runsDir(), saved.RunID())) {
+		return f
+	}
+	return saved.Flow(f)
+}
+
 // continuedRun names the run a start under worktreeName continues (see stagepack.Options.Continue), given the flow's
 // declared name, when the engine reopens the newest run of that run name and it recorded stage packs or, for stageIDs,
 // has fixed its templates; only such a run costs a look at its journal.

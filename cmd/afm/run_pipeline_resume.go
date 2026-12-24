@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/akopichin/afm-engine/engine"
@@ -297,8 +298,14 @@ func interactiveSwitchNotices(b pipeline.Binding, setup pipelineSetup, runDir st
 	if err != nil {
 		return nil
 	}
+	stages := slices.Clip(setup.loaded.Flow.Stages)
+	for _, added := range rs.DynamicStages {
+		if added.Stage.Template != "" { // its command is the package's, like that of a stage of the flow
+			stages = append(stages, added.Stage)
+		}
+	}
 	var notices []string
-	for _, stage := range setup.loaded.Flow.Stages {
+	for _, stage := range stages {
 		if !stage.Interactive || rs.Stages[stage.ID].Status == state.StatusDone {
 			continue
 		}
