@@ -267,6 +267,18 @@ func TestContinueDoesNotTakeATemplateForAStage(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"review": "no longer in the flow file"})
 }
 
+// A flow that cannot be parsed is refused as the user wrote it, not as a continued run would rewrite it.
+func TestContinueOnAFlowThatDoesNotParse(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("planned.yaml", templateFlow)
+	runDir, _ := p.startRun(path)
+	broken := "name: planned\ntemplates:\n  plain: {agents: [auto]}\nstages: being edited\n"
+	_, r, err := p.continueRun(p.flow("planned.yaml", broken), runDir)
+	if err == nil || string(r.Bytes()) != broken {
+		t.Errorf("continued on %q: %v", r.Bytes(), err)
+	}
+}
+
 // A flow file emptied after the start reads like any flow without stages.
 func TestContinueOnAnEmptyFlowFile(t *testing.T) {
 	p := newProject(t)
@@ -305,4 +317,117 @@ func TestAHandedOverFlowKeepsItsTemplates(t *testing.T) {
 	if got := mustParse(t, r); !reflect.DeepEqual(got, hostFlow) {
 		t.Errorf("the container parsed %+v, want the host's %+v", got, hostFlow)
 	}
+}
+
+// A run started without stage packs has fixed its templates as well: whatever packs its flow takes templates from now,
+// it goes on without them and says so. A stage that uses a pack is still expanded as in a new run.
+func TestContinueOfARunWithoutPacksTakesNoPackTemplate(t *testing.T) {
+	const plain = "  plain: {agents: [auto], prompt: Do it.}\n"
+	const templates = "templates:\n" + plain
+	for name, c := range map[string]struct {
+		flow    string
+		changes map[string]string
+		packs   int
+	}{
+		"library out of reach": {flow: templates + "templates_from: [{use: ../nowhere}]\n" + plannedStages, changes: map[string]string{"": "nowhere"}},
+		"library":              {flow: templates + "templates_from: [{use: ../packs}]\n" + plannedStages, changes: map[string]string{"templates/review": "not part of this run"}},
+		"merged library":       {flow: "base: &base\n  templates_from: [{use: ../packs}]\n<<: *base\n" + templates + plannedStages, changes: map[string]string{"": "directly"}},
+		"declared template":    {flow: templates + "  check: {use: ../packs/none}\n" + plannedStages, changes: map[string]string{"templates/check": "not part of this run"}},
+		"merged templates": {flow: "base: &base\n  templates:\n    check: {use: ../packs/review}\n  " + plain + "<<: *base\n" + plannedStages,
+			changes: map[string]string{"": "directly"}},
+		"merged template": {flow: "base: &base\n  check: {use: ../packs/review}\n" + templates + "  <<: *base\n" + plannedStages,
+			changes: map[string]string{"": "directly"}},
+		"anchor in the template": {flow: templates + "  check: {use: ../packs/review, prompt: &task Choose.}\nstages:\n" +
+			"  - {id: choose, agents: [auto], prompt: *task}\n  - {id: chosen, depends_on: [choose], stages_from: choose/stages.json}\n",
+			changes: map[string]string{"templates/check": "not part of this run"}},
+		"stage with a pack too": {flow: templates + "templates_from: [{use: ../nowhere}]\n" + plannedStages + "  - {id: extra, use: ../packs/review}\n",
+			changes: map[string]string{"": "nowhere"}, packs: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newProject(t)
+			path := p.flow("planned.yaml", "name: planned\n"+c.flow)
+			runDir := t.TempDir()
+			f, r, err := p.continueRun(path, runDir)
+			if err != nil {
+				t.Fatalf("continue: %v", err)
+			}
+			if got := templateNames(f); !slices.Equal(got, []string{"plain"}) || f.Templates["plain"].Prompt != "Do it." {
+				t.Errorf("templates %v, want the plain one", got)
+			}
+			if len(f.Stages) != 2+c.packs || len(r.Packs) != c.packs {
+				t.Errorf("stages %+v on packs %+v", f.Stages, r.Packs)
+			}
+			changes := p.changes(r)
+			wantChanges(t, changes, c.changes)
+
+			handed, err := HandOver(r, changes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			taken, err := resolveInContainer(path, handed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mustParse(t, taken); !reflect.DeepEqual(got, f) || !reflect.DeepEqual(p.changes(taken), changes) {
+				t.Errorf("the container has %+v and changes %+v, want the host's %+v and %+v", got, p.changes(taken), f, changes)
+			}
+			if err := Record(runDir, taken, changes); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(runDir, ProvenanceFile)); (err == nil) != (c.packs > 0) {
+				t.Errorf("record of the stage packs: %v, want one only for a run that has some", err)
+			}
+			if feed, err := os.ReadFile(filepath.Join(runDir, "notices.jsonl")); err != nil || strings.Count(string(feed), "\n") != len(changes) {
+				t.Errorf("feed %q, %v; want %d notices", feed, err, len(changes))
+			}
+		})
+	}
+}
+
+// The start asks for a run without a record, by the stages of the flow, only when the flow takes templates from packs:
+// any other flow needs none.
+func TestOnlyPackTemplatesNeedARunWithoutARecord(t *testing.T) {
+	p := newProject(t)
+	planned := []string{"choose", "chosen"}
+	for name, c := range map[string]struct {
+		flow string
+		want []string
+	}{
+		"library":           {"templates_from: [{use: ../packs}]\n" + plannedStages, planned},
+		"template":          {"templates: {check: {use: ../packs/review}}\n" + plannedStages, planned},
+		"merged stages":     {"x-first: &first choose\ncommon: &c\n  stages: [{id: *first, agents: [auto]}, {id: chosen, depends_on: [choose], stages_from: choose/stages.json}]\n<<: *c\ntemplates_from: [{use: ../packs}]\n", planned},
+		"empty library":     {"templates_from: []\n" + plannedStages, nil},
+		"plain templates":   {"templates: {plain: {agents: [auto]}}\n" + plannedStages, nil},
+		"stage with a pack": {"stages:\n  - {id: review, use: ../packs/review}\n", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked [][]string
+			_, err := Resolve(t.Context(), p.flow("f.yaml", "name: f\n"+c.flow), Options{CacheRoot: p.cache, Continue: func(_ string, stageIDs []string) string {
+				asked = append(asked, stageIDs)
+				return ""
+			}})
+			if err != nil || !reflect.DeepEqual(asked, [][]string{c.want}) {
+				t.Errorf("asked %v, %v; want %v once", asked, err, c.want)
+			}
+		})
+	}
+}
+
+// The recorded templates of a run stay when the flow now brings its templates in through a merge key.
+func TestContinueKeepsTemplatesOfAFlowThatMergesThemNow(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("planned.yaml", templateFlow)
+	runDir, start := p.startRun(path)
+	want := mustParse(t, start)
+	p.flow("planned.yaml", "name: planned\nbase: &base\n"+strings.TrimPrefix(strings.ReplaceAll(strings.TrimSuffix(templateFlow, plannedStages), "\n", "\n  "), "name: planned\n")+
+		"\n<<: *base\n"+plannedStages)
+
+	f, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f, want) {
+		t.Errorf("flow %+v, want %+v", f, want)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"": "directly"})
 }

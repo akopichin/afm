@@ -90,7 +90,7 @@ func usedPack(doc *yaml.Node) string {
 			return fmt.Sprintf("stage %q uses a stage pack (use, with)", flow.TemplateID(name))
 		}
 	}
-	if from := resolveAlias(&f.TemplatesFrom); !from.IsZero() && (from.Kind != yaml.SequenceNode || len(from.Content) > 0) {
+	if f.libraries() != nil {
 		return "templates_from takes templates from a stage pack library"
 	}
 	return ""
@@ -108,9 +108,10 @@ func Record(dir string, r Resolved, changes []Change) error {
 	return recordRun(dir, r)
 }
 
-// recordRun writes the expanded flow and the stage packs of r into the run directory dir, each replaced whole.
+// recordRun writes the expanded flow and the stage packs of r into the run directory dir, each replaced whole; nothing
+// for a run without stage packs.
 func recordRun(dir string, r Resolved) error {
-	if !r.expanded {
+	if len(r.Packs) == 0 {
 		return nil
 	}
 	if err := fsutil.AtomicWriteFile(filepath.Join(dir, ResolvedFile), r.data, 0o644); err != nil {

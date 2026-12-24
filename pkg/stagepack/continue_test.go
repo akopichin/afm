@@ -32,7 +32,7 @@ func (p project) startRun(path string) (string, Resolved) {
 // continueRun expands the flow for a start that continues the run in runDir, and parses it.
 func (p project) continueRun(path, runDir string) (*flow.Flow, Resolved, error) {
 	p.t.Helper()
-	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Continue: func(string) string { return runDir }})
+	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Continue: func(string, []string) string { return runDir }})
 	if err != nil {
 		return nil, r, err
 	}
@@ -733,7 +733,7 @@ func TestContinueOnTheBindingOfARunWithoutARecord(t *testing.T) {
 	testenv.Git(t, g.work, "push", "--quiet", "--force", g.bare, "v1")
 	runDir := t.TempDir()
 
-	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs, Continue: func(string) string { return runDir }})
+	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs, Continue: func(string, []string) string { return runDir }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -774,7 +774,7 @@ func TestChangesOfAPipelineLookAtItsSource(t *testing.T) {
 	if err := Record(runDir, start, nil); err != nil {
 		t.Fatal(err)
 	}
-	r, err := Resolve(context.Background(), flowPath, Options{CacheRoot: p.cache, Within: snapshot, Continue: func(string) string { return runDir }})
+	r, err := Resolve(context.Background(), flowPath, Options{CacheRoot: p.cache, Within: snapshot, Continue: func(string, []string) string { return runDir }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -788,4 +788,17 @@ func TestChangesOfAPipelineLookAtItsSource(t *testing.T) {
 	if changes := Changes(context.Background(), r, p.cache, ""); len(changes) != 0 {
 		t.Errorf("the snapshot itself never changes: %+v", changes)
 	}
+}
+
+// Stages that come through a merge key are not compared with the record: nothing is said about the recorded one.
+func TestChangesSayNothingAboutMergedStages(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, _ := p.startRun(path)
+	p.flow("alpha.yaml", "name: alpha\ncommon: &common\n  stages:\n    - {id: other, agents: [auto]}\n<<: *common\n")
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, p.changes(r), nil)
 }

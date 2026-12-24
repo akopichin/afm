@@ -32,12 +32,12 @@ type handedRun struct {
 // HandOver writes r and the changes Changes found for the container of a Docker run, which takes it (Options.Handed)
 // instead of resolving the packs: no source is reached there. nil for a flow without packs, read there as written.
 func HandOver(r Resolved, changes []Change) ([]byte, error) {
-	if len(r.Packs) == 0 {
+	if len(r.Packs) == 0 && !r.expanded {
 		return nil, nil
 	}
 	h := handover{Version: handoverVersion, Flow: r.data, Packs: r.Packs, Stages: r.Stages, Expanded: r.expanded, Libraries: r.Libraries}
 	if c := r.continued; c != nil {
-		h.Continued = &handedRun{RunDir: c.runDir, Recorded: c.recorded, Stages: c.stages, Bound: c.bound, Changes: changes}
+		h.Continued = &handedRun{RunDir: c.runDir, Recorded: c.recorded, Stages: c.stages, Bound: c.unrecorded, Changes: changes}
 	}
 	return json.Marshal(h)
 }
@@ -70,7 +70,7 @@ func takeOver(flowPath string, data []byte) (Resolved, error) {
 	}
 	r := Resolved{FlowPath: flowPath, Packs: h.Packs, Stages: h.Stages, Libraries: h.Libraries, data: h.Flow, expanded: h.Expanded || len(h.Stages) > 0, layer: layer}
 	if run := h.Continued; run != nil {
-		r.continued = &continuation{runDir: run.RunDir, recorded: run.Recorded, records: h.Packs, packs: packs, stages: run.Stages, libraries: h.Libraries, bound: run.Bound, handed: run.Changes, takenOver: true}
+		r.continued = &continuation{runDir: run.RunDir, recorded: run.Recorded, records: h.Packs, packs: packs, stages: run.Stages, libraries: h.Libraries, unrecorded: run.Bound, handed: run.Changes, takenOver: true}
 	}
 	return r, nil
 }

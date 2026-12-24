@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -60,8 +61,8 @@ type continuation struct {
 	// Changes compares with the record.
 	flow   []byte
 	within string
-	// bound marks a pipeline run that recorded its stage packs only in its binding: Record writes its record.
-	bound bool
+	// unrecorded marks a run without a record of its stage packs: Record writes it.
+	unrecorded bool
 	// takenOver marks a continuation the host handed over: Changes gives the host's changes (handed) and looks at no
 	// source, which the container may not reach.
 	takenOver bool
@@ -104,9 +105,10 @@ func (c *continuation) expand(flowPath string, data []byte, doc *yaml.Node, know
 	return r, nil
 }
 
-// continueBound expands the flow for a pipeline run stopped before it recorded its stage packs, on the packs its
-// binding pinned; they become the run's record, which Changes compares and Record writes.
-func continueBound(ctx context.Context, runDir, flowPath string, data []byte, doc *yaml.Node, opts Options) (Resolved, error) {
+// continueUnrecorded expands the flow for a run without a record of its stage packs; those of the flow now become its
+// record, which Changes compares and Record writes. start is nil for a pipeline run, whose binding pinned the packs,
+// and an empty record for a run that started without packs: it leaves the flow no pack template.
+func continueUnrecorded(ctx context.Context, runDir, flowPath string, data []byte, doc *yaml.Node, opts Options, start *continuation) (Resolved, error) {
 	loaded := map[pipeline.Source]Pack{}
 	from := opts.sources(ctx)
 	load := from.pack
@@ -115,11 +117,11 @@ func continueBound(ctx context.Context, runDir, flowPath string, data []byte, do
 		loaded[src] = p
 		return p, err
 	}
-	r, err := expandDoc(flowPath, data, doc, from, nil, nil)
-	if err != nil || !r.expanded {
+	r, err := expandDoc(flowPath, data, doc, from, start, nil)
+	if err != nil {
 		return r, err
 	}
-	c := &continuation{runDir: runDir, recorded: r.Packs, records: r.Packs, stages: r.Stages, libraries: r.Libraries, flow: data, within: opts.Within, bound: true}
+	c := &continuation{runDir: runDir, recorded: r.Packs, records: r.Packs, stages: r.Stages, libraries: r.Libraries, flow: data, within: opts.Within, unrecorded: true}
 	for _, rec := range r.Packs {
 		c.packs = append(c.packs, loaded[rec.Source])
 	}
@@ -132,39 +134,38 @@ func continueBound(ctx context.Context, runDir, flowPath string, data []byte, do
 func (c *continuation) keepTemplates(doc *yaml.Node) (bool, error) {
 	f, ok := decodeFlow(doc)
 	root := rootMapping(doc)
-	if !ok || root == nil {
+	if !ok || root == nil || !f.takesPackTemplates() && !slices.ContainsFunc(c.stages, isTemplate) {
 		return false, nil
 	}
-	rewritten := removeKey(root, keyTemplatesFrom)
-	recorded := map[string]bool{}
+	// An alias elsewhere in the flow may refer to an anchor in a template left out here.
+	if whole := withAliasesExpanded(root); whole != nil {
+		*root = *whole
+	}
+	removeKey(root, keyTemplatesFrom)
+	var written struct {
+		Templates map[string]yaml.Node `yaml:"templates"`
+	}
+	if err := doc.Decode(&written); err != nil {
+		return false, err
+	}
+	// The mapping is written anew: templates that came through a merge key cannot be taken out of it one by one.
+	templates := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
+		if node := written.Templates[name]; !usesPack(f.Templates[name]) {
+			setKey(templates, name, &node)
+		}
+	}
 	for _, s := range c.stages {
-		name, ok := strings.CutPrefix(s.ID, flow.TemplateID(""))
-		if !ok {
-			continue // a stage
-		}
-		recorded[name] = true
-		if usesPack(f.Templates[name]) {
-			continue
-		}
-		site, err := s.siteNode()
-		if err != nil {
-			return false, err
-		}
-		templates, err := templatesMapping(root, f)
-		if err != nil {
-			return false, err
-		}
-		setKey(templates, name, site)
-		rewritten = true
-	}
-	for name, template := range f.Templates {
-		if usesPack(template) && !recorded[name] {
-			if templates := valueOf(root, keyTemplates); templates != nil && removeKey(resolveAlias(templates), name) {
-				rewritten = true
+		if name, ok := strings.CutPrefix(s.ID, flow.TemplateID("")); ok {
+			site, err := s.siteNode()
+			if err != nil {
+				return false, err
 			}
+			setKey(templates, name, site)
 		}
 	}
-	return rewritten, nil
+	setKey(root, keyTemplates, templates)
+	return true, nil
 }
 
 func (c *continuation) load(src pipeline.Source) (Pack, error) {
@@ -187,7 +188,7 @@ func (c *continuation) record(dir string, r Resolved, changes []Change) error {
 				describePack(c.recorded[i]), ErrSnapshotMissing, want, p.Snapshot.Dir, newRunHint)
 		}
 	}
-	if c.bound {
+	if c.unrecorded {
 		if err := recordRun(dir, r); err != nil {
 			return err
 		}
@@ -527,27 +528,34 @@ const (
 )
 
 // siteStates tells, per recorded stage or template, what became of it in the flow file data in flowDir and its use
-// there now (nil for none), then the changes that are about none of them; a flow that cannot be read counts as unchanged.
+// there now (nil for none), then the changes that are about none of them. Stages that cannot be read count as unchanged,
+// and so do templates.
 func (c *continuation) siteStates(data []byte, flowDir string, read libraryReader) ([]siteState, []*yaml.Node, []Change) {
 	states, sites := slices.Repeat([]siteState{siteKept}, len(c.stages)), make([]*yaml.Node, len(c.stages))
 	doc, ok := parseDoc(data)
-	if !ok || !stagesReadable(doc) {
+	if !ok {
 		return states, sites, nil
 	}
-	var others []Change
-	_, _, libraryErr := expandLibraries(doc, flowDir, read)
-	if libraryErr != nil {
-		others = append(others, Change{StageID: keyTemplatesFrom, Text: libraryErr.Error() + "; this run keeps the templates it started with, a new run does not start"})
+	_, _, templatesErr := expandLibraries(doc, flowDir, read)
+	f, ok := decodeFlow(doc)
+	if !ok {
+		return states, sites, nil
 	}
-	written, err := packUses(doc)
-	if err != nil {
-		return states, sites, others
+	stages, _ := f.stageUses(doc) // fails only without a stages list of its own
+	templates, err := f.templateUses(doc)
+	if templatesErr == nil {
+		templatesErr = err
+	}
+	var others []Change
+	if templatesErr != nil {
+		others = append(others, Change{Text: templatesErr.Error() + "; this run keeps the templates it started with, a new run does not start"})
 	}
 	for i, s := range c.stages {
-		if libraryErr == nil || !isTemplate(s) {
+		if isTemplate(s) && templatesErr == nil || !isTemplate(s) && stageList(doc) != nil {
 			states[i] = siteGone
 		}
 	}
+	written := append(stages, templates...)
 	for i, j := range c.matchSites(written) {
 		use := written[i]
 		if j < 0 {
@@ -566,16 +574,9 @@ func (c *continuation) siteStates(data []byte, flowDir string, read libraryReade
 	return states, sites, others
 }
 
-// stagesReadable is false for a flow whose stages, as its parser reads them, are not those of a stages list.
-func stagesReadable(doc *yaml.Node) bool {
-	f, ok := decodeFlow(doc)
-	list := stageList(doc)
-	return ok && list != nil && len(list.Content) == len(f.Stages)
-}
-
 func isTemplate(s StageRecord) bool { return strings.HasPrefix(s.ID, flow.TemplateID("")) }
 
-// librariesNow lists a library as it is now, or as the run recorded it when it cannot be reached.
+// librariesNow lists a library as it is now, and as the run recorded it as far as it cannot be reached.
 func (c *continuation) librariesNow(ctx context.Context, cacheRoot string, commits refCommits) libraryReader {
 	return func(use *yaml.Node, flowDir string) (LibraryRecord, error) {
 		src, err := ParseSource(use, flowDir)
@@ -583,24 +584,28 @@ func (c *continuation) librariesNow(ctx context.Context, cacheRoot string, commi
 			return LibraryRecord{}, err
 		}
 		lib, err := readLibrary(ctx, use, src, cacheRoot, commits)
-		if recorded, ok := libraryOf(c.libraries, use); ok && errors.Is(err, errUnreachable) {
+		recorded, ok := libraryOf(c.libraries, use)
+		if ok && errors.Is(err, errUnreachable) {
 			return recorded, nil
 		}
+		lib.Packs = slices.DeleteFunc(lib.Packs, func(name string) bool {
+			return slices.Contains(lib.unread, name) && !slices.Contains(recorded.Packs, name)
+		})
 		return lib, err
 	}
 }
 
 // Change is a stage of a continued run whose pack or use changed since the run started.
 type Change struct {
-	// StageID of a template is its flow.TemplateID; of the libraries of the flow, templates_from.
+	// StageID of a template is its flow.TemplateID; "" for an error about the templates of the flow as a whole.
 	StageID string `json:"stage_id"`
 	// Text says what changed and that the run keeps its recorded version.
 	Text string `json:"text"`
 }
 
-// String names what changed; an error of the libraries names its entry itself.
+// String names what changed; an error about no single stage names its place in the flow itself.
 func (c Change) String() string {
-	if c.StageID == keyTemplatesFrom {
+	if c.StageID == "" {
 		return c.Text
 	}
 	return fmt.Sprintf("stage %q: %s", c.StageID, c.Text)
@@ -706,6 +711,9 @@ func sourceChange(ctx context.Context, rec PackRecord, src pipeline.Source, cach
 		return ""
 	}
 	p, err := Load(ctx, src, cacheRoot, "")
+	if errors.Is(err, fs.ErrPermission) {
+		return ""
+	}
 	if err != nil {
 		return "its source no longer loads as a stage pack: " + err.Error()
 	}

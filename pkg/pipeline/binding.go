@@ -51,8 +51,10 @@ type Binding struct {
 	// StagePacks are the stage packs the package's flow uses, as pkg/stagepack records them (ref, commit, snapshot): a
 	// new run of the same commit takes their Git commits. This package does not read it.
 	StagePacks json.RawMessage `json:"stage_packs,omitempty"`
-	CreatedAt  time.Time       `json:"created_at"`
-	UpdatedAt  time.Time       `json:"updated_at"`
+	// StageLibraries are the libraries the flow takes stage packs from, recorded and used the same way.
+	StageLibraries json.RawMessage `json:"stage_libraries,omitempty"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 // BindingsDir is where the bindings of the runs under afmRoot live.

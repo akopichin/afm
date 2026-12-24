@@ -108,17 +108,33 @@ func gitRepoRoot(src Source, cacheRoot string) string {
 	return filepath.Join(cacheRoot, gitCacheDir, sha256Hex(src.Location))
 }
 
+// maxListedPaths bounds the paths of one git command, whose command line Windows limits to 32 KiB.
+const maxListedPaths = 100
+
 // ListGitPackages lists the folders right under src's subdirectory that hold the file manifest at commit, which
-// ResolveCommit pinned in the cache.
+// ResolveCommit pinned in the cache. Nothing else inside those folders is read.
 func ListGitPackages(ctx context.Context, src Source, cacheRoot, commit, manifest string) ([]string, error) {
-	out, err := runGit(ctx, filepath.Join(gitRepoRoot(src, cacheRoot), gitRepoDir), "ls-tree", "-r", "-z", "--name-only", commit+":"+src.Subdir)
+	gitDir, tree := filepath.Join(gitRepoRoot(src, cacheRoot), gitRepoDir), commit+":"+src.Subdir
+	list := func(args ...string) ([]string, error) {
+		out, err := runGit(ctx, gitDir, append([]string{"ls-tree", "-z", "--name-only"}, args...)...)
+		return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), err
+	}
+	folders, err := list("-d", tree)
 	if err != nil {
 		return nil, fmt.Errorf("directory %q not found in commit %s: %w", src.Subdir, commit, err)
 	}
 	var names []string
-	for file := range strings.SplitSeq(out, "\x00") {
-		if name, ok := strings.CutSuffix(file, "/"+manifest); ok && !strings.Contains(name, "/") {
-			names = append(names, name)
+	for some := range slices.Chunk(folders, maxListedPaths) {
+		args := []string{tree, "--"}
+		for _, folder := range some {
+			args = append(args, "./"+folder+"/"+manifest) // without ./ a leading colon has a meaning for git
+		}
+		manifests, err := list(args...)
+		if err != nil {
+			return nil, fmt.Errorf("look for %s in directory %q of commit %s: %w", manifest, src.Subdir, commit, err)
+		}
+		for _, file := range manifests {
+			names = append(names, strings.TrimSuffix(file, "/"+manifest))
 		}
 	}
 	return names, nil

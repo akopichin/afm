@@ -16,7 +16,6 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/contracts/worktree"
 	"github.com/akopichin/afm/pkg/pipeline"
-	"github.com/akopichin/afm/pkg/stagepack"
 )
 
 // pipelinePlan is the outcome of preflight: which package version this process runs, and whether it continues a
@@ -191,7 +190,8 @@ func runExists(runID string) bool {
 // loadBoundSnapshot reads the snapshot a run was started on, with the stage packs its binding pinned. A missing Git
 // snapshot is rebuilt from the recorded commit in the local cache; a local one cannot be: its source may have changed.
 func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline, error) {
-	packs := stagepack.Options{Continue: continueRunIn(filepath.Join(runsDir(), b.RunID)), Pinned: bindingPacks(b)}
+	packs := bindingPacks(b)
+	packs.Continue = continueRunIn(filepath.Join(runsDir(), b.RunID))
 	loaded, err := loadPipelineSnapshot(ctx, b.SnapshotDir, packs)
 	if err == nil {
 		if loaded.Snapshot.SHA256 != b.ContentSHA256 {

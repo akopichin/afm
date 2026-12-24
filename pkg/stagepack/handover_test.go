@@ -145,7 +145,7 @@ func TestAHandedOverBoundContinuationRecordsTheRun(t *testing.T) {
 	path := p.flow("g.yaml", "name: g\nstages:\n  - use: {git: '"+g.url+"', ref: v1, path: packs/review}\n    id: review\n")
 	_, start := p.load(path)
 	runDir := t.TempDir()
-	host, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs, Continue: func(string) string { return runDir }})
+	host, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs, Continue: func(string, []string) string { return runDir }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,5 +237,25 @@ func TestAReReadInTheContainerKeepsTheHostsSourceOfAUseUnderHome(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(r.Packs, host.Packs) {
 			t.Errorf("%s: packs %+v, %v; want the host's %+v", name, r.Packs, err, host.Packs)
 		}
+	}
+}
+
+// A continued run keeps its packs when its flow uses none any more: the container still gets them, with their mounts.
+func TestARunWhoseFlowDroppedItsPacksIsHandedOver(t *testing.T) {
+	p := newProject(t)
+	path := p.flow("alpha.yaml", alphaFlow)
+	runDir, start := p.startRun(path)
+	p.flow("alpha.yaml", "name: alpha\nstages:\n  - {id: other, agents: [auto]}\n")
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handed, err := HandOver(r, p.changes(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	taken, err := resolveInContainer(path, handed)
+	if err != nil || !reflect.DeepEqual(taken.Packs, start.Packs) {
+		t.Errorf("the container has packs %+v, %v; want the recorded %+v", taken.Packs, err, start.Packs)
 	}
 }

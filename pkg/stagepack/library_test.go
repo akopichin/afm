@@ -110,17 +110,27 @@ func TestLibraryMistakesNameTheWayOut(t *testing.T) {
 		"null templates": {"name: l\ntemplates:\n" + strings.TrimPrefix(libraryFlow("  - use: ../stages\n"), "name: lib\n"), []string{"templates must be an object"}},
 		"merged templates": {"name: l\nbase: &b\n  templates: {own: {agents: [auto]}}\n<<: *b\n" + strings.TrimPrefix(libraryFlow("  - use: ../stages\n"), "name: lib\n"),
 			[]string{"templates", "directly"}},
-		"unknown key":     {libraryFlow("  - {use: ../stages, picks: [brew]}\n"), []string{"templates_from[0].picks", "unknown key"}},
-		"no use":          {libraryFlow("  - {pick: [brew]}\n"), []string{"templates_from[0]", "use is required"}},
-		"null use":        {libraryFlow("  - use: ~\n"), []string{"templates_from[0]", "empty"}},
-		"git without ref": {libraryFlow("  - use: {git: 'https://example.com/s.git'}\n"), []string{"templates_from[0]", "ref is required"}},
-		"not a list":      {"name: l\ntemplates_from: {use: ../stages}\n" + plannedStages, []string{"templates_from", "list"}},
-		"null":            {"name: l\ntemplates_from:\n" + plannedStages, []string{"templates_from", "list"}},
-		"entry":           {libraryFlow("  - ../stages\n"), []string{"templates_from[0]", "mapping"}},
-		"empty pick":      {libraryFlow("  - {use: ../stages, pick: []}\n"), []string{"templates_from[0].pick", "list"}},
-		"null pick":       {libraryFlow("  - {use: ../stages, pick: }\n"), []string{"templates_from[0].pick", "list"}},
-		"pick a text":     {libraryFlow("  - {use: ../stages, pick: brew}\n"), []string{"templates_from[0].pick", "list"}},
-		"merge key":       {"name: l\nbase: &b\n  templates_from: [{use: ../stages}]\n<<: *b\n" + plannedStages, []string{"templates_from", "directly"}},
+		"unknown key":        {libraryFlow("  - {use: ../stages, picks: [brew]}\n"), []string{"templates_from[0].picks", "unknown key"}},
+		"no use":             {libraryFlow("  - {pick: [brew]}\n"), []string{"templates_from[0]", "use is required"}},
+		"null use":           {libraryFlow("  - use: ~\n"), []string{"templates_from[0]", "empty"}},
+		"git without ref":    {libraryFlow("  - use: {git: 'https://example.com/s.git'}\n"), []string{"templates_from[0]", "ref is required"}},
+		"not a list":         {"name: l\ntemplates_from: {use: ../stages}\n" + plannedStages, []string{"templates_from", "list"}},
+		"null":               {"name: l\ntemplates_from:\n" + plannedStages, []string{"templates_from", "list"}},
+		"entry":              {libraryFlow("  - ../stages\n"), []string{"templates_from[0]", "mapping"}},
+		"use twice":          {libraryFlow("  - {use: ../stages, use: ../other}\n"), []string{"templates_from[0].use", "twice"}},
+		"pick twice":         {libraryFlow("  - {use: ../stages, pick: [brew], pick: [roast]}\n"), []string{"templates_from[0].pick", "twice"}},
+		"git twice":          {libraryFlow("  - use: {git: 'https://example.com/a.git', git: 'https://example.com/b.git', ref: v1}\n"), []string{"templates_from[0]", `"git" already defined`}},
+		"libraries twice":    {libraryFlow("  - use: ../stages\n") + "templates_from: [{use: ../other}]\n", []string{`"templates_from" already defined`}},
+		"undecodable flow":   {libraryFlow("  - use: ../stages\n") + "  - {id: more, agents: [auto], x-note: 1, x-note: 2}\n", []string{`"x-note" already defined`}},
+		"pick with a null":   {libraryFlow("  - {use: ../stages, pick: [brew, ~]}\n"), []string{"templates_from[0].pick", "list of names"}},
+		"pick with a number": {libraryFlow("  - {use: ../stages, pick: [brew, 7]}\n"), []string{"templates_from[0].pick", "list of names"}},
+		"pick with a blank":  {libraryFlow("  - {use: ../stages, pick: ['']}\n"), []string{"templates_from[0].pick", "list of names"}},
+		"pick a mapping":     {libraryFlow("  - {use: ../stages, pick: {brew: roast}}\n"), []string{"templates_from[0].pick", "list of names"}},
+		"pick with a list":   {libraryFlow("  - {use: ../stages, pick: [[brew]]}\n"), []string{"templates_from[0].pick", "list of names"}},
+		"empty pick":         {libraryFlow("  - {use: ../stages, pick: []}\n"), []string{"templates_from[0].pick", "list"}},
+		"null pick":          {libraryFlow("  - {use: ../stages, pick: }\n"), []string{"templates_from[0].pick", "list"}},
+		"pick a text":        {libraryFlow("  - {use: ../stages, pick: brew}\n"), []string{"templates_from[0].pick", "list"}},
+		"merge key":          {"name: l\nbase: &b\n  templates_from: [{use: ../stages}]\n<<: *b\n" + plannedStages, []string{"templates_from", "directly"}},
 	} {
 		t.Run(name, func(t *testing.T) { wantErr(t, p.loadErr(p.flow("l.yaml", c.flow)), c.want...) })
 	}
@@ -131,6 +141,8 @@ func TestALibraryReadsAliases(t *testing.T) {
 	p, _ := newLibrary(t)
 	f, _ := p.load(p.flow("lib.yaml", "name: lib\nx-names: &names [brew]\nx-lib: &lib ../stages\ntemplates_from:\n  - {use: *lib, pick: *names}\n"+plannedStages))
 	wantTemplates(t, f, map[string]string{"brew": "first"})
+	f, _ = p.load(p.flow("whole.yaml", "name: lib\nx-libs: &libs [{use: ../stages}]\ntemplates_from: *libs\n"+plannedStages))
+	wantTemplates(t, f, map[string]string{"brew": "first", "roast": "first"})
 }
 
 // An empty list takes nothing, and the flow is parsed from its own file.
@@ -231,7 +243,7 @@ func TestAPinnedLibraryKeepsItsCommit(t *testing.T) {
 	writeLibraryPack(t, filepath.Join(g.work, "stages"), "grind", "second")
 	g.commitAsV1(t)
 
-	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs})
+	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs, PinnedLibraries: start.Libraries})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,14 +313,14 @@ func TestContinueKeepsTheLibraryTemplates(t *testing.T) {
 			change: func(t *testing.T, _ project, dir string) { mustRemove(t, filepath.Join(dir, "roast")) }},
 		"library deleted": {flow: libraryFlow(entry),
 			change: func(t *testing.T, _ project, dir string) { mustRemove(t, dir) }},
-		"library emptied": {flow: libraryFlow(entry), changes: map[string]string{keyTemplatesFrom: ManifestFile},
+		"library emptied": {flow: libraryFlow(entry), changes: map[string]string{"": ManifestFile},
 			change: func(t *testing.T, _ project, dir string) {
 				mustRemove(t, filepath.Join(dir, "roast"))
 				mustRemove(t, filepath.Join(dir, "brew"))
 			}},
 		"picked now":          {flow: libraryFlow("  - {use: ../stages, pick: [brew]}\n"), changes: map[string]string{"templates/roast": "no longer comes from"}},
-		"unknown pick":        {flow: libraryFlow("  - {use: ../stages, pick: [brew, grind]}\n"), changes: map[string]string{keyTemplatesFrom: `"grind"`}},
-		"malformed":           {flow: libraryFlow("  - ../stages\n"), changes: map[string]string{keyTemplatesFrom: "mapping"}},
+		"unknown pick":        {flow: libraryFlow("  - {use: ../stages, pick: [brew, grind]}\n"), changes: map[string]string{"": `"grind"`}},
+		"malformed":           {flow: libraryFlow("  - ../stages\n"), changes: map[string]string{"": "mapping"}},
 		"library removed":     {flow: "name: lib\n" + plannedStages, changes: map[string]string{"templates/brew": "no longer", "templates/roast": "no longer"}},
 		"declared one by one": {flow: "name: lib\ntemplates:\n  brew: {use: ../stages/brew}\n  roast: {use: ../stages/roast}\n" + plannedStages},
 		"another library": {flow: libraryFlow("  - use: ../moved\n"), changes: map[string]string{"templates/brew": "its use in the flow file changed", "templates/roast": "its use in the flow file changed"},
@@ -317,7 +329,7 @@ func TestContinueKeepsTheLibraryTemplates(t *testing.T) {
 					t.Fatal(err)
 				}
 			}},
-		"another library out of reach": {flow: libraryFlow("  - use: ../nowhere\n"), changes: map[string]string{keyTemplatesFrom: "nowhere"}},
+		"another library out of reach": {flow: libraryFlow("  - use: ../nowhere\n"), changes: map[string]string{"": "nowhere"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, dir := newLibrary(t)
@@ -359,7 +371,7 @@ func TestContinueReportsAGoneStageNextToABrokenLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantChanges(t, p.changes(r), map[string]string{"extra": "the stage is no longer in the flow file", keyTemplatesFrom: "mapping"})
+	wantChanges(t, p.changes(r), map[string]string{"extra": "the stage is no longer in the flow file", "": "templates_from[0]: must be a mapping"})
 }
 
 func mustRemove(t *testing.T, dir string) {
@@ -370,16 +382,17 @@ func mustRemove(t *testing.T, dir string) {
 }
 
 // A pipeline run stopped before it recorded its stage packs continues on the binding, and the record it gets then holds
-// the library: a repository that cannot be reached is no change.
+// the library. The snapshots are enough for it, and a repository that cannot be reached is no change.
 func TestContinueOnTheBindingKeepsALibrary(t *testing.T) {
 	g := newGitLibrary(t)
 	p := newProject(t)
 	path := p.flow("lib.yaml", g.flow(""))
 	_, start := p.load(path)
 	mustRemove(t, g.bare)
+	mustRemove(t, filepath.Join(p.cache, "git"))
 	runDir := t.TempDir()
 
-	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs, Continue: func(string) string { return runDir }})
+	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Pinned: start.Packs, PinnedLibraries: start.Libraries, Continue: func(string, []string) string { return runDir }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +429,7 @@ func TestContinueKeepsAGitLibraryWhoseTagMoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.changes(r); len(got) == 0 || got[0].StageID != keyTemplatesFrom && got[len(got)-1].StageID != keyTemplatesFrom {
+	if got := p.changes(r); len(got) == 0 || got[len(got)-1].StageID != "" || !strings.Contains(got[len(got)-1].Text, "templates_from[0]") {
 		t.Errorf("changes %+v, want the library that is gone at the new commit", got)
 	}
 
@@ -453,7 +466,7 @@ func TestAHandedOverLibraryIsReadAgainInTheContainer(t *testing.T) {
 	if err := Record(runDir, taken, nil); err != nil {
 		t.Fatal(err)
 	}
-	continued, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Continue: func(string) string { return runDir }})
+	continued, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Continue: func(string, []string) string { return runDir }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,5 +505,114 @@ func TestShowNamesThePacksOfALibrary(t *testing.T) {
 	}
 	if !slices.Equal(templateNames(mustParse(t, r)), []string{"brew"}) {
 		t.Errorf("templates of the expanded flow: %v", templateNames(mustParse(t, r)))
+	}
+}
+
+// Which list the ordinary stages come from says nothing about the library: its new pack is reported.
+func TestContinueReportsALibraryNextToMergedStages(t *testing.T) {
+	p, dir := newLibrary(t)
+	const text = "name: lib\ncommon: &common\n  stages:\n    - {id: choose, agents: [auto]}\n    - {id: chosen, depends_on: [choose], stages_from: choose/stages.json}\n" +
+		"<<: *common\ntemplates_from:\n  - use: ../stages\n"
+	path := p.flow("lib.yaml", text)
+	runDir, _ := p.startRun(path)
+	writeLibraryPack(t, dir, "grind", "second")
+	mustRemove(t, filepath.Join(dir, "roast"))
+
+	f, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTemplates(t, f, map[string]string{"brew": "first", "roast": "first"})
+	wantChanges(t, p.changes(r), map[string]string{"templates/grind": "not part of this run", "templates/roast": "no longer comes from"})
+}
+
+// newUnreadableLibrary is newLibrary with the folder locked, which cannot be looked into.
+func newUnreadableLibrary(t *testing.T) (project, string) {
+	t.Helper()
+	p, dir := newLibrary(t)
+	// A link to itself cannot be followed by any user, unlike a folder without permissions, which root can read.
+	if err := os.Symlink("locked", filepath.Join(dir, "locked")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	return p, dir
+}
+
+// A folder that cannot be looked into may hold a pack: a start that takes every pack does not go on without it.
+func TestAnUnreadableFolderOfALibraryIsNotLeftOut(t *testing.T) {
+	p, dir := newUnreadableLibrary(t)
+	err := p.loadErr(p.flow("all.yaml", libraryFlow("  - use: ../stages\n")))
+	wantErr(t, err, `stage "templates/locked"`, filepath.Join(dir, "locked"), "comes from templates_from[0]", "pick")
+	err = p.loadErr(p.flow("named.yaml", libraryFlow("  - {use: ../stages, pick: [locked]}\n")))
+	wantErr(t, err, "templates_from[0]", filepath.Join(dir, "locked"))
+	f, _ := p.load(p.flow("picked.yaml", libraryFlow("  - {use: ../stages, pick: [brew]}\n")))
+	wantTemplates(t, f, map[string]string{"brew": "first"})
+}
+
+// For a continued run a folder that cannot be looked into is as unreachable as a missing library: neither the pack
+// the run took from it nor one it may hold is a change.
+func TestContinueDoesNotReportAnUnreadableFolder(t *testing.T) {
+	p, dir := newLibrary(t)
+	path := p.flow("lib.yaml", libraryFlow("  - use: ../stages\n"))
+	runDir, _ := p.startRun(path)
+	mustRemove(t, filepath.Join(dir, "roast"))
+	for _, name := range []string{"roast", "other"} {
+		if err := os.Symlink(name, filepath.Join(dir, name)); err != nil {
+			t.Skip("no symbolic links here:", err)
+		}
+	}
+	writeLibraryPack(t, dir, "grind", "second")
+
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"templates/grind": "not part of this run"})
+}
+
+// A pack folder closed to this user is unreachable too, not deleted or changed.
+func TestContinueDoesNotReportAFolderWithoutPermission(t *testing.T) {
+	p, dir := newLibrary(t)
+	path := p.flow("lib.yaml", libraryFlow("  - use: ../stages\n"))
+	runDir, _ := p.startRun(path)
+	closed := filepath.Join(dir, "roast")
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
+	if _, err := os.ReadDir(closed); err == nil {
+		t.Skip("this user reads folders without permissions")
+	}
+
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, p.changes(r), nil)
+	wantErr(t, p.loadErr(path), "templates_from[0]", closed, "pick")
+}
+
+// A stage may be called like the key of the libraries: what is said about the one is not taken for the other.
+func TestAStageNamedLikeTheLibrariesKeepsItsName(t *testing.T) {
+	p, dir := newLibrary(t)
+	stage := "  - {id: templates_from, use: ../stages/roast}\n"
+	path := p.flow("lib.yaml", libraryFlow("  - {use: ../stages, pick: [brew]}\n")+stage)
+	runDir, _ := p.startRun(path)
+	writeLibraryPack(t, dir, "roast", "second")
+	p.flow("lib.yaml", libraryFlow("  - {use: ../stages, pick: [grind]}\n")+stage)
+
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := p.changes(r)
+	wantChanges(t, changes, map[string]string{"templates_from": "now has other content", "": "templates_from[0]: pick"})
+	for _, c := range changes {
+		want := c.Text
+		if c.StageID != "" {
+			want = `stage "templates_from": ` + c.Text
+		}
+		if c.String() != want {
+			t.Errorf("change reads %q, want %q", c, want)
+		}
 	}
 }

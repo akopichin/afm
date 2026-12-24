@@ -84,7 +84,7 @@ func TestAContinuedRunAddsStagesFromTheLibraryOfItsStart(t *testing.T) {
 		}, warnings: map[string]string{"templates/step": "no longer comes from a stage pack"}},
 		"pick names no pack": {change: func(pf *pipelineFixture, _ library) {
 			pf.libraryFlow("{use: ./stages, pick: [step, grind]}")
-		}, warnings: map[string]string{"templates_from": `has no stage pack "grind"`}},
+		}, warnings: map[string]string{"": `has no stage pack "grind"`}},
 		"tag moved": {git: true, change: func(pf *pipelineFixture, lib library) {
 			edit(pf, lib)
 			lib.git.moveV1(pf.t)
@@ -118,25 +118,150 @@ func TestAContinuedRunAddsStagesFromTheLibraryOfItsStart(t *testing.T) {
 			if len(runs) != 1 {
 				t.Fatalf("runs = %v, want the one run continued", runs)
 			}
-			notices := packNotices(t, filepath.Join(pf.root, ".afm", "runs", runs[0]))
-			if len(notices) != len(c.warnings) {
-				t.Errorf("feed notices %v, want one for each of %v", notices, c.warnings)
-			}
-			for _, n := range notices {
-				id := fmt.Sprint(n["stage_id"])
-				if want := c.warnings[id]; want == "" || !strings.Contains(fmt.Sprint(n["data"]), want) {
-					t.Errorf("notice %v, want %q", n, want)
-				}
-				line := fmt.Sprintf("\n  stage %q: ", id)
-				if id == "templates_from" {
-					line = "\n  templates_from[0]: "
-				}
-				if !strings.Contains(stderr, line) {
-					t.Errorf("the console lacks a line %q:\n%s", line, stderr)
-				}
-			}
+			pf.wantPackWarnings(stderr, c.warnings)
 		})
 	}
+}
+
+// wantPackWarnings requires one warning for each of want, by stage id, in the feed of the only run and on the console;
+// one about the libraries has no id and starts with its entry.
+func (pf *pipelineFixture) wantPackWarnings(stderr string, want map[string]string) {
+	pf.t.Helper()
+	notices := packNotices(pf.t, filepath.Join(pf.root, ".afm", "runs", pf.runDirs()[0]))
+	if len(notices) != len(want) {
+		pf.t.Errorf("feed notices %v, want one for each of %v", notices, want)
+	}
+	for _, n := range notices {
+		id := fmt.Sprint(n["stage_id"])
+		if text := want[id]; text == "" || !strings.Contains(fmt.Sprint(n["data"]), text) {
+			pf.t.Errorf("notice %v, want %q", n, text)
+		}
+		line := fmt.Sprintf("\n  stage %q: ", id)
+		if id == "" {
+			line = "\n  templates_from[0]: "
+		}
+		if !strings.Contains(stderr, line) {
+			pf.t.Errorf("the console lacks a line %q:\n%s", line, stderr)
+		}
+	}
+}
+
+// ownStepFlow is a flow without stage packs whose stage plan adds one stage of its own template step.
+func (pf *pipelineFixture) ownStepFlow() string {
+	pf.libraryFlow("") // writes the plan
+	return strings.Replace(pf.libraryFlowText(""), "templates_from:\n  - \n", "templates:\n  step: {script: \"echo own >> '"+pf.log+"'\"}\n", 1)
+}
+
+// A run started without stage packs goes on when its flow then takes templates from a library, whether that can be
+// reached or not: it has fixed its templates too. In Docker the container gets the same from the host.
+func TestAContinuedRunWithoutPacksTakesNoLibrary(t *testing.T) {
+	for name, c := range map[string]struct {
+		docker   bool
+		library  string
+		warnings map[string]string
+	}{
+		"out of reach": {library: "./nowhere", warnings: map[string]string{"": "nowhere"}},
+		"available":    {library: "./stages", warnings: map[string]string{"templates/later": "not part of this run"}},
+		"in Docker":    {docker: true, library: "./nowhere", warnings: map[string]string{"": "nowhere"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var pf *pipelineFixture
+			container := func() string { return "" } // what the container printed
+			if c.docker {
+				h := newPackDockerHarness(t)
+				pf, container = h.pipelineFixture, h.output.String
+			} else {
+				pf = newPackFixture(t)
+			}
+			own := pf.ownStepFlow()
+			flowPath := pf.write("flow.yaml", own)
+			if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.logLines()) != 0 {
+				t.Fatalf("first start: code=%d, log %q\n%s%s", code, pf.logLines(), stdout, stderr)
+			}
+			pf.writeLibraryStep(filepath.Join(pf.root, "stages"), "later", "new", "")
+			pf.write("flow.yaml", own+"templates_from:\n  - use: "+c.library+"\n")
+			pf.openGate()
+
+			code, stdout, stderr := pf.runAfm(flowPath)
+			if code != 0 || !slices.Equal(pf.logLines(), []string{"own"}) {
+				t.Fatalf("continue: code=%d, log %q\n%s%s", code, pf.logLines(), stdout, stderr)
+			}
+			if runs := pf.runDirs(); len(runs) != 1 {
+				t.Fatalf("runs = %v, want the one run continued", runs)
+			}
+			pf.wantPackWarnings(stderr+container(), c.warnings)
+		})
+	}
+}
+
+// Only a run that has fixed its templates keeps a library out: also one of an earlier version, which saved no
+// definitions, but not one whose first start died before it saved them.
+func TestARunWithoutFixedTemplatesTakesTheLibrary(t *testing.T) {
+	pf := newPackFixture(t)
+	flowPath := pf.write("flow.yaml", pf.ownStepFlow())
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	runDir := filepath.Join(pf.root, ".afm", "runs", pf.runDirs()[0])
+	remove := func(names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if err := os.Remove(filepath.Join(runDir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	wantNamed := func(want string) {
+		t.Helper()
+		if got := continuedRun("")("library", []string{"chosen", "choose"}); got != "" && filepath.Base(got) != want || got == "" && want != "" {
+			t.Errorf("continued run %q, want %q", got, want)
+		}
+	}
+	wantNamed(filepath.Base(runDir))
+	if got := continuedRun("")("library", nil); got != "" {
+		t.Errorf("a flow without pack templates continues %q as a run with stage packs", got)
+	}
+	remove("graph_registry.json", "stage_templates~.json")
+	wantNamed(filepath.Base(runDir))
+	remove("state.json")
+	if err := os.Truncate(filepath.Join(runDir, "events.jsonl"), 0); err != nil {
+		t.Fatal(err)
+	}
+	wantNamed("")
+}
+
+// A pipeline run killed between its binding and the record of its stage packs continues on the snapshots alone, its
+// library's repository and the clone of it gone.
+func TestAPipelineRunContinuesItsLibraryFromTheBinding(t *testing.T) {
+	pf := newPackFixture(t)
+	g := newGitGate(t)
+	pf.writeLibraryStep(filepath.Join(g.work, "stages"), "step", "first", "")
+	g.moveV1(t)
+	dir := pf.writePackage("tpkg", "library", map[string]string{
+		pipeline.ManifestFile: "schema_version: 2\nname: tpkg\nversion: 1\nentrypoint: flow.yaml\n",
+		"flow.yaml":           pf.libraryFlowText("use: {git: '" + g.url + "', ref: v1, path: stages}"),
+	})
+	pf.write("plan.json", `{"version": 1, "stages": [{"id": "added", "template": "step"}]}`)
+	if code, stdout, stderr := pf.runAfm("--pipeline", dir); code != 0 {
+		t.Fatalf("first start: code=%d\n%s%s", code, stdout, stderr)
+	}
+	for _, gone := range []string{g.bare, filepath.Join(pf.home, ".afm", "cache", "pipelines", "git"),
+		filepath.Join(pf.root, ".afm", "runs", pf.runDirs()[0], stagepack.ProvenanceFile)} {
+		if _, err := os.Stat(gone); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pf.openGate()
+
+	code, stdout, stderr := pf.runAfm("--pipeline", dir)
+	if code != 0 || len(pf.runDirs()) != 1 {
+		t.Fatalf("continue: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+	}
+	pf.wantStepRuns(1, "first")
+	pf.wantPackWarnings(stderr, nil)
 }
 
 // moveV1 commits the working tree and moves the tag v1 to it.

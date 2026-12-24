@@ -11,8 +11,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/akopichin/afm-engine/engine"
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/contracts/worktree"
 	"github.com/akopichin/afm/pkg/pipeline"
 	"github.com/akopichin/afm/pkg/stagepack"
 )
@@ -56,21 +58,34 @@ func rereadFlowOfRun(path string, run stagepack.Resolved) (*flow.Flow, error) {
 	return stagepack.Parse(r)
 }
 
-// continuedRun names the run a start under worktreeName continues, given the flow's declared name, when the engine
-// reopens the newest run of that run name and it recorded stage packs; only such a run costs a look at its journal.
-func continuedRun(worktreeName string) func(flowName string) string {
-	return func(flowName string) string {
+// continuedRun names the run a start under worktreeName continues (see stagepack.Options.Continue), given the flow's
+// declared name, when the engine reopens the newest run of that run name and it recorded stage packs or, for stageIDs,
+// has fixed its templates; only such a run costs a look at its journal.
+func continuedRun(worktreeName string) func(flowName string, stageIDs []string) string {
+	return func(flowName string, stageIDs []string) string {
 		runName := runNameFor(worktreeName, flowName)
 		if runName == "" {
 			return ""
 		}
 		latest := latestRunOf(runName)
-		if _, err := os.Stat(filepath.Join(latest, stagepack.ProvenanceFile)); latest == "" || err != nil {
+		_, err := os.Stat(filepath.Join(latest, stagepack.ProvenanceFile))
+		recorded := err == nil
+		if latest == "" || !recorded && len(stageIDs) == 0 {
 			return ""
 		}
-		// One stage is declared: a run stopped before its journal got a stage is reopened too.
-		runID, err := reopenedRunID(runName, &flow.Flow{Name: flowName, Stages: []flow.Stage{{ID: "unknown"}}})
-		if err != nil || filepath.Join(runsDir(), runID) != latest || implstate.RunLockHeld(latest) {
+		f := &flow.Flow{Name: flowName}
+		if recorded {
+			stageIDs = []string{"unknown"} // a run stopped before its journal got a stage is reopened too
+		}
+		for _, id := range stageIDs {
+			f.Stages = append(f.Stages, flow.Stage{ID: id})
+		}
+		saved, err := engine.SavedRunFor(worktree.ClearNone, runsDir(), runName, f)
+		if err != nil || filepath.Join(runsDir(), saved.RunID()) != latest || implstate.RunLockHeld(latest) {
+			return ""
+		}
+		// The engine takes the flow as it is for a run that has not fixed its templates.
+		if !recorded && saved.Flow(f) == f {
 			return ""
 		}
 		return latest
@@ -78,8 +93,8 @@ func continuedRun(worktreeName string) func(flowName string) string {
 }
 
 // continueRunIn names runDir as the run a start continues, as a pipeline's binding does.
-func continueRunIn(runDir string) func(string) string {
-	return func(string) string { return runDir }
+func continueRunIn(runDir string) func(string, []string) string {
+	return func(string, []string) string { return runDir }
 }
 
 // latestRunOf is the newest run directory of runName, the one a start may continue; "" when there is none.
@@ -136,11 +151,11 @@ func warnPackChanges(runID string, changes []stagepack.Change) {
 	}
 }
 
-// pinnedPacks are the stage packs the newest earlier run of this pipeline commit recorded in its binding: a new run
+// pinnedPacks pin the stage packs the newest earlier run of this pipeline commit recorded in its binding: a new run
 // of the same commit takes the same Git commits of them, whatever their refs name now.
-func pinnedPacks(src pipeline.Source, commit string) []stagepack.PackRecord {
+func pinnedPacks(src pipeline.Source, commit string) stagepack.Options {
 	if commit == "" {
-		return nil
+		return stagepack.Options{}
 	}
 	// An unreadable binding was already reported by the search for a run to continue.
 	bindings, _ := pipeline.ReadBindings(pipeline.BindingsDir(absRootDir()))
@@ -151,18 +166,22 @@ func pinnedPacks(src pipeline.Source, commit string) []stagepack.PackRecord {
 		}
 	}
 	if newest == nil {
-		return nil
+		return stagepack.Options{}
 	}
 	return bindingPacks(*newest)
 }
 
-// bindingPacks are the stage packs b recorded, none when it recorded none or the record cannot be read.
-func bindingPacks(b pipeline.Binding) []stagepack.PackRecord {
-	var packs []stagepack.PackRecord
-	if len(b.StagePacks) == 0 || json.Unmarshal(b.StagePacks, &packs) != nil {
+// bindingPacks pin the stage packs and libraries b recorded, none when it recorded none or the record cannot be read.
+func bindingPacks(b pipeline.Binding) stagepack.Options {
+	return stagepack.Options{Pinned: recordsOf[stagepack.PackRecord](b.StagePacks), PinnedLibraries: recordsOf[stagepack.LibraryRecord](b.StageLibraries)}
+}
+
+func recordsOf[T any](data json.RawMessage) []T {
+	var records []T
+	if len(data) == 0 || json.Unmarshal(data, &records) != nil {
 		return nil
 	}
-	return packs
+	return records
 }
 
 // loadedPipeline is a pipeline snapshot with the stage packs its flow uses.

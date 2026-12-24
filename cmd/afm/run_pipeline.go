@@ -127,7 +127,7 @@ func loadFreshPipeline(ctx context.Context, src pipeline.Source) (loadedPipeline
 	if err != nil {
 		return loadedPipeline{}, "", err
 	}
-	loaded, err := loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, stagepack.Options{Pinned: pinnedPacks(src, fetched.Commit)})
+	loaded, err := loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, pinnedPacks(src, fetched.Commit))
 	return loaded, fetched.Commit, err
 }
 
@@ -251,9 +251,14 @@ func (b *pipelineBinder) runCreated(runID string, cycle int) error {
 		ref := b.setup.options.ref
 		binding.Options = &ref
 	}
-	if packs := b.setup.loaded.packs.Packs; len(packs) > 0 {
-		if binding.StagePacks, err = json.Marshal(packs); err != nil {
+	if packs := b.setup.loaded.packs; len(packs.Packs) > 0 {
+		if binding.StagePacks, err = json.Marshal(packs.Packs); err != nil {
 			return fmt.Errorf("record the stage packs of run %s: %w", runID, err)
+		}
+		if len(packs.Libraries) > 0 {
+			if binding.StageLibraries, err = json.Marshal(packs.Libraries); err != nil {
+				return fmt.Errorf("record the stage pack libraries of run %s: %w", runID, err)
+			}
 		}
 	}
 	predictedResume := cycle <= 1 && b.resume != nil

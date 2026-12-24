@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -150,10 +151,15 @@ func TestResolveCommitPinsTheRefWithoutExtracting(t *testing.T) {
 func TestListGitPackages(t *testing.T) {
 	f := newGitFixture(t)
 	cleanupCache(t, f)
-	for _, dir := range []string{"pipelines/кофе beans", "pipelines/demo/nested", "tools"} {
+	for _, dir := range []string{"pipelines/кофе beans", "pipelines/:odd*", "pipelines/demo/nested", "tools"} {
 		writeTestFile(t, filepath.Join(f.workDir, dir, ManifestFile), gitTestManifest)
 	}
 	writeTestFile(t, filepath.Join(f.workDir, "pipelines", "notes", "README.md"), "no manifest\n")
+	var many []string
+	for i := range maxListedPaths + 1 {
+		many = append(many, fmt.Sprintf("p%03d", i))
+		writeTestFile(t, filepath.Join(f.workDir, "many", many[i], ManifestFile), gitTestManifest)
+	}
 	testenv.Git(t, f.workDir, "add", ".")
 	testenv.Git(t, f.workDir, "commit", "--quiet", "-m", "more")
 	testenv.Git(t, f.workDir, "push", "--quiet", f.bareDir, "main")
@@ -166,9 +172,10 @@ func TestListGitPackages(t *testing.T) {
 		subdir, commit string
 		want           []string
 	}{
-		{"pipelines", commit, []string{"demo", "кофе beans"}},
+		{"pipelines", commit, []string{":odd*", "demo", "кофе beans"}},
 		{"", commit, []string{"tools"}},
 		{"pipelines/notes", commit, nil},
+		{"many", commit, many},
 	} {
 		src.Subdir = c.subdir
 		if got, err := ListGitPackages(context.Background(), src, f.cacheRoot, c.commit, ManifestFile); err != nil || !slices.Equal(got, c.want) {
@@ -179,6 +186,30 @@ func TestListGitPackages(t *testing.T) {
 	if _, err := ListGitPackages(context.Background(), src, f.cacheRoot, commit, ManifestFile); err == nil ||
 		!strings.Contains(err.Error(), `"none" not found in commit `+commit) {
 		t.Errorf("a folder the commit lacks: %v", err)
+	}
+}
+
+// A library lies next to other files of its repository: the folders inside its packs are not read.
+func TestListGitPackagesReadsOnlyTheFoldersItNames(t *testing.T) {
+	f := newGitFixture(t)
+	cleanupCache(t, f)
+	writeTestFile(t, filepath.Join(f.workDir, "pipelines", "demo", "nested", "deep.txt"), "deep\n")
+	testenv.Git(t, f.workDir, "add", ".")
+	testenv.Git(t, f.workDir, "commit", "--quiet", "-m", "nested")
+	testenv.Git(t, f.workDir, "push", "--quiet", f.bareDir, "main")
+	src := f.source("main")
+	commit, err := ResolveCommit(t.Context(), src, f.cacheRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested := testenv.Git(t, f.workDir, "rev-parse", "HEAD:pipelines/demo/nested")
+	object := filepath.Join(gitRepoRoot(src, f.cacheRoot), gitRepoDir, "objects", nested[:2], nested[2:])
+	if err := os.Remove(object); err != nil {
+		t.Fatal(err)
+	}
+	src.Subdir = "pipelines"
+	if got, err := ListGitPackages(t.Context(), src, f.cacheRoot, commit, ManifestFile); err != nil || !slices.Equal(got, []string{"demo"}) {
+		t.Errorf("packages %q, %v; want demo without a look into its folders", got, err)
 	}
 }
 

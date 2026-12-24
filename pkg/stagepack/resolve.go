@@ -44,12 +44,15 @@ type Options struct {
 	// it, which holds nothing but the pipeline's declared resources.
 	Within string
 	// Continue, when set, names the run directory a start of the flow continues, given the name the flow declares;
-	// "" starts a new run. A run that recorded its stage packs continues on them.
-	Continue func(flowName string) string
-	// Pinned are packs an earlier run of the same pipeline commit recorded: a Git pack among them, or a library with one
-	// of them, takes the recorded commit instead of resolving its ref again; a continued run that recorded no packs
-	// takes them as its own.
+	// "" starts a new run. A run that recorded its stage packs continues on them. stageIDs, the stages of the flow, ask
+	// also for a run that recorded none but has fixed its templates: they are given for a flow that takes templates from
+	// packs, and that run gets none of these.
+	Continue func(flowName string, stageIDs []string) string
+	// Pinned are packs an earlier run of the same pipeline commit recorded: a Git pack among them takes the recorded
+	// commit instead of resolving its ref again; a continued run that recorded no packs takes them as its own.
 	Pinned []PackRecord
+	// PinnedLibraries are the libraries of that run, which are not listed again.
+	PinnedLibraries []LibraryRecord
 	// Handed is the flow as another afm process expanded it (HandOver): the container of a Docker run takes the
 	// host's as it is, resolving and fetching nothing.
 	Handed []byte
@@ -147,7 +150,8 @@ func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, erro
 		return Resolved{FlowPath: flowPath, data: data}, nil
 	}
 	if opts.Continue != nil {
-		if runDir := opts.Continue(declaredName(doc)); runDir != "" {
+		stageIDs := stagesOfPackTemplates(doc)
+		if runDir := opts.Continue(declaredName(doc), stageIDs); runDir != "" {
 			c, err := openContinuation(ctx, runDir, opts)
 			if err != nil {
 				return Resolved{}, err
@@ -157,7 +161,10 @@ func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, erro
 				return c.expand(flowPath, data, doc, nil)
 			}
 			if len(opts.Pinned) > 0 {
-				return continueBound(ctx, runDir, flowPath, data, doc, opts)
+				return continueUnrecorded(ctx, runDir, flowPath, data, doc, opts, nil)
+			}
+			if len(stageIDs) > 0 {
+				return continueUnrecorded(ctx, runDir, flowPath, data, doc, opts, &continuation{})
 			}
 		}
 	}
@@ -186,12 +193,8 @@ func (opts Options) sources(ctx context.Context) sources {
 			if err := opts.check(src); err != nil {
 				return LibraryRecord{}, fmt.Errorf("library %s: %w", describeSource(src), err)
 			}
-			repo := repositoryOf(src)
-			if i := slices.IndexFunc(opts.Pinned, func(p PackRecord) bool { return repositoryOf(p.Source) == repo && p.Commit != "" }); i >= 0 {
-				pinned := src
-				pinned.Ref = opts.Pinned[i].Commit
-				id, err := pipeline.ResolveCommit(ctx, pinned, opts.CacheRoot)
-				commits[repo] = refCommit{id, err}
+			if lib, ok := libraryOf(opts.PinnedLibraries, use); ok {
+				return lib, nil
 			}
 			lib, err := readLibrary(ctx, use, src, opts.CacheRoot, commits)
 			if err != nil {
@@ -318,7 +321,7 @@ func expandDoc(flowPath string, data []byte, doc *yaml.Node, from sources, c *co
 		versions: map[string]packVersion{},
 		out:      Resolved{FlowPath: flowPath},
 	}
-	rewritten := false
+	var rewritten bool
 	if c != nil {
 		rewritten, err = c.keepTemplates(doc)
 	} else {
@@ -384,18 +387,35 @@ func (u packUse) writtenID() string { return cmp.Or(u.template, writtenID(u.writ
 // packUses are the stages, then the templates of the flow that use a pack.
 func packUses(doc *yaml.Node) ([]packUse, error) {
 	f, _ := decodeFlow(doc)
+	stages, err := f.stageUses(doc)
+	if err != nil {
+		return nil, err
+	}
+	templates, err := f.templateUses(doc)
+	return append(stages, templates...), err
+}
+
+// stageUses are the stages of f, the decoded doc, that use a pack.
+func (f writtenFlow) stageUses(doc *yaml.Node) ([]packUse, error) {
+	if !slices.ContainsFunc(f.Stages, usesPack) {
+		return nil, nil
+	}
+	list := stageList(doc)
+	if list == nil || len(list.Content) != len(f.Stages) {
+		return nil, errors.New("stages: a flow that uses stage packs writes its stages list directly, not through a merge key")
+	}
 	var uses []packUse
-	if slices.ContainsFunc(f.Stages, usesPack) {
-		list := stageList(doc)
-		if list == nil || len(list.Content) != len(f.Stages) {
-			return nil, errors.New("stages: a flow that uses stage packs writes its stages list directly, not through a merge key")
-		}
-		for i, stage := range f.Stages {
-			if usesPack(stage) {
-				uses = append(uses, packUse{slot: &list.Content[i], at: fmt.Sprintf("stages[%d]", i)})
-			}
+	for i, stage := range f.Stages {
+		if usesPack(stage) {
+			uses = append(uses, packUse{slot: &list.Content[i], at: fmt.Sprintf("stages[%d]", i)})
 		}
 	}
+	return uses, nil
+}
+
+// templateUses are the templates of f, the decoded doc, that use a pack.
+func (f writtenFlow) templateUses(doc *yaml.Node) ([]packUse, error) {
+	var uses []packUse
 	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
 		if !usesPack(f.Templates[name]) {
 			continue
@@ -408,6 +428,26 @@ func packUses(doc *yaml.Node) ([]packUse, error) {
 		uses = append(uses, packUse{slot: slot, at: fmt.Sprintf("stage %q", id), template: id})
 	}
 	return uses, nil
+}
+
+// takesPackTemplates is true for a flow that takes templates from stage packs, in templates or in templates_from.
+func (f writtenFlow) takesPackTemplates() bool {
+	return f.libraries() != nil || slices.ContainsFunc(slices.Collect(maps.Values(f.Templates)), usesPack)
+}
+
+// stagesOfPackTemplates are the ids of the stages, as written, of a flow that takes templates from stage packs; nil for
+// any other flow.
+func stagesOfPackTemplates(doc *yaml.Node) []string {
+	f, _ := decodeFlow(doc)
+	if !f.takesPackTemplates() {
+		return nil
+	}
+	ids := make([]string, len(f.Stages))
+	for i, stage := range f.Stages {
+		id := stage[keyID]
+		ids[i] = resolveAlias(&id).Value
+	}
+	return ids
 }
 
 var errTemplatesMerged = errors.New("templates: a flow that takes templates from stage packs writes them directly in templates, not through a merge key")
