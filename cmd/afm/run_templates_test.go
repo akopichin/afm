@@ -157,12 +157,14 @@ func (pf *pipelineFixture) ownStepFlow() string {
 func TestAContinuedRunWithoutPacksTakesNoLibrary(t *testing.T) {
 	for name, c := range map[string]struct {
 		docker   bool
+		noStages bool // the flow lists none any more
 		library  string
 		warnings map[string]string
 	}{
-		"out of reach": {library: "./nowhere", warnings: map[string]string{"": "nowhere"}},
-		"available":    {library: "./stages", warnings: map[string]string{"templates/later": "not part of this run"}},
-		"in Docker":    {docker: true, library: "./nowhere", warnings: map[string]string{"": "nowhere"}},
+		"out of reach":   {library: "./nowhere", warnings: map[string]string{"": "nowhere"}},
+		"available":      {library: "./stages", warnings: map[string]string{"templates/later": "not part of this run"}},
+		"in Docker":      {docker: true, library: "./nowhere", warnings: map[string]string{"": "nowhere"}},
+		"no stages left": {noStages: true, library: "./nowhere", warnings: map[string]string{"": "nowhere"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var pf *pipelineFixture
@@ -179,6 +181,10 @@ func TestAContinuedRunWithoutPacksTakesNoLibrary(t *testing.T) {
 				t.Fatalf("first start: code=%d, log %q\n%s%s", code, pf.logLines(), stdout, stderr)
 			}
 			pf.writeLibraryStep(filepath.Join(pf.root, "stages"), "later", "new", "")
+			if c.noStages {
+				own, _, _ = strings.Cut(own, "stages:\n")
+				own += "stages: []\n"
+			}
 			pf.write("flow.yaml", own+"templates_from:\n  - use: "+c.library+"\n")
 			pf.openGate()
 

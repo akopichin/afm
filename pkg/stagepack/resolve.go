@@ -46,7 +46,7 @@ type Options struct {
 	// Continue, when set, names the run directory a start of the flow continues, given the name the flow declares;
 	// "" starts a new run. A run that recorded its stage packs continues on them. stageIDs, the stages of the flow, ask
 	// also for a run that recorded none but has fixed its templates: they are given for a flow that takes templates from
-	// packs, and that run gets none of these.
+	// packs, and that run gets none of these. nil does not ask; an empty list does, for a flow left without stages.
 	Continue func(flowName string, stageIDs []string) string
 	// Pinned are packs an earlier run of the same pipeline commit recorded: a Git pack among them takes the recorded
 	// commit instead of resolving its ref again; a continued run that recorded no packs takes them as its own.
@@ -81,6 +81,8 @@ type StageRecord struct {
 	// the fields next to use) as YAML, which a continued run expands again on the recorded snapshot.
 	SiteID string `json:"site_id"`
 	Site   string `json:"site"`
+	// FromLibrary marks a template the flow took from a library instead of naming its pack itself.
+	FromLibrary bool `json:"from_library,omitempty"`
 }
 
 // ParamValue is the value a stage gave a pack parameter, as YAML text.
@@ -163,7 +165,7 @@ func Resolve(ctx context.Context, flowPath string, opts Options) (Resolved, erro
 			if len(opts.Pinned) > 0 {
 				return continueUnrecorded(ctx, runDir, flowPath, data, doc, opts, nil)
 			}
-			if len(stageIDs) > 0 {
+			if stageIDs != nil {
 				return continueUnrecorded(ctx, runDir, flowPath, data, doc, opts, &continuation{})
 			}
 		}
@@ -435,8 +437,8 @@ func (f writtenFlow) takesPackTemplates() bool {
 	return f.libraries() != nil || slices.ContainsFunc(slices.Collect(maps.Values(f.Templates)), usesPack)
 }
 
-// stagesOfPackTemplates are the ids of the stages, as written, of a flow that takes templates from stage packs; nil for
-// any other flow.
+// stagesOfPackTemplates are the ids of the stages, as written, of a flow that takes templates from stage packs, an empty
+// list when it has no stages; nil for any other flow.
 func stagesOfPackTemplates(doc *yaml.Node) []string {
 	f, _ := decodeFlow(doc)
 	if !f.takesPackTemplates() {
@@ -651,7 +653,8 @@ func (x *expander) expand(use packUse, rec *StageRecord) (*yaml.Node, error) {
 	for _, p := range append(flowFields, packFields...) {
 		stage.Content = append(stage.Content, p.key, p.value)
 	}
-	x.out.Stages = append(x.out.Stages, StageRecord{ID: site.id, Source: src, Params: applied, FromPack: keysOf(packFields), FromFlow: fromFlow, SiteID: site.writtenID, Site: text})
+	x.out.Stages = append(x.out.Stages, StageRecord{ID: site.id, Source: src, Params: applied, FromPack: keysOf(packFields), FromFlow: fromFlow, SiteID: site.writtenID, Site: text,
+		FromLibrary: x.out.fromLibrary[use.template] != "" || rec != nil && rec.FromLibrary})
 	return stage, nil
 }
 

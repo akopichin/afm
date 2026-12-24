@@ -348,8 +348,8 @@ func TestContinueKeepsTheLibraryTemplates(t *testing.T) {
 			if strings.Contains(string(r.Bytes()), keyTemplatesFrom) {
 				t.Errorf("the expanded flow still names the library:\n%s", r.Bytes())
 			}
-			if !reflect.DeepEqual(r.Libraries, start.Libraries) || !reflect.DeepEqual(r.Packs, start.Packs) {
-				t.Errorf("libraries %+v packs %+v, want the recorded %+v %+v", r.Libraries, r.Packs, start.Libraries, start.Packs)
+			if !reflect.DeepEqual(r.Libraries, start.Libraries) || !reflect.DeepEqual(r.Packs, start.Packs) || !reflect.DeepEqual(r.Stages, start.Stages) {
+				t.Errorf("libraries %+v packs %+v stages %+v, want the recorded %+v %+v %+v", r.Libraries, r.Packs, r.Stages, start.Libraries, start.Packs, start.Stages)
 			}
 			wantChanges(t, p.changes(r), c.changes)
 			if c.flow == libraryFlow(entry) {
@@ -575,13 +575,7 @@ func TestContinueDoesNotReportAFolderWithoutPermission(t *testing.T) {
 	path := p.flow("lib.yaml", libraryFlow("  - use: ../stages\n"))
 	runDir, _ := p.startRun(path)
 	closed := filepath.Join(dir, "roast")
-	if err := os.Chmod(closed, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
-	if _, err := os.ReadDir(closed); err == nil {
-		t.Skip("this user reads folders without permissions")
-	}
+	closeFolder(t, closed)
 
 	_, r, err := p.continueRun(path, runDir)
 	if err != nil {
@@ -589,6 +583,61 @@ func TestContinueDoesNotReportAFolderWithoutPermission(t *testing.T) {
 	}
 	wantChanges(t, p.changes(r), nil)
 	wantErr(t, p.loadErr(path), "templates_from[0]", closed, "pick")
+}
+
+// closeFolder takes the permissions of dir away until the test ends.
+func closeFolder(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("this user reads folders without permissions")
+	}
+}
+
+// A stage or a template that names its pack itself is still told that the closed folder does not load, whether the
+// flow also takes that pack from a library or not.
+func TestContinueReportsAClosedPackTheFlowNames(t *testing.T) {
+	const stage = "  - {id: extra, use: ../stages/roast}\n"
+	for name, c := range map[string]struct {
+		flow    string
+		changes map[string]string
+	}{
+		"stage alone":       {"name: s\nstages:\n" + stage, map[string]string{"extra": "no longer loads as a stage pack"}},
+		"next to a library": {libraryFlow("  - use: ../stages\n") + stage, map[string]string{"extra": "no longer loads as a stage pack"}},
+		"template": {"name: t\ntemplates:\n  own: {use: ../stages/roast}\ntemplates_from:\n  - {use: ../stages, pick: [brew]}\n" + plannedStages,
+			map[string]string{"templates/own": "no longer loads as a stage pack"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, dir := newLibrary(t)
+			path := p.flow("closed.yaml", c.flow)
+			runDir, _ := p.startRun(path)
+			closeFolder(t, filepath.Join(dir, "roast"))
+
+			_, r, err := p.continueRun(path, runDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantChanges(t, p.changes(r), c.changes)
+		})
+	}
+}
+
+// A closed folder of a library is no change either while the flow's templates_from has a mistake.
+func TestContinueDoesNotReportAClosedFolderOfABrokenLibrary(t *testing.T) {
+	p, dir := newLibrary(t)
+	path := p.flow("lib.yaml", libraryFlow("  - use: ../stages\n"))
+	runDir, _ := p.startRun(path)
+	closeFolder(t, filepath.Join(dir, "roast"))
+	p.flow("lib.yaml", libraryFlow("  - {use: ../stages, pick: [grind]}\n"))
+
+	_, r, err := p.continueRun(path, runDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, p.changes(r), map[string]string{"": `no stage pack "grind"`})
 }
 
 // A stage may be called like the key of the libraries: what is said about the one is not taken for the other.

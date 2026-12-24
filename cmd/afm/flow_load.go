@@ -70,7 +70,7 @@ func continuedRun(worktreeName string) func(flowName string, stageIDs []string) 
 		latest := latestRunOf(runName)
 		_, err := os.Stat(filepath.Join(latest, stagepack.ProvenanceFile))
 		recorded := err == nil
-		if latest == "" || !recorded && len(stageIDs) == 0 {
+		if latest == "" || !recorded && stageIDs == nil {
 			return ""
 		}
 		f := &flow.Flow{Name: flowName}

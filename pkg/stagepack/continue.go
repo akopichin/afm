@@ -636,7 +636,11 @@ func Changes(ctx context.Context, r Resolved, cacheRoot, sourceDir string) []Cha
 	}
 	commits := refCommits{}
 	states, sites, others := c.siteStates(flowNow, flowDir, c.librariesNow(ctx, cacheRoot, commits))
-	sources := map[[2]pipeline.Source]string{} // by the recorded source and the one the flow names now
+	type comparison struct {
+		recorded, now pipeline.Source
+		fromLibrary   bool
+	}
+	texts := map[comparison]string{}
 	var out []Change
 	for i, s := range c.stages {
 		rec := r.packOf(s)
@@ -651,11 +655,11 @@ func Changes(ctx context.Context, r Resolved, cacheRoot, sourceDir string) []Cha
 			what = "its use in the flow file changed (use, with or a field next to use)"
 		default:
 			now := currentSource(sites[i], flowDir, rec.Source)
-			key := [2]pipeline.Source{rec.Source, now}
-			text, seen := sources[key]
+			key := comparison{rec.Source, now, s.FromLibrary}
+			text, seen := texts[key]
 			if !seen {
-				text = sourceChange(ctx, rec, now, cacheRoot, commits)
-				sources[key] = text
+				text = sourceChange(ctx, rec, now, s.FromLibrary, cacheRoot, commits)
+				texts[key] = text
 			}
 			if text == "" {
 				continue
@@ -692,8 +696,9 @@ func currentSource(site *yaml.Node, flowDir string, recorded pipeline.Source) pi
 }
 
 // sourceChange says what the source src of the recorded pack rec holds now that differs from it, "" when nothing
-// differs or the source cannot be reached. A source that changed into something that no longer loads is a change.
-func sourceChange(ctx context.Context, rec PackRecord, src pipeline.Source, cacheRoot string, commits refCommits) string {
+// differs or the source cannot be reached. A source that changed into something that no longer loads is a change, but
+// a folder of a library closed to this user is only out of reach, as the whole library may be.
+func sourceChange(ctx context.Context, rec PackRecord, src pipeline.Source, fromLibrary bool, cacheRoot string, commits refCommits) string {
 	if src.Kind == pipeline.SourceGit {
 		commit, err := commits.resolve(ctx, src, cacheRoot)
 		if err != nil || commit == rec.Commit {
@@ -711,7 +716,7 @@ func sourceChange(ctx context.Context, rec PackRecord, src pipeline.Source, cach
 		return ""
 	}
 	p, err := Load(ctx, src, cacheRoot, "")
-	if errors.Is(err, fs.ErrPermission) {
+	if fromLibrary && errors.Is(err, fs.ErrPermission) {
 		return ""
 	}
 	if err != nil {

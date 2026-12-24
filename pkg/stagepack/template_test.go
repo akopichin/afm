@@ -327,21 +327,24 @@ func TestContinueOfARunWithoutPacksTakesNoPackTemplate(t *testing.T) {
 	for name, c := range map[string]struct {
 		flow    string
 		changes map[string]string
-		packs   int
+		// stages and packs are how many the continued flow has.
+		stages, packs int
 	}{
-		"library out of reach": {flow: templates + "templates_from: [{use: ../nowhere}]\n" + plannedStages, changes: map[string]string{"": "nowhere"}},
-		"library":              {flow: templates + "templates_from: [{use: ../packs}]\n" + plannedStages, changes: map[string]string{"templates/review": "not part of this run"}},
-		"merged library":       {flow: "base: &base\n  templates_from: [{use: ../packs}]\n<<: *base\n" + templates + plannedStages, changes: map[string]string{"": "directly"}},
-		"declared template":    {flow: templates + "  check: {use: ../packs/none}\n" + plannedStages, changes: map[string]string{"templates/check": "not part of this run"}},
+		"library out of reach": {flow: templates + "templates_from: [{use: ../nowhere}]\n" + plannedStages, stages: 2, changes: map[string]string{"": "nowhere"}},
+		"library":              {flow: templates + "templates_from: [{use: ../packs}]\n" + plannedStages, stages: 2, changes: map[string]string{"templates/review": "not part of this run"}},
+		"merged library":       {flow: "base: &base\n  templates_from: [{use: ../packs}]\n<<: *base\n" + templates + plannedStages, stages: 2, changes: map[string]string{"": "directly"}},
+		"declared template":    {flow: templates + "  check: {use: ../packs/none}\n" + plannedStages, stages: 2, changes: map[string]string{"templates/check": "not part of this run"}},
 		"merged templates": {flow: "base: &base\n  templates:\n    check: {use: ../packs/review}\n  " + plain + "<<: *base\n" + plannedStages,
-			changes: map[string]string{"": "directly"}},
+			stages: 2, changes: map[string]string{"": "directly"}},
 		"merged template": {flow: "base: &base\n  check: {use: ../packs/review}\n" + templates + "  <<: *base\n" + plannedStages,
-			changes: map[string]string{"": "directly"}},
+			stages: 2, changes: map[string]string{"": "directly"}},
 		"anchor in the template": {flow: templates + "  check: {use: ../packs/review, prompt: &task Choose.}\nstages:\n" +
 			"  - {id: choose, agents: [auto], prompt: *task}\n  - {id: chosen, depends_on: [choose], stages_from: choose/stages.json}\n",
-			changes: map[string]string{"templates/check": "not part of this run"}},
+			stages: 2, changes: map[string]string{"templates/check": "not part of this run"}},
 		"stage with a pack too": {flow: templates + "templates_from: [{use: ../nowhere}]\n" + plannedStages + "  - {id: extra, use: ../packs/review}\n",
-			changes: map[string]string{"": "nowhere"}, packs: 1},
+			changes: map[string]string{"": "nowhere"}, stages: 3, packs: 1},
+		"no stages left": {flow: templates + "templates_from: [{use: ../nowhere}]\nstages: []\n", changes: map[string]string{"": "nowhere"}},
+		"no stages key":  {flow: templates + "templates_from: [{use: ../nowhere}]\n", changes: map[string]string{"": "nowhere"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newProject(t)
@@ -354,7 +357,7 @@ func TestContinueOfARunWithoutPacksTakesNoPackTemplate(t *testing.T) {
 			if got := templateNames(f); !slices.Equal(got, []string{"plain"}) || f.Templates["plain"].Prompt != "Do it." {
 				t.Errorf("templates %v, want the plain one", got)
 			}
-			if len(f.Stages) != 2+c.packs || len(r.Packs) != c.packs {
+			if len(f.Stages) != c.stages || len(r.Packs) != c.packs {
 				t.Errorf("stages %+v on packs %+v", f.Stages, r.Packs)
 			}
 			changes := p.changes(r)
@@ -396,6 +399,7 @@ func TestOnlyPackTemplatesNeedARunWithoutARecord(t *testing.T) {
 		"library":           {"templates_from: [{use: ../packs}]\n" + plannedStages, planned},
 		"template":          {"templates: {check: {use: ../packs/review}}\n" + plannedStages, planned},
 		"merged stages":     {"x-first: &first choose\ncommon: &c\n  stages: [{id: *first, agents: [auto]}, {id: chosen, depends_on: [choose], stages_from: choose/stages.json}]\n<<: *c\ntemplates_from: [{use: ../packs}]\n", planned},
+		"no stages left":    {"templates_from: [{use: ../packs}]\nstages: []\n", []string{}},
 		"empty library":     {"templates_from: []\n" + plannedStages, nil},
 		"plain templates":   {"templates: {plain: {agents: [auto]}}\n" + plannedStages, nil},
 		"stage with a pack": {"stages:\n  - {id: review, use: ../packs/review}\n", nil},
