@@ -19,7 +19,8 @@ export async function readRunStatus(run, request = fetch) {
   if (runtime.run_id !== run.runId || runtime.instance_id !== run.instanceId) throw Error('Run changed.');
   const status = await getJSON(origin, '/api/status', request);
   if (status.run_id && status.run_id !== run.runId) throw Error('Run changed.');
-  return status;
+  // A hidden stage only adds other stages to the run: it is no work to list or count.
+  return { ...status, stages: (status.stages ?? []).filter(stage => !stage.hidden) };
 }
 
 async function getJSON(origin, route, request, missingIsEmpty = false) {

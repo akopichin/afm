@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Workspace, fetchAttention } from '../src/workspace.js';
+import { Workspace, fetchAttention, readRunStatus } from '../src/workspace.js';
 import { DashboardOrigins, allowRequest } from '../src/protocol.js';
 import { shortcutAction } from '../src/shortcuts.js';
 import { runView } from '../src/runs.js';
@@ -56,6 +56,12 @@ test('notices name the exact stage, and only for the run that proves its identit
   assert.deepEqual(items.map(i => [i.stageId, i.kind, i.runKey]), [['review', 'approval', 'i1:r1'], ['ask', 'question', 'i1:r1']]);
   fake.runId = 'other';
   await assert.rejects(fetchAttention(view), /Run changed/);
+});
+
+test('a hidden stage is no stage of the run, a shown insertion point is', async t => {
+  const failed = { id: 'late', status: 'failed', stages_from: 'plan/late.json' };
+  const fake = await fakeRun(t, { stages: [{ id: 'plan', status: 'done' }, { id: 'tasks', status: 'done', stages_from: 'plan/tasks.json', hidden: true }, failed] });
+  assert.deepEqual((await readRunStatus(row(fake))).stages, [{ id: 'plan', status: 'done' }, failed]);
 });
 
 test('the same pending question keeps its identity across pause and a different question gets a new one', async t => {

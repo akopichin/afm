@@ -181,3 +181,24 @@ func TestStatus_DecodesPreCompletionRound(t *testing.T) {
 		t.Errorf("a stage in review is neither done nor failed: %+v", status)
 	}
 }
+
+// The run is not done while a hidden insertion point is left: it is about to add stages.
+func TestStatus_HiddenInsertionPointKeepsTheRunOpen(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `{"flow_name":"demo","stages":[{"id":"plan","status":"done"},`+
+			`{"id":"tasks","status":"running","stages_from":"plan/stages.json","hidden":true}]}`)
+	}))
+	defer srv.Close()
+
+	run := &Run{baseURL: srv.URL, httpClient: srv.Client()}
+	status, err := run.Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if status.Done {
+		t.Error("Done = true before the insertion point added its stages")
+	}
+	if point := status.StageViews[1]; point.StagesFrom != "plan/stages.json" || !point.Hidden {
+		t.Errorf("insertion point = %+v", point)
+	}
+}

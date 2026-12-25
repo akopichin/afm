@@ -71,6 +71,11 @@ type StageView struct {
 	// PreCompletion is set once a review round is recorded; PreCompletionBlocked only while it waits for a person.
 	PreCompletion        *PreCompletionView `json:"pre_completion,omitempty"`
 	PreCompletionBlocked bool               `json:"pre_completion_blocked,omitempty"`
+	// StagesFrom marks an insertion point, which only adds the stages of this plan file to the run. While Hidden it is
+	// no work to show or count; a failed one has the reason in FailureReason.
+	StagesFrom    string `json:"stages_from,omitempty"`
+	Hidden        bool   `json:"hidden,omitempty"`
+	FailureReason string `json:"failure_reason,omitempty"`
 }
 
 type Capabilities struct {
