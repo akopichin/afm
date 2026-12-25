@@ -160,8 +160,8 @@ templates and runs as before; a run that holds a group cannot be opened by an af
 - After the group is added, its stages appear in place of the point without reloading the page.
 - A point that failed (a wrong file at the point) or is paused is shown as an ordinary stage, with the reason it
   failed. A hidden point would hide the reason the run stopped. For a failed point, fix the file and press **Retry**:
-  the file is read again. A paused point (for example, held by a budget) needs no new file: lift the hold and press
-  **Continue**.
+  the file is read again. A paused point needs no new file: press **Continue**. If a budget holds it, **Continue**
+  opens the budget window: raise the limit there and choose **Save and continue**, which releases the held point.
 - `/api/status` marks the point with `stages_from`, and `hidden` while it is not shown; `afm report`, `afm check`,
   MCP and the SDK follow the same rule.
 - **+ Stage** with a stage that depends on a point shows the file of the plan, not the point.

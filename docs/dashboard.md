@@ -148,7 +148,8 @@ A stage with `stages_from` is an [insertion point](planned-stages.md#insertion-p
 has no agent, so the dashboard does not list it or count it in "X of Y done" while it goes its normal way. When the
 plan is added, its stages appear in the list in place of the point, without reloading the page. A point that failed
 or is paused is shown like any stage, with the reason it failed. For a failed point, fix the plan file and press
-**Retry**; for a paused one, lift the hold and press **Continue**. It has no
+**Retry**; for a paused one, press **Continue** (for a budget hold it opens the budget window: raise the
+limit and choose **Save and continue**). It has no
 message field and no helper button, because there is no agent to talk to. In the **+ Stage** dialog a stage that depends
 on a point that has not added its stages yet shows the plan file ("stages planned in `plan/stages.json`") instead of the
 point. `/api/status` marks a point with `stages_from`, and a hidden one with `hidden: true`; `afm report`, `afm check`
