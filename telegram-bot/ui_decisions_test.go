@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf16"
 )
 
 func TestRenderQuestion(t *testing.T) {
@@ -52,7 +51,7 @@ func TestRenderQuestionPreservesLongUnicodeAndDistinctOptions(t *testing.T) {
 	}
 	card := QuestionCard{State: DataReady, RunKey: "r", StageID: "s", Prompt: prompt, QuestionID: "q", QuestionDigest: "d", Options: options, CanAnswer: true}
 	view := RenderQuestion(card)
-	want := "Вопрос · r\n" + prompt + "\n1. Одинаковое длинное имя\nЗначение: " + options[0].Value + "\n2. Одинаковое длинное имя\nЗначение: " + options[1].Value
+	want := "❓ **Вопрос** · r\n" + prompt + "\n1. Одинаковое длинное имя\nЗначение: " + options[0].Value + "\n2. Одинаковое длинное имя\nЗначение: " + options[1].Value
 	assertTextParts(t, view, want)
 	var seen []Button
 	for _, part := range view.Parts {
@@ -67,7 +66,7 @@ func TestRenderQuestionPreservesLongUnicodeAndDistinctOptions(t *testing.T) {
 	if len(seen) != 2 || seen[0].Intent.OptionValue != options[0].Value || seen[1].Intent.OptionValue != options[1].Value || seen[0].Label == seen[1].Label || !strings.HasPrefix(seen[0].Label, "1.") || !strings.HasPrefix(seen[1].Label, "2.") {
 		t.Fatalf("option buttons do not distinguish exact values: %+v", seen)
 	}
-	for _, kind := range []IntentKind{IntentAnswerQuestion, IntentCustomAnswer, IntentRefresh} {
+	for _, kind := range []IntentKind{IntentAnswerQuestion, IntentCustomAnswer} {
 		i, _, ok := buttonPart(view, kind)
 		if !ok || i != len(view.Parts)-1 {
 			t.Fatalf("%s action detached from complete question", kind)
@@ -80,27 +79,11 @@ func TestRenderPlanPartsAndPreconditions(t *testing.T) {
 	source := strings.Repeat("abc😀\n", 1500) + "last B"
 	card := PlanCard{State: DataReady, RunKey: "r", RunLabel: "Run", StageID: "s", StageName: "Design", Plan: source, PlanDigest: "digest-B", ExpectedStatus: "awaiting_approval", StageUpdatedAt: stamp, CanApprove: true, CanRevise: true, CanPause: true}
 	v := RenderPlan(card)
-	if len(v.Parts) < 2 {
-		t.Fatalf("plan should be split: %d", len(v.Parts))
+	if len(v.Parts) != 1 || v.Parts[0].Document == nil || v.Parts[0].Document.Content != source {
+		t.Fatal("a long plan must go whole as one file")
 	}
-	var restored strings.Builder
-	for i, p := range v.Parts {
-		if len(utf16.Encode([]rune(p.Text))) > 4096 {
-			t.Fatalf("part %d exceeds Telegram limit", i)
-		}
-		header := strings.Index(p.Text, "\n\n")
-		if header < 0 || !strings.Contains(p.Text[:header], "Часть") {
-			t.Fatalf("part %d lacks number", i)
-		}
-		restored.WriteString(p.Text[header+2:])
-		if i < len(v.Parts)-1 {
-			if _, ok := findIntent(View{Parts: []ViewPart{p}}, IntentApprovePlan); ok {
-				t.Fatal("approval before last part")
-			}
-		}
-	}
-	if restored.String() != source {
-		t.Fatal("plan source was truncated or modified")
+	if units := textUnits(v.Parts[0].Text); units > 1024 {
+		t.Fatalf("caption of %d units exceeds Telegram limit", units)
 	}
 	in, ok := findIntent(View{Parts: v.Parts[len(v.Parts)-1:]}, IntentApprovePlan)
 	if !ok || in.PlanDigest != "digest-B" || in.ExpectedStatus != "awaiting_approval" || in.StageUpdatedAt != stamp || in.RunKey != "r" {

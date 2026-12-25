@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -319,7 +320,7 @@ func TestRegisterRequestDoesNotWriteAfterStoreClose(t *testing.T) {
 }
 
 func TestCallbackConsumedAcrossRestartAfterLostActionResponse(t *testing.T) {
-	posts := 0
+	var posts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/status":
@@ -327,7 +328,7 @@ func TestCallbackConsumedAcrossRestartAfterLostActionResponse(t *testing.T) {
 		case "/api/stages/impl/plan":
 			_, _ = w.Write([]byte("plan"))
 		case "/api/stages/impl/approve":
-			posts++
+			posts.Add(1)
 			conn, _, err := w.(http.Hijacker).Hijack()
 			if err != nil {
 				t.Error(err)
@@ -370,7 +371,7 @@ func TestCallbackConsumedAcrossRestartAfterLostActionResponse(t *testing.T) {
 	mu.Lock()
 	body := strings.Join(*texts, "\n")
 	mu.Unlock()
-	if posts != 1 || len(reopened.Snapshot().PendingActions) != 1 || !strings.Contains(body, "Результат неизвестен") {
-		t.Fatalf("posts=%d pending=%d text=%s", posts, len(reopened.Snapshot().PendingActions), body)
+	if posts.Load() != 1 || len(reopened.Snapshot().PendingActions) != 1 || !strings.Contains(body, "Результат неизвестен") {
+		t.Fatalf("posts=%d pending=%d text=%s", posts.Load(), len(reopened.Snapshot().PendingActions), body)
 	}
 }

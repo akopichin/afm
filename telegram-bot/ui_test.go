@@ -67,7 +67,7 @@ func buttonPart(view View, kind IntentKind) (int, Intent, bool) {
 func TestRenderRunsLongUnicodeAndInvalidated(t *testing.T) {
 	name := strings.Repeat("Запуск🛰️", 650) + " конец имени"
 	view := RenderRuns(RunCard{State: DataReady, Runs: []RunSummary{{Key: "old", Label: name, DashboardPort: 9876, Status: "Запуск заменён · подключите новый: /connect 9876", Completed: true}}})
-	want := "Подключённые запуски:\n" + name + " · Запуск заменён · подключите новый: /connect 9876 · dashboard :9876"
+	want := "🔀 **Запуски**\n" + name + " · Запуск заменён · подключите новый: /connect 9876 · dashboard :9876"
 	assertTextParts(t, view, want)
 	i, intent, ok := buttonPart(view, IntentSelectRun)
 	if !ok || intent.RunKey != "old" || i != len(view.Parts)-1 {
@@ -81,14 +81,14 @@ func TestRenderRunsLongUnicodeAndInvalidated(t *testing.T) {
 func TestRenderRosterAndFailedReceiptPreserveLongText(t *testing.T) {
 	name := strings.Repeat("Агент😀", 650) + " конец имени"
 	roster := RenderRoster(RosterCard{State: DataReady, RunKey: "r", Agents: []AgentCard{{ID: "a", Name: name, Reachable: true}}})
-	assertTextParts(t, roster, "Агенты · r\n"+name+" · Доступен")
+	assertTextParts(t, roster, "👥 Агенты · r\n"+name+" · ⚪ Доступен")
 	i, in, ok := buttonPart(roster, IntentToggleRecipient)
 	if !ok || i != len(roster.Parts)-1 || len(in.RecipientIDs) != 1 || in.RecipientIDs[0] != "a" {
 		t.Fatalf("roster action detached from final part: %+v", roster)
 	}
 	message := strings.Repeat("Неотправлено📨", 550) + " конец исходного сообщения"
 	receipt := RenderReceipt(ReceiptCard{State: DataReady, RunKey: "r", Text: message, Status: ReceiptFailed, FailureReason: "адресат недоступен", ThreadID: "t"})
-	assertTextParts(t, receipt, "Отправка · r\nНе доставлено\nСообщение: "+message+"\nПричина: адресат недоступен")
+	assertTextParts(t, receipt, "Отправка · r\n👎 Не доставлено\nСообщение: "+message+"\nПричина: адресат недоступен")
 	i, in, ok = buttonPart(receipt, IntentThread)
 	if !ok || i != len(receipt.Parts)-1 || in.ThreadID != "t" {
 		t.Fatalf("receipt action detached from final part: %+v", receipt)
@@ -160,7 +160,7 @@ func TestRenderHomeRunsAndOffline(t *testing.T) {
 		t.Fatal(empty)
 	}
 	runs := RenderRuns(RunCard{State: DataReady, RunKey: "a", Runs: []RunSummary{{Key: "a", Label: "Alpha", State: DataReady}, {Key: "b", Label: "Beta", State: DataOffline, LastSeenAt: time.Date(2026, 10, 20, 7, 0, 0, 0, time.UTC)}}})
-	if len(runs.Parts[0].Buttons) != 2 || runs.Parts[0].Buttons[1][0].Intent.RunKey != "b" || !strings.Contains(viewText(runs), "Нет связи") {
+	if len(runs.Parts[0].Buttons) != 3 || runs.Parts[0].Buttons[1][0].Intent.RunKey != "b" || !strings.Contains(viewText(runs), "Нет связи") {
 		t.Fatalf("multi-run selector: %+v", runs)
 	}
 	home := RenderHome(HomeCard{State: DataReady, RunKey: "a", RunLabel: "Alpha", StageID: "s", HasPlan: true, HasQuestion: true, CanMessage: true})
@@ -301,7 +301,7 @@ func TestRenderThreadReplyAvailability(t *testing.T) {
 			if _, ok := findIntent(thread, IntentReply); ok != tc.wantReply {
 				t.Fatalf("reply available = %t, want %t: %+v", ok, tc.wantReply, thread)
 			}
-			if !strings.Contains(viewText(thread), "Agent: History") {
+			if !strings.Contains(viewText(thread), "**Agent**: History") {
 				t.Fatalf("thread history missing: %s", viewText(thread))
 			}
 			if in, ok := findIntent(thread, IntentLoadMore); !ok || in.RunKey != "run-1" || in.ThreadID != "thread-1" {
@@ -318,7 +318,7 @@ func TestRenderInboxPartsPreserveItemsAndButtons(t *testing.T) {
 		{RunKey: "b", RunLabel: "B", Kind: "plan", StageID: "s2", Summary: "второй элемент"},
 	}
 	view := RenderInbox(InboxCard{State: DataReady, Filter: "important", Items: items})
-	want := "Входящие · Важное\nA · " + long + "\nB · второй элемент"
+	want := "📥 Входящие · Важное\nA · " + long + "\nB · второй элемент"
 	if len(view.Parts) < 2 {
 		t.Fatalf("long inbox has %d parts", len(view.Parts))
 	}
@@ -387,7 +387,7 @@ func TestRenderThreadPartsPreserveMessagesAndButtons(t *testing.T) {
 			}
 		}
 	}
-	want := "Беседа · r\nТема\nOne: " + long + "\nTwo: второе сообщение\nЕщё сообщения"
+	want := "💬 Беседа · r\nТема\n**One**: " + long + "\n**Two**: второе сообщение\nЕщё сообщения"
 	if rendered.String() != want || !seen["m1"] || !seen["m2"] {
 		t.Fatalf("thread text or reply actions missing: parts=%d, replies=%v", len(view.Parts), seen)
 	}

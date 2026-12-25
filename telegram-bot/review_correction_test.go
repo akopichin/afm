@@ -625,13 +625,13 @@ func TestInboxShowsOfflineAndFailedRuns(t *testing.T) {
 		if err := service.showInbox(context.Background(), 17); err != nil {
 			t.Fatal(err)
 		}
-		if err := service.showHome(context.Background(), 17, service.selected(17)); err != nil {
+		if err := service.showHome(context.Background(), 17); err != nil {
 			t.Fatal(err)
 		}
 		mu.Lock()
 		got := strings.Join(*texts, "\n")
 		mu.Unlock()
-		if !strings.Contains(got, "Ошибка стадии: Build") || !strings.Contains(got, "Состояние: Ошибка") {
+		if !strings.Contains(got, "Ошибка стадии: Build") || !strings.Contains(got, "🔴 Build · ошибка") {
 			t.Fatalf("failed stage summary: %s", got)
 		}
 	})

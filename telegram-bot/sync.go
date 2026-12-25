@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	afmsdk "github.com/akopichin/afm/sdk"
 )
@@ -114,7 +115,7 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 			kind = "message"
 		}
 		receipt, err = run.Send(ctx, afmsdk.MeshSendRequest{RequestID: out.RequestID, ThreadID: out.ThreadID, Recipients: out.RecipientIDs, Kind: kind, InReplyTo: out.InReplyTo, Body: out.Text, OriginStage: out.StageID})
-	case "discussion":
+	case kindDiscussion:
 		receipt, err = run.PostDiscussion(ctx, out.StageID, afmsdk.DiscussionPost{RequestID: out.RequestID, Body: out.Text, Mentions: out.RecipientIDs, Interrupt: out.Interrupt})
 	case "attach":
 		var first *string
@@ -153,7 +154,7 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 		for _, p := range o.RecipientIDs {
 			o.RecipientStatus[p] = ReceiptAccepted
 		}
-		if o.Kind == "discussion" && o.StageID != "" {
+		if o.Kind == kindDiscussion && o.StageID != "" {
 			o.RecipientStatus["stage:"+o.StageID] = ReceiptAccepted
 		}
 		if attachRecipient != "" && receipt.MessageID != "" {
@@ -162,6 +163,19 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 	})
 }
 func (s *Service) SyncOnce(ctx context.Context) error {
+	var allErr error
+	if err := s.publishCommands(ctx); err != nil {
+		allErr = errors.Join(allErr, fmt.Errorf("command menu: %w", err))
+	}
+	if time.Since(s.prunedAt) > time.Hour {
+		s.prunedAt = time.Now()
+		if err := s.Store.Prune(time.Now()); err != nil {
+			allErr = errors.Join(allErr, fmt.Errorf("prune state: %w", err))
+		}
+	}
+	if err := s.discoverRuns(ctx); err != nil {
+		allErr = errors.Join(allErr, fmt.Errorf("discover runs: %w", err))
+	}
 	st := s.Store.Snapshot()
 	ids := make([]string, 0, len(st.Outbox))
 	for id, o := range st.Outbox {
@@ -170,7 +184,6 @@ func (s *Service) SyncOnce(ctx context.Context) error {
 		}
 	}
 	sort.Strings(ids)
-	var allErr error
 	for _, id := range ids {
 		if err := s.Deliver(ctx, id); err != nil {
 			allErr = errors.Join(allErr, fmt.Errorf("deliver %s: %w", id, err))
@@ -193,6 +206,11 @@ func (s *Service) SyncOnce(ctx context.Context) error {
 	}
 	if err := s.notifyReceiptChanges(ctx); err != nil {
 		allErr = errors.Join(allErr, err)
+	}
+	for user := range s.Allowed {
+		if err := s.refreshLiveCard(ctx, user); err != nil {
+			allErr = errors.Join(allErr, fmt.Errorf("live card: %w", err))
+		}
 	}
 	return allErr
 }
@@ -256,7 +274,7 @@ func (s *Service) reconcilePendingActions(ctx context.Context) error {
 			delete(st.PendingActions, id)
 			if confirmedQuestion {
 				u := st.Users[a.OwnerUserID]
-				if u.Composer != nil && u.Composer.Mode == "question" && u.Composer.RunKey == a.RunKey && u.Composer.QuestionID == a.QuestionID && u.Composer.QuestionPhase == a.QuestionPhase {
+				if u.Composer != nil && u.Composer.Mode == modeQuestion && u.Composer.RunKey == a.RunKey && u.Composer.QuestionID == a.QuestionID && u.Composer.QuestionPhase == a.QuestionPhase {
 					u.Composer = nil
 					st.Users[a.OwnerUserID] = u
 				}
@@ -271,7 +289,10 @@ func (s *Service) reconcilePendingActions(ctx context.Context) error {
 func (s *Service) SyncRun(ctx context.Context, key RunKey) error {
 	run, status, err := s.Registry.Resolve(ctx, key, false)
 	if err != nil {
-		return nil
+		return s.notifyLostRun(ctx, key)
+	}
+	if err := s.notifyRunEvents(ctx, key, status); err != nil {
+		return err
 	}
 	for _, stage := range status.StageViews {
 		if stage.ShowPlan {
@@ -292,21 +313,33 @@ func (s *Service) SyncRun(ctx context.Context, key RunKey) error {
 		if stage.ShowDialog && !terminal(status) {
 			entries, e := run.Dialog(ctx, stage.ID)
 			if e == nil {
+				open := map[string]bool{}
 				for _, q := range pendingQuestions(entries) {
+					open[q.Phase+":"+q.ID] = true
 					marker := fmt.Sprintf("question:%s:%s:%s:%s:%s:%s", key, stage.ID, q.Phase, q.ID, stage.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), questionDigest(q))
-					for user := range s.Allowed {
-						seenKey := marker + ":" + userIDString(user)
-						if s.Store.Snapshot().Seen[seenKey] {
-							continue
-						}
-						if err := s.showQuestionTarget(ctx, user, key, stage.ID, q.ID, q.Phase); err != nil {
-							return err
-						}
-						if err := s.Store.Update(func(st *State) error { st.Seen[seenKey] = true; return nil }); err != nil {
-							return err
-						}
+					if err := s.notifyOnce(marker, func(user int64) error {
+						return s.showQuestionTarget(ctx, user, key, stage.ID, q.ID, q.Phase)
+					}); err != nil {
+						return err
 					}
 				}
+				for _, q := range entries {
+					// An agent may ask again under the same ID; its old answer is not about the new card.
+					if q.Question == "" || q.Answer == nil || open[q.Phase+":"+q.ID] {
+						continue
+					}
+					if err := s.closeQuestion(ctx, key, stage.ID, q.Phase, q.ID, questionDigest(q), *q.Answer); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if stage.Status == afmsdk.StageAwaitingApproval && !stage.AutoApprove && !terminal(status) {
+			marker := fmt.Sprintf("approval:%s:%s:%s", key, stage.ID, stage.UpdatedAt.UTC().Format(time.RFC3339Nano))
+			if err := s.notifyOnce(marker, func(user int64) error {
+				return s.showPlan(ctx, user, key, stage.ID, "", false)
+			}); err != nil {
+				return err
 			}
 		}
 		pageKey := fmt.Sprintf("discussion:%s:%s", key, stage.ID)
@@ -371,7 +404,7 @@ func (s *Service) syncMeshPage(ctx context.Context, _ *afmsdk.Run, key RunKey, c
 }
 func (s *Service) processMeshMessage(ctx context.Context, key RunKey, m afmsdk.Message) error {
 	seenKey := "mesh:" + string(key) + ":" + m.ID
-	if s.Store.Snapshot().Seen[seenKey] {
+	if s.Store.Seen(seenKey) {
 		return nil
 	}
 	if err := s.Store.Update(func(st *State) error {
@@ -397,20 +430,28 @@ func (s *Service) processMeshMessage(ctx context.Context, key RunKey, m afmsdk.M
 	}); err != nil {
 		return err
 	}
-	if m.SenderID != "user" {
-		for user := range s.Allowed {
-			session := s.user(user)
-			if session.Filter == "all" || contains(m.RecipientIDs, "user") || m.Kind == "reply" {
-				if err := s.notifyMessage(ctx, key, m.ID, user, fmt.Sprintf("AFM · %s · %s\n%s", key, m.SenderID, m.Body)); err != nil {
-					return err
-				}
+	if m.SenderID != "user" && s.isNews(key, m.CreatedAt) {
+		if err := s.forEachUser(func(user int64) error {
+			toUser := contains(m.RecipientIDs, "user")
+			if s.user(user).Filter == "all" || toUser || m.Kind == "reply" {
+				reply := Intent{Kind: IntentReply, RunKey: key, ThreadID: m.ThreadID, InReplyTo: m.ID, RecipientIDs: []string{m.SenderID}}
+				return s.notifyMessage(ctx, key, m.ID, user, s.agentName(key, m.SenderID), m.Body, reply, !toUser)
 			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	if err := s.cacheThreadMessage(key, m.ThreadID, ThreadMessage{ID: m.ID, SenderID: m.SenderID, SenderName: m.SenderID, Text: m.Body, InReplyTo: m.InReplyTo, MessageKind: m.Kind, SentAt: m.CreatedAt, IsResult: m.AutoResult}); err != nil {
 		return err
 	}
 	return s.Store.Update(func(st *State) error { st.Seen[seenKey] = true; return nil })
+}
+
+// isNews is false for messages a run had before the bot connected to it: they are history, not notifications.
+func (s *Service) isNews(key RunKey, at time.Time) bool {
+	b, _ := s.Store.Run(key)
+	return at.IsZero() || !at.Before(b.ConnectedAt)
 }
 func contains(items []string, want string) bool {
 	for _, item := range items {
@@ -420,15 +461,34 @@ func contains(items []string, want string) bool {
 	}
 	return false
 }
-func (s *Service) notifyMessage(ctx context.Context, key RunKey, messageID string, user int64, body string) error {
+func (s *Service) notifyMessage(ctx context.Context, key RunKey, messageID string, user int64, author, body string, reply Intent, silent bool) error {
 	marker := fmt.Sprintf("notice:%s:%s:%d", key, messageID, user)
-	if s.Store.Snapshot().Seen[marker] {
+	if s.Store.Seen(marker) {
 		return nil
 	}
-	if err := s.sendText(ctx, user, body); err != nil {
+	binding, _ := s.Store.Run(key)
+	view := View{Card: CardMessage, Reply: reply, Silent: silent}
+	for _, part := range splitMarkdown(fmt.Sprintf("💬 **%s** · %s\n%s", author, runName(binding.Label, key), body), telegramTextLimit) {
+		view.Parts = append(view.Parts, ViewPart{Text: part})
+	}
+	if err := s.sendView(ctx, user, view); err != nil {
 		return err
 	}
 	return s.Store.Update(func(st *State) error { st.Seen[marker] = true; return nil })
+}
+func (s *Service) agentName(key RunKey, id string) string {
+	for _, a := range s.Store.Snapshot().RosterCache[key] {
+		if a.ID != id {
+			continue
+		}
+		if a.Name != "" {
+			return a.Name
+		}
+		if a.Alias != "" {
+			return "@" + a.Alias
+		}
+	}
+	return id
 }
 func (s *Service) syncDiscussion(ctx context.Context, run *afmsdk.Run, key RunKey, stageID, cursorKey string) error {
 	for pageNumber := 0; pageNumber < 100; pageNumber++ {
@@ -443,12 +503,12 @@ func (s *Service) syncDiscussion(ctx context.Context, run *afmsdk.Run, key RunKe
 		}
 		for _, m := range page.Messages {
 			seenKey := "discussion:" + string(key) + ":" + m.ID
-			if s.Store.Snapshot().Seen[seenKey] {
+			if s.Store.Seen(seenKey) {
 				continue
 			}
 			if err := s.Store.Update(func(st *State) error {
 				for id, o := range st.Outbox {
-					if o.RunKey != key || o.Kind != "discussion" || o.AFMMessageID == "" || o.AFMMessageID != m.ParentMessageID {
+					if o.RunKey != key || o.Kind != kindDiscussion || o.AFMMessageID == "" || o.AFMMessageID != m.ParentMessageID {
 						continue
 					}
 					if _, ok := o.RecipientStatus[m.AuthorID]; ok {
@@ -469,11 +529,11 @@ func (s *Service) syncDiscussion(ctx context.Context, run *afmsdk.Run, key RunKe
 			}); err != nil {
 				return err
 			}
-			if m.AuthorKind != "user" && strings.TrimSpace(m.Body) != "" {
-				for user := range s.Allowed {
-					if err := s.notifyMessage(ctx, key, m.ID, user, fmt.Sprintf("AFM · %s · %s\n%s", key, stageID, m.Body)); err != nil {
-						return err
-					}
+			if m.AuthorKind != "user" && strings.TrimSpace(m.Body) != "" && s.isNews(key, m.CreatedAt) {
+				if err := s.forEachUser(func(user int64) error {
+					return s.notifyMessage(ctx, key, m.ID, user, stageID, m.Body, Intent{Kind: IntentCompose, RunKey: key, StageID: stageID}, m.ParentMessageID == "")
+				}); err != nil {
+					return err
 				}
 			}
 			if err := s.Store.Update(func(st *State) error { st.Seen[seenKey] = true; return nil }); err != nil {

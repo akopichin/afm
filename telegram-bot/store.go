@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -19,10 +21,12 @@ type RunBinding struct {
 	StartedAt        time.Time `json:"started_at"`
 	OptionalAFMRunID string    `json:"afm_run_id,omitempty"`
 	LastSeenAt       time.Time `json:"last_seen_at"`
-	Label            string    `json:"label"`
-	Offline          bool      `json:"offline,omitempty"`
-	Invalidated      bool      `json:"invalidated,omitempty"`
-	Completed        bool      `json:"completed,omitempty"`
+	// ConnectedAt separates news from the history a run had before the bot knew it.
+	ConnectedAt time.Time `json:"connected_at"`
+	Label       string    `json:"label"`
+	Offline     bool      `json:"offline,omitempty"`
+	Invalidated bool      `json:"invalidated,omitempty"`
+	Completed   bool      `json:"completed,omitempty"`
 }
 
 type ComposerContext struct {
@@ -85,6 +89,8 @@ type Outbound struct {
 	AFMMessageID    string                   `json:"afm_message_id,omitempty"`
 	RecipientStatus map[string]ReceiptStatus `json:"recipient_status,omitempty"`
 	FailureReason   string                   `json:"failure_reason,omitempty"`
+	// SourceMessageID is the user's Telegram message; its reaction shows the delivery.
+	SourceMessageID int64 `json:"source_message_id,omitempty"`
 }
 
 type PendingAction struct {
@@ -115,6 +121,9 @@ type State struct {
 	PlanUpdated    map[string]time.Time       `json:"plan_updated"`
 	QuestionCache  map[string]QuestionCard    `json:"question_cache"`
 	RosterCache    map[RunKey][]AgentCard     `json:"roster_cache"`
+	Messages       map[string]MessageRef      `json:"messages"`
+	LiveCards      map[int64]LiveCard         `json:"live_cards"`
+	HomeCache      map[RunKey]HomeCard        `json:"home_cache"`
 }
 
 func (s *State) init() {
@@ -156,6 +165,15 @@ func (s *State) init() {
 	}
 	if s.RosterCache == nil {
 		s.RosterCache = map[RunKey][]AgentCard{}
+	}
+	if s.Messages == nil {
+		s.Messages = map[string]MessageRef{}
+	}
+	if s.LiveCards == nil {
+		s.LiveCards = map[int64]LiveCard{}
+	}
+	if s.HomeCache == nil {
+		s.HomeCache = map[RunKey]HomeCard{}
 	}
 }
 
@@ -214,9 +232,70 @@ func (s *Store) Snapshot() State {
 	return out
 }
 func (s *Store) Run(key RunKey) (RunBinding, bool) {
-	st := s.Snapshot()
-	r, ok := st.Runs[key]
+	var r RunBinding
+	var ok bool
+	s.View(func(st *State) { r, ok = st.Runs[key] })
 	return r, ok
+}
+
+// View reads the state without copying it; fn must neither change nor keep it.
+func (s *Store) View(fn func(*State)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(&s.state)
+}
+
+func (s *Store) Seen(marker string) bool {
+	seen := false
+	s.View(func(st *State) { seen = st.Seen[marker] })
+	return seen
+}
+
+const (
+	forgetRunAfter      = 7 * 24 * time.Hour
+	forgetCallbackAfter = 30 * 24 * time.Hour
+)
+
+// Prune forgets runs not seen for a week and everything kept for them, except runs with an unsettled request.
+func (s *Store) Prune(now time.Time) error {
+	return s.Update(func(st *State) error {
+		gone := map[RunKey]bool{}
+		for key, b := range st.Runs {
+			gone[key] = now.Sub(b.LastSeenAt) > forgetRunAfter
+		}
+		for _, o := range st.Outbox {
+			if o.Status == ReceiptQueued || o.Status == ReceiptUnknown {
+				gone[o.RunKey] = false
+			}
+		}
+		for _, a := range st.PendingActions {
+			gone[a.RunKey] = false
+		}
+		// Markers and cache keys hold the run key as one of their ":" parts.
+		ofGoneRun := func(id string) bool {
+			for _, part := range strings.Split(id, ":") {
+				if gone[RunKey(part)] {
+					return true
+				}
+			}
+			return false
+		}
+		maps.DeleteFunc(st.Runs, func(key RunKey, _ RunBinding) bool { return gone[key] })
+		maps.DeleteFunc(st.RosterCache, func(key RunKey, _ []AgentCard) bool { return gone[key] })
+		maps.DeleteFunc(st.HomeCache, func(key RunKey, _ HomeCard) bool { return gone[key] })
+		maps.DeleteFunc(st.Outbox, func(_ string, o Outbound) bool { return gone[o.RunKey] })
+		maps.DeleteFunc(st.Messages, func(_ string, ref MessageRef) bool { return gone[ref.Reply.RunKey] })
+		maps.DeleteFunc(st.Callbacks, func(_ string, c CallbackRecord) bool {
+			return gone[c.Intent.RunKey] || now.Sub(c.CreatedAt) > forgetCallbackAfter
+		})
+		maps.DeleteFunc(st.Seen, func(id string, _ bool) bool { return ofGoneRun(id) })
+		maps.DeleteFunc(st.Cursors, func(id string, _ uint64) bool { return ofGoneRun(id) })
+		maps.DeleteFunc(st.ThreadCache, func(id string, _ []ThreadMessage) bool { return ofGoneRun(id) })
+		maps.DeleteFunc(st.PlanCache, func(id string, _ string) bool { return ofGoneRun(id) })
+		maps.DeleteFunc(st.PlanUpdated, func(id string, _ time.Time) bool { return ofGoneRun(id) })
+		maps.DeleteFunc(st.QuestionCache, func(id string, _ QuestionCard) bool { return ofGoneRun(id) })
+		return nil
+	})
 }
 func (s *Store) Update(fn func(*State) error) error {
 	s.mu.Lock()

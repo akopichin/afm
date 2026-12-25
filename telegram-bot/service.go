@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +22,10 @@ type Service struct {
 	Store    *Store
 	Telegram *TelegramTransport
 	Allowed  map[int64]bool
+	// ActiveRunsDir is where AFM lists its running processes; empty turns the automatic connection off.
+	ActiveRunsDir     string
+	commandsPublished bool
+	prunedAt          time.Time
 }
 
 type textUpdateIDKey struct{}
@@ -53,11 +59,24 @@ func (s *Service) HandleUpdate(ctx context.Context, u TelegramUpdate) error {
 			_ = s.Telegram.AnswerCallback(ctx, c.ID, "Доступ запрещён")
 			return nil
 		}
-		err := s.handleCallback(ctx, c)
-		if err != nil {
-			return err
+		in := &inbound{cardMessageID: c.Message.MessageID, isCallback: true}
+		ctx = withInbound(ctx, in)
+		if err := s.handleCallback(ctx, c); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			// Returning the error would make Telegram deliver the same press again and again.
+			log.Printf("Telegram button: %v", err)
+			in.toast = "Не получилось. Попробуйте ещё раз"
+			if errors.Is(err, ErrStaleRun) {
+				in.toast = "Этот запуск уже заменён другим"
+			}
 		}
-		return s.Telegram.AnswerCallback(ctx, c.ID, "")
+		if err := s.Telegram.AnswerCallback(ctx, c.ID, in.toast); err != nil && in.toast != "" {
+			// Telegram drops a press that waited too long; the text still has to reach the user.
+			return s.sendText(ctx, c.From.ID, in.toast)
+		}
+		return nil
 	}
 	if !s.allowedMessage(u.Message) {
 		return nil
@@ -69,55 +88,32 @@ func (s *Service) HandleUpdate(ctx context.Context, u TelegramUpdate) error {
 	m := u.Message
 	text := strings.TrimSpace(m.Text)
 	var err error
-	if strings.HasPrefix(text, "/") {
+	switch {
+	case text == "":
+		err = s.sendText(ctx, m.From.ID, "Пока понимаю только текст")
+	case strings.HasPrefix(text, "/"):
 		err = s.command(ctx, m.From.ID, text)
-	} else {
-		err = s.handleText(ctx, m.From.ID, m.Text)
+	default:
+		ctx = withInbound(ctx, &inbound{textMessageID: m.MessageID})
+		if m.MessageID != 0 {
+			_ = s.Telegram.React(ctx, m.From.ID, m.MessageID, reactionSeen)
+		}
+		handled := false
+		if m.ReplyTo != nil {
+			handled, err = s.handleReply(ctx, m.From.ID, m.ReplyTo.MessageID, m.Text)
+		}
+		if !handled && err == nil {
+			err = s.handleText(ctx, m.From.ID, m.Text)
+		}
 	}
-	if err != nil {
+	if err != nil && !refusedForGood(err) {
 		return err
 	}
+	if err != nil {
+		// A user who blocked the bot must not hold up the updates of the others.
+		log.Printf("Telegram answer: %v", err)
+	}
 	return s.Store.Update(func(st *State) error { markTextProcessed(st, ctx); return nil })
-}
-func (s *Service) sendText(ctx context.Context, user int64, message string) error {
-	if message == "" {
-		message = " "
-	}
-	for message != "" {
-		part, rest := textPrefix(message, telegramTextLimit)
-		if err := s.Telegram.SendMessage(ctx, user, part, nil); err != nil {
-			return err
-		}
-		message = rest
-	}
-	return nil
-}
-func (s *Service) sendView(ctx context.Context, user int64, v View) error {
-	for _, part := range v.Parts {
-		rows := make([][]TelegramButton, 0, len(part.Buttons))
-		for _, row := range part.Buttons {
-			buttons := make([]TelegramButton, 0, len(row))
-			for _, b := range row {
-				id, err := randomID()
-				if err != nil {
-					return err
-				}
-				err = s.Store.Update(func(st *State) error {
-					st.Callbacks[id] = CallbackRecord{UserID: user, Intent: b.Intent, CreatedAt: time.Now().UTC()}
-					return nil
-				})
-				if err != nil {
-					return err
-				}
-				buttons = append(buttons, TelegramButton{Text: b.Label, CallbackData: id})
-			}
-			rows = append(rows, buttons)
-		}
-		if err := s.Telegram.SendMessage(ctx, user, part.Text, rows); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 func (s *Service) user(id int64) UserSession { return s.Store.Snapshot().Users[id] }
 func (s *Service) setUser(id int64, fn func(*UserSession)) error {
@@ -143,10 +139,13 @@ func (s *Service) replaceComposer(ctx context.Context, user int64, comp *Compose
 	if err := s.setUser(user, func(u *UserSession) { u.Composer = comp }); err != nil {
 		return err
 	}
-	if old != nil {
+	if old != nil && old.hasText() {
 		return s.sendText(ctx, user, composerDiscardNotice(old))
 	}
 	return nil
+}
+func (c *ComposerContext) hasText() bool {
+	return c.Draft != "" || c.Instruction != "" || c.FirstMessage != ""
 }
 func (s *Service) selected(id int64) RunKey {
 	u := s.user(id)
@@ -171,7 +170,7 @@ func (s *Service) command(ctx context.Context, user int64, raw string) error {
 	command := strings.SplitN(parts[0], "@", 2)[0]
 	switch command {
 	case "/start", "/status":
-		return s.showHome(ctx, user, s.selected(user))
+		return s.showHome(ctx, user)
 	case "/runs":
 		return s.showRuns(ctx, user, "")
 	case "/connect":
@@ -201,7 +200,10 @@ func (s *Service) command(ctx context.Context, user int64, raw string) error {
 				return err
 			}
 		}
-		return s.sendText(ctx, user, fmt.Sprintf("Подключён запуск %s · dashboard :%d", b.Label, b.DashboardPort))
+		if err := s.sendText(ctx, user, fmt.Sprintf("🔌 Подключён запуск %s · dashboard :%d", b.Label, b.DashboardPort)); err != nil {
+			return err
+		}
+		return s.showHome(ctx, user)
 	case "/agents":
 		return s.showRoster(ctx, user, s.selected(user))
 	case "/inbox":
@@ -212,12 +214,15 @@ func (s *Service) command(ctx context.Context, user int64, raw string) error {
 		}
 		return s.sendText(ctx, user, "Действие отменено")
 	case "/settings":
-		return s.sendText(ctx, user, "Настройки: /runs — выбрать запуск; /inbox — входящие; /cancel — отменить ввод")
+		return s.sendView(ctx, user, onePart(helpText()))
 	case "/help":
-		return s.sendText(ctx, user, "Команды: /start /connect PORT /runs /agents /inbox /status /settings /help /cancel")
+		return s.sendView(ctx, user, onePart(helpText()))
 	default:
 		return s.sendText(ctx, user, "Неизвестная команда. /help")
 	}
+}
+func (b RunBinding) current() bool {
+	return !b.Invalidated && (!b.Offline || time.Since(b.LastSeenAt) < 24*time.Hour)
 }
 func (s *Service) showRuns(ctx context.Context, user int64, problem string) error {
 	st := s.Store.Snapshot()
@@ -229,6 +234,10 @@ func (s *Service) showRuns(ctx context.Context, user int64, problem string) erro
 	card := RunCard{State: DataReady, RunKey: s.selected(user), Error: problem}
 	for _, key := range keys {
 		b := st.Runs[RunKey(key)]
+		// Runs connect by themselves, so the ones that are gone would soon crowd out the rest.
+		if b.Key != card.RunKey && !b.current() {
+			continue
+		}
 		state := DataReady
 		status := ""
 		if b.Invalidated {
@@ -311,43 +320,105 @@ func stageStatusLabel(status afmsdk.StageStatus) string {
 		return "Ждёт помощников"
 	case afmsdk.StageAwaitingPeer:
 		return "Ждёт коллегу"
+	case afmsdk.StageAwaitingPreCompletion:
+		return "На проверке у помощников"
 	case afmsdk.StagePaused:
 		return "На паузе"
 	default:
 		return string(status)
 	}
 }
-func (s *Service) showHome(ctx context.Context, user int64, key RunKey) error {
+
+// showHome sends the live card again, so it is the last message in the chat.
+func (s *Service) showHome(ctx context.Context, user int64) error {
+	key := s.selected(user)
 	if key == "" {
 		return s.sendView(ctx, user, RenderHome(HomeCard{State: DataEmpty}))
 	}
+	return s.sendLiveCard(ctx, user, s.homeView(ctx, key))
+}
+
+func (s *Service) homeView(ctx context.Context, key RunKey) View {
 	b, ok := s.Store.Run(key)
 	if !ok {
-		return s.showRuns(ctx, user, "")
+		return RenderHome(HomeCard{State: DataEmpty})
 	}
 	card := HomeCard{State: DataReady, RunKey: key, RunLabel: b.Label, LastSeenAt: b.LastSeenAt, Completed: b.Completed}
 	_, status, err := s.Registry.Resolve(ctx, key, false)
 	if err != nil {
+		cached, ok := s.Store.Snapshot().HomeCache[key]
+		if ok {
+			card = cached
+			card.PendingCount, card.HasQuestion = 0, false
+			card.LastSeenAt = b.LastSeenAt
+		}
+		if ok && card.Completed {
+			return RenderHome(card)
+		}
+		card.State = DataOffline
 		if errors.Is(err, ErrStaleRun) {
 			card.State = DataError
 			card.Error = fmt.Sprintf("Запуск заменён. Подключите новый: /connect %d", b.DashboardPort)
-		} else {
-			card.State = DataOffline
-			card.Error = err.Error()
 		}
-	} else {
-		card.Completed = terminal(status)
-		if v, ok := firstStage(status, ""); ok {
-			card.StageID = v.ID
-			card.StageName = v.Name
-			card.Status = stageStatusLabel(v.Status)
-			card.HasPlan = v.ShowPlan
-			card.HasQuestion = v.ShowDialog
-		}
-		card.CanMessage = status.Capabilities.Collaboration && !card.Completed
+		return RenderHome(card)
 	}
-	return s.sendView(ctx, user, RenderHome(card))
+	card.Completed = terminal(status)
+	card.Failed = status.RunState == afmsdk.RunStateFailed
+	if v, ok := firstStage(status, ""); ok {
+		card.StageID = v.ID
+		card.StageName = stageName(v)
+		card.Status = stageStatusLabel(v.Status)
+		card.HasPlan = v.ShowPlan
+		card.HasQuestion = v.ShowDialog && !card.Completed
+	}
+	for _, v := range status.StageViews {
+		if v.Hidden {
+			continue
+		}
+		card.Stages = append(card.Stages, StageLine{Icon: stageIcon(v), Name: stageName(v), Status: stageStatusLabel(v.Status)})
+		if needsUser(v) && !card.Completed {
+			card.PendingCount++
+		}
+	}
+	card.CanMessage = status.Capabilities.Collaboration && !card.Completed
+	card.LastSeenAt = time.Time{}
+	if !reflect.DeepEqual(s.Store.Snapshot().HomeCache[key], card) {
+		_ = s.Store.Update(func(st *State) error { st.HomeCache[key] = card; return nil })
+	}
+	return RenderHome(card)
 }
+
+func stageName(v afmsdk.StageView) string {
+	if v.Name != "" {
+		return v.Name
+	}
+	return v.ID
+}
+
+func needsUser(v afmsdk.StageView) bool {
+	return v.Status == afmsdk.StageAwaitingApproval || v.Status == afmsdk.StageAwaitingUserInput || v.PreCompletionBlocked || v.AwaitingAssistantsBlocked
+}
+
+func stageIcon(v afmsdk.StageView) string {
+	if needsUser(v) {
+		return iconNeedsUser
+	}
+	switch v.Status {
+	case afmsdk.StageDone:
+		return iconDone
+	case afmsdk.StageFailed, afmsdk.StageHookFailed:
+		return iconFailed
+	case afmsdk.StagePaused:
+		return "⏸"
+	case afmsdk.StagePending, afmsdk.StageReady:
+		return iconIdle
+	case afmsdk.StageAwaitingAssistants, afmsdk.StageAwaitingPeer, afmsdk.StageAwaitingPreCompletion:
+		return "🔵"
+	default:
+		return iconWorking
+	}
+}
+
 func (s *Service) showRoster(ctx context.Context, user int64, key RunKey) error {
 	b, ok := s.Store.Run(key)
 	if !ok {
@@ -434,7 +505,7 @@ func (s *Service) showComposer(ctx context.Context, user int64, comp ComposerCon
 	if b, ok := s.Store.Run(comp.RunKey); ok {
 		card.RunLabel = b.Label
 	}
-	if comp.Mode == "question" {
+	if comp.Mode == modeQuestion {
 		cached := s.Store.Snapshot().QuestionCache[questionEntryCacheKey(comp.RunKey, comp.StageID, comp.QuestionPhase, comp.QuestionID)]
 		if cached.QuestionID == comp.QuestionID && cached.QuestionPhase == comp.QuestionPhase && cached.QuestionDigest == comp.QuestionDigest {
 			card.QuestionID = cached.QuestionID
@@ -587,6 +658,7 @@ func (s *Service) showPlan(ctx context.Context, user int64, key RunKey, stageID 
 		return s.showRuns(ctx, user, "")
 	}
 	card := PlanCard{State: DataReady, RunKey: key, RunLabel: b.Label, StageID: stageID, RevisionDraft: draft, RevisionNeedsConfirmation: confirm}
+	revision := s.user(user).Composer
 	run, status, err := s.Registry.Resolve(ctx, key, false)
 	if err != nil {
 		card.State = DataOffline
@@ -618,6 +690,15 @@ func (s *Service) showPlan(ctx context.Context, user int64, key RunKey, stageID 
 	} else {
 		card.Plan = string(source)
 		card.PlanDigest = planDigest(source)
+		if confirm && revision != nil && (revision.QuestionDigest != card.PlanDigest || !revision.StageUpdatedAt.Equal(card.StageUpdatedAt)) {
+			if err := s.setUser(user, func(u *UserSession) { u.Composer = nil }); err != nil {
+				return err
+			}
+			if err := s.rejected(ctx, user, "План изменился, правка не отправлена. Проверьте новый план. Ваш текст: "+draft); err != nil {
+				return err
+			}
+			card.RevisionDraft, card.RevisionNeedsConfirmation = "", false
+		}
 		if err := s.Store.Update(func(st *State) error {
 			k := planCacheKey(key, card.StageID)
 			st.PlanCache[k] = card.Plan
@@ -644,10 +725,13 @@ func (s *Service) showInbox(ctx context.Context, user int64) error {
 	card := InboxCard{State: DataReady, Filter: filter}
 	readFailed := false
 	for key, binding := range st.Runs {
-		if binding.Invalidated {
+		if !binding.current() {
 			continue
 		}
 		run, status, err := s.Registry.Resolve(ctx, key, false)
+		if err != nil && binding.Completed {
+			continue
+		}
 		if err != nil {
 			card.Items = append(card.Items, InboxItem{RunKey: key, RunLabel: binding.Label, Kind: "run", Summary: "Нет связи с AFM · состояние запуска не проверено", Actionable: true})
 			continue
@@ -703,12 +787,15 @@ func (s *Service) showInbox(ctx context.Context, user int64) error {
 }
 func (s *Service) handleCallback(ctx context.Context, c *TelegramCallback) error {
 	if len(c.Data) > CallbackDataLimit {
-		return s.sendText(ctx, c.From.ID, "Кнопка недействительна")
+		return s.notice(ctx, c.From.ID, "Кнопка недействительна")
 	}
 	st := s.Store.Snapshot()
 	record, ok := st.Callbacks[c.Data]
 	if !ok || record.UserID != c.From.ID || record.Consumed {
-		return s.sendText(ctx, c.From.ID, "Кнопка устарела. Обновите карточку")
+		return s.notice(ctx, c.From.ID, "Кнопка устарела. Обновите карточку")
+	}
+	if !oneShot(record.Intent.Kind) {
+		return s.HandleIntent(ctx, c.From.ID, record.Intent)
 	}
 	if err := s.Store.Update(func(st *State) error {
 		r := st.Callbacks[c.Data]
@@ -754,8 +841,16 @@ func (s *Service) switchRun(ctx context.Context, user int64, key RunKey) error {
 }
 func (s *Service) HandleIntent(ctx context.Context, user int64, in Intent) error {
 	switch in.Kind {
+	case IntentSelectRun, IntentCancel, IntentClose, IntentDone:
+	default:
+		// A button names its own run, so an earlier choice of another run must not block it.
+		if err := s.switchRun(ctx, user, in.RunKey); err != nil {
+			return err
+		}
+	}
+	switch in.Kind {
 	case IntentHome:
-		return s.showHome(ctx, user, s.selected(user))
+		return s.showHome(ctx, user)
 	case IntentRuns:
 		return s.showRuns(ctx, user, "")
 	case IntentSelectRun:
@@ -771,7 +866,10 @@ func (s *Service) HandleIntent(ctx context.Context, user int64, in Intent) error
 				return err
 			}
 		}
-		return s.showHome(ctx, user, in.RunKey)
+		if err := s.refreshLiveCard(ctx, user); err != nil {
+			return err
+		}
+		return s.showRuns(ctx, user, "")
 	case IntentInbox, IntentFilter:
 		if in.Filter != "" {
 			if err := s.setUser(user, func(u *UserSession) { u.Filter = in.Filter }); err != nil {
@@ -780,37 +878,27 @@ func (s *Service) HandleIntent(ctx context.Context, user int64, in Intent) error
 		}
 		return s.showInbox(ctx, user)
 	case IntentRoster:
-		if err := s.switchRun(ctx, user, in.RunKey); err != nil {
-			return err
-		}
 		return s.showRoster(ctx, user, in.RunKey)
 	case IntentThread:
-		if err := s.switchRun(ctx, user, in.RunKey); err != nil {
-			return err
-		}
 		return s.showThread(ctx, user, in.RunKey, in.ThreadID, 0)
 	case IntentLoadMore:
 		viewKey := fmt.Sprintf("view:%d:%s:%s", user, in.RunKey, in.ThreadID)
 		return s.showThread(ctx, user, in.RunKey, in.ThreadID, s.Store.Snapshot().Cursors[viewKey])
 	case IntentPlan:
-		if err := s.switchRun(ctx, user, in.RunKey); err != nil {
-			return err
-		}
 		return s.showPlan(ctx, user, in.RunKey, in.StageID, "", false)
 	case IntentRefresh:
-		if in.RunKey != "" {
-			if err := s.switchRun(ctx, user, in.RunKey); err != nil {
-				return err
-			}
-		}
 		if in.StageID != "" {
 			return s.showQuestionTarget(ctx, user, in.RunKey, in.StageID, in.QuestionID, in.QuestionPhase)
 		}
-		return s.showHome(ctx, user, s.selected(user))
-	case IntentToggleRecipient:
-		if in.RunKey != s.selected(user) {
-			return s.sendText(ctx, user, "Выберите запуск заново")
+		return s.showHome(ctx, user)
+	case IntentClose:
+		if card := inboundFrom(ctx).cardMessageID; card != 0 {
+			return s.Telegram.Delete(ctx, user, card)
 		}
+		return nil
+	case IntentDone:
+		return s.notice(ctx, user, "Уже сделано")
+	case IntentToggleRecipient:
 		if err := s.setUser(user, func(u *UserSession) {
 			if len(in.RecipientIDs) == 0 {
 				return
@@ -834,11 +922,8 @@ func (s *Service) HandleIntent(ctx context.Context, user int64, in Intent) error
 		}
 		return s.showRoster(ctx, user, in.RunKey)
 	case IntentCompose, IntentReply, IntentInterrupt:
-		if in.RunKey != s.selected(user) {
-			return s.sendText(ctx, user, "Контекст запуска изменился. Выберите действие заново")
-		}
 		if in.Kind == IntentInterrupt && in.Mode != "off" && !s.canInterrupt(ctx, in.RunKey, in.StageID) {
-			return s.sendText(ctx, user, "Прерывание недоступно: агент стадии сейчас не работает")
+			return s.notice(ctx, user, "Прерывание недоступно: агент стадии сейчас не работает")
 		}
 		previous := s.user(user).Composer
 		if in.Kind == IntentInterrupt && previous != nil && previous.Mode == "message" && previous.RunKey == in.RunKey && previous.StageID == in.StageID && previous.ThreadID == in.ThreadID && previous.InReplyTo == in.InReplyTo {
@@ -867,7 +952,7 @@ func (s *Service) HandleIntent(ctx context.Context, user int64, in Intent) error
 		if err := s.setUser(user, func(u *UserSession) { u.Composer = nil }); err != nil {
 			return err
 		}
-		return s.sendText(ctx, user, "Действие отменено")
+		return s.succeeded(ctx, user, "Отменено", "Действие отменено")
 	case IntentAnswerQuestion, IntentCustomAnswer, IntentApprovePlan, IntentRevisePlan, IntentConfirmRevision, IntentPause, IntentContinue, IntentAddAgent, IntentSelectProfile, IntentSelectScope, IntentSelectMode, IntentConfirmAddAgent:
 		return s.handleActionIntent(ctx, user, in)
 	case IntentSettings:
@@ -879,7 +964,7 @@ func (s *Service) HandleIntent(ctx context.Context, user int64, in Intent) error
 func (s *Service) handleText(ctx context.Context, user int64, text string) error {
 	comp := s.user(user).Composer
 	if comp == nil {
-		return s.sendText(ctx, user, "Выберите действие в меню или отправьте /help")
+		return s.sendText(ctx, user, "Не понял, кому это. Ответьте реплаем на сообщение агента или выберите получателей: /agents")
 	}
 	if comp.RunKey != s.selected(user) {
 		if err := s.setUser(user, func(u *UserSession) { u.Composer = nil }); err != nil {

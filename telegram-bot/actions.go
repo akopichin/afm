@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
 
 	afmsdk "github.com/akopichin/afm/sdk"
 )
+
+// modeQuestion is the input whose text answers a question.
+const modeQuestion = "question"
 
 var errStaleContent = errors.New("AFM content changed")
 
@@ -24,7 +28,7 @@ func (s *Service) beginPendingAction(ctx context.Context, action PendingAction) 
 		markTextProcessed(st, ctx)
 		if action.Kind == IntentAnswerQuestion || action.Kind == IntentCustomAnswer {
 			u := st.Users[action.OwnerUserID]
-			if u.Composer != nil {
+			if u.Composer.isFor(action.RunKey, action.QuestionPhase, action.QuestionID) {
 				u.Composer.Draft = action.Answer
 				st.Users[action.OwnerUserID] = u
 			}
@@ -34,19 +38,32 @@ func (s *Service) beginPendingAction(ctx context.Context, action PendingAction) 
 	return id, err
 }
 
+// isFor reports whether the open input belongs to this question; answering one must not touch another draft.
+func (c *ComposerContext) isFor(key RunKey, phase, questionID string) bool {
+	return c != nil && c.Mode == modeQuestion && c.RunKey == key && c.QuestionPhase == phase && c.QuestionID == questionID
+}
+
+func (s *Service) keepAnswerDraft(user int64, in Intent, answer string) error {
+	return s.setUser(user, func(u *UserSession) {
+		if u.Composer.isFor(in.RunKey, in.QuestionPhase, in.QuestionID) {
+			u.Composer.Draft = answer
+		}
+	})
+}
+
 func (s *Service) finishPendingAction(id string) error {
 	return s.Store.Update(func(st *State) error { delete(st.PendingActions, id); return nil })
 }
 
 func (s *Service) handleActionIntent(ctx context.Context, user int64, in Intent) error {
-	if in.RunKey == "" || in.RunKey != s.selected(user) {
-		return s.sendText(ctx, user, "Контекст запуска изменился. Выберите действие заново")
+	if in.RunKey == "" {
+		return s.notice(ctx, user, "Контекст запуска изменился. Выберите действие заново")
 	}
 	switch in.Kind {
 	case IntentAnswerQuestion:
 		return s.answerQuestion(ctx, user, in, in.OptionValue, true)
 	case IntentCustomAnswer:
-		comp := &ComposerContext{Mode: "question", RunKey: in.RunKey, StageID: in.StageID, QuestionPhase: in.QuestionPhase, QuestionID: in.QuestionID, QuestionDigest: in.QuestionDigest, StageUpdatedAt: in.StageUpdatedAt}
+		comp := &ComposerContext{Mode: modeQuestion, RunKey: in.RunKey, StageID: in.StageID, QuestionPhase: in.QuestionPhase, QuestionID: in.QuestionID, QuestionDigest: in.QuestionDigest, StageUpdatedAt: in.StageUpdatedAt}
 		if err := s.replaceComposer(ctx, user, comp); err != nil {
 			return err
 		}
@@ -58,7 +75,9 @@ func (s *Service) handleActionIntent(ctx context.Context, user int64, in Intent)
 		if err := s.replaceComposer(ctx, user, comp); err != nil {
 			return err
 		}
-		return s.sendText(ctx, user, "Напишите правку плана. После текста потребуется отдельное подтверждение. /cancel — отмена")
+		prompt := onePart("✏️ Напишите правку плана. После текста потребуется отдельное подтверждение", []Button{btn("Отмена", Intent{Kind: IntentCancel, RunKey: in.RunKey})})
+		prompt.Card = CardComposer
+		return s.sendView(ctx, user, prompt)
 	case IntentAddAgent, IntentSelectProfile, IntentSelectScope, IntentSelectMode:
 		return s.selectAgent(ctx, user, in)
 	case IntentConfirmAddAgent:
@@ -93,14 +112,10 @@ func (s *Service) answerQuestion(ctx context.Context, user int64, in Intent, ans
 		if errors.Is(err, errStaleContent) || errors.Is(err, ErrStaleRun) {
 			return s.staleQuestion(ctx, user, in, answer)
 		}
-		if err := s.setUser(user, func(u *UserSession) {
-			if u.Composer != nil {
-				u.Composer.Draft = answer
-			}
-		}); err != nil {
+		if err := s.keepAnswerDraft(user, in, answer); err != nil {
 			return err
 		}
-		return s.sendText(ctx, user, "Нет связи с AFM. Действие не отправлено; черновик сохранён: "+answer)
+		return s.rejected(ctx, user, "Нет связи с AFM. Действие не отправлено; черновик сохранён: "+answer)
 	}
 	if fromOptions {
 		matched := false
@@ -131,13 +146,9 @@ func (s *Service) answerQuestion(ctx context.Context, user int64, in Intent, ans
 			if err := s.finishPendingAction(pendingID); err != nil {
 				return err
 			}
-			return s.sendText(ctx, user, "AFM отклонил ответ. Черновик сохранён: "+answer)
+			return s.rejected(ctx, user, "AFM отклонил ответ. Черновик сохранён: "+answer)
 		}
-		if err := s.setUser(user, func(u *UserSession) {
-			if u.Composer != nil {
-				u.Composer.Draft = answer
-			}
-		}); err != nil {
+		if err := s.keepAnswerDraft(user, in, answer); err != nil {
 			return err
 		}
 		return s.sendText(ctx, user, "Результат неизвестен · проверяю AFM. Текст сохранён: "+answer)
@@ -145,20 +156,27 @@ func (s *Service) answerQuestion(ctx context.Context, user int64, in Intent, ans
 	if err := s.finishPendingAction(pendingID); err != nil {
 		return err
 	}
-	if err := s.setUser(user, func(u *UserSession) { u.Composer = nil }); err != nil {
-		return err
-	}
-	return s.sendText(ctx, user, "Ответ принят AFM")
-}
-func (s *Service) staleQuestion(ctx context.Context, user int64, in Intent, text string) error {
 	if err := s.setUser(user, func(u *UserSession) {
-		if u.Composer != nil {
-			u.Composer.Draft = text
+		if u.Composer.isFor(in.RunKey, in.QuestionPhase, in.QuestionID) {
+			u.Composer = nil
 		}
 	}); err != nil {
 		return err
 	}
-	if err := s.sendText(ctx, user, "Вопрос изменился. Черновик сохранён: "+text); err != nil {
+	if err := s.succeeded(ctx, user, "✅ "+answer, "Ответ принят AFM"); err != nil {
+		return err
+	}
+	// AFM has the answer; the next sync marks a card that could not be marked now.
+	if err := s.closeQuestion(ctx, in.RunKey, in.StageID, q.Phase, q.ID, questionDigest(q), answer); err != nil {
+		log.Printf("mark the answered question: %v", err)
+	}
+	return nil
+}
+func (s *Service) staleQuestion(ctx context.Context, user int64, in Intent, text string) error {
+	if err := s.keepAnswerDraft(user, in, text); err != nil {
+		return err
+	}
+	if err := s.rejected(ctx, user, "Вопрос изменился. Черновик сохранён: "+text); err != nil {
 		return err
 	}
 	return s.showQuestionTarget(ctx, user, in.RunKey, in.StageID, in.QuestionID, in.QuestionPhase)
@@ -195,14 +213,14 @@ func (s *Service) stageAction(ctx context.Context, user int64, in Intent) error 
 		}
 		return s.sendText(ctx, user, "Нет связи с AFM. Действие не отправлено; черновик сохранён")
 	}
-	var verb string
+	var verb, mark string
 	var post func() error
 	switch in.Kind {
 	case IntentApprovePlan:
 		if stage.Status != afmsdk.StageAwaitingApproval {
 			return s.sendText(ctx, user, "Одобрение сейчас недоступно")
 		}
-		verb = "Одобрение"
+		verb, mark = "План одобрен", iconDone+" Одобрен"
 		post = func() error { return run.Approve(ctx, in.StageID) }
 	case IntentConfirmRevision:
 		comp := s.user(user).Composer
@@ -212,7 +230,7 @@ func (s *Service) stageAction(ctx context.Context, user int64, in Intent) error 
 		if stage.Status != afmsdk.StageAwaitingApproval {
 			return s.sendText(ctx, user, "Правка сейчас недоступна")
 		}
-		verb = "Правка"
+		verb, mark = "Правка отправлена", "✏️ Правка отправлена"
 		post = func() error { return run.Revise(ctx, in.StageID, comp.Draft) }
 	case IntentPause:
 		if stage.IsScript && stage.Status == afmsdk.StageRunning {
@@ -223,13 +241,13 @@ func (s *Service) stageAction(ctx context.Context, user int64, in Intent) error 
 		default:
 			return s.sendText(ctx, user, "Пауза сейчас недоступна")
 		}
-		verb = "Пауза"
+		verb, mark = "Стадия приостановлена", "⏸ На паузе"
 		post = func() error { return run.Pause(ctx, in.StageID) }
 	case IntentContinue:
 		if stage.Status != afmsdk.StagePaused {
 			return s.sendText(ctx, user, "Продолжение сейчас недоступно")
 		}
-		verb = "Продолжение"
+		verb, mark = "Стадия продолжена", "▶️ Продолжена"
 		post = func() error { return run.Continue(ctx, in.StageID) }
 	}
 	pendingID, err := s.beginPendingAction(ctx, PendingAction{OwnerUserID: user, RunKey: in.RunKey, StageID: in.StageID, Kind: in.Kind, ExpectedStatus: in.ExpectedStatus})
@@ -250,10 +268,20 @@ func (s *Service) stageAction(ctx context.Context, user int64, in Intent) error 
 	if err := s.finishPendingAction(pendingID); err != nil {
 		return err
 	}
-	if err := s.setUser(user, func(u *UserSession) { u.Composer = nil }); err != nil {
+	if err := s.setUser(user, func(u *UserSession) {
+		if in.Kind == IntentConfirmRevision {
+			u.Composer = nil
+		}
+	}); err != nil {
 		return err
 	}
-	return s.sendText(ctx, user, verb+" принято AFM")
+	if err := s.succeeded(ctx, user, mark, verb); err != nil {
+		return err
+	}
+	if err := s.refreshLiveCard(ctx, user); err != nil {
+		log.Printf("live card: %v", err) // the next sync repeats it
+	}
+	return nil
 }
 func (s *Service) handleComposerText(ctx context.Context, user int64, comp ComposerContext, text string) error {
 	text = strings.TrimSpace(text)
@@ -268,7 +296,7 @@ func (s *Service) handleComposerText(ctx context.Context, user int64, comp Compo
 		return err
 	}
 	switch comp.Mode {
-	case "question":
+	case modeQuestion:
 		in := Intent{Kind: IntentCustomAnswer, RunKey: comp.RunKey, StageID: comp.StageID, QuestionID: comp.QuestionID, QuestionPhase: comp.QuestionPhase, QuestionDigest: comp.QuestionDigest, StageUpdatedAt: comp.StageUpdatedAt}
 		return s.answerQuestion(ctx, user, in, text, false)
 	case "revision":
@@ -362,13 +390,7 @@ func (s *Service) showAddAgent(ctx context.Context, user int64, key RunKey, stag
 			card.Profiles = append(card.Profiles, AgentProfile{ID: p.ID, Name: p.Title, Available: p.Available, Reason: p.UnavailableReason})
 		}
 	}
-	if err := s.sendView(ctx, user, RenderAddAgent(card)); err != nil {
-		return err
-	}
-	if card.CanAdd && card.Instruction == "" {
-		return s.sendText(ctx, user, "Напишите задачу агента. После неё можно отправить необязательное первое сообщение отдельным текстом")
-	}
-	return nil
+	return s.sendView(ctx, user, RenderAddAgent(card))
 }
 func (s *Service) confirmAgent(ctx context.Context, user int64, in Intent) error {
 	comp := s.user(user).Composer
@@ -414,10 +436,10 @@ func (s *Service) confirmAgent(ctx context.Context, user int64, in Intent) error
 }
 func (s *Service) queueMessage(ctx context.Context, user int64, comp ComposerContext, text string) error {
 	if _, _, err := s.Registry.Resolve(ctx, comp.RunKey, true); err != nil && (errors.Is(err, ErrStaleRun) || errors.Is(err, ErrCompletedRun)) {
-		return s.sendText(ctx, user, "Запуск изменился или завершён. Текст сохранён: "+text)
+		return s.rejected(ctx, user, "Запуск изменился или завершён. Текст сохранён: "+text)
 	}
 	if comp.Interrupt && !s.canInterrupt(ctx, comp.RunKey, comp.StageID) {
-		return s.sendText(ctx, user, "Прерывание недоступно: агент стадии сейчас не работает. Черновик сохранён: "+text)
+		return s.rejected(ctx, user, "Прерывание недоступно: агент стадии сейчас не работает. Черновик сохранён: "+text)
 	}
 	recipients := append([]string(nil), comp.RecipientIDs...)
 	if strings.Contains(text, "@") {
@@ -430,11 +452,11 @@ func (s *Service) queueMessage(ctx context.Context, user int64, comp ComposerCon
 			}); err != nil {
 				return err
 			}
-			return s.sendText(ctx, user, "Не удалось проверить @адресатов. Черновик сохранён: "+text)
+			return s.rejected(ctx, user, "Не удалось проверить @адресатов. Черновик сохранён: "+text)
 		}
 		people, err := run.Participants(ctx)
 		if err != nil {
-			return s.sendText(ctx, user, "Не удалось получить список агентов. Черновик сохранён: "+text)
+			return s.rejected(ctx, user, "Не удалось получить список агентов. Черновик сохранён: "+text)
 		}
 		aliases := map[string]string{}
 		for _, p := range people {
@@ -459,7 +481,7 @@ func (s *Service) queueMessage(ctx context.Context, user int64, comp ComposerCon
 				}); err != nil {
 					return err
 				}
-				return s.sendText(ctx, user, "Агент @"+alias+" недоступен. Черновик сохранён: "+text)
+				return s.rejected(ctx, user, "Агент @"+alias+" недоступен. Черновик сохранён: "+text)
 			}
 			found := false
 			for _, r := range recipients {
@@ -477,10 +499,10 @@ func (s *Service) queueMessage(ctx context.Context, user int64, comp ComposerCon
 		return err
 	}
 	kind := "mesh"
-	if comp.StageID != "" && (comp.Interrupt || len(recipients) == 0) && comp.ThreadID == "" {
-		kind = "discussion"
+	if comp.MessageKind == kindDiscussion || comp.StageID != "" && (comp.Interrupt || len(recipients) == 0) && comp.ThreadID == "" {
+		kind = kindDiscussion
 	}
-	out := Outbound{ID: id, OwnerUserID: user, RunKey: comp.RunKey, Kind: kind, RequestID: id, Text: text, StageID: comp.StageID, ThreadID: comp.ThreadID, InReplyTo: comp.InReplyTo, MessageKind: comp.MessageKind, Interrupt: comp.Interrupt, RecipientIDs: recipients, Status: ReceiptQueued, RecipientStatus: map[string]ReceiptStatus{}}
+	out := Outbound{ID: id, OwnerUserID: user, RunKey: comp.RunKey, Kind: kind, RequestID: id, Text: text, StageID: comp.StageID, ThreadID: comp.ThreadID, InReplyTo: comp.InReplyTo, MessageKind: comp.MessageKind, Interrupt: comp.Interrupt, RecipientIDs: recipients, Status: ReceiptQueued, RecipientStatus: map[string]ReceiptStatus{}, SourceMessageID: inboundFrom(ctx).textMessageID}
 	for _, recipient := range out.RecipientIDs {
 		out.RecipientStatus[recipient] = ReceiptQueued
 	}
@@ -503,7 +525,25 @@ func (s *Service) deliverAndShow(ctx context.Context, user int64, id string) err
 	out := s.Store.Snapshot().Outbox[id]
 	return s.sendReceipt(ctx, user, out)
 }
+
+// sendReceipt shows the delivery as a reaction on the user's message. A card is sent only for a failure
+// or when there is no message to react to.
 func (s *Service) sendReceipt(ctx context.Context, user int64, out Outbound) error {
+	markNotified := func() error {
+		return s.setOutbound(out.ID, func(o *Outbound) { o.NotifiedState = receiptState(*o) })
+	}
+	if out.SourceMessageID != 0 {
+		switch out.Status {
+		case ReceiptFailed:
+			_ = s.Telegram.React(ctx, user, out.SourceMessageID, reactionFailed)
+		case ReceiptAccepted, ReceiptReplied:
+			if s.Telegram.React(ctx, user, out.SourceMessageID, reactionAccepted) == nil {
+				return markNotified()
+			}
+		default:
+			return markNotified()
+		}
+	}
 	b, _ := s.Store.Run(out.RunKey)
 	card := ReceiptCard{State: DataReady, RunKey: out.RunKey, RunLabel: b.Label, Text: out.Text, Status: out.Status, ThreadID: out.ThreadID, InReplyTo: out.InReplyTo, AFMMessageID: out.AFMMessageID, FailureReason: out.FailureReason}
 	recipients := append([]string(nil), out.RecipientIDs...)
@@ -523,7 +563,7 @@ func (s *Service) sendReceipt(ctx context.Context, user int64, out Outbound) err
 	if err := s.sendView(ctx, user, RenderReceipt(card)); err != nil {
 		return err
 	}
-	return s.setOutbound(out.ID, func(o *Outbound) { o.NotifiedState = receiptState(*o) })
+	return markNotified()
 }
 func (s *Service) permanent(err error) bool {
 	var h *afmsdk.HTTPError

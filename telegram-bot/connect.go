@@ -18,6 +18,8 @@ import (
 var ErrStaleRun = errors.New("registration belongs to a different AFM run")
 var ErrCompletedRun = errors.New("AFM run is complete")
 
+const lastSeenPrecision = 15 * time.Second
+
 type Registry struct{ Store *Store }
 
 func NewRegistry(store *Store) *Registry { return &Registry{Store: store} }
@@ -67,7 +69,7 @@ func (r *Registry) Register(ctx context.Context, port int) (RunBinding, error) {
 		if err != nil {
 			return err
 		}
-		result = RunBinding{Key: RunKey(id), DashboardPort: port, StartedAt: status.StartedAt, OptionalAFMRunID: status.RunID, LastSeenAt: now, Label: status.FlowName, Completed: terminal(status)}
+		result = RunBinding{Key: RunKey(id), DashboardPort: port, StartedAt: status.StartedAt, OptionalAFMRunID: status.RunID, LastSeenAt: now, ConnectedAt: now, Label: status.FlowName, Completed: terminal(status)}
 		st.Runs[result.Key] = result
 		return nil
 	})
@@ -80,7 +82,9 @@ func (r *Registry) Resolve(ctx context.Context, key RunKey, write bool) (*afmsdk
 	}
 	run, err := afmsdk.Connect(ctx, b.DashboardPort)
 	if err != nil {
-		_ = r.Store.Update(func(st *State) error { x := st.Runs[key]; x.Offline = true; st.Runs[key] = x; return nil })
+		if !b.Offline {
+			_ = r.Store.Update(func(st *State) error { x := st.Runs[key]; x.Offline = true; st.Runs[key] = x; return nil })
+		}
 		return nil, afmsdk.RunStatus{}, err
 	}
 	status, err := run.Status(ctx)
@@ -102,14 +106,17 @@ func (r *Registry) Resolve(ctx context.Context, key RunKey, write bool) (*afmsdk
 		})
 		return nil, status, ErrStaleRun
 	}
-	_ = r.Store.Update(func(st *State) error {
-		x := st.Runs[key]
-		x.LastSeenAt = time.Now().UTC()
-		x.Offline = false
-		x.Completed = terminal(status)
-		st.Runs[key] = x
-		return nil
-	})
+	// Every write rewrites the whole state file, so the time of the last contact is kept to a few seconds.
+	if b.Offline || b.Completed != terminal(status) || time.Since(b.LastSeenAt) > lastSeenPrecision {
+		_ = r.Store.Update(func(st *State) error {
+			x := st.Runs[key]
+			x.LastSeenAt = time.Now().UTC()
+			x.Offline = false
+			x.Completed = terminal(status)
+			st.Runs[key] = x
+			return nil
+		})
+	}
 	if write && terminal(status) {
 		return nil, status, ErrCompletedRun
 	}

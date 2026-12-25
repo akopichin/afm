@@ -51,6 +51,8 @@ const (
 	IntentLoadMore        IntentKind = "load_more"
 	IntentInterrupt       IntentKind = "interrupt"
 	IntentCancel          IntentKind = "cancel"
+	IntentClose           IntentKind = "close"
+	IntentDone            IntentKind = "done"
 )
 
 // Intent is the typed action behind a button. Each target and precondition has
@@ -76,13 +78,18 @@ type Intent struct {
 	OptionValue    string     `json:"option_value,omitempty"`
 }
 
+// View is what the bot shows. Card names the kind of card, Reply is where a Telegram reply to it goes.
 type View struct {
-	Parts []ViewPart
+	Parts  []ViewPart
+	Card   string
+	Reply  Intent
+	Silent bool
 }
 
 type ViewPart struct {
-	Text    string
-	Buttons [][]Button
+	Text     string
+	Buttons  [][]Button
+	Document *Document
 }
 
 type Button struct {
@@ -116,7 +123,16 @@ type HomeCard struct {
 	CanMessage   bool
 	Completed    bool
 	LastSeenAt   time.Time
+	Failed       bool
+	Stages       []StageLine
 	Error        string
+}
+
+// StageLine is one stage in the list of the home card.
+type StageLine struct {
+	Icon   string
+	Name   string
+	Status string
 }
 
 // RunCard contains the complete run selector, with the selected run as context.

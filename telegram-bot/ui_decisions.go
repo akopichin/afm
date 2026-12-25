@@ -9,11 +9,24 @@ func questionIntent(c QuestionCard, kind IntentKind) Intent {
 	return Intent{Kind: kind, RunKey: c.RunKey, StageID: c.StageID, QuestionID: c.QuestionID, QuestionPhase: c.QuestionPhase, QuestionDigest: c.QuestionDigest, StageUpdatedAt: c.StageUpdatedAt}
 }
 
-func RenderQuestion(c QuestionCard) View {
-	lines := []string{"Вопрос · " + runName(c.RunLabel, c.RunKey)}
-	if c.StageName != "" {
-		lines = append(lines, "Стадия: "+c.StageName)
+// maxOptionLabel is the longest option that a phone shows whole on a button.
+const maxOptionLabel = 32
+
+func optionsFitButtons(options []QuestionOption) bool {
+	for _, opt := range options {
+		if opt.Label != opt.Value || textUnits(opt.Label) > maxOptionLabel {
+			return false
+		}
 	}
+	return true
+}
+
+func RenderQuestion(c QuestionCard) View {
+	title := "❓ **Вопрос** · " + runName(c.RunLabel, c.RunKey)
+	if c.StageName != "" {
+		title += " · " + c.StageName
+	}
+	lines := []string{title}
 	if c.Prompt != "" {
 		lines = append(lines, c.Prompt)
 	} else if c.State == DataEmpty || c.State == DataReady {
@@ -27,53 +40,64 @@ func RenderQuestion(c QuestionCard) View {
 	}
 	var rows [][]Button
 	canAnswer := c.State == DataReady && c.CanAnswer && !c.Answered && c.QuestionID != "" && c.QuestionDigest != ""
+	fit := optionsFitButtons(c.Options)
 	for i, opt := range c.Options {
-		lines = append(lines, fmt.Sprintf("%d. %s", i+1, opt.Label))
-		if opt.Value != opt.Label {
-			lines = append(lines, "Значение: "+opt.Value)
+		label := opt.Label
+		if !fit {
+			label = fmt.Sprintf("%d. %s", i+1, shortLabel(opt.Label, maxOptionLabel))
+			lines = append(lines, fmt.Sprintf("%d. %s", i+1, opt.Label))
+			if opt.Value != opt.Label {
+				lines = append(lines, "Значение: "+opt.Value)
+			}
 		}
 		if canAnswer {
 			in := questionIntent(c, IntentAnswerQuestion)
 			in.OptionValue = opt.Value
-			rows = append(rows, []Button{btn(fmt.Sprintf("%d. Выбрать", i+1), in)})
+			rows = append(rows, []Button{btn(label, in)})
 		}
 	}
 	if canAnswer {
-		rows = append(rows, []Button{btn("Свой ответ", questionIntent(c, IntentCustomAnswer))})
+		rows = append(rows, []Button{btn("✏️ Свой ответ", questionIntent(c, IntentCustomAnswer))})
 	}
-	if c.RunKey != "" {
-		rows = append(rows, []Button{btn("Обновить вопрос", questionIntent(c, IntentRefresh))})
+	if c.RunKey != "" && !canAnswer {
+		rows = append(rows, []Button{btn("🔄 Обновить вопрос", questionIntent(c, IntentRefresh))})
 	}
-	return onePart(strings.Join(lines, "\n"), rows...)
+	view := onePart(strings.Join(lines, "\n"), rows...)
+	view.Card = CardQuestion
+	if canAnswer {
+		view.Reply = questionIntent(c, IntentCustomAnswer)
+	}
+	return view
 }
 
 func planIntent(c PlanCard, kind IntentKind) Intent {
 	return Intent{Kind: kind, RunKey: c.RunKey, StageID: c.StageID, PlanDigest: c.PlanDigest, ExpectedStatus: c.ExpectedStatus, StageUpdatedAt: c.StageUpdatedAt}
 }
 
-// Split by UTF-16 units, which also bounds Telegram's visible character count.
-// The reserved header space keeps numbering below the message limit for every part.
-func planChunks(source string) []string {
-	const bodyLimit = telegramTextLimit - 256
-	if source == "" {
-		return []string{""}
+// inlinePlanLimit is the longest plan shown in the message itself; a longer one goes as a file.
+const inlinePlanLimit = 3000
+
+// planExcerptLimit fits a caption, which Telegram limits to 1024 characters.
+const planExcerptLimit = 600
+
+func planExcerpt(plan string) string {
+	part, _ := textPrefix(plan, planExcerptLimit)
+	if at := strings.LastIndex(part, "\n"); at > len(part)/2 {
+		part = part[:at]
 	}
-	var chunks []string
-	for source != "" {
-		part, rest := textPrefix(source, bodyLimit)
-		chunks = append(chunks, part)
-		source = rest
+	if endsInCode(part) {
+		part += "\n```"
 	}
-	return chunks
+	return part
 }
 
 func planStageControls(c PlanCard) [][]Button {
 	var rows [][]Button
 	if c.CanPause {
-		rows = append(rows, []Button{btn("Приостановить стадию", planIntent(c, IntentPause))})
+		rows = append(rows, []Button{btn("⏸ Приостановить стадию", planIntent(c, IntentPause))})
 	}
 	if c.CanContinue {
-		rows = append(rows, []Button{btn("Продолжить стадию", planIntent(c, IntentContinue))})
+		rows = append(rows, []Button{btn("▶️ Продолжить стадию", planIntent(c, IntentContinue))})
 	}
 	return rows
 }
@@ -101,39 +125,47 @@ func RenderPlan(c PlanCard) View {
 		}
 		return onePart(text, rows...)
 	}
-	chunks := planChunks(c.Plan)
-	parts := make([]ViewPart, len(chunks))
-	for i, chunk := range chunks {
-		header := fmt.Sprintf("План · %s · %s\nЧасть %d/%d\n\n", stage, shortText(runName(c.RunLabel, c.RunKey), 80), i+1, len(chunks))
-		parts[i] = ViewPart{Text: header + chunk}
+	title := "📋 **План** · " + stage + " · " + shortText(runName(c.RunLabel, c.RunKey), 80)
+	if c.RevisionNeedsConfirmation && c.RevisionDraft != "" {
+		return renderRevision(c, title)
 	}
-	if c.RevisionDraft != "" {
-		draftChunks := planChunks(c.RevisionDraft)
-		draftParts := make([]ViewPart, 0, len(draftChunks)+len(parts))
-		for i, chunk := range draftChunks {
-			draftParts = append(draftParts, ViewPart{Text: fmt.Sprintf("Черновик правки · часть %d/%d\n\n%s", i+1, len(draftChunks), chunk)})
-		}
-		parts = append(draftParts, parts...)
+	part := ViewPart{Text: title + "\n\n" + c.Plan}
+	if textUnits(c.Plan) > inlinePlanLimit {
+		part.Text = title + "\n\n" + planExcerpt(c.Plan) + "\n\n📎 Полный план в файле"
+		part.Document = &Document{Name: "plan.md", Content: c.Plan}
 	}
-	last := &parts[len(parts)-1]
+	view := View{Card: CardPlan}
 	if c.State == DataOffline {
-		// Keep source bytes intact: offline notice belongs in button labels or a
-		// separate part, never inside a numbered source chunk.
-		last.Buttons = append(last.Buttons, []Button{btn("Нет связи · только чтение", planIntent(c, IntentPlan))})
-		return View{Parts: parts}
+		part.Buttons = [][]Button{{btn("Нет связи · только чтение", planIntent(c, IntentPlan))}}
+		view.Parts = []ViewPart{part}
+		return view
 	}
-	if c.CanApprove && c.PlanDigest != "" && !c.RevisionNeedsConfirmation {
-		last.Buttons = append(last.Buttons, []Button{btn("Одобрить план", planIntent(c, IntentApprovePlan))})
+	if c.CanApprove && c.PlanDigest != "" {
+		part.Buttons = append(part.Buttons, []Button{btn("✅ Одобрить план", planIntent(c, IntentApprovePlan))})
 	}
 	if c.CanRevise {
-		if c.RevisionNeedsConfirmation && c.RevisionDraft != "" {
-			last.Buttons = append(last.Buttons, []Button{btn("Подтвердить правку", planIntent(c, IntentConfirmRevision)), btn("Отмена", Intent{Kind: IntentCancel, RunKey: c.RunKey})})
-		} else {
-			last.Buttons = append(last.Buttons, []Button{btn("Попросить правки", planIntent(c, IntentRevisePlan))})
-		}
+		part.Buttons = append(part.Buttons, []Button{btn("✏️ Попросить правки", planIntent(c, IntentRevisePlan))})
+		view.Reply = planIntent(c, IntentRevisePlan)
+	}
+	part.Buttons = append(part.Buttons, planStageControls(c)...)
+	view.Parts = []ViewPart{part}
+	return view
+}
+
+// renderRevision shows only the draft: the plan it is about is already in the chat.
+func renderRevision(c PlanCard, title string) View {
+	view := View{Parts: []ViewPart{{}}, Card: CardComposer}
+	appendViewText(&view, title+"\n\nЧерновик правки:\n\n"+c.RevisionDraft)
+	last := &view.Parts[len(view.Parts)-1]
+	if c.State == DataOffline {
+		last.Buttons = [][]Button{{btn("Нет связи · только чтение", planIntent(c, IntentPlan))}}
+		return view
+	}
+	if c.CanRevise {
+		last.Buttons = append(last.Buttons, []Button{btn("Подтвердить правку", planIntent(c, IntentConfirmRevision)), btn("Отмена", Intent{Kind: IntentCancel, RunKey: c.RunKey})})
 	}
 	last.Buttons = append(last.Buttons, planStageControls(c)...)
-	return View{Parts: parts}
+	return view
 }
 
 func addAgentIntent(c AddAgentCard, kind IntentKind) Intent {
@@ -221,5 +253,10 @@ func RenderAddAgent(c AddAgentCard) View {
 			rows = append(rows, []Button{btn("Добавить агента", confirm)})
 		}
 	}
-	return onePart(strings.Join(lines, "\n"), rows...)
+	if c.CanAdd && c.Instruction == "" {
+		lines = append(lines, "", "✍️ Напишите задачу агента. Следующим сообщением можно отправить ему первое сообщение, это необязательно")
+	}
+	view := onePart(strings.Join(lines, "\n"), rows...)
+	view.Card = CardAddAgent
+	return view
 }

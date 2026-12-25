@@ -189,7 +189,7 @@ func TestActionQuestionUnknownOptionTakesStalePath(t *testing.T) {
 	service, _, _ := testService(t, port)
 	key := service.selected(17)
 	if err := service.setUser(17, func(u *UserSession) {
-		u.Composer = &ComposerContext{Mode: "question", RunKey: key, StageID: "impl"}
+		u.Composer = &ComposerContext{Mode: "question", RunKey: key, StageID: "impl", QuestionPhase: "execute", QuestionID: "q-1"}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +343,7 @@ func TestActionCustomAnswerRejectedByAFMKeepsDraft(t *testing.T) {
 	key := service.selected(17)
 	in := Intent{Kind: IntentCustomAnswer, RunKey: key, StageID: "impl", QuestionID: "q-1", QuestionPhase: "execute", QuestionDigest: questionDigestFrom("Pick one", []string{"A", "B"}, true), StageUpdatedAt: time.Date(2026, 10, 20, 6, 1, 0, 0, time.UTC)}
 	if err := service.setUser(17, func(u *UserSession) {
-		u.Composer = &ComposerContext{Mode: "question", RunKey: key, StageID: "impl"}
+		u.Composer = &ComposerContext{Mode: "question", RunKey: key, StageID: "impl", QuestionPhase: "execute", QuestionID: "q-1"}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -553,47 +553,6 @@ func TestOfflineCachedHistoryRemainsReadable(t *testing.T) {
 	}
 }
 
-func TestPlanDeliveryFailureNeverExposesApproval(t *testing.T) {
-	f, srv, port := newAFMFixture(t)
-	defer srv.Close()
-	f.mu.Lock()
-	f.plan = strings.Repeat("complete plan line\n", 600)
-	f.mu.Unlock()
-	service, _, _ := testService(t, port)
-	var mu sync.Mutex
-	var sent []map[string]any
-	telegram := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		mu.Lock()
-		sent = append(sent, body)
-		n := len(sent)
-		mu.Unlock()
-		if n == 2 {
-			w.WriteHeader(500)
-			_, _ = w.Write([]byte(`{"ok":false}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
-	}))
-	defer telegram.Close()
-	service.Telegram.base = telegram.URL
-	if err := service.showPlan(context.Background(), 17, service.selected(17), "impl", "", false); err == nil {
-		t.Fatal("expected second Telegram part to fail")
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(sent) != 2 {
-		t.Fatalf("sent parts %d", len(sent))
-	}
-	for _, body := range sent {
-		raw, _ := json.Marshal(body["reply_markup"])
-		if strings.Contains(string(raw), "Одобрить план") {
-			t.Fatalf("approval exposed before final part: %s", raw)
-		}
-	}
-}
-
 func TestDeliveryPermanentFailureRetainsTextAndRestartDoesNotResendAccepted(t *testing.T) {
 	f, srv, port := newAFMFixture(t)
 	defer srv.Close()
@@ -711,7 +670,7 @@ func TestSyncDiscussionReplyMatchesOnlyAuthorAndParent(t *testing.T) {
 func TestCommandConnectCopiesAndRunSwitchDropsOldComposer(t *testing.T) {
 	f1, srv1, port1 := newAFMFixture(t)
 	defer srv1.Close()
-	_, srv2, port2 := newAFMFixture(t)
+	f2, srv2, port2 := newAFMFixture(t)
 	defer srv2.Close()
 	service, _, _ := testService(t, port1)
 	old := service.selected(17)
@@ -764,7 +723,10 @@ func TestCommandConnectCopiesAndRunSwitchDropsOldComposer(t *testing.T) {
 	f1.mu.Lock()
 	posts := f1.answerPosts
 	f1.mu.Unlock()
-	if posts != 0 {
-		t.Fatalf("old-run action posted %d", posts)
+	f2.mu.Lock()
+	otherPosts := f2.answerPosts
+	f2.mu.Unlock()
+	if posts != 1 || otherPosts != 0 || service.selected(17) != old {
+		t.Fatalf("a button must act on its own run: own=%d other=%d selected=%s", posts, otherPosts, service.selected(17))
 	}
 }

@@ -7,10 +7,18 @@ import (
 	"unicode/utf16"
 )
 
+// Icons of stages, runs and agents; docs/telegram-bot.md explains them.
+const (
+	iconWorking   = "🟢"
+	iconNeedsUser = "🟡"
+	iconFailed    = "🔴"
+	iconIdle      = "⚪"
+	iconDone      = "✅"
+)
+
 const telegramTextLimit = 4096
 
-// Telegram receives these views as plain text. AFM text is therefore literal:
-// markup characters cannot turn into Telegram formatting or links.
+// textUnits counts UTF-16 units, the way Telegram measures a message.
 func textUnits(s string) int { return len(utf16.Encode([]rune(s))) }
 
 func textPrefix(s string, limit int) (string, string) {
@@ -38,6 +46,18 @@ func shortText(s string, limit int) string {
 	part, _ := textPrefix(s, limit-textUnits("… [текст сокращён]"))
 	return part + "… [текст сокращён]"
 }
+
+// shortLabel fits a button: Telegram cuts longer labels at the screen edge anyway.
+func shortLabel(s string, limit int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if textUnits(s) <= limit {
+		return s
+	}
+	part, _ := textPrefix(s, limit-1)
+	return strings.TrimSpace(part) + "…"
+}
+
+func closeButton() Button { return btn("✖️ Закрыть", Intent{Kind: IntentClose}) }
 
 func onePart(s string, rows ...[]Button) View {
 	view := View{Parts: []ViewPart{{}}}
@@ -142,59 +162,94 @@ func runButtonLabel(name, state string, r RunSummary, runs []RunSummary, selecte
 	return mark + visible + context
 }
 
+// maxHomeStages keeps the live card readable for a run with many stages.
+const maxHomeStages = 25
+
 func RenderHome(c HomeCard) View {
 	if c.RunKey == "" && c.State == DataEmpty {
-		return onePart("Запуски не подключены. Запустите AFM с dashboard и отправьте /connect 9876 (укажите его порт)", []Button{btn("Запуски", Intent{Kind: IntentRuns})})
+		view := onePart("Запуски не подключены. Запустите AFM с dashboard: бот найдёт его сам. Или укажите порт: /connect 9876", []Button{btn("Запуски", Intent{Kind: IntentRuns})})
+		view.Card = CardHome
+		return view
 	}
-	var lines []string
-	lines = append(lines, "AFM · "+runName(c.RunLabel, c.RunKey))
-	if c.StageName != "" {
-		lines = append(lines, "Стадия: "+c.StageName)
-	}
-	if c.Status != "" {
-		lines = append(lines, "Состояние: "+c.Status)
-	}
+	lines := []string{homeIcon(c) + " **" + runName(c.RunLabel, c.RunKey) + "**"}
 	if c.Completed {
 		lines = append(lines, "Запуск завершён · история доступна для чтения")
-	}
-	if c.PendingCount > 0 {
+	} else if c.PendingCount > 0 {
 		lines = append(lines, fmt.Sprintf("Требуют внимания: %d", c.PendingCount))
 	}
+	if len(c.Stages) == 0 && c.StageName != "" {
+		lines = append(lines, "Стадия: "+c.StageName+" · "+c.Status)
+	}
+	if len(c.Stages) > 0 {
+		lines = append(lines, "")
+	}
+	for i, stage := range c.Stages {
+		if i == maxHomeStages {
+			lines = append(lines, fmt.Sprintf("… и ещё %d", len(c.Stages)-i))
+			break
+		}
+		line := stage.Icon + " " + shortLabel(stage.Name, 60)
+		if stage.Icon != iconDone && stage.Icon != iconIdle {
+			line += " · " + strings.ToLower(stage.Status)
+		}
+		lines = append(lines, line)
+	}
 	if s := stateText(c.State, c.Error); s != "" {
-		lines = append(lines, s)
+		lines = append(lines, "", s)
 	}
 	if c.State == DataOffline && !c.LastSeenAt.IsZero() {
 		lines = append(lines, "Последнее обновление: "+statusTime(c.LastSeenAt))
 	}
-	rows := [][]Button{{btn("Запуски", Intent{Kind: IntentRuns}), btn("Входящие", Intent{Kind: IntentInbox})}}
+	var rows [][]Button
 	if c.RunKey != "" {
-		rows = append(rows, []Button{btn("Агенты", Intent{Kind: IntentRoster, RunKey: c.RunKey})})
-		if c.HasPlan {
-			rows = append(rows, []Button{btn("План и действия", Intent{Kind: IntentPlan, RunKey: c.RunKey, StageID: c.StageID})})
-		}
 		if c.HasQuestion {
-			rows = append(rows, []Button{btn("Текущий вопрос", Intent{Kind: IntentRefresh, RunKey: c.RunKey, StageID: c.StageID})})
+			rows = append(rows, []Button{btn("❓ Текущий вопрос", Intent{Kind: IntentRefresh, RunKey: c.RunKey, StageID: c.StageID})})
 		}
+		if c.HasPlan {
+			rows = append(rows, []Button{btn("📋 План и действия", Intent{Kind: IntentPlan, RunKey: c.RunKey, StageID: c.StageID})})
+		}
+		agents := []Button{btn("👥 Агенты", Intent{Kind: IntentRoster, RunKey: c.RunKey})}
 		if c.CanMessage && c.State == DataReady && !c.Completed {
-			rows = append(rows, []Button{btn("Написать агентам", Intent{Kind: IntentCompose, RunKey: c.RunKey, StageID: c.StageID})})
+			agents = append(agents, btn("✏️ Написать", Intent{Kind: IntentCompose, RunKey: c.RunKey, StageID: c.StageID}))
 		}
+		rows = append(rows, agents)
 	}
-	return onePart(strings.Join(lines, "\n"), rows...)
+	rows = append(rows, []Button{btn("📥 Входящие", Intent{Kind: IntentInbox}), btn("🔀 Запуски", Intent{Kind: IntentRuns})})
+	view := onePart(strings.Join(lines, "\n"), rows...)
+	view.Card = CardHome
+	return view
+}
+
+func homeIcon(c HomeCard) string {
+	switch {
+	case c.State != DataReady:
+		return "⚫"
+	case c.Failed:
+		return iconFailed
+	case c.PendingCount > 0:
+		return iconNeedsUser
+	case c.Completed:
+		return "🏁"
+	default:
+		return iconWorking
+	}
 }
 
 func RenderRuns(c RunCard) View {
 	if len(c.Runs) == 0 {
 		message := "Не удалось проверить список запусков"
 		if c.State == DataReady || c.State == DataEmpty {
-			message = "Запуски не подключены. Запустите AFM с dashboard и отправьте /connect 9876 (укажите его порт)"
+			message = "Запуски не подключены. Запустите AFM с dashboard: бот найдёт его сам. Или укажите порт: /connect 9876"
 		}
 		if s := stateText(c.State, c.Error); s != "" {
 			message += "\n" + s
 		}
-		return onePart(message, []Button{btn("Обновить", Intent{Kind: IntentRefresh})})
+		view := onePart(message, []Button{btn("🔄 Обновить", Intent{Kind: IntentRuns}), closeButton()})
+		view.Card = CardRuns
+		return view
 	}
-	view := View{Parts: []ViewPart{{}}}
-	appendViewText(&view, "Подключённые запуски:")
+	view := View{Parts: []ViewPart{{}}, Card: CardRuns}
+	appendViewText(&view, "🔀 **Запуски**")
 	for _, r := range c.Runs {
 		name := runName(r.Label, r.Key)
 		state := r.Status
@@ -215,6 +270,7 @@ func RenderRuns(c RunCard) View {
 	if s := stateText(c.State, c.Error); s != "" {
 		appendViewText(&view, "\n"+s)
 	}
+	appendViewButton(&view, closeButton())
 	return view
 }
 
@@ -223,8 +279,8 @@ func RenderInbox(c InboxCard) View {
 	if filter != "all" {
 		filter = "important"
 	}
-	view := View{Parts: []ViewPart{{}}}
-	appendViewText(&view, "Входящие · "+map[bool]string{true: "Все беседы", false: "Важное"}[filter == "all"])
+	view := View{Parts: []ViewPart{{}}, Card: CardInbox}
+	appendViewText(&view, "📥 Входящие · "+map[bool]string{true: "Все беседы", false: "Важное"}[filter == "all"])
 	next := "all"
 	label := "Все беседы"
 	if filter == "all" {
@@ -254,12 +310,13 @@ func RenderInbox(c InboxCard) View {
 	if s := stateText(c.State, c.Error); s != "" {
 		appendViewText(&view, "\n"+s)
 	}
+	appendViewButton(&view, closeButton())
 	return view
 }
 
 func RenderRoster(c RosterCard) View {
-	view := View{Parts: []ViewPart{{}}}
-	appendViewText(&view, "Агенты · "+runName(c.RunLabel, c.RunKey))
+	view := View{Parts: []ViewPart{{}}, Card: CardRoster}
+	appendViewText(&view, "👥 Агенты · "+runName(c.RunLabel, c.RunKey))
 	canMutate := c.State == DataReady && !c.Completed
 	if len(c.Agents) == 0 {
 		if c.State == DataReady || c.State == DataEmpty {
@@ -275,11 +332,11 @@ func RenderRoster(c RosterCard) View {
 		if a.Alias != "" {
 			name = "@" + a.Alias
 		}
-		state := "Недоступен"
+		state := "⚫ Недоступен"
 		if a.Reachable {
-			state = "Доступен"
+			state = iconIdle + " Доступен"
 			if a.Running {
-				state = "Работает"
+				state = iconWorking + " Работает"
 			}
 		}
 		appendViewText(&view, "\n"+name+" · "+state)
@@ -303,6 +360,7 @@ func RenderRoster(c RosterCard) View {
 	if s := stateText(c.State, c.Error); s != "" {
 		appendViewText(&view, "\n"+s)
 	}
+	appendViewButton(&view, closeButton())
 	return view
 }
 
@@ -312,7 +370,7 @@ func RenderThread(c ThreadCard) View {
 		title = c.ThreadID
 	}
 	view := View{Parts: []ViewPart{{}}}
-	appendViewText(&view, "Беседа · "+runName(c.RunLabel, c.RunKey)+"\n"+title)
+	appendViewText(&view, "💬 Беседа · "+runName(c.RunLabel, c.RunKey)+"\n"+title)
 	if len(c.Messages) == 0 {
 		if c.State == DataReady || c.State == DataEmpty {
 			appendViewText(&view, "\nСообщений на этой странице нет")
@@ -330,9 +388,12 @@ func RenderThread(c ThreadCard) View {
 		if name == "" {
 			name = m.SenderID
 		}
-		appendViewText(&view, "\n"+name+": "+m.Text)
+		appendViewText(&view, "\n**"+name+"**: "+m.Text)
 		if m.SenderID != "" && m.SenderID != "user" && c.State == DataReady && !c.Completed {
-			appendViewButton(&view, btn(shortText("Ответить "+name, 64), Intent{Kind: IntentReply, RunKey: c.RunKey, ThreadID: c.ThreadID, InReplyTo: m.ID, RecipientIDs: []string{m.SenderID}}))
+			reply := Intent{Kind: IntentReply, RunKey: c.RunKey, ThreadID: c.ThreadID, InReplyTo: m.ID, RecipientIDs: []string{m.SenderID}}
+			appendViewButton(&view, btn(shortText("Ответить "+name, 64), reply))
+			// A Telegram reply to the card answers its latest message.
+			view.Reply = reply
 		}
 	}
 	if c.HasMore {
@@ -348,15 +409,15 @@ func RenderThread(c ThreadCard) View {
 func receiptLabel(status ReceiptStatus) string {
 	switch status {
 	case ReceiptQueued:
-		return "В очереди · AFM ещё не принял"
+		return "🕓 В очереди · AFM ещё не принял"
 	case ReceiptAccepted:
-		return "Принято AFM"
+		return "👍 Принято AFM"
 	case ReceiptReplied:
-		return "Агент ответил"
+		return "💬 Агент ответил"
 	case ReceiptFailed:
-		return "Не доставлено"
+		return "👎 Не доставлено"
 	case ReceiptUnknown:
-		return "Результат неизвестен · проверяю AFM"
+		return "❔ Результат неизвестен · проверяю AFM"
 	default:
 		return "Статус уточняется"
 	}
@@ -393,7 +454,7 @@ func RenderReceipt(c ReceiptCard) View {
 
 func RenderComposer(c ComposerCard) View {
 	heading := "Сообщение · "
-	if c.Mode == "question" {
+	if c.Mode == modeQuestion {
 		heading = "Ответ на вопрос · "
 	}
 	lines := []string{heading + runName(c.RunLabel, c.RunKey)}
@@ -404,10 +465,10 @@ func RenderComposer(c ComposerCard) View {
 	if stage != "" {
 		lines = append(lines, "Стадия: "+stage)
 	}
-	if c.Mode == "question" && c.QuestionID != "" {
+	if c.Mode == modeQuestion && c.QuestionID != "" {
 		lines = append(lines, "Вопрос: "+c.QuestionID)
 	}
-	if c.Mode == "question" && c.QuestionPrompt != "" {
+	if c.Mode == modeQuestion && c.QuestionPrompt != "" {
 		lines = append(lines, "Текст вопроса: "+c.QuestionPrompt)
 	}
 	if len(c.RecipientNames) > 0 {
@@ -439,5 +500,7 @@ func RenderComposer(c ComposerCard) View {
 		}
 		rows = append(rows, []Button{btn(label, Intent{Kind: IntentInterrupt, RunKey: c.RunKey, StageID: c.StageID, ThreadID: c.ThreadID, InReplyTo: c.InReplyTo, RecipientIDs: append([]string(nil), c.RecipientIDs...), Mode: mode})})
 	}
-	return onePart(strings.Join(lines, "\n"), rows...)
+	view := onePart(strings.Join(lines, "\n"), rows...)
+	view.Card = CardComposer
+	return view
 }

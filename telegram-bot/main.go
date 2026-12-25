@@ -68,6 +68,9 @@ func run(ctx context.Context, args []string, getenv func(string) string) error {
 	defer store.Close()
 	registry := NewRegistry(store)
 	service := NewService(registry, NewTelegramTransport(token), allowed)
+	if home, err := os.UserHomeDir(); err == nil {
+		service.ActiveRunsDir = filepath.Join(home, ".afm", "active-runs")
+	}
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(options.port)))
 	if err != nil {
 		return err
@@ -77,7 +80,7 @@ func run(ctx context.Context, args []string, getenv func(string) string) error {
 	serverErr := make(chan error, 1)
 	go func() { serverErr <- server.Serve(listener) }()
 	log.Printf("Telegram bot listener on 127.0.0.1:%d", options.port)
-	syncTicker := time.NewTicker(15 * time.Second)
+	syncTicker := time.NewTicker(3 * time.Second)
 	defer syncTicker.Stop()
 	if err := service.SyncOnce(ctx); err != nil {
 		log.Printf("AFM sync: %v", err)
