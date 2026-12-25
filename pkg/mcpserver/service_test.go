@@ -220,17 +220,22 @@ func TestNewRequiresReaderAndRun(t *testing.T) {
 	}
 }
 
+// A creation gives its slot back only when its handler returns, and a network client has the answer before that: the
+// next creation would count the slot and the session it became.
 func TestSessionCeiling(t *testing.T) {
 	svc, _ := newTestService(t)
-	ts := httptest.NewServer(svc)
-	defer ts.Close()
-	for i := 0; i < maxSessions; i++ {
-		openSession(t, ts.URL)
+	initialize := func() int {
+		rec := httptest.NewRecorder()
+		svc.ServeHTTP(rec, initializeRequest())
+		return rec.Code
 	}
-	resp := post(t, ts.URL, "", initializeBody)
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("session over the ceiling got %d, want 503", resp.StatusCode)
+	for i := range maxSessions {
+		if got := initialize(); got != http.StatusOK {
+			t.Fatalf("session %d got %d, want 200", i+1, got)
+		}
+	}
+	if got := initialize(); got != http.StatusServiceUnavailable {
+		t.Fatalf("session over the ceiling got %d, want 503", got)
 	}
 }
 
