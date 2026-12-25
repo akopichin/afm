@@ -486,7 +486,10 @@ export type AddStagePreviewView = {
   // command_name — the server's readable name of command; the request keeps sending the raw command.
   command_name?: string
   prompt: string
-  depends_on: string[]
+  depends_on: string[] | null
+  // planned_in — hidden insertion points of depends_on: the plan file whose stages each still has to add, '' once it
+  // has added them (they are in depends_on then).
+  planned_in?: Record<string, string>
   extra_deps?: Record<string, string[]>
   order?: string[]
   warnings?: string[]

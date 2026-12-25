@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { AddStageDialog } from './AddStageDialog'
 
@@ -63,6 +63,45 @@ describe('AddStageDialog', () => {
     expect(before).not.toHaveTextContent('lint')
     expect(after).toHaveTextContent('build')
     expect(after).toHaveTextContent('lint')
+  })
+
+  // The commit names only the target: the server takes the real dependencies of the target itself.
+  test('a hidden insertion point shows as the stages it still has to add, and goes away once they are there', async () => {
+    const preview = (dependsOn: string[], plannedIn: Record<string, string>, revision: number) => okResponse({
+      stage: { id: 'lint', command: 'claude', prompt: 'lint it', depends_on: dependsOn, planned_in: plannedIn, extra_deps: { deploy: ['lint'] } },
+      graph_revision: revision,
+    })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(preview(['tasks'], { tasks: 'plan/stages.json' }, 4))
+    renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: /insert before an existing stage/i }))
+    fireEvent.change(screen.getByLabelText(/target stage/i), { target: { value: 'deploy' } })
+    fillCommonFields('lint', 'claude', 'lint it')
+
+    const deps = (side: string) => [...document.querySelectorAll(`[data-side="${side}"] li`)].map((li) => li.textContent)
+    await waitFor(() => expect(deps('before')).toEqual(['stages planned in plan/stages.json']))
+    expect(deps('after')).toEqual(['stages planned in plan/stages.json', 'lint'])
+
+    fetchSpy.mockResolvedValue(preview(['tasks', 'first', 'second'], { tasks: '' }, 5))
+    fireEvent.change(screen.getByLabelText(/^prompt$/i), { target: { value: 'lint it well' } })
+    await waitFor(() => expect(deps('before')).toEqual(['first', 'second']))
+    expect(deps('after')).toEqual(['first', 'second', 'lint'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add stage' }))
+    await waitFor(() => expect(fetchSpy.mock.calls.at(-1)?.[0]).toBe('/api/run/graph/commit'))
+    const commit = JSON.parse(String(fetchSpy.mock.calls.at(-1)?.[1]?.body))
+    expect(commit).toMatchObject({ kind: 'insert_before', target_id: 'deploy', expected_revision: 5 })
+    expect(commit).not.toHaveProperty('depends_on')
+  })
+
+  test('a target without dependencies has an empty list', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(okResponse({
+      stage: { id: 'lint', command: 'claude', prompt: 'lint it', depends_on: null, extra_deps: { build: ['lint'] } }, graph_revision: 4,
+    }))
+    renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: /insert before an existing stage/i }))
+    fireEvent.change(screen.getByLabelText(/target stage/i), { target: { value: 'build' } })
+    fillCommonFields('lint', 'claude', 'lint it')
+    expect(await screen.findByText('nothing')).toBeInTheDocument()
   })
 
   test('the preview names the executor readably while the request keeps the raw command', async () => {
