@@ -25,5 +25,5 @@ func productDockerImage(buildVersion string) string {
 	if releaseVersionPattern.MatchString(buildVersion) && strings.Contains(buildVersion, "-") {
 		return "akopichin/afm:v" + strings.TrimPrefix(buildVersion, "v")
 	}
-	return "akopichin/afm:3"
+	return "akopichin/afm:4"
 }

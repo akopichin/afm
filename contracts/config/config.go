@@ -560,7 +560,7 @@ func (d DockerConfig) GetImage() string {
 	if d.Image != "" {
 		return d.Image
 	}
-	return "akopichin/afm:3"
+	return "akopichin/afm:4"
 }
 
 // Config is the merged configuration for afm.

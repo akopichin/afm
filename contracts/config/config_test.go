@@ -469,7 +469,7 @@ func TestDockerConfig_GetImage(t *testing.T) {
 	t.Run("default", func(t *testing.T) {
 		t.Setenv("AFM_DOCKER_IMAGE", "")
 		cfg := config.DockerConfig{}
-		if cfg.GetImage() != "akopichin/afm:3" {
+		if cfg.GetImage() != "akopichin/afm:4" {
 			t.Errorf("got %q, want akopichin/afm:latest", cfg.GetImage())
 		}
 	})
