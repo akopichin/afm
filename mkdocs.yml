@@ -53,6 +53,7 @@ nav:
       - Configuration: config-reference.md
       - Pipeline packages: pipelines.md
       - Stage packs: stage-packs.md
+      - Planned stages: planned-stages.md
       - Stage lifecycle: stage-lifecycle.md
       - Autonomous track: autonomous-track.md
       - AI-verify: verify.md

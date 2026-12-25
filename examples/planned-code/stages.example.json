@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "stages": [
+    {"id": "handler", "template": "implement", "name": "Health handler", "task": "Add the GET /healthz handler in internal/api and a test for it."},
+    {"id": "route", "template": "implement", "name": "Register the route", "task": "Register /healthz in the server's router and test the route.", "depends_on": ["handler"]},
+    {"id": "check", "template": "review", "name": "Review", "task": "Review the handler and the route together.", "depends_on": ["route"]}
+  ]
+}

@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/akopichin/afm/main/schema/flow.schema.json
+# Stages planned by an agent, in a code flow: a planner splits a change into parts, each part is built by an
+# `implement` stage that must pass the tests, and a `review` stage looks at the parts together.
+
+name: planned-feature
+description: "Split a change into parts, build each part with a passing test gate, then review them together"
+
+max_parallel_total: 2
+
+# Every folder of ./stages with a stage.yaml is a stage pack, and its name is the name of a template.
+# Use `pick: [implement]` to take only some of them.
+templates_from:
+  - use: ./stages
+
+stages:
+  - id: plan
+    name: "Plan the parts"
+    agents: [auto]
+    prompt: |
+      Task: add a GET /healthz endpoint that answers 200 with the body "ok", and a test for it.
+      Read the project, then write the stage plan described in the stage_plan block. Use one `implement` stage
+      per part that can be built and tested alone, and one `review` stage that depends on all of them.
+      Stages share one working directory in this flow: when two parts touch the same files, make the second
+      depend on the first. Only parts that touch different files may run side by side. A task that fits one
+      part is one `implement` stage and one `review` stage.
+
+  - id: build
+    name: "Build the parts"
+    depends_on: [plan]
+    stages_from: plan/stages.json
+    max_stages: 6
+
+  - id: changelog
+    name: "Write the changelog entry"
+    depends_on: [build]
+    agents: [auto]
+    prompt: Add a short entry to CHANGELOG.md for what the stages you depend on changed.

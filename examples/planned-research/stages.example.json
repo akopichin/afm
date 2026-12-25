@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "stages": [
+    {"id": "acme", "template": "research", "name": "Acme Notes", "task": "Acme Notes: price, audience, weak spots."},
+    {"id": "globex", "template": "research", "name": "Globex Field", "task": "Globex Field: price, audience, weak spots."},
+    {"id": "initech", "template": "research", "name": "Initech Pad", "task": "Initech Pad: price, audience, weak spots."}
+  ]
+}

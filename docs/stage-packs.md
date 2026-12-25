@@ -229,6 +229,46 @@ docker:
   say. A recipe for a Claude client needs the `auth` block, also when it only sets the model.
 - The recipes of a pack are available to every stage of the flow, not only to the stage that uses it.
 
+## Templates from stage packs
+
+A [planned stages](planned-stages.md) flow picks the stages it adds from its `templates`. A template can be a pack:
+`use` and `with` mean what they mean for a stage, and the fields written next to `use` replace the pack's fields as
+a whole.
+
+```yaml
+templates:
+  research: { use: ./packs/research, with: { depth: 2 } }
+```
+
+A whole folder of packs can be a library. `templates_from` takes every direct subfolder that has a `stage.yaml`, and
+the name of the folder is the name of the template:
+
+```yaml
+templates_from:
+  - use: ./stages                          # every pack of the folder
+  - use: { git: https://github.com/acme/stages.git, ref: v1.2.0, path: stages }
+    pick: [review, implement]              # only these
+```
+
+- `use` is a local folder or a Git source with a required `ref`, as for a stage. Folders inside the packs are not searched.
+- `pick` is optional. A name that is not in the folder is an error that lists the names it has.
+- One name from two places (two libraries, or a library and `templates`) is an error before the run: there is no hidden priority.
+- There is no `with` for a library, because parameters differ from pack to pack. A pack with a required parameter that
+  a library would take is an error that says so: declare it in `templates` with its `with`, or leave it out with `pick`.
+- Without `pick` afm prepares the run for **every** pack of the folder, so the commands, recipes and secrets of each
+  are needed. For a repository that is not yours, name what you need with `pick`.
+- A Git library is resolved once: the `ref` becomes one commit and every pack is read from it.
+- A template takes the `description` of its pack when it has none of its own. It is what the planning agent
+  reads, so `afm validate` warns when both are empty.
+
+A template made from a pack shows in `afm validate --show-resolved` as `templates/<name>`, and its source is
+recorded in `stage-packs.json` like that of a stage.
+
+Continuing a run, a template is taken from the record whole, `budget` too, and not from the flow as it is now: the run
+saves its templates when it starts. A template or library added to the flow later does not reach a run that has
+started, and afm warns about it. With `repeat`, edits of `pick` and `templates` apply from the next cycle within the packs the process
+loaded at the start; a new pack or library needs a restart.
+
 ## Inspecting the expanded flow
 
 `afm validate` expands the packs and reports an invalid result with where each field came from. Add

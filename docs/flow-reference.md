@@ -87,6 +87,8 @@ stages:
 | `assistants` | no | Helper profiles to attach automatically when this stage starts execution. A profile name, an object, or a list of either; see [Declared helpers](#declared-helpers) |
 | `use` | no | Plugs a [stage pack](stage-packs.md) in place of this stage: a local path (relative to the flow file) or `{git, ref, path}`. The pack supplies the stage's fields; `id` and `depends_on` stay yours, and any other field written next to `use` replaces the pack's field as a whole |
 | `with` | no | Parameters of the stage pack named by `use`, e.g. `with: {max_failures: 2}`. Needs `use` |
+| `stages_from` | no | Makes this stage an [insertion point](planned-stages.md#insertion-points): `<stage id>/<file>`, the plan file the stage with that id writes. The point has no agent and only `id`, `name`, `depends_on`, `stages_from` and `max_stages`; the stage it names must be in its `depends_on`. When the flow reaches it, afm adds the stages of the plan |
+| `max_stages` | no | With `stages_from`: the most stages the plan may add (default 20) |
 | `reflect` | no | An object `{ file, mode }` that opts the stage into [agent memory](agent-memory.md): `file` is the stage's own Markdown memory file (relative to `memory.path`), `mode` is `r`/`w`/`rw` (default `rw`). Requires the flow-level `memory:` block |
 | `memory_use` | no | Overrides the flow-level `memory.memory_use` for this stage (`true`/`false`; unset = inherit). Controls whether the stage **reads** [memory](agent-memory.md) |
 
@@ -95,7 +97,8 @@ stages:
     a `planning` agent, a `plan` path, `interactive: true`, `agents: [auto]`, or
     `script:`. A `script:` stage must **not** also set `agents`/`command`/
     `interactive`/`plan`/`verify` (they're mutually exclusive), and `agents: [auto]`
-    must be the stage's only agent.
+    must be the stage's only agent. An [insertion point](planned-stages.md#insertion-points) (`stages_from`)
+    is valid with none of these: it has no agent and sets only `id`, `name`, `depends_on`, `stages_from` and `max_stages`.
 
 ### Declared helpers
 
@@ -181,13 +184,24 @@ dialog do not. See
 
 ## Flow fields (top level)
 
-`name`, `description`, `prompt` (global instruction for all stages), `max_parallel`,
+`name`, `description`, `prompt` (global instruction for all stages), `max_parallel`, `max_parallel_total`
+(see [below](#max_parallel_total-stages-working-at-once)), `templates` and `templates_from`
+(the [stages a plan can add](planned-stages.md#templates)),
 `root_dir` (project root and, unless worktrees are enabled, agents' working
 directory; see below),
 `memory` ([agent-memory config](agent-memory.md)), `hooks`
 ([lifecycle hooks](lifecycle-hooks.md)), `side_agent`, `collaboration`,
 `budget` (run [spending limit](budgets.md)), `team` (see below), `skills_dir` ([agent skills](#agent-skills)), `worktrees`,
 `repeat` (see below), `stages`.
+
+### `max_parallel_total` — stages working at once
+
+`max_parallel` limits the stages that share one agent command. `max_parallel_total` limits all the stages of the run
+together, whatever their command; `0` or no value means no limit. It is most useful with
+[planned stages](planned-stages.md#limiting-parallel-stages-max_parallel_total), where a plan can add many stages at
+once. Both limits apply. The value comes from `executor.max_parallel_total` in the config, then the environment
+variable `AFM_MAX_PARALLEL_TOTAL`, then this field, then `--max-parallel-total` of `afm run`: each next level wins, and
+`--max-parallel-total 0` lifts a limit set below it. See [Configuration](config-reference.md#limiting-working-stages-max_parallel_total).
 
 ### Agent skills
 

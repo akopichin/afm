@@ -1,0 +1,20 @@
+schema_version: 2
+kind: stage
+name: implement
+version: 1.0.0
+description: "Builds one part of a larger change and proves it with the test command"
+params:
+  test_command: {default: make test}
+  max_failures: {type: int, default: 2}
+stage:
+  name: "Implement"
+  agents: [auto]
+  prompt: |
+    Build the part described in your task, and only that part. Add or update tests for it.
+    Write what you changed and how you checked it as the execution summary of this stage.
+  verify:
+    steps:
+      - name: tests
+        run: ${params.test_command}
+        timeout: 10m
+    max_failures: ${params.max_failures}

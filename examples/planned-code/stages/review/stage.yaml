@@ -1,0 +1,20 @@
+schema_version: 2
+kind: stage
+name: review
+version: 1.0.0
+description: "Reviews the changes of the stages it depends on, together, and fixes what is wrong"
+params:
+  test_command: {default: make test}
+  max_failures: {type: int, default: 2}
+stage:
+  name: "Review"
+  agents: [auto]
+  prompt: |
+    Review the changes of the stages you depend on as one change: do the parts fit together, is anything missing
+    that the task of the run asked for? Fix every problem you can show, and report what you fixed.
+  verify:
+    steps:
+      - name: tests
+        run: ${params.test_command}
+        timeout: 10m
+    max_failures: ${params.max_failures}

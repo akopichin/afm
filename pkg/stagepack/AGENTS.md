@@ -102,6 +102,6 @@
   изменениями (`HandOver`) в launch record, контейнер берёт его через `Options.Handed`. Снимки читаются по путям хоста
   (они смонтированы), запись продолжения и проверка открытого рана — те же, `Changes` отдаёт изменения хоста. Флоу без
   пакетов не передаётся: контейнер читает его как написан.
-- Примеры флоу с `use` лежат в `examples/stage-packs/flows/`, а не в `examples/*/flow.yaml`: `TestRepositoryYAMLExamplesMatchSchemas`
-  сверяет такие файлы со схемой флоу, которая пока не знает `use`/`with`. Не ослабляй проверку; когда схема получит эти поля,
-  примеры можно проверить так же.
+- Примеры флоу с `use` лежат в `examples/stage-packs/flows/`, а не в `examples/*/flow.yaml`: пакет лежит рядом с `flows/`, а
+  `TestRepositoryYAMLExamplesMatchSchemas` берёт `examples/*/flow.yaml` и `examples/stage-packs/flows/*.yaml`. Примеры
+  `examples/planned-*` берут пакеты через `templates_from`; их флоу и планы проверяет `TestPlannedStagesExamples_FlowAndPlanAreValid`.

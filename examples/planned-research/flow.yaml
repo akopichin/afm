@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/akopichin/afm/main/schema/flow.schema.json
+# Stages planned by an agent, in a flow that has nothing to do with code: no repository, no Git, no build.
+# One stage picks the companies to study and writes a plan; the run adds one research stage per company
+# at the insertion point `research`, and `digest` waits for all of them.
+
+name: competitor-scan
+description: "Pick the competitors of a product, study each one, then write one digest"
+
+# At most three stages work at once, whatever their command. Optional; 0 or no value means no limit.
+max_parallel_total: 3
+
+# What the planning agent can choose from. A template is a stage without id and depends_on: the plan gives those,
+# and the task. The description is what the agent reads when it picks a template.
+templates:
+  research:
+    name: "Research one company"
+    description: "Studies one company from public sources and writes a one-page report with its sources. Needs no repository."
+    agents: [auto]
+    prompt: |
+      Study the company named in your task: what it sells, to whom, at what price, and where it is weak.
+      Use public sources only and name each source next to the claim it supports. Write the report as the
+      execution summary of this stage, in plain Markdown, one page at most.
+    verify:
+      - command: claude
+        timeout: 10m
+        prompt: |
+          Read the execution summary of this stage. Block only when a claim has no source or the report
+          is about another company than the one in the task.
+
+stages:
+  - id: choose
+    name: "Choose the companies"
+    agents: [auto]
+    prompt: |
+      The product is a note-taking app for field researchers who work offline.
+      Pick up to five direct competitors. Then write the stage plan described in the stage_plan block:
+      one `research` stage per company, with the company's name in `task`. The stages need nothing from
+      each other, so give them no `depends_on`: they run side by side.
+
+  # The insertion point has no agent. When the flow reaches it, the stages of choose/stages.json are added here.
+  - id: research
+    name: "Research the companies"
+    depends_on: [choose]
+    stages_from: choose/stages.json
+    max_stages: 5
+
+  # Depends on the insertion point, so it waits for every added stage and reads all their summaries.
+  - id: digest
+    name: "Write the digest"
+    depends_on: [research]
+    agents: [auto]
+    prompt: |
+      Compare the companies in the reports of the stages you depend on: price, audience, weak spots.
+      End with three things the product could do better than all of them. Write the digest as the
+      execution summary of this stage.

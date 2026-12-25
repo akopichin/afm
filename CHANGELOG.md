@@ -3,6 +3,21 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-25
+
+### Improvement:
+
+- Add planned stages: one stage of a flow writes a file with the stages to add, and afm adds them to the same run. A stage with `stages_from: <stage id>/<file>` is an insertion point; the stages come from the flow's `templates` (stages without `id` and `depends_on`, or stage packs with `use`/`with`), and the plan picks a template and gives each stage an `id`, a `task`, optionally a `name` and `depends_on` among the new stages. `max_stages` limits a point (20 by default). The plan is checked when its author reports it is done, with every mistake in one correction that spends `verify.max_failures`; the point checks it again and adds the whole group in one journal record, so a restart adds it once or not at all. Stages after the point wait for the whole group and get the results of its stages. Nothing in afm or the engine names a stage, a template or a role, and a flow without Git works the same way. See [Planned stages](docs/planned-stages.md) and the examples `examples/planned-research` and `examples/planned-code`.
+- Add `templates_from`: a folder of stage packs, local or from Git, becomes a library of templates named after its subfolders, with `pick` to take only some. A template saved with the run is not changed by editing the flow or a pack, and afm warns about such changes when a run continues. See [Stage packs](docs/stage-packs.md#templates-from-stage-packs).
+- Add `max_parallel_total`: a limit on the stages working at once in the whole run, whatever their command. Set it in `executor.max_parallel_total`, `AFM_MAX_PARALLEL_TOTAL`, the flow or `afm run --max-parallel-total`; a stage that waits for a person, a colleague or a usage limit gives its place to the next one. `AFM_MAX_PARALLEL` now works for `max_parallel` as well, and Docker passes both. See [Configuration](docs/config-reference.md#limiting-working-stages-max_parallel_total).
+- Add `afm validate --stage-plan <file>`: check a stage plan against a flow without a run. `afm validate` also checks the templates like stages and warns about a template without a description.
+- Show planned stages in the dashboard, API, MCP, SDK, `afm report` and `afm check`: an insertion point is hidden while it works normally and is not counted as a stage, its stages appear in its place without a page reload, and a point that failed or is paused is shown with the reason. Stages of a flow with an insertion point are listed in the order of the run's registry. `afm report` and `/api/budgets` leave out a finished point.
+- Update the engine for these features (see its CHANGELOG): an earlier afm cannot open a run that holds a planned group.
+
+### Fix:
+
+- Keep the dashboard from failing on the preview of **+ Stage** before a stage that has no dependencies.
+
 ## 2026-12-24
 
 ### Improvement:

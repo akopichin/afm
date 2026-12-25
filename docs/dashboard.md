@@ -142,6 +142,17 @@ it is not shown as a disabled button. In that state `/api/status` reports
 `/api/run/graph/commit` return HTTP 404. The setting takes effect when afm
 starts or resumes the run.
 
+### Insertion points
+
+A stage with `stages_from` is an [insertion point](planned-stages.md#insertion-points) of a planned stages flow: it
+has no agent, so the dashboard does not list it or count it in "X of Y done" while it goes its normal way. When the
+plan is added, its stages appear in the list in place of the point, without reloading the page. A point that failed
+or is paused is shown like any stage, with the reason it failed, and **Retry** reads the plan file again; it has no
+message field and no helper button, because there is no agent to talk to. In the **+ Stage** dialog a stage that depends
+on a point that has not added its stages yet shows the plan file ("stages planned in `plan/stages.json`") instead of the
+point. `/api/status` marks a point with `stages_from`, and a hidden one with `hidden: true`; `afm report`, `afm check`
+and MCP skip a hidden point as well.
+
 ### Declared helpers before a stage starts
 
 A stage that has never started and declares `assistants:` in `flow.yaml` shows a

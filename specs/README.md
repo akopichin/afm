@@ -83,6 +83,7 @@ new behavior is introduced only through deltas.
 | FLOW | Flow and config contract | [flow-config](flow-config/spec.md) | `flow.yaml` parsing strictness, stage IDs, dependencies, stage kinds, artifacts |
 | FLOW | | [flow-config-settings](flow-config-settings/spec.md) | Config layering, env overrides, helper profiles, `afm validate`, schema drift guard |
 | FLOW | | [flow-config-pipelines](flow-config-pipelines/spec.md) | Pipeline packages, snapshots, pinning, run binding |
+| FLOW | | [flow-config-planned](flow-config-planned/spec.md) | Planned stages: templates, insertion points, `templates_from`, `max_parallel_total`, `afm validate --stage-plan`, what the status hides (FLOW-R60–R64) |
 | API | HTTP API | [http-api](http-api/spec.md) | Modes, port checks, hold, `/api/runtime`, StageConfig/StageView, buttons |
 | API | | [http-api-guards](http-api-guards/spec.md) | `LocalGuard`, Origin rule on mutations and `/ws`, body and frame limits, tokens |
 | API | | [http-api-errors](http-api-errors/spec.md) | One JSON error body and its classification, numeric cursors, routes with collaboration off, removed routes |

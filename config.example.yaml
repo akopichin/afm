@@ -45,6 +45,11 @@ client:
 
   # Maximum number of stages running in parallel (0 = unlimited). Default: 0 max_parallel: 4
 
+  # Maximum number of stages working at once in the whole run, whatever their command (0 = no limit).
+  # Default: 0. Overridden by AFM_MAX_PARALLEL_TOTAL, then the flow's max_parallel_total, then
+  # `afm run --max-parallel-total`.
+  # max_parallel_total: 4
+
   # Max chars for agent text/Bash-command detail logged to <phase>.log and the agent_action event feed (0
   # = no limit — the full text/command is kept). Default: 0 truncate_output: 100
 

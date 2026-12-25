@@ -17,6 +17,8 @@ them write into these sources (e.g. the `basic` flow implements a JWT backend/fr
 | [`agent-team-review/`](agent-team-review/) | A `team:` of two reviewer agents: the stage agent asks them for a review with `afm agent send`, waits for both answers, fixes the findings, then passes a verify gate. |
 | [`on-message-helper/`](on-message-helper/) | A stage helper with `trigger: on_message`: it waits for requests, answers each in its own turn with a result bound to the request, and is closed when the stage is done. |
 | [`stage-packs/`](stage-packs/) | A reusable `review` stage pack (test gate, AI review, skill, agent recipe) plugged into two flows with `use`/`with`. Its flows live in `flows/`, so they are not copied as a single `flow.yaml`. |
+| [`planned-research/`](planned-research/) | [Planned stages](../docs/planned-stages.md) with no code and no Git: an agent picks competitors, one research stage per company is added and run side by side, a digest waits for all of them. |
+| [`planned-code/`](planned-code/) | Planned stages for a code change: a planner splits it into parts, `implement` stages (test gate) and a `review` stage come from stage packs in `stages/` through `templates_from`. The packs are next to the flow, so run it by its path instead of copying `flow.yaml` alone. |
 
 Copy one into a scratch project and run it there:
 

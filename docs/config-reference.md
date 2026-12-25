@@ -24,6 +24,7 @@ client:
 executor:
   idle_timeout: 30m         # agent idle timeout
   max_parallel: 4           # max parallel stages (0 = unlimited)
+  max_parallel_total: 0     # max stages working at once in the whole run, whatever their command (0 = no limit)
   truncate_output: 0        # max chars for logged agent text/Bash commands (0 = no limit, default)
 
 # usage_limit:
@@ -253,6 +254,23 @@ worktree regardless of those settings. The default is off. See
 [Per-flow git worktrees](flow-reference.md#per-flow-git-worktrees) for paths,
 reuse, and the `--worktree-clear` flags.
 
+## Limiting working stages: `max_parallel_total`
+
+`executor.max_parallel` limits the stages that share one agent command. `executor.max_parallel_total` limits the
+stages of the whole run, whatever their command. `0`, the default, is no limit, and both limits apply when both are set.
+
+Each level overrides the one before it:
+
+1. `executor.max_parallel_total` in the global and the project config (the project one wins)
+2. the environment variable `AFM_MAX_PARALLEL_TOTAL`
+3. `max_parallel_total` in `flow.yaml`
+4. `afm run --max-parallel-total N`
+
+`executor.max_parallel` has the same levels (`AFM_MAX_PARALLEL`, the flow's `max_parallel`, `--max-parallel`). A value
+in the environment that is not a whole number of 0 or more stops the run before it starts. A flag of `0` lifts a total
+limit set at a lower level. Docker mode passes both variables into the container. Which stages take a place, and which
+give it back while they wait, is described in [Planned stages](planned-stages.md#limiting-parallel-stages-max_parallel_total).
+
 ## Adding stages during a run
 
 Set `add_stage.enabled: false` in the project's `.afm/config.yaml` or global
@@ -336,7 +354,7 @@ the names match the host. The dashboard layer is described in
 
 Highest to lowest:
 
-1. CLI flags (`--max-parallel`, `--port`, `--mode`, `--require-approval`)
+1. CLI flags (`--max-parallel`, `--max-parallel-total`, `--port`, `--mode`, `--require-approval`)
 2. The project's `.afm/config.yaml`
 3. The global `~/.afm/config.yaml`
 4. Default values
