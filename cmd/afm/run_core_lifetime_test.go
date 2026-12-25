@@ -399,7 +399,7 @@ func TestCycleLoop_CancelBeforeEarlyDecision(t *testing.T) {
 // --- Docker ---
 
 // Core едет в контейнер тем же argv с портом, опубликованным на loopback хоста; вкладку хоста открывает только
-// dashboard.
+// dashboard. Флаги docker.run_args из конфига доезжают тоже.
 func TestDockerReExec_CarriesModeAndPort(t *testing.T) {
 	for _, tc := range []struct {
 		mode       string
@@ -426,7 +426,7 @@ func TestDockerReExec_CarriesModeAndPort(t *testing.T) {
 				t.Fatal(err)
 			}
 			fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
-			fx.writeProjectConfig(t, "server:\n  open_browser: true\n")
+			fx.writeProjectConfig(t, "server:\n  open_browser: true\ndocker:\n  run_args: [--memory=8g]\n")
 
 			var argv []string
 			docker.SetExecFunc(func(_ string, got []string, _ []string) error {
@@ -451,7 +451,7 @@ func TestDockerReExec_CarriesModeAndPort(t *testing.T) {
 				t.Fatalf("runMain = %d, want 0", code)
 			}
 			joined := strings.Join(argv, " ")
-			for _, want := range []string{"--mode " + tc.mode, fmt.Sprintf("-p 127.0.0.1:%d:%d", port, port)} {
+			for _, want := range []string{"docker run --memory=8g ", "--mode " + tc.mode, fmt.Sprintf("-p 127.0.0.1:%d:%d", port, port)} {
 				if !strings.Contains(joined, want) {
 					t.Errorf("docker argv lacks %q: %v", want, argv)
 				}

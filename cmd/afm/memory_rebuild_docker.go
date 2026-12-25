@@ -65,6 +65,7 @@ func rebuildDockerReExec(cfg config.Config, o rebuildOptions, absFlowPath, agent
 		ProjectDir:      absRoot,
 		Commands:        cmds,
 		ExtraMounts:     cfg.Docker.ExtraMounts,
+		RunArgs:         cfg.Docker.RunArgs,
 		ExtraArgs:       rebuildDockerArgs(o, filepath.Base(runDir), absFlowPath, absRoot),
 		ClientCommand:   cfg.Client.Command,
 		Recipes:         recipes,

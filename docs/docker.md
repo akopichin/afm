@@ -90,6 +90,37 @@ The image includes Claude Code, Codex CLI, Node 22, Python 3.12, Go 1.26, and gi
 starts as root, but the entrypoint (`gosu`) immediately drops privileges to your host
 uid/gid — files in the mounted volumes belong to you, not root.
 
+### Your own docker run flags
+
+`docker.run_args` in `config.yaml` adds flags to the `docker run` command that afm builds, for `afm run`
+and `afm memory rebuild`:
+
+```yaml
+docker:
+  enabled: true
+  run_args:
+    - --memory=8g
+    - --network=my-net
+    - --add-host=db:host-gateway
+    - --publish=127.0.0.1:3000:3000
+    - --volume=/data/models:/models     # writable; extra_mounts are read-only
+    - --env=MY_TOKEN                    # the value comes from the environment of afm
+```
+
+- Write each item as `--flag` or `--flag=value`, with the long name of the flag: `--publish=…`, not `-p …`.
+  afm checks only this form and the name; Docker checks the rest and reports an unknown flag or a bad value.
+  Docker needs an absolute path in `--volume`: afm does not expand `~` here.
+- afm sets `--detach`, `--entrypoint`, `--init`, `--rm`, `--stop-timeout`, `--user` and `--workdir` itself
+  and rejects them. Its other flags come after yours, so for a repeated variable the value of afm wins.
+- A list in the project's `.afm/config.yaml` replaces the list in `~/.afm/config.yaml`; `run_args: []`
+  clears it. Flows, stage packs and pipeline packages cannot set these flags.
+- Flags such as `--privileged` or `--volume=/:/host` give the agents access to your whole machine. Check the
+  `.afm/config.yaml` of a project you did not write before you run it.
+- Do not write a secret as `--env=NAME=value`: it would be visible in the list of processes. Use
+  `--env=NAME` and set the variable for afm.
+- Runs of several projects at once share a list from `~/.afm/config.yaml`: a fixed `--name` or a published
+  port there works for one run at a time.
+
 ### Additional skill libraries
 
 For [agent skills](flow-reference.md#agent-skills), a library inside the mounted

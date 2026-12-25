@@ -48,11 +48,13 @@ container as an absolute path even when `afm run` started in a subdirectory: the
 as cobra does (command names, flag values, `--`) and replaces only that one, so a flag value such as
 `--worktree flow.yaml` or a file named `run` is not touched. `ReExecConfig.StopTimeout`, when set, adds
 `--stop-timeout=<seconds, rounded up>`; zero leaves the argv unchanged. afm sets it to `containerStopTimeout`
-(`runstop.Interrupted` + 10 s = 120 s), so `docker stop` without `-t` waits for afm's stop.
+(`runstop.Interrupted` + 10 s = 120 s), so `docker stop` without `-t` waits for afm's stop. `docker.run_args` of the
+config come right after `docker run`, before every flag of afm, so a repeated flag keeps afm's value; a flow, a
+stage pack or a pipeline package cannot set them.
 
 Evidence: `afm:cmd/afm/run_task_test.go` `TestWithAbsoluteFlowArg`
 
-Evidence: `afm:contracts/docker/launcher_test.go` `TestReExec_BuildsDockerArgs`, `TestReExec_DashboardAlwaysLoopback`, `TestReExec_ExtraMountPathResolution`, `TestReExec_CodexStateMount_SkippedWhenDirMissing`, `TestReExec_ForwardsSideAgentEnv`, `TestReExec_StopTimeout`, `TestReExec_DockerNotFound`; `afm:contracts/docker/launcher.go` `ReExec`; `afm:cmd/afm/run_environment.go` `containerStopTimeout`, `dockerRunConfig`; `afm:cmd/afm/run_environment_stop_test.go` `TestContainerStopTimeout_OutlastsTheInterruptedStop`
+Evidence: `afm:contracts/docker/launcher_test.go` `TestReExec_BuildsDockerArgs`, `TestReExec_DashboardAlwaysLoopback`, `TestReExec_ExtraMountPathResolution`, `TestReExec_CodexStateMount_SkippedWhenDirMissing`, `TestReExec_ForwardsSideAgentEnv`, `TestReExec_StopTimeout`, `TestReExec_RunArgsBeforeOwnFlags`, `TestReExec_DockerNotFound`; `afm:contracts/docker/launcher.go` `ReExec`; `afm:cmd/afm/run_environment.go` `containerStopTimeout`, `dockerRunConfig`; `afm:cmd/afm/run_environment_stop_test.go` `TestContainerStopTimeout_OutlastsTheInterruptedStop`
 
 ### EXE-R42 Secrets cross only as bare `-e NAME`
 Claude auth variables and `ANTHROPIC_BASE_URL` are forwarded bare when set. Recipe secrets

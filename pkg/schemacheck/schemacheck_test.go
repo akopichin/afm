@@ -640,6 +640,39 @@ func TestConfigSchemaMatchesSkillsDir(t *testing.T) {
 	}
 }
 
+func TestConfigSchemaMatchesDockerRunArgs(t *testing.T) {
+	sch := compileSchema(t, configSchemaPath)
+	for _, tt := range []struct {
+		name  string
+		body  string
+		valid bool
+	}{
+		{name: "flag with a value", body: "docker: {run_args: ['--add-host=db:host-gateway']}\n", valid: true},
+		{name: "flag without a value", body: "docker: {run_args: [--privileged]}\n", valid: true},
+		{name: "own flag as a prefix", body: "docker: {run_args: [--userns=host]}\n", valid: true},
+		{name: "empty list", body: "docker: {run_args: []}\n", valid: true},
+		{name: "value after a space", body: "docker: {run_args: ['--memory 8g']}\n"},
+		{name: "separate word", body: "docker: {run_args: [--memory, 8g]}\n"},
+		{name: "short flag", body: "docker: {run_args: [-it]}\n"},
+		{name: "flag of afm", body: "docker: {run_args: [--user=0]}\n"},
+		{name: "flag of afm without a value", body: "docker: {run_args: [--detach]}\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			projectDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(tt.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := config.LoadFrom(t.TempDir(), projectDir)
+			if runtimeAccepts := err == nil; runtimeAccepts != tt.valid {
+				t.Errorf("config.LoadFrom accepts = %v, want %v (error: %v)", runtimeAccepts, tt.valid, err)
+			}
+			if got := schemaAcceptsYAML(t, sch, tt.body); got != tt.valid {
+				t.Errorf("schema accepts = %v, want %v", got, tt.valid)
+			}
+		})
+	}
+}
+
 func TestConfigSchemaMatchesCommandNames(t *testing.T) {
 	sch := compileSchema(t, configSchemaPath)
 	tests := []struct {

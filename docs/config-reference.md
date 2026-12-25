@@ -107,6 +107,8 @@ docker:
   #   enabled: false         # dashboard file browser; ON by default, env AFM_FILE_BROWSER overrides
   # extra_mounts: [~/.ai-free]  # extra host paths into the container (:ro); each entry can
   #   # also be {path, name, browse} — browse:true exposes it in the file browser
+  # run_args: [--memory=8g]  # your own docker run flags, each as --flag or --flag=value
+  #   # (see docker.md#your-own-docker-run-flags)
   # agents:                 # recipes for autoShim (see config.example.yaml)
   #   glm51: { model: glm-5.1, url: https://api.z.ai/api/anthropic,
   #            auth: { from: "file:~/.ai-free/claude-glm/token", to: "env:ANTHROPIC_AUTH_TOKEN" } }

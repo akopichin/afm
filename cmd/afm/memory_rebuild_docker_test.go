@@ -85,6 +85,7 @@ func TestRebuildDockerReExec_OnlyGlobalCommandFeedsMounts(t *testing.T) {
 	cfg := config.Default()
 	cfg.Docker.Enabled = boolPtr(true)
 	cfg.Client.Command = "myagent"
+	cfg.Docker.RunArgs = []string{"--memory=8g"}
 
 	prevRootDir := rootDir
 	t.Cleanup(func() { rootDir = prevRootDir })
@@ -103,6 +104,9 @@ func TestRebuildDockerReExec_OnlyGlobalCommandFeedsMounts(t *testing.T) {
 	}
 
 	joined := strings.Join(capturedArgs, " ")
+	if !strings.HasPrefix(joined, "docker run --memory=8g ") {
+		t.Errorf("expected docker.run_args right after docker run, args: %v", capturedArgs)
+	}
 	if !strings.Contains(joined, binPath+":/usr/local/bin/myagent:ro") {
 		t.Errorf("expected myagent to be mounted, args: %v", capturedArgs)
 	}

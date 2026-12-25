@@ -161,6 +161,7 @@ func dockerRunConfig(afmRoot string, f *flow.Flow, choice runChoice, cfg config.
 		Commands:      docker.ScanCommandsWithExtra(choice.flow, cfg.Client.Command, proj.Generated, proj.Extra),
 		DashboardPort: cfg.Server.GetPort(),
 		ExtraMounts:   slices.Concat(cfg.Docker.ExtraMounts, skillMounts),
+		RunArgs:       cfg.Docker.RunArgs,
 		// The absolute, final --dir wins over a user's relative flag inside Docker.
 		ExtraArgs:          slices.Concat(withoutTaskArg(hostArgs), []string{"--dir=" + absDir}, extraArgs),
 		ClientCommand:      cfg.Client.Command,
