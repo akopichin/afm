@@ -92,9 +92,10 @@ Evidence: engine:internal/orchestrator/verify_test.go `TestRunVerification_Shell
 ### VER-R08 Steps run in the agents' project root
 Shell and AI steps use the effective project root (worktree, else
 `flow.root_dir`, else the process CWD). A shell step gets `AFM_STAGE_DIR` set to
-the verified stage's absolute directory, replacing any inherited value.
+the verified stage's absolute directory, replacing any inherited value. An AI step gets no such
+variable; its prompt names the same absolute directory as the meaning of `$AFM_STAGE_DIR`.
 
-Evidence: engine:internal/orchestrator/verify_shell_dir_test.go `TestRunVerification_ShellStepRunsInProjectRoot`, `TestRunVerification_RealShellStepSeesAbsoluteStageDir`; engine:internal/orchestrator/verify.go `sanitizedShellVerifyEnv`; engine:internal/orchestrator/runner_factory.go `verifyExecutorConfig` (`Dir: RootDir`)
+Evidence: engine:internal/orchestrator/verify_shell_dir_test.go `TestRunVerification_ShellStepRunsInProjectRoot`, `TestRunVerification_RealShellStepSeesAbsoluteStageDir`; engine:internal/verifyflow/agent_stage_dir_test.go `TestRunVerification_AgentPromptNamesAbsoluteStageDir`; engine:internal/orchestrator/verify.go `sanitizedShellVerifyEnv`; engine:internal/orchestrator/runner_factory.go `verifyExecutorConfig` (`Dir: RootDir`)
 
 #### VER-S05 Shell step sees stage dir
 - GIVEN a shell step `test -f "$AFM_STAGE_DIR/plan.md"`
@@ -135,9 +136,6 @@ Evidence: engine:internal/orchestrator/verify_openquestion_test.go `TestRunWithR
 | VER-E04 | Verify storage write fails | verify error, stage not passed | engine:internal/orchestrator/verify_test.go `TestRunVerification_StorageFailureFailsClosed` |
 
 ## Coverage gaps and discrepancies
-- **VER-G01** (code≠doc): docs say `AFM_STAGE_DIR` lets "a step" check stage
-  artifacts; the AI verifier gets an empty `AFM_STAGE_DIR`
-  (`TestRunVerifyAgent_FreshSessionNoResumeNoStageDir`); only shell steps get it.
 - **VER-G02** (doc-only): "remaining steps recorded as not run" in the manifest
   has no direct test asserting the `not run` marker.
 - **VER-G03** (doc-only): `report.md` per pass (not per step) link behavior is
