@@ -354,6 +354,27 @@ func (s *Server) handleContinue(w http.ResponseWriter, r *http.Request) {
 	writeStageStatus(w, "continued", stageID)
 }
 
+// maxLimitResetBodyBytes bounds the body of a limit reset: one provider name.
+const maxLimitResetBodyBytes = 4 << 10
+
+// handleLimitReset continues everything that waits for the usage limit of the provider in the body.
+func (s *Server) handleLimitReset(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Provider string `json:"provider"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLimitResetBodyBytes)).Decode(&req); err != nil || req.Provider == "" {
+		writeErrorMessage(w, http.StatusBadRequest, codeInvalidRequestBody, "provider is required")
+		return
+	}
+	woken, err := s.actions.ResetLimit(r.Context(), req.Provider)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]int{"woken": woken})
+}
+
 // handleRetryHook re-runs the retry cycle of a before/after hook currently blocked on a user decision.
 func (s *Server) handleRetryHook(w http.ResponseWriter, r *http.Request) {
 	stageID, ok := stageCommandID(w, r, "/retry-hook")

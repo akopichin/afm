@@ -5,6 +5,7 @@ import {
   getAssistantTaskEvents,
   getAssistantTaskRaw,
   pauseAssistantTask,
+  resetUsageLimit,
   waiveAssistantTask,
   type AssistantEventWire,
 } from '../../api/run-client'
@@ -379,8 +380,9 @@ function TaskActions({ task, passed }: { task: AssistantTask; passed: boolean })
   // Helper, припаркованный на неожидаемом лимите (quota.pauseReason), остаётся queued под ручным hold: сам он
   // не проснётся, поэтому ему нужен Continue, а не Pause.
   const heldByQuota = task.status === 'queued' && task.quota !== undefined && task.quota.pauseReason !== ''
-  const canPause = !terminal && task.status !== 'paused' && !heldByQuota
-  const canContinue = task.status === 'paused' || heldByQuota
+  const canContinue = task.status === 'paused' || task.pausedByUser === true || heldByQuota
+  const canPause = !terminal && !canContinue
+  const limitProvider = task.status === 'queued' && task.pausedByUser !== true ? task.quota?.provider : undefined
   const canCancel = !terminal
   // A required task can be waived until it either passes cleanly or is already waived — waiving is exactly how
   // a human unblocks a stage held by a required task that returned needs_changes (which is a terminal
@@ -413,6 +415,11 @@ function TaskActions({ task, passed }: { task: AssistantTask; passed: boolean })
         {canContinue && (
           <button type="button" className="assistant-task-action" disabled={busy} onClick={() => run(() => continueAssistantTask(task.id))}>
             Continue
+          </button>
+        )}
+        {limitProvider !== undefined && (
+          <button type="button" className="assistant-task-action" disabled={busy} onClick={() => run(() => resetUsageLimit(limitProvider))}>
+            Limit reset, continue
           </button>
         )}
         {canCancel && (

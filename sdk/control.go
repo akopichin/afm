@@ -48,3 +48,13 @@ func (r *Run) Pause(ctx context.Context, stageID string) error {
 func (r *Run) Continue(ctx context.Context, stageID string) error {
 	return r.post(ctx, stagePath(stageID, "/continue"), nil)
 }
+
+// ResetLimit tells afm that the usage limit of provider (QuotaView.Provider) is reset: every stage and helper that
+// waits for it goes on at once. What a person paused stays paused; nothing waiting is an HTTP 409.
+func (r *Run) ResetLimit(ctx context.Context, provider string) error {
+	body, err := json.Marshal(map[string]string{"provider": provider})
+	if err != nil {
+		return err
+	}
+	return r.post(ctx, "/api/usage-limit/reset", body)
+}

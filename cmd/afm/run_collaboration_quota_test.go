@@ -118,6 +118,17 @@ func TestCollaborationReader_ParkedHelperExposesTheSmallQuotaView(t *testing.T) 
 		}
 	}
 
+	if view.PausedByUser {
+		t.Error("a helper that only waits for the limit is shown as paused by a user")
+	}
+	if err := (collaborationActions{engine.CollaborationOf(orch)}).PauseTask(ctx, taskID); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := collaborationReader{engine.CollaborationOf(orch)}.TaskTree(stageID)
+	if err != nil || len(tree) != 1 || !tree[0].PausedByUser {
+		t.Errorf("tree after a pause = %+v, %v; want the helper paused by the user", tree, err)
+	}
+
 	cancel() // the wait is an hour: stop the run, the park stays in the journal
 	select {
 	case <-runDone:

@@ -199,6 +199,10 @@ func TestEngineParity_RefusedStageCommands(t *testing.T) {
 		{"approve a running stage", "/api/stages/work/approve", "", func() error { return stages.Approve(ctx, "work") }},
 		{"retry a running stage", "/api/stages/work/retry", "", func() error { return stages.Retry(ctx, "work") }},
 		{"continue a running stage", "/api/stages/work/continue", "", func() error { return stages.Continue(ctx, "work") }},
+		{"limit reset with nothing waiting", "/api/usage-limit/reset", `{"provider":"claude"}`, func() error {
+			_, err := stages.ResetLimit(ctx, "claude")
+			return err
+		}},
 		{"pause a running script", "/api/stages/work/pause", "", func() error { return stages.Pause(ctx, "work") }},
 		{"revise a script stage", "/api/stages/work/revise", `{"feedback":"x"}`, func() error { return stages.Revise(ctx, "work", "x") }},
 		{"button on a script stage", "/api/stages/work/button", `{"name":"go"}`, func() error { return stages.Button(ctx, "work", "go") }},

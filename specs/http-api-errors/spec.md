@@ -102,6 +102,15 @@ Evidence: `afm:cmd/afm/budget_integration_test.go` `TestBudgetIntegration_Contin
 - WHEN the client reads or posts to `/api/stages/ghost/discussion` or reads `/api/stages/ghost/assistants`
 - THEN each answer is 404 `not_found` naming `"ghost"`
 
+### API-R35 Reset of a usage limit
+`POST /api/usage-limit/reset` with `{"provider"}` continues everything that waits for the usage limit of that
+provider and answers 200 `{"woken": n}`; the provider is the one the quota of a stage or helper names. A body
+without a provider answers 400; nothing waiting answers 409. The dashboard and the Telegram bot offer it for a stage
+in `awaiting_quota` and one paused with a quota `pause_reason`, not for one a person paused.
+
+Evidence: `afm:pkg/server/limit_reset_test.go` `TestLimitReset`; `afm:telegram-bot/limit_reset_test.go`
+`TestLimitResetButton`; engine:internal/orchestrator/limit_reset_test.go
+
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|

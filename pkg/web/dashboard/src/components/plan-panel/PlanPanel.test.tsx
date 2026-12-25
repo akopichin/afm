@@ -961,7 +961,7 @@ describe('PlanPanel', () => {
       vi.useRealTimers()
     })
 
-    test('awaiting_quota: shows "Usage limit", the absolute resume time, a countdown and how to retry sooner — no Continue', async () => {
+    test('awaiting_quota: shows "Usage limit", the absolute resume time, a countdown and the limit reset — no Continue', async () => {
       vi.useFakeTimers({ now: new Date('2026-10-23T16:50:00Z'), toFake: ['Date', 'setInterval', 'clearInterval'] })
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse(''))
       const { container } = renderInHostZone(<PlanPanel stage={makeStage({ status: 'awaiting_quota', quota })} />)
@@ -969,7 +969,7 @@ describe('PlanPanel', () => {
       expect(within(section).getByText('Usage limit')).toBeInTheDocument()
       expect(section.querySelector('time')).toHaveTextContent('Resumes at Oct 23, 17:02')
       expect(section.querySelector('.quota-countdown')).toHaveTextContent('12m 06s')
-      expect(within(section).getByText(/pause the stage/i)).toBeInTheDocument()
+      expect(within(section).getByRole('button', { name: 'Limit reset, continue' })).toBeEnabled()
       expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
       expect(container.querySelector('#paused-section')).toBeNull()
       act(() => { vi.advanceTimersByTime(1000) })

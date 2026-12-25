@@ -21,7 +21,7 @@ fmt.Println(status.FlowName, status.RunState)
 `Run.Status` includes stage views, capabilities, run identity and state. The
 SDK also reads plans, dialog, discussion and Agent Mesh conversations; answers
 questions, sends messages, attaches profile-backed agents, and controls stages
-with approve, retry, revise, pause and continue. A stage in a
+with approve, retry, revise, pause, continue and reset of a usage limit. A stage in a
 [pre-completion review](collaboration.md#pre-completion-review) has the status
 `StageAwaitingPreCompletion`; its view carries `PreCompletion` (the round) and
 `PreCompletionBlocked`.

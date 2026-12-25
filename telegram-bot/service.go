@@ -269,7 +269,7 @@ func firstStage(status afmsdk.RunStatus, id string) (afmsdk.StageView, bool) {
 		}
 	}
 	for _, v := range status.StageViews {
-		if v.Status == afmsdk.StageAwaitingApproval || v.Status == afmsdk.StageAwaitingUserInput || v.Status == afmsdk.StagePaused {
+		if v.Status == afmsdk.StageAwaitingApproval || v.Status == afmsdk.StageAwaitingUserInput || v.Status == afmsdk.StagePaused || v.Status == afmsdk.StageAwaitingQuota {
 			return v, true
 		}
 	}
@@ -322,6 +322,8 @@ func stageStatusLabel(status afmsdk.StageStatus) string {
 		return "Ждёт коллегу"
 	case afmsdk.StageAwaitingPreCompletion:
 		return "На проверке у помощников"
+	case afmsdk.StageAwaitingQuota:
+		return "Ждёт сброса лимита"
 	case afmsdk.StagePaused:
 		return "На паузе"
 	default:
@@ -399,6 +401,12 @@ func needsUser(v afmsdk.StageView) bool {
 	return v.Status == afmsdk.StageAwaitingApproval || v.Status == afmsdk.StageAwaitingUserInput || v.PreCompletionBlocked || v.AwaitingAssistantsBlocked
 }
 
+// waitsForLimit reports a stage that a reset usage limit lets go on: it waits for the limit, or afm paused it because
+// the limit could not be waited out. A stage a person paused has no pause reason.
+func waitsForLimit(v afmsdk.StageView) bool {
+	return v.Quota != nil && (v.Status == afmsdk.StageAwaitingQuota || v.Status == afmsdk.StagePaused && v.Quota.PauseReason != "")
+}
+
 func stageIcon(v afmsdk.StageView) string {
 	if needsUser(v) {
 		return iconNeedsUser
@@ -410,6 +418,8 @@ func stageIcon(v afmsdk.StageView) string {
 		return iconFailed
 	case afmsdk.StagePaused:
 		return "⏸"
+	case afmsdk.StageAwaitingQuota:
+		return "⏳"
 	case afmsdk.StagePending, afmsdk.StageReady:
 		return iconIdle
 	case afmsdk.StageAwaitingAssistants, afmsdk.StageAwaitingPeer, afmsdk.StageAwaitingPreCompletion:
@@ -713,6 +723,7 @@ func (s *Service) showPlan(ctx context.Context, user int64, key RunKey, stageID 
 		card.CanRevise = card.CanApprove
 		card.CanPause = (v.Status == afmsdk.StageRunning && !v.IsScript) || v.Status == afmsdk.StagePlanning || v.Status == afmsdk.StageRevising || v.Status == afmsdk.StageRetrying || v.Status == afmsdk.StageAwaitingAssistants || v.Status == afmsdk.StageAwaitingPeer
 		card.CanContinue = v.Status == afmsdk.StagePaused
+		card.CanResetLimit = waitsForLimit(v)
 	}
 	return s.sendView(ctx, user, RenderPlan(card))
 }
@@ -953,7 +964,7 @@ func (s *Service) HandleIntent(ctx context.Context, user int64, in Intent) error
 			return err
 		}
 		return s.succeeded(ctx, user, "Отменено", "Действие отменено")
-	case IntentAnswerQuestion, IntentCustomAnswer, IntentApprovePlan, IntentRevisePlan, IntentConfirmRevision, IntentPause, IntentContinue, IntentAddAgent, IntentSelectProfile, IntentSelectScope, IntentSelectMode, IntentConfirmAddAgent:
+	case IntentAnswerQuestion, IntentCustomAnswer, IntentApprovePlan, IntentRevisePlan, IntentConfirmRevision, IntentPause, IntentContinue, IntentResetLimit, IntentAddAgent, IntentSelectProfile, IntentSelectScope, IntentSelectMode, IntentConfirmAddAgent:
 		return s.handleActionIntent(ctx, user, in)
 	case IntentSettings:
 		return s.command(ctx, user, "/settings")

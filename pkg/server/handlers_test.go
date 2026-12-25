@@ -75,12 +75,13 @@ func setupTestServerWithWS(t *testing.T, pongWait, pingPeriod time.Duration) (*S
 // fakeStageActions is the StageActions test double — every method is backed by an overridable func field;
 // the zero value succeeds and does nothing, matching what most handler tests need.
 type fakeStageActions struct {
-	approve   func(ctx context.Context, stageID string) error
-	revise    func(ctx context.Context, stageID, feedback string) (applied bool, seq uint64, err error)
-	retry     func(ctx context.Context, stageID string) error
-	pause     func(ctx context.Context, stageID string) error
-	continue_ func(ctx context.Context, stageID string) error
-	button    func(ctx context.Context, stageID, name string) error
+	approve    func(ctx context.Context, stageID string) error
+	revise     func(ctx context.Context, stageID, feedback string) (applied bool, seq uint64, err error)
+	retry      func(ctx context.Context, stageID string) error
+	pause      func(ctx context.Context, stageID string) error
+	continue_  func(ctx context.Context, stageID string) error
+	resetLimit func(context.Context, string) (int, error)
+	button     func(ctx context.Context, stageID, name string) error
 }
 
 func (f fakeStageActions) Approve(ctx context.Context, stageID string) error {
@@ -116,6 +117,13 @@ func (f fakeStageActions) Continue(ctx context.Context, stageID string) error {
 		return nil
 	}
 	return f.continue_(ctx, stageID)
+}
+
+func (f fakeStageActions) ResetLimit(ctx context.Context, provider string) (int, error) {
+	if f.resetLimit == nil {
+		return 1, nil
+	}
+	return f.resetLimit(ctx, provider)
 }
 
 func (f fakeStageActions) Button(ctx context.Context, stageID, name string) error {

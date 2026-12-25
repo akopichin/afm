@@ -96,6 +96,9 @@ func planStageControls(c PlanCard) [][]Button {
 	if c.CanPause {
 		rows = append(rows, []Button{btn("⏸ Приостановить стадию", planIntent(c, IntentPause))})
 	}
+	if c.CanResetLimit {
+		rows = append(rows, []Button{btn("🔄 Лимит сброшен, продолжить", planIntent(c, IntentResetLimit))})
+	}
 	if c.CanContinue {
 		rows = append(rows, []Button{btn("▶️ Продолжить стадию", planIntent(c, IntentContinue))})
 	}

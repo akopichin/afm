@@ -102,6 +102,8 @@ export type AssistantTask = {
   // quota — durable-парковка queued-задачи на сбросе лимита подписки (та же форма, что у stage.quota). Статус
   // остаётся queued (mesh identity и inbox сохраняются), поэтому «Usage limit» выводится из этого поля.
   quota?: StageQuota
+  // pausedByUser — queued-задачу поставил на паузу человек: продолжает её только Continue.
+  pausedByUser?: boolean
 }
 
 // assistantTaskStatusLabel — подпись статуса задачи: queued с quota-парковкой читается «Usage limit» (или

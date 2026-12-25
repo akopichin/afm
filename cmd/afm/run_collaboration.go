@@ -78,6 +78,11 @@ func (a collaborationActions) CancelTask(ctx context.Context, taskID string) err
 	return a.orch.CancelTask(ctx, assistants.TaskID(taskID))
 }
 
+// userPauses is what engine.CollaborationAPI cannot declare: its set of methods is released and closed.
+type userPauses interface {
+	TaskPausedByUser(taskID assistants.TaskID) bool
+}
+
 // collaborationReader adapts engine.CollaborationAPI to server.AssistantsReader: converts the
 // orchestrator/assistants domain types (assistants.Task, state.TaskEvent) into the server package's own
 // dashboard-facing view shapes.
@@ -117,6 +122,9 @@ func (r collaborationReader) TaskTree(stageID string) ([]server.AssistantTaskVie
 		// a plain one_shot task (never bound), leaving both pointers nil/omitted.
 		if t.Status == assistants.StatusQueued {
 			view.Quota = server.NewQuotaView(r.orch.TaskQuota(t.ID)) // a usage-limit park: same view as a stage's
+			if p, ok := r.orch.(userPauses); ok {
+				view.PausedByUser = p.TaskPausedByUser(t.ID)
+			}
 		}
 		if waived, reason, ok := r.orch.TaskWaiver(t.ID); ok && waived {
 			view.Waived = true

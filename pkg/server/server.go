@@ -345,6 +345,7 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("/api/stages/", s.routeStages)
 	mux.HandleFunc("/api/files/", s.routeFiles)
 	mux.HandleFunc("/api/flow/", s.routeFlow)
+	mux.HandleFunc("POST /api/usage-limit/reset", s.handleLimitReset)
 	// Маршруты бокового агента регистрируются только при включённой фиче — иначе запрос доходит до статики и
 	// возвращает 404. Нужны обе формы: точный путь и поддерево (/stream, /messages…).
 	if s.sideAgent != nil {

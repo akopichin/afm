@@ -68,7 +68,7 @@ func (s *Service) handleActionIntent(ctx context.Context, user int64, in Intent)
 			return err
 		}
 		return s.showComposer(ctx, user, *comp)
-	case IntentApprovePlan, IntentConfirmRevision, IntentPause, IntentContinue:
+	case IntentApprovePlan, IntentConfirmRevision, IntentPause, IntentContinue, IntentResetLimit:
 		return s.stageAction(ctx, user, in)
 	case IntentRevisePlan:
 		comp := &ComposerContext{Mode: "revision", RunKey: in.RunKey, StageID: in.StageID, QuestionDigest: in.PlanDigest, StageUpdatedAt: in.StageUpdatedAt, MessageKind: in.ExpectedStatus}
@@ -190,7 +190,7 @@ func (s *Service) preflightPlan(ctx context.Context, in Intent) (*afmsdk.Run, af
 	if !ok || string(stage.Status) != in.ExpectedStatus || !stage.UpdatedAt.Equal(in.StageUpdatedAt) {
 		return nil, stage, errStaleContent
 	}
-	if in.Kind == IntentPause || in.Kind == IntentContinue {
+	if in.Kind == IntentPause || in.Kind == IntentContinue || in.Kind == IntentResetLimit {
 		return run, stage, nil
 	}
 	source, err := run.Plan(ctx, in.StageID)
@@ -213,48 +213,15 @@ func (s *Service) stageAction(ctx context.Context, user int64, in Intent) error 
 		}
 		return s.sendText(ctx, user, "Нет связи с AFM. Действие не отправлено; черновик сохранён")
 	}
-	var verb, mark string
-	var post func() error
-	switch in.Kind {
-	case IntentApprovePlan:
-		if stage.Status != afmsdk.StageAwaitingApproval {
-			return s.sendText(ctx, user, "Одобрение сейчас недоступно")
-		}
-		verb, mark = "План одобрен", iconDone+" Одобрен"
-		post = func() error { return run.Approve(ctx, in.StageID) }
-	case IntentConfirmRevision:
-		comp := s.user(user).Composer
-		if comp == nil || comp.Mode != "revision_confirm" || comp.RunKey != in.RunKey || comp.StageID != in.StageID || comp.QuestionDigest != in.PlanDigest || !comp.StageUpdatedAt.Equal(in.StageUpdatedAt) || comp.Draft == "" {
-			return s.sendText(ctx, user, "Черновик правки устарел")
-		}
-		if stage.Status != afmsdk.StageAwaitingApproval {
-			return s.sendText(ctx, user, "Правка сейчас недоступна")
-		}
-		verb, mark = "Правка отправлена", "✏️ Правка отправлена"
-		post = func() error { return run.Revise(ctx, in.StageID, comp.Draft) }
-	case IntentPause:
-		if stage.IsScript && stage.Status == afmsdk.StageRunning {
-			return s.sendText(ctx, user, "Пауза сейчас недоступна")
-		}
-		switch stage.Status {
-		case afmsdk.StageRunning, afmsdk.StagePlanning, afmsdk.StageRevising, afmsdk.StageRetrying, afmsdk.StageAwaitingAssistants, afmsdk.StageAwaitingPeer:
-		default:
-			return s.sendText(ctx, user, "Пауза сейчас недоступна")
-		}
-		verb, mark = "Стадия приостановлена", "⏸ На паузе"
-		post = func() error { return run.Pause(ctx, in.StageID) }
-	case IntentContinue:
-		if stage.Status != afmsdk.StagePaused {
-			return s.sendText(ctx, user, "Продолжение сейчас недоступно")
-		}
-		verb, mark = "Стадия продолжена", "▶️ Продолжена"
-		post = func() error { return run.Continue(ctx, in.StageID) }
+	cmd, refusal := planStageCommand(run, stage, in, s.user(user).Composer)
+	if refusal != "" {
+		return s.sendText(ctx, user, refusal)
 	}
 	pendingID, err := s.beginPendingAction(ctx, PendingAction{OwnerUserID: user, RunKey: in.RunKey, StageID: in.StageID, Kind: in.Kind, ExpectedStatus: in.ExpectedStatus})
 	if err != nil {
 		return err
 	}
-	err = post()
+	err = cmd.post(ctx)
 	if err != nil {
 		var h *afmsdk.HTTPError
 		if errors.As(err, &h) && h.StatusCode >= 400 && h.StatusCode < 500 {
@@ -275,7 +242,7 @@ func (s *Service) stageAction(ctx context.Context, user int64, in Intent) error 
 	}); err != nil {
 		return err
 	}
-	if err := s.succeeded(ctx, user, mark, verb); err != nil {
+	if err := s.succeeded(ctx, user, cmd.mark, cmd.verb); err != nil {
 		return err
 	}
 	if err := s.refreshLiveCard(ctx, user); err != nil {
@@ -283,6 +250,54 @@ func (s *Service) stageAction(ctx context.Context, user int64, in Intent) error 
 	}
 	return nil
 }
+
+// stageCommand is what a stage button does: the texts of its success and the request to AFM.
+type stageCommand struct {
+	verb, mark string
+	post       func(context.Context) error
+}
+
+// planStageCommand picks the command of button in for stage; refusal tells the user why the stage cannot take it now.
+func planStageCommand(run *afmsdk.Run, stage afmsdk.StageView, in Intent, comp *ComposerContext) (cmd stageCommand, refusal string) {
+	switch in.Kind {
+	case IntentApprovePlan:
+		if stage.Status != afmsdk.StageAwaitingApproval {
+			return stageCommand{}, "Одобрение сейчас недоступно"
+		}
+		return stageCommand{"План одобрен", iconDone + " Одобрен", func(ctx context.Context) error { return run.Approve(ctx, in.StageID) }}, ""
+	case IntentConfirmRevision:
+		if comp == nil || comp.Mode != "revision_confirm" || comp.RunKey != in.RunKey || comp.StageID != in.StageID || comp.QuestionDigest != in.PlanDigest || !comp.StageUpdatedAt.Equal(in.StageUpdatedAt) || comp.Draft == "" {
+			return stageCommand{}, "Черновик правки устарел"
+		}
+		if stage.Status != afmsdk.StageAwaitingApproval {
+			return stageCommand{}, "Правка сейчас недоступна"
+		}
+		return stageCommand{"Правка отправлена", "✏️ Правка отправлена", func(ctx context.Context) error { return run.Revise(ctx, in.StageID, comp.Draft) }}, ""
+	case IntentPause:
+		if stage.IsScript && stage.Status == afmsdk.StageRunning {
+			return stageCommand{}, "Пауза сейчас недоступна"
+		}
+		switch stage.Status {
+		case afmsdk.StageRunning, afmsdk.StagePlanning, afmsdk.StageRevising, afmsdk.StageRetrying, afmsdk.StageAwaitingAssistants, afmsdk.StageAwaitingPeer:
+		default:
+			return stageCommand{}, "Пауза сейчас недоступна"
+		}
+		return stageCommand{"Стадия приостановлена", "⏸ На паузе", func(ctx context.Context) error { return run.Pause(ctx, in.StageID) }}, ""
+	case IntentContinue:
+		if stage.Status != afmsdk.StagePaused {
+			return stageCommand{}, "Продолжение сейчас недоступно"
+		}
+		return stageCommand{"Стадия продолжена", "▶️ Продолжена", func(ctx context.Context) error { return run.Continue(ctx, in.StageID) }}, ""
+	case IntentResetLimit:
+		if !waitsForLimit(stage) {
+			return stageCommand{}, "Стадия больше не ждёт лимит"
+		}
+		return stageCommand{"Лимит сброшен, продолжаю всех, кто его ждал", "🔄 Лимит сброшен", func(ctx context.Context) error { return run.ResetLimit(ctx, stage.Quota.Provider) }}, ""
+	default:
+		return stageCommand{}, "Неизвестное действие"
+	}
+}
+
 func (s *Service) handleComposerText(ctx context.Context, user int64, comp ComposerContext, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {

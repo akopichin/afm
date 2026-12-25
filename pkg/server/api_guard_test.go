@@ -46,6 +46,7 @@ func TestAPIGuard_RefusesForeignOriginOnStageAndFlowMutations(t *testing.T) {
 		{http.MethodPost, stage + "/retry", ""},
 		{http.MethodPost, stage + "/pause", ""},
 		{http.MethodPost, stage + "/continue", ""},
+		{http.MethodPost, "/api/usage-limit/reset", `{"provider":"claude"}`},
 		{http.MethodPost, stage + "/retry-hook", ""},
 		{http.MethodPost, stage + "/skip-hook", ""},
 		{http.MethodPost, stage + "/dialog/answer", `{"id":"q1","answer":"x"}`},

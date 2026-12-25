@@ -126,6 +126,11 @@ export async function continueStage(stageId: string): Promise<void> {
   await postJson(stageUrl(stageId, 'continue'), null)
 }
 
+// resetUsageLimit — «лимит сброшен»: сразу продолжает все стадии и помощников, которые ждут лимит provider.
+export async function resetUsageLimit(provider: string): Promise<void> {
+  await jsonRequest('/api/usage-limit/reset', 'POST', { provider })
+}
+
 export async function retryHookStage(stageId: string): Promise<void> {
   await postJson(stageUrl(stageId, 'retry-hook'), null)
 }
@@ -301,6 +306,7 @@ export type AssistantTaskWire = {
   pending_requests?: number | string[]
   last_request_id?: string
   last_outcome?: string
+  paused_by_user?: boolean
   turn?: number
   // blocks_root_completion (Этап 7, T7.5/T7.9) — whether an unresolved instance of this task would block the
   // ROOT STAGE's own completion (vs. only its immediate parent helper). See

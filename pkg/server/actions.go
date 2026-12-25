@@ -22,6 +22,8 @@ type StageActions interface {
 	Retry(ctx context.Context, stageID string) error
 	Pause(ctx context.Context, stageID string) error
 	Continue(ctx context.Context, stageID string) error
+	// ResetLimit wakes what waits for provider's usage limit and returns how many stages and helper tasks it woke.
+	ResetLimit(ctx context.Context, provider string) (int, error)
 	Button(ctx context.Context, stageID, name string) error
 	// SetPreNote attaches a note to a pending stage; empty text removes it.
 	SetPreNote(stageID, note string) error

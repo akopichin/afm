@@ -20,6 +20,7 @@ import { Maximizable } from '../layout/Maximizable'
 import { PanelFrame } from '../panel-frame/PanelFrame'
 import { renderMarkdown } from './markdown'
 import { LineCommentedDocument, StaleComments, staleComments, type DocumentComment, type LineCommentDocumentApi } from './LineCommentedDocument'
+import { LimitResetButton } from '../stages-list/LimitResetButton'
 import { QuotaCountdown, quotaPausedReasonText } from '../stages-list/QuotaCountdown'
 
 // EMPTY_DOC — zero-state владельца для случая «review, но плана нет»: панель
@@ -389,9 +390,11 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
               <div id="quota-section" className="section">
                 {stage.quota !== undefined ? <QuotaCountdown quota={stage.quota} live={statusAvailable} /> : <p className="quota-title">Usage limit</p>}
                 <p className="quota-hint">
-                  The stage resumes by itself when the limit resets. To retry sooner, pause the stage from its menu in the
-                  stage list, then press Continue.
+                  The stage resumes by itself when the limit resets. If you have reset the limit, press the button: every
+                  stage and helper that waits for it continues now.
                 </p>
+                <div className="actions-row"><LimitResetButton stage={stage} /></div>
+                {actionError}
               </div>
             )}
 
@@ -412,6 +415,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
                     <span className="btn-label">Continue</span>
                     <span className="btn-done" aria-hidden="true">✓</span>
                   </button>
+                  {!budgetHeld && stage !== null && <LimitResetButton stage={stage} />}
                 </div>
                 {actionError}
               </div>

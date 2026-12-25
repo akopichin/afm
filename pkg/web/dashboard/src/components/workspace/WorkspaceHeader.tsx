@@ -1,6 +1,7 @@
 import { type ReactElement, type ReactNode } from 'react'
 import type { Stage, StagePreCompletion } from '../../types'
 import { STAGE_STATUS_LABELS, isGateBlocked } from '../../types'
+import { LimitResetButton } from '../stages-list/LimitResetButton'
 import { QuotaCountdown } from '../stages-list/QuotaCountdown'
 import { useStageAction } from '../../hooks/use-stage-retry'
 import { continueStage, pauseStage, retryHookStage, retryStage, triggerStageButton } from '../../api/run-client'
@@ -119,6 +120,7 @@ export function WorkspaceHeader({ stage, connected, attentionNav, actions, statu
         {stage.status === 'awaiting_quota' && stage.quota !== undefined && <QuotaCountdown quota={stage.quota} live={statusAvailable} compact />}
         {budgetHeld && <span className="budget-held-chip">Stopped by budget</span>}
       </span>
+      {showControls && !budgetHeld && <LimitResetButton stage={stage} disabled={!statusAvailable || !controlsEnabled} />}
       {buttonsShown && (
         <span className="stage-buttons" role="group" aria-label="Stage buttons">
           {stage.buttons.map((label) => (

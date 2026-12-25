@@ -181,7 +181,7 @@ func (s *Service) closeQuestion(ctx context.Context, key RunKey, stageID, phase,
 // oneShot reports a button that changes AFM or a selection, so a second press must not repeat it.
 func oneShot(kind IntentKind) bool {
 	switch kind {
-	case IntentAnswerQuestion, IntentApprovePlan, IntentConfirmRevision, IntentPause, IntentContinue, IntentConfirmAddAgent, IntentToggleRecipient:
+	case IntentAnswerQuestion, IntentApprovePlan, IntentConfirmRevision, IntentPause, IntentContinue, IntentResetLimit, IntentConfirmAddAgent, IntentToggleRecipient:
 		return true
 	}
 	return false

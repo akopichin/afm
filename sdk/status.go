@@ -30,6 +30,8 @@ const (
 	// StageAwaitingPreCompletion: required helpers review the author's result before verify.
 	StageAwaitingPreCompletion StageStatus = "awaiting_pre_completion"
 	StagePaused                StageStatus = "paused"
+	// StageAwaitingQuota waits for a provider's usage limit; see StageView.Quota and Run.ResetLimit.
+	StageAwaitingQuota StageStatus = "awaiting_quota"
 )
 
 // Values of RunStatus.RunState. Finished, Failed and Interrupted are terminal.
@@ -49,6 +51,14 @@ type PreCompletionView struct {
 	CorrectionCount int      `json:"correction_count"`
 	MaxFailures     int      `json:"max_failures"`
 	TaskIDs         []string `json:"task_ids"`
+}
+
+// QuotaView is the usage-limit wait of a stage. Until is when afm resumes it by itself; PauseReason says why the
+// limit cannot be waited out, and then the stage is paused.
+type QuotaView struct {
+	Provider    string     `json:"provider"`
+	Until       *time.Time `json:"until,omitempty"`
+	PauseReason string     `json:"pause_reason,omitempty"`
 }
 
 // StageView is the dashboard's joined runtime and configuration view. It has
@@ -76,6 +86,8 @@ type StageView struct {
 	StagesFrom    string `json:"stages_from,omitempty"`
 	Hidden        bool   `json:"hidden,omitempty"`
 	FailureReason string `json:"failure_reason,omitempty"`
+	// Quota is set while the stage waits for a usage limit or is paused out of such a wait.
+	Quota *QuotaView `json:"quota,omitempty"`
 }
 
 type Capabilities struct {

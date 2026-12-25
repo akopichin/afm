@@ -53,6 +53,8 @@ type AssistantTaskView struct {
 	// waits (RFC3339 until/reset_at), the provider/window/source, and pause_reason when the limit cannot be waited
 	// out (the task is then held until a human continues it). Absent for a task that is not parked.
 	Quota *QuotaView `json:"quota,omitempty"`
+	// PausedByUser — a human paused this queued task: neither the end of its wait nor a limit reset continues it.
+	PausedByUser bool `json:"paused_by_user,omitempty"`
 	// ActiveRequestID..Turn — an on_message helper's request queue (state.TaskState): the request its turns work on,
 	// how many requests wait behind it, how the latest finished one ended, and the number of the latest turn. All
 	// absent for a helper that has none, so other triggers' payloads stay as they were.

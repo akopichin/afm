@@ -127,7 +127,10 @@ func TestPauseContinueUseProtectedWriteContract(t *testing.T) {
 	if err := run.Continue(context.Background(), "stage/id"); err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 2 || paths[0] != "/api/stages/stage%2Fid/pause" || paths[1] != "/api/stages/stage%2Fid/continue" {
+	if err := run.ResetLimit(context.Background(), "claude/key"); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 3 || paths[2] != "/api/usage-limit/reset" || paths[0] != "/api/stages/stage%2Fid/pause" || paths[1] != "/api/stages/stage%2Fid/continue" {
 		t.Fatalf("paths: %v", paths)
 	}
 }

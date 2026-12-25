@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AssistantTaskView, useTaskResult } from './AssistantTaskView'
 import type { AssistantTask } from '../../types/assistant-task'
+import * as runClient from '../../api/run-client'
 import { parseStageQuota } from '../../types/stage'
 import { MessageTimeZoneProvider } from '../../lib/message-time-zone'
 import {
@@ -393,6 +394,18 @@ describe('AssistantTaskView', () => {
         unmount()
       }
     })
+  })
+
+  test('limit reset: offered while the helper waits for the limit, not when a human paused it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(eventsResponse([]))
+    const reset = vi.spyOn(runClient, 'resetUsageLimit').mockResolvedValue(undefined)
+    const quota = parseStageQuota({ provider: 'codex', source: 'structured', until: '2099-01-01T00:00:00Z' })
+    const { rerender } = render(<AssistantTaskView task={makeTask({ status: 'queued', quota })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Limit reset, continue' }))
+    await waitFor(() => expect(reset).toHaveBeenCalledWith('codex'))
+    rerender(<AssistantTaskView task={makeTask({ status: 'queued', quota, pausedByUser: true })} />)
+    expect(screen.queryByRole('button', { name: 'Limit reset, continue' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
   })
 
   test('a helper that simply waits for a limit (until set, no pause_reason) keeps countdown and Pause, no Continue', async () => {

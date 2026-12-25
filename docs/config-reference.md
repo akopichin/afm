@@ -206,7 +206,12 @@ four settings must be positive:
 | `max_waits` | `4` | Pause after more than this many consecutive usage-limit refusals without progress. |
 
 The wait and its wake time survive a restart. Work using the same provider
-shares the hold, so it waits without consuming another refusal. A normal
+shares the hold, so it waits without consuming another refusal. A provider is an
+agent type with its credentials: `docker.agents` recipes that take the key from
+the same `auth.from` share a hold, a recipe with another key does not, and its
+provider is shown as `claude/secrets/balian-key` (the type and the variable, or
+the file with its directory). To end a wait early, see
+[Usage-limit waits](dashboard.md#usage-limit-waits). A normal
 temporary rate-limit or transport error still follows the [retry policy](stage-lifecycle.md).
 
 Codex adapters check subscription quota before and after each agent turn using

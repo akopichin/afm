@@ -181,10 +181,12 @@ it remains visible after reconnect. `afm check` also shows the wait reason and
 time. A helper task can show the same wait in its task row. Times in the panel
 use the afm host's time zone, as described under [Message times](#message-times).
 
-The stage resumes automatically when its wait expires. To try sooner, use
-**Pause** in the stage header, then **Continue**. Continue
-makes one immediate attempt with a fresh session; if the provider still refuses,
-the stage waits again. A provider quota with no reset, a reset beyond
+The stage resumes automatically when its wait expires. If you have reset the
+limit yourself, press **Limit reset, continue** in the stage header or the stage
+panel. Every stage, verify step and helper that waits for the same provider
+makes one attempt at once, with a fresh session; if the provider still refuses,
+it waits again. A stage or helper you paused stays paused: use its **Continue**.
+The button does not change the account or the key an agent uses. A provider quota with no reset, a reset beyond
 `usage_limit.max_wait`, or too many consecutive refusals instead shows a paused
 stage with the reason. See [Stage lifecycle](stage-lifecycle.md#stage-lifecycle)
 and [Usage limits](config-reference.md#usage-limits).

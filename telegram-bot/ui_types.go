@@ -40,6 +40,7 @@ const (
 	IntentConfirmRevision IntentKind = "confirm_revision"
 	IntentPause           IntentKind = "pause"
 	IntentContinue        IntentKind = "continue"
+	IntentResetLimit      IntentKind = "reset_limit"
 	IntentAddAgent        IntentKind = "add_agent"
 	IntentSelectProfile   IntentKind = "select_profile"
 	IntentSelectScope     IntentKind = "select_scope"
@@ -254,6 +255,7 @@ type PlanCard struct {
 	CanRevise                 bool
 	CanPause                  bool
 	CanContinue               bool
+	CanResetLimit             bool
 	RevisionDraft             string
 	RevisionNeedsConfirmation bool
 	Error                     string

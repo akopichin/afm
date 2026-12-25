@@ -47,6 +47,7 @@ function toAssistantTask(raw: AssistantTaskWire): AssistantTask {
     activeRequestId: raw.active_request_id !== '' ? raw.active_request_id : undefined,
     queuedRequests: parsePendingRequestCount(raw.pending_requests),
     lastRequestId: raw.last_request_id !== '' ? raw.last_request_id : undefined,
+    pausedByUser: raw.paused_by_user === true,
     lastOutcome: isAssistantRequestOutcome(raw.last_outcome) ? raw.last_outcome : undefined,
     turn: typeof raw.turn === 'number' ? raw.turn : undefined,
   }
