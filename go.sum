@@ -1,5 +1,5 @@
-github.com/akopichin/afm-engine v1.13.0 h1:+w+QFi9TdA1ka12CZ1H8asUT9puNxpNcaYVd3WXztds=
-github.com/akopichin/afm-engine v1.13.0/go.mod h1:fOySYCvrkuvI0Fu/VUYqNAv1kGSjZEcxX0+Bf63O+3U=
+github.com/akopichin/afm-engine v1.13.1 h1:Bnqbl3JG2LaTa+HnstKk8mIs2ANXRbPf+3I+GnbfCHo=
+github.com/akopichin/afm-engine v1.13.1/go.mod h1:fOySYCvrkuvI0Fu/VUYqNAv1kGSjZEcxX0+Bf63O+3U=
 github.com/akopichin/afm/contracts v0.7.0 h1:pWLtFdaCUMBfZySCeqnXqZSOqxGi+t0qoEY1uLnO2W8=
 github.com/akopichin/afm/contracts v0.7.0/go.mod h1:al5OyOuvs4jWevX1OCgPma8T7kHZewoYclTxUCzjEto=
 github.com/aymanbagabas/go-udiff v0.4.1 h1:OEIrQ8maEeDBXQDoGCbbTTXYJMYRCRO1fnodZ12Gv5o=
