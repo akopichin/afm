@@ -17,6 +17,11 @@ wrappers, hook secrets и file-root manifest. Маркер чужого конт
 `ReExecConfig.StopTimeout` даёт `--stop-timeout`: без него `docker stop` убивает
 контейнер через 10 с, раньше, чем afm в нём успевает остановиться.
 
+## Флаги пользователя
+
+`docker.run_args` стоят сразу после `docker run`, до флагов afm: при повторе Docker берёт последний. Новый
+одиночный флаг, без которого afm не работает, добавляй и в `ownRunFlags` (`contracts/config`), и в схему.
+
 ## Mounts and wrappers
 
 - Пути mount и file-root manifest должны вычисляться одним резолвером. Legacy

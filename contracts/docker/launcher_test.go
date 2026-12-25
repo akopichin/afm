@@ -419,6 +419,37 @@ func TestReExec_BuildsDockerArgs(t *testing.T) {
 	}
 }
 
+// Свои флаги пользователя стоят до флагов afm: при повторе Docker берёт последний, то есть значение afm.
+func TestReExec_RunArgsBeforeOwnFlags(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var argv []string
+	docker.SetExecFunc(func(_ string, args, _ []string) error {
+		argv = args
+		return nil
+	})
+	t.Cleanup(docker.ResetExecFunc)
+
+	runArgs := []string{"--memory=8g", "--env=AFM_IN_DOCKER=0"}
+	if err := docker.ReExec(docker.ReExecConfig{Image: "img", ProjectDir: dir, RunArgs: runArgs, ExtraArgs: []string{"run"}}); err != nil {
+		t.Fatalf("ReExec: %v", err)
+	}
+
+	want := []string{"docker", "run", "--memory=8g", "--env=AFM_IN_DOCKER=0", "--rm", "--init"}
+	if !slices.Equal(argv[:len(want)], want) {
+		t.Errorf("argv starts with %q, want %q", argv[:len(want)], want)
+	}
+	if !slices.Contains(argv[len(want):], "AFM_IN_DOCKER=1") {
+		t.Errorf("afm's own value must come after the user's: %q", argv)
+	}
+	if !slices.Equal(argv[len(argv)-2:], []string{"img", "run"}) {
+		t.Errorf("argv must end with the image and afm's arguments: %q", argv)
+	}
+}
+
 // docker stop ждёт контейнер только его период остановки (по умолчанию у Docker 10 с), потом убивает: период
 // задаёт вызывающий в целых секундах с округлением вверх, а без него argv прежний.
 func TestReExec_StopTimeout(t *testing.T) {

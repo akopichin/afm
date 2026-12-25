@@ -368,6 +368,8 @@ type DockerConfig struct {
 	// ExtraMounts — дополнительные хост-пути, которые пробрасываются в контейнер по тому же пути только для
 	// чтения.
 	ExtraMounts ExtraMounts `yaml:"extra_mounts"`
+	// RunArgs — свои флаги docker run в форме --flag или --flag=value (см. validateRunArgs).
+	RunArgs []string `yaml:"run_args"`
 	// FileBrowser настраивает встроенный файловый браузер проекта в dashboard.
 	FileBrowser DockerFileBrowserConfig `yaml:"file_browser"`
 }
@@ -676,6 +678,9 @@ func LoadFrom(globalDir, projectDir string) (Config, error) {
 	if err := cfg.Docker.ExtraMounts.Validate(); err != nil {
 		return cfg, fmt.Errorf("docker.extra_mounts: %w", err)
 	}
+	if err := validateRunArgs(cfg.Docker.RunArgs); err != nil {
+		return cfg, fmt.Errorf("docker.run_args: %w", err)
+	}
 	if err := validatePricing(cfg.Pricing); err != nil {
 		return cfg, err
 	}
@@ -870,6 +875,9 @@ func mergeFile(dst *Config, path string, layer string) error {
 	}
 	if overlay.Docker.ExtraMounts != nil {
 		dst.Docker.ExtraMounts = overlay.Docker.ExtraMounts
+	}
+	if overlay.Docker.RunArgs != nil {
+		dst.Docker.RunArgs = overlay.Docker.RunArgs
 	}
 	if overlay.Docker.FileBrowser.Enabled != nil {
 		dst.Docker.FileBrowser.Enabled = overlay.Docker.FileBrowser.Enabled

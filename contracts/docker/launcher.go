@@ -49,6 +49,7 @@ type ReExecConfig struct {
 	Commands        []CommandMount
 	DashboardPort   int                           // порт dashboard; при >0 пробрасывается на хост через -p
 	ExtraMounts     config.ExtraMounts            // доп. хост-директории (могут начинаться с ~) → монтируются :ro
+	RunArgs         []string                      // docker.run_args: свои флаги docker run из конфига
 	ExtraArgs       []string                      // os.Args[1:]
 	ClientCommand   string                        // имя агента из config (для проверки auth при command: claude)
 	Recipes         map[string]config.AgentRecipe // autoShim: команды с recipe → генерируются, секрет → transient env
@@ -343,7 +344,8 @@ func ReExec(cfg ReExecConfig) error {
 	// that afm kills at the end of a turn; orphaned ones are adopted by PID 1, and afm (which would otherwise be
 	// PID 1) never waits for them, so they would stay zombies. tini forwards signals to afm and exits with its
 	// exit code, so Ctrl-C, docker stop and SubprocessExitError work as before.
-	args := []string{"docker", "run", "--rm", "--init"}
+	// RunArgs идут первыми: при повторе флага Docker берёт последнее значение, то есть значение afm.
+	args := slices.Concat([]string{"docker", "run"}, cfg.RunArgs, []string{"--rm", "--init"})
 	if cfg.StopTimeout > 0 {
 		args = append(args, fmt.Sprintf("--stop-timeout=%d", (cfg.StopTimeout+time.Second-1)/time.Second))
 	}

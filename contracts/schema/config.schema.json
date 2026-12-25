@@ -408,6 +408,15 @@
           "description": "Extra host paths mounted into the container (:ro). Each item is a string or an object.",
           "items": { "$ref": "#/definitions/extraMount" }
         },
+        "run_args": {
+          "type": "array",
+          "description": "Your own docker run flags, each written as --flag or --flag=value with the long name of the flag. The project list replaces the global one. Flags that afm sets itself are rejected: --detach, --entrypoint, --init, --rm, --stop-timeout, --user, --workdir.",
+          "items": {
+            "type": "string",
+            "pattern": "^--[a-z][a-z0-9-]*(=|$)",
+            "not": { "pattern": "^--(detach|entrypoint|init|rm|stop-timeout|user|workdir)(=|$)" }
+          }
+        },
         "file_browser": {
           "type": "object",
           "additionalProperties": false,

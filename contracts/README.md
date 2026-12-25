@@ -141,3 +141,9 @@ which templates. Public API, in `flow` unless named otherwise:
 The parser accepts these fields; adding the stages, enforcing the limit and
 keeping the templates with the run are the engine's work. Unset fields are left
 out of JSON, so runs without them are stored as before.
+
+## Docker run flags (v0.6.0)
+
+`config.DockerConfig.RunArgs` (`docker.run_args`) holds the user's own `docker run`
+flags, and `config.LoadFrom` rejects a wrong form or a flag that afm sets itself.
+Pass the list to `docker.ReExecConfig.RunArgs`; `ReExec` puts it before afm's flags.
