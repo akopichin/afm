@@ -50,6 +50,17 @@ export type Stage = {
   // declaredAssistants — помощники из `assistants:` flow YAML (Go StageView.DeclaredAssistants). undefined — старый
   // сервер, collaboration выключена или объявлений нет.
   declaredAssistants?: DeclaredAssistant[]
+  // stagesFrom — "<стадия>/<файл>", если это точка вставки: на её место встают стадии из файла (Go StageView.StagesFrom).
+  stagesFrom?: string
+  // hidden — сервер просит не показывать стадию: точка вставки на обычном пути (Go StageView.Hidden).
+  hidden?: boolean
+  // failureReason — причина падения точки вставки; в ленте её нет (Go StageView.FailureReason).
+  failureReason?: string
+}
+
+// runsNoAgent — у стадии нет агента: ей не пишут, к ней не прикрепляют помощника, плана у неё нет.
+export function runsNoAgent(stage: Pick<Stage, 'isScript' | 'stagesFrom'>): boolean {
+  return stage.isScript || stage.stagesFrom !== undefined
 }
 
 // DeclaredAssistant — один объявленный помощник стадии. trigger/mode — строки сервера: неизвестное значение

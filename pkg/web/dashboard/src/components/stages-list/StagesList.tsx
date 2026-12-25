@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactElement } from 'react'
-import { STAGE_STATUS_LABELS, isGateBlocked, type Stage, type StageVerify } from '../../types'
+import { STAGE_STATUS_LABELS, isGateBlocked, runsNoAgent, type Stage, type StageVerify } from '../../types'
 import type { AccountingState, Coverage } from '../../types/cost'
 import { attentionKindFor } from '../../hooks/use-attention'
 import { formatStageDuration, type StageTimes } from '../../lib/stage-timing'
@@ -111,10 +111,10 @@ function railCost(stage: Stage, accounting: AccountingState): { text: string; a1
   return { text: '', a11y: 'Estimated cost pending', pending: true }
 }
 
-// Прикрепить помощника можно к любой не-скрипт стадии, которая ещё не достигла терминального статуса
-// (сервер отвергает done/failed и script — см. orchestrator.Attach). Кнопка живёт в шапке стадии.
+// Прикрепить помощника можно к любой стадии с агентом, которая ещё не достигла терминального статуса
+// (остальные сервер отвергает — см. orchestrator.Attach). Кнопка живёт в шапке стадии.
 export function canAttachHelper(stage: Stage, collaborationEnabled: boolean): boolean {
-  return collaborationEnabled && !stage.isScript && stage.status !== 'done' && stage.status !== 'failed'
+  return collaborationEnabled && !runsNoAgent(stage) && stage.status !== 'done' && stage.status !== 'failed'
 }
 
 // Левая панель: список стадий с выбором активной.

@@ -22,6 +22,19 @@ describe('useStatus', () => {
     expect(finished.elapsedAccumulatedMs).toBe(5000)
   })
 
+  test('reads the fields of an insertion point, which no other stage has', () => {
+    const { stages } = normalizeStatus({ stages: [
+      { id: 'plan', status: 'done' },
+      { id: 'tasks', status: 'pending', stages_from: 'plan/stages.json', hidden: true },
+      { id: 'more', status: 'failed', stages_from: 'plan/more.json', failure_reason: 'no such file' },
+    ] })
+    expect(stages.map(({ stagesFrom, hidden, failureReason }) => ({ stagesFrom, hidden, failureReason }))).toEqual([
+      { stagesFrom: undefined, hidden: false, failureReason: undefined },
+      { stagesFrom: 'plan/stages.json', hidden: true, failureReason: undefined },
+      { stagesFrom: 'plan/more.json', hidden: false, failureReason: 'no such file' },
+    ])
+  })
+
   test('reports whether HTTP status is available without discarding the last snapshot', async () => {
     let available = true
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
@@ -94,6 +107,7 @@ describe('useStatus', () => {
       buttons: [],
       awaitingAssistantsBlocked: false,
       preCompletionBlocked: false,
+      hidden: false,
     })
     expect(result.current.stages[1]?.status).toBe('running')
   })

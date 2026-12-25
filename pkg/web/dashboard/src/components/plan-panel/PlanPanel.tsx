@@ -14,7 +14,7 @@ import {
 } from '../../api/run-client'
 import { useStageAction } from '../../hooks/use-stage-retry'
 import { useMessageTimeZone } from '../../lib/message-time-zone'
-import { quotaTitle, type Stage } from '../../types'
+import { quotaTitle, runsNoAgent, type Stage } from '../../types'
 import { useComments } from '../comments/CommentProvider'
 import { Maximizable } from '../layout/Maximizable'
 import { PanelFrame } from '../panel-frame/PanelFrame'
@@ -119,7 +119,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
     // stage === null: панель смонтирована для стабильности лейаута, но реальной стадии нет — не гоняем
     // пустой fetch GET /api/stages//plan.
     const current = stage
-    if (current === null || current.isScript) return
+    if (current === null) return
 
     let cancelled = false
 
@@ -127,6 +127,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
     setLoadedStageId(null)
     setApproval(null)
     setPlanFetched(false)
+    if (runsNoAgent(current)) return
 
     // Ревизия одобряемого плана приходит вместе с его текстом: другой запрос мог бы вернуть уже новую версию.
     async function loadApprovalSnapshot(stageId: string) {
@@ -247,7 +248,9 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
         {action.error}
       </p>
     )
-  const emptyHint = <div id="plan-empty" className={`empty-hint${!planEmpty ? ' hidden' : ''}`}>No plan yet</div>
+  const emptyHint = stage?.failureReason !== undefined
+    ? <p id="failure-reason">{stage.failureReason}</p>
+    : <div id="plan-empty" className={`empty-hint${!planEmpty ? ' hidden' : ''}`}>No plan yet</div>
 
   function renderActions(doc: LineCommentDocumentApi): ReactNode {
     return (

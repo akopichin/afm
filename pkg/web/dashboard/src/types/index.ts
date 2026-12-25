@@ -14,6 +14,7 @@ export {
   parseStageQuota,
   parseStagePreCompletion,
   isGateBlocked,
+  runsNoAgent,
   quotaTitle,
 } from './stage'
 export { AFM_EVENT_TYPES, SIGNIFICANT_EVENT_TYPES, extractStageStatus } from './afm-event'

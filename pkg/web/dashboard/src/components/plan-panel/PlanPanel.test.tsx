@@ -71,6 +71,21 @@ describe('PlanPanel', () => {
     expect(container.querySelector('#plan-empty')).not.toHaveClass('hidden')
   })
 
+  test('a failed insertion point shows why it failed instead of a plan, also right after a stage with a plan', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse('# Plan of another stage'))
+    const { container, rerenderPanel } = renderPlanPanel(<PlanPanel stage={makeStage({ id: 'author', status: 'failed' })} />)
+    await waitFor(() => expect(container.querySelector('.md')).not.toBeNull())
+    expect(container.querySelector('#failure-reason')).toBeNull()
+
+    const reason = 'plan/stages.json:\n  stage "first": unknown template'
+    rerenderPanel(<PlanPanel stage={makeStage({ id: 'tasks', status: 'failed', stagesFrom: 'author/stages.json', failureReason: reason })} />)
+    expect(container.querySelector('#failure-reason')?.textContent).toBe(reason)
+    expect(container.querySelector('.md')).toBeNull()
+    expect(container.querySelector('#plan-empty')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+    expect(fetchSpy.mock.calls.map(([input]) => String(input))).toEqual(['/api/stages/author/plan'])
+  })
+
   test('awaiting_approval: anchors each line and opens a comment form (sibling with data-comment-line) on click', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse('# First line\n# Second line'))
 

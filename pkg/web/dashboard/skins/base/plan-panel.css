@@ -68,6 +68,16 @@
   letter-spacing: 0.05em;
 }
 
+/* The engine's own words: its line breaks stay, a long path wraps. */
+#failure-reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* === Plan block === Sentence-case sans headings and a 14px reading size, shared by the read-only plan and the
    line-by-line approval document. */
 .markdown-body {
@@ -848,7 +858,7 @@
   margin-bottom: 0;
 }
 /* Banner, hint and document share the work area's full width and its side gutter. */
-.workspace-body #plan-section > :is(.attention-banner, .stale-comments, .plan-hint-row, #plan-content, #plan-empty) {
+.workspace-body #plan-section > :is(.attention-banner, .stale-comments, .plan-hint-row, #plan-content, #plan-empty, #failure-reason) {
   margin-inline: var(--doc-gutter);
 }
 .workspace-body #plan-section > .attention-banner { margin-bottom: 18px; }

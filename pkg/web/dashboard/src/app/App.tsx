@@ -60,6 +60,7 @@ import { useDesktopNotifications } from '../hooks/use-desktop-notifications'
 import { usePauseOnFocus } from '../hooks/use-pause-on-focus'
 import { useIsEditing } from '../hooks/use-is-editing'
 import { useFeedFocus } from '../hooks/use-feed-focus'
+import { runsNoAgent } from '../types'
 
 // Подписи контекстной вкладки воркспейса по виду attention (Approval/Question/…).
 const ATTENTION_TAB_LABEL: Record<AttentionKind, string> = {
@@ -94,12 +95,14 @@ const NO_THREADS: MeshThread[] = []
 // Корневая композиция: шапка, список стадий, панель деталей, лента событий, футер.
 export function App(): ReactElement {
   const {
-    flowName, stages, startedAt, endedAt, elapsedAccumulatedMs, elapsedSince,
+    flowName, stages: allStages, startedAt, endedAt, elapsedAccumulatedMs, elapsedSince,
     description, version, idleAccumulatedMs, idleSince, backoffAccumulatedMs,
     backoffOpenSince, capabilities, graphRevision, runId, flowPauseState, flowPausedStages, collaborationMode, runCost,
     runOverheadCost, coverageIssues, accounting, usageAnalytics, statusAvailable, refresh, runStatus,
     timeZone, utcOffsetMinutes, unknownCommandName, hideAttachHelpers, statusTick,
   } = useStatus()
+  // Скрытой стадии нет нигде на экране; о конце флоу уведомления судят по всем стадиям.
+  const stages = useMemo(() => allStages.filter((stage) => !stage.hidden), [allStages])
   const runEpoch = useRunEpoch(runId)
   const stageActions = useMemo(createStageActions, [runEpoch])
 
@@ -363,10 +366,10 @@ export function App(): ReactElement {
   const workspaceStageId = wsState.view === 'attention' && attnItem !== null ? attnItem.stageId : selectedStageId
   const workspaceStage = stages.find((stage) => stage.id === workspaceStageId) ?? null
   // stageProfiles — the same roles resolved in the open stage's context (its executor, availability): the
-  // Feed's attach mention/preview and the "Attach helper…" dialog act on that stage, not on the run. A script
-  // stage takes no helpers and the server answers 400 for it, so it is not asked.
+  // Feed's attach mention/preview and the "Attach helper…" dialog act on that stage, not on the run. A stage
+  // without an agent takes no helpers and the server answers 400 for it, so it is not asked.
   const stageProfiles = useAssistantProfiles(
-    capabilities.collaboration && workspaceStage !== null && !workspaceStage.isScript,
+    capabilities.collaboration && workspaceStage !== null && !runsNoAgent(workspaceStage),
     workspaceStage?.id,
   )
 
@@ -466,7 +469,7 @@ export function App(): ReactElement {
     permission: notificationsPermission,
     requestEnable: onRequestEnableNotifications,
     disable: onDisableNotifications,
-  } = useDesktopNotifications(stages, handleSelectStage, flowName)
+  } = useDesktopNotifications(allStages, handleSelectStage, flowName)
 
   // Заголовок вкладки берём из description флоу, иначе имя флоу, иначе дефолт.
   useEffect(() => {
@@ -479,13 +482,13 @@ export function App(): ReactElement {
   const showDialog = workspaceStage === null || workspaceStage.showDialog
 
   // noteTarget — стадия, живому агенту которой можно послать заметку из messenger-поля ленты: running И
-  // не скрипт, ЛИБО есть незавершённая Pause-on-focus операция (hasActiveOp) — композер остаётся
+  // с агентом, ЛИБО есть незавершённая Pause-on-focus операция (hasActiveOp) — композер остаётся
   // смонтированным на всём цикле pause→набор→send→resume, иначе поле и черновик исчезли бы, когда стадия
   // мигнула в paused/resuming. Прочие статусы/скрипты и flowPauseState!=='none' → null (поле не показываем).
   const legacyNoteTarget =
     workspaceStage !== null &&
     flowPauseState === 'none' &&
-    !workspaceStage.isScript &&
+    !runsNoAgent(workspaceStage) &&
     (workspaceStage.status === 'running' || pauseOnFocus.hasActiveOp(workspaceStage.id))
       ? workspaceStage.id
       : null
@@ -536,7 +539,7 @@ export function App(): ReactElement {
   // meshDeliveryReceipts — the run's real per-recipient delivery receipts, for the composer's "Delivered".
   const meshDeliveryReceipts = useMemo(() => (stageMesh ? meshDeliveries(events) : NO_DELIVERIES), [stageMesh, events])
   const meshSideFailures = useMemo(() => (stageMesh ? sideAgentFailures(events) : NO_DELIVERIES), [stageMesh, events])
-  // With the mesh the gate is split: Message — any non-script stage while the run is alive; Revise — only the
+  // With the mesh the gate is split: Message — any stage with an agent while the run is alive; Revise — only the
   // statuses the Revise API accepts (or a Pause-on-focus operation still in flight), outside a review pause.
   const runAlive = runStatus !== 'finished' && runStatus !== 'failed' && runStatus !== 'interrupted'
   const reviseAvailable =
@@ -544,7 +547,7 @@ export function App(): ReactElement {
     flowPauseState === 'none' &&
     (REVISE_STATUSES.has(workspaceStage.status) || pauseOnFocus.hasActiveOp(workspaceStage.id))
   const noteTarget = stageMesh
-    ? workspaceStage !== null && !workspaceStage.isScript && runAlive
+    ? workspaceStage !== null && !runsNoAgent(workspaceStage) && runAlive
       ? workspaceStage.id
       : null
     : legacyNoteTarget

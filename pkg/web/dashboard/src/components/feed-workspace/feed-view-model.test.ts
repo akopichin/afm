@@ -50,6 +50,13 @@ describe('toFeedItems — mapping (parity with the old feed formatting)', () => 
     expect(items[0]).toMatchObject({ actor: 'system', tone: 'warning', kind: 'status', stageId: 'review', text: message })
   })
 
+  it('renders context_warning (the author changed the plan after its stages were added) as a warning in the feed of the author stage', () => {
+    const message = 'stages.json changed after insertion point "tasks" added its stages: the run keeps the stages it has'
+    const items = toFeedItems([ev('context_warning', message, 'plan', '2026-12-01T10:00:00Z')])
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ actor: 'system', tone: 'warning', kind: 'status', stageId: 'plan', text: `context warning: ${message}` })
+  })
+
   it('renders an agent text action as clean prose (no "text:" prefix, not mono)', () => {
     const items = toFeedItems([ev('agent_action', { tool: 'text', detail: 'I initialized the build.' }, 's1', '2026-07-10T10:00:00Z')])
     expect(items[0]).toMatchObject({ text: 'I initialized the build.', kind: 'message', mono: false, actor: 'agent' })

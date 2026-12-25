@@ -324,6 +324,9 @@ function toStage(raw: unknown): Stage | null {
     quota: parseStageQuota(obj.quota),
     timing: parseStageTiming(obj.timing),
     declaredAssistants: parseDeclaredAssistants(obj.declared_assistants),
+    stagesFrom: typeof obj.stages_from === 'string' ? obj.stages_from : undefined,
+    hidden: obj.hidden === true,
+    failureReason: typeof obj.failure_reason === 'string' ? obj.failure_reason : undefined,
   }
 }
 
