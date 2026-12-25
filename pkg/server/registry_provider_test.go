@@ -59,7 +59,7 @@ func TestStageView_BuiltFromRegistryProvider(t *testing.T) {
 	}
 }
 
-// TestTopoOrder_StableAcrossRevisions: the display-only topoOrder must produce the SAME order for the SAME
+// TestTopoOrder_StableAcrossRevisions: the display-only DisplayOrder must produce the SAME order for the SAME
 // dependency shape regardless of which "registry revision" the StageConfig map came from, and must never
 // mutate/reorder the authoritative ids slice it was given (state.RunState.StageOrder stand-in) — only ever
 // return a new slice.
@@ -72,7 +72,7 @@ func TestTopoOrder_StableAcrossRevisions(t *testing.T) {
 		"b": {DependsOn: []string{"a"}},
 		"c": {DependsOn: []string{"b"}},
 	}
-	// "revision 2" differs only in fields topoOrder does not consult (Buttons) — the DAG shape (DependsOn) is
+	// "revision 2" differs only in fields DisplayOrder does not consult (Buttons) — the DAG shape (DependsOn) is
 	// unchanged, so the display order must be identical.
 	revision2 := map[string]StageConfig{
 		"a": {Buttons: []string{"extra"}},
@@ -80,20 +80,20 @@ func TestTopoOrder_StableAcrossRevisions(t *testing.T) {
 		"c": {DependsOn: []string{"b"}, Interactive: true},
 	}
 
-	order1 := topoOrder(ids, revision1)
-	order2 := topoOrder(ids, revision2)
+	order1 := DisplayOrder(ids, revision1)
+	order2 := DisplayOrder(ids, revision2)
 	if len(order1) != len(order2) {
 		t.Fatalf("order1 = %v, order2 = %v: different lengths", order1, order2)
 	}
 	for i := range order1 {
 		if order1[i] != order2[i] {
-			t.Fatalf("topoOrder not stable across revisions: order1 = %v, order2 = %v", order1, order2)
+			t.Fatalf("DisplayOrder not stable across revisions: order1 = %v, order2 = %v", order1, order2)
 		}
 	}
 	// The authoritative ids slice (state.RunState.StageOrder stand-in) must not have been touched.
 	for i := range ids {
 		if ids[i] != idsCopy[i] {
-			t.Fatalf("topoOrder mutated its ids input: got %v, want %v", ids, idsCopy)
+			t.Fatalf("DisplayOrder mutated its ids input: got %v, want %v", ids, idsCopy)
 		}
 	}
 }

@@ -1,7 +1,10 @@
 package stagestatus
 
 import (
+	"slices"
+
 	implgraph "github.com/akopichin/afm-engine/engine/inspection/graph"
+	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/state"
 )
 
@@ -33,4 +36,12 @@ func HiddenPoints(runDir string, rs state.RunState) map[string]bool {
 		}
 	}
 	return hidden
+}
+
+// VisibleBudgets are views without those of hidden stages: the engine has a scope for every stage of the run, or for
+// one a budget has ever paused, but a hidden insertion point spends nothing.
+func VisibleBudgets(views []budget.View, hidden map[string]bool) []budget.View {
+	return slices.DeleteFunc(slices.Clone(views), func(v budget.View) bool {
+		return v.Kind == budget.ViewStage && hidden[v.Scope.ObjectID()]
+	})
 }

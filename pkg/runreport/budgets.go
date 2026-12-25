@@ -1,6 +1,9 @@
 package runreport
 
-import "github.com/akopichin/afm/contracts/budget"
+import (
+	"github.com/akopichin/afm/contracts/budget"
+	"github.com/akopichin/afm/internal/stagestatus"
+)
 
 // Budgets are the spending limits of the whole run, read separately from the usage: a stage report still
 // lists every scope. They keep their own display policy in every mode: tokens show with a token limit (or no
@@ -55,8 +58,9 @@ func buildBudgets(src *Sources) Budgets {
 	if src.BudgetsErr != nil {
 		return Budgets{Scope: budgetsRunWide, UnavailableReason: budgetsUnreadable}
 	}
-	out := Budgets{Scope: budgetsRunWide, Items: make([]BudgetItem, 0, len(src.Budgets))}
-	for _, v := range src.Budgets {
+	views := stagestatus.VisibleBudgets(src.Budgets, src.HiddenPoints)
+	out := Budgets{Scope: budgetsRunWide, Items: make([]BudgetItem, 0, len(views))}
+	for _, v := range views {
 		out.Items = append(out.Items, budgetItem(v))
 	}
 	return out

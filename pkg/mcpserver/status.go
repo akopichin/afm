@@ -102,12 +102,8 @@ func (s *Service) stageConfigs() map[string]server.StageConfig {
 }
 
 func (s *Service) stageSummaries(rs state.RunState, configs map[string]server.StageConfig) []stageSummary {
-	dependsOn := make(map[string][]string, len(configs))
-	for id, cfg := range configs {
-		dependsOn[id] = cfg.DependsOn
-	}
 	verifies := stagestatus.LatestVerify(s.cfg.RunDir)
-	order := stagestatus.Order(rs.StageOrder, dependsOn)
+	order := server.DisplayOrder(rs.StageOrder, configs)
 	out := make([]stageSummary, 0, len(order))
 	for _, id := range order {
 		cfg := configs[id]

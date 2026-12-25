@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -30,6 +31,9 @@ stages:
   - id: tasks
     depends_on: [plan]
     stages_from: plan/stages.json
+  - id: side
+    depends_on: [plan]
+    script: "true"
   - id: check
     depends_on: [tasks]
     script: "true"
@@ -49,8 +53,14 @@ stages:
 		}
 		return ids
 	}
-	if got, want := visible(), []string{"plan", "check"}; !slices.Equal(got, want) {
+	if got, want := visible(), []string{"plan", "side", "check"}; !slices.Equal(got, want) {
 		t.Errorf("stages before the insertion = %v, want %v", got, want)
+	}
+
+	// A stage put before the one that waits for the point waits for the same planned stages.
+	preview := fx.mustPost("/api/run/graph/preview", `{"kind": "insert_before", "target_id": "check", "id": "extra", "command": "claude", "prompt": "p"}`)
+	if want := `"depends_on":["tasks"],"planned_in":{"tasks":"plan/stages.json"}`; !strings.Contains(preview, want) {
+		t.Errorf("preview = %s, want %s", preview, want)
 	}
 
 	// The author ends with this file, so the point adds the stages while the run goes on.
@@ -61,7 +71,7 @@ stages:
 	}
 	fx.waitRunStatus("finished")
 
-	want := []string{"plan", "first", "second", "check"}
+	want := []string{"plan", "first", "second", "side", "check"}
 	if got := visible(); !slices.Equal(got, want) {
 		t.Errorf("stages after the insertion = %v, want %v", got, want)
 	}

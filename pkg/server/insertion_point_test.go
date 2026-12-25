@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -10,6 +11,9 @@ import (
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/agentcomm"
 	"github.com/akopichin/afm/contracts/budget"
+	"github.com/akopichin/afm/contracts/control"
+	"github.com/akopichin/afm/contracts/flow"
+	"github.com/akopichin/afm/contracts/graph"
 	"github.com/akopichin/afm/contracts/state"
 )
 
@@ -85,6 +89,27 @@ func TestStatusSaysWhyAnInsertionPointFailed(t *testing.T) {
 	}
 }
 
+// earlierSnapshot is the store of a request whose snapshot was taken before the journal went on.
+type earlierSnapshot struct {
+	RunStateReader
+	taken state.RunState
+}
+
+func (s earlierSnapshot) Snapshot() state.RunState { return s.taken }
+
+// The reason belongs to the failure the answer shows, not to the one of the next attempt.
+func TestStatusGivesTheReasonOfTheFailureItShows(t *testing.T) {
+	srv, store := insertionServer(t, Config{})
+	move(t, store, state.StatusPending, state.StatusFailed, "fail", "the first mistake")
+	srv.store = earlierSnapshot{RunStateReader: store, taken: store.Snapshot()}
+	move(t, store, state.StatusFailed, state.StatusPending, "retry", "")
+	move(t, store, state.StatusPending, state.StatusFailed, "fail", "the second mistake")
+
+	if got := onlyStage(t, srv).FailureReason; got != "the first mistake" {
+		t.Fatalf("failure_reason = %q, want the one of the snapshot", got)
+	}
+}
+
 func TestStatusOfAnOrdinaryStageHasNoInsertionFields(t *testing.T) {
 	srv := newTestServer(t, Config{Stages: StaticStageConfigs{testStageID: {}}})
 	move(t, srv.store.(*implstate.Store), state.StatusPending, state.StatusFailed, "fail", "it broke")
@@ -100,10 +125,10 @@ func TestStatusOfAnOrdinaryStageHasNoInsertionFields(t *testing.T) {
 func TestBuildStageViewsPutsAddedStagesAtTheirPoint(t *testing.T) {
 	pending := state.StageState{Status: state.StatusPending}
 	rs := state.RunState{
-		StageOrder: []string{"plan", "tasks", "first", "second", "check"},
+		StageOrder: []string{"plan", "tasks", "first", "second", "side", "check"},
 		Stages: map[string]state.StageState{
 			"plan": {Status: state.StatusDone}, "tasks": {Status: state.StatusDone},
-			"first": pending, "second": pending, "check": pending,
+			"first": pending, "second": pending, "side": pending, "check": pending,
 		},
 	}
 	views := BuildStageViews(rs, t.TempDir(), map[string]StageConfig{
@@ -111,6 +136,7 @@ func TestBuildStageViewsPutsAddedStagesAtTheirPoint(t *testing.T) {
 		"tasks":  {StagesFrom: testStagesFrom, DependsOn: []string{"plan"}},
 		"first":  {DependsOn: []string{"plan"}},
 		"second": {DependsOn: []string{"first"}},
+		"side":   {DependsOn: []string{"plan"}},
 		"check":  {DependsOn: []string{"tasks", "second"}},
 	}, nil)
 
@@ -120,7 +146,7 @@ func TestBuildStageViewsPutsAddedStagesAtTheirPoint(t *testing.T) {
 			visible = append(visible, v.ID)
 		}
 	}
-	if want := []string{"plan", "first", "second", "check"}; !slices.Equal(visible, want) {
+	if want := []string{"plan", "first", "second", "side", "check"}; !slices.Equal(visible, want) {
 		t.Fatalf("visible stages = %v, want %v", visible, want)
 	}
 }
@@ -198,5 +224,37 @@ func TestMeshParticipantsLeaveOutAHiddenInsertionPoint(t *testing.T) {
 	move(t, store, state.StatusPending, state.StatusFailed, "fail", "wrong file")
 	if got, want := ids(), []any{"user", "stage:" + testStageID}; !slices.Equal(got, want) {
 		t.Fatalf("participants with a failed point = %v, want %v", got, want)
+	}
+}
+
+// The dialog shows a hidden point as the stages it still has to add; once they are added, they are dependencies too.
+func TestGraphPreviewSaysWhatAHiddenInsertionPointStandsFor(t *testing.T) {
+	for status, want := range map[state.StageStatus]map[string]string{
+		state.StatusPending: {testStageID: testStagesFrom},
+		state.StatusDone:    {testStageID: ""},
+		state.StatusFailed:  nil,
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			dependsOn := []string{"other", testStageID}
+			fake := &fakeGraphActions{preview: control.AddStagePreview{Plan: graph.InsertionPlan{Stage: flow.Stage{ID: "new", DependsOn: dependsOn}}}}
+			srv, store := insertionServer(t, Config{GraphActions: fake})
+			if status != state.StatusPending {
+				move(t, store, state.StatusPending, status, "test", "")
+			}
+
+			w := postGraph(t, srv, "/api/run/graph/preview", addStageBody("append", "new", "claude", nil))
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			stage := decodeBody[struct {
+				Stage stagePreviewView `json:"stage"`
+			}](t, w).Stage
+			if !maps.Equal(stage.PlannedIn, want) {
+				t.Errorf("planned_in = %v, want %v", stage.PlannedIn, want)
+			}
+			if !slices.Equal(stage.DependsOn, dependsOn) {
+				t.Errorf("depends_on = %v, want the real dependencies %v", stage.DependsOn, dependsOn)
+			}
+		})
 	}
 }

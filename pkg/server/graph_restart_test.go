@@ -30,7 +30,7 @@ func TestRestart_DisplayOrderRecomputedFromSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Same trivial DependsOn mapping cmd/afm's dashboardStageConfig does — BuildStageViews/topoOrder only
+	// Same trivial DependsOn mapping cmd/afm's dashboardStageConfig does — BuildStageViews/DisplayOrder only
 	// ever reads StageConfig.DependsOn, not the full flow.Stage.
 	stages := make(map[string]StageConfig, len(materialized))
 	for _, s := range materialized {

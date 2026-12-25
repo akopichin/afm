@@ -11,6 +11,7 @@ import (
 
 	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/budget"
+	"github.com/akopichin/afm/internal/stagestatus"
 )
 
 // maxBudgetBodyBytes bounds a budget command body; a valid request is far smaller.
@@ -90,9 +91,7 @@ func (s *Server) handleBudgetList(w http.ResponseWriter, r *http.Request) {
 		s.writeBudgetFailure(w, err)
 		return
 	}
-	// The engine has a scope for every stage of the run, and a hidden insertion point spends nothing.
-	hidden := s.hiddenPoints()
-	views = slices.DeleteFunc(views, func(v budget.View) bool { return v.Kind == budget.ViewStage && hidden[v.Scope.ObjectID()] })
+	views = stagestatus.VisibleBudgets(views, s.hiddenPoints())
 	if views == nil {
 		views = []budget.View{}
 	}

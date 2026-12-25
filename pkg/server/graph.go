@@ -9,6 +9,8 @@ import (
 	"net/http"
 
 	"github.com/akopichin/afm/contracts/graph"
+	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/stagestatus"
 )
 
 // GraphActions is the write/read service for Этап 9's dynamic-stage API — a SEPARATE, narrow interface, same
@@ -56,15 +58,18 @@ func (req addStageRequest) toDraft() orchestrator.AddStageDraft {
 // stagePreviewView is the JSON-facing projection of a graph.InsertionPlan — T9.6's dialog reads DependsOn/
 // ExtraDeps/Order/Warnings to render the actual dependency diff, not just "a new row will appear."
 type stagePreviewView struct {
-	ID          string              `json:"id"`
-	Name        string              `json:"name,omitempty"`
-	Command     string              `json:"command"`
-	CommandName string              `json:"command_name,omitempty"`
-	Prompt      string              `json:"prompt"`
-	DependsOn   []string            `json:"depends_on"`
-	ExtraDeps   map[string][]string `json:"extra_deps,omitempty"`
-	Order       []string            `json:"order"`
-	Warnings    []string            `json:"warnings,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name,omitempty"`
+	Command     string   `json:"command"`
+	CommandName string   `json:"command_name,omitempty"`
+	Prompt      string   `json:"prompt"`
+	DependsOn   []string `json:"depends_on"`
+	// PlannedIn gives every hidden insertion point of DependsOn the plan file whose stages it still has to add; "" once
+	// it has added them, because they are in DependsOn themselves.
+	PlannedIn map[string]string   `json:"planned_in,omitempty"`
+	ExtraDeps map[string][]string `json:"extra_deps,omitempty"`
+	Order     []string            `json:"order"`
+	Warnings  []string            `json:"warnings,omitempty"`
 }
 
 func (s *Server) stagePreviewFromPlan(plan graph.InsertionPlan) stagePreviewView {
@@ -73,6 +78,21 @@ func (s *Server) stagePreviewFromPlan(plan graph.InsertionPlan) stagePreviewView
 		Prompt: plan.Stage.Prompt, DependsOn: plan.Stage.DependsOn, ExtraDeps: plan.ExtraDeps, Order: plan.Order,
 		Warnings: plan.Warnings,
 	}
+}
+
+func plannedIn(dependsOn []string, rs state.RunState, configs map[string]StageConfig) map[string]string {
+	planned := map[string]string{}
+	for _, id := range dependsOn {
+		file, status := configs[id].StagesFrom, rs.Stages[id].Status
+		if !stagestatus.HidesPoint(file, status) {
+			continue
+		}
+		if status == state.StatusDone {
+			file = ""
+		}
+		planned[id] = file
+	}
+	return planned
 }
 
 // routeRunGraph handles POST /api/run/graph/{preview|commit}.
@@ -114,14 +134,17 @@ func (s *Server) handleGraphPreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	rs := s.store.Snapshot() // before the preview: a point done by now has its stages in the graph of the preview
 	preview, err := s.graphActions.PreviewAddStage(req.toDraft())
 	if err != nil {
 		s.writeError(w, err)
 		return
 	}
+	stage := s.stagePreviewFromPlan(preview.Plan)
+	stage.PlannedIn = plannedIn(stage.DependsOn, rs, s.stageConfigs())
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"stage":          s.stagePreviewFromPlan(preview.Plan),
+		"stage":          stage,
 		"graph_revision": preview.GraphRevision,
 	})
 }

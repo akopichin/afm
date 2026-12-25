@@ -74,6 +74,33 @@ func TestBuildShowsAFailedInsertionPoint(t *testing.T) {
 	}
 }
 
+// A budget pause of the run gives the point a scope that stays in the journal after the point is done.
+func TestBuildLeavesOutTheBudgetOfAHiddenInsertionPoint(t *testing.T) {
+	const declared = `{"seq":9,"kind":"operation_committed","schema_version":1,"operation_id":"declare","actor":{},"target":{},` +
+		`"payload":{"op_kind":"budget_declare","effects":[` +
+		`{"kind":"budget_scope_declared","target":{},"payload":{"scope":"run","kind":"run","base":{"tokens":1000,"stop_policy":"hard"},"base_source":"declaration","declaration":{"kind":"flow"}}},` +
+		`{"kind":"budget_scope_declared","target":{},"payload":{"scope":"stage:plan","kind":"stage","parent":"run","base_source":"none"}},` +
+		`{"kind":"budget_scope_declared","target":{},"payload":{"scope":"stage:tasks","kind":"stage","parent":"run","base_source":"none"}}]}}`
+	for end, want := range map[state.StageStatus][]string{
+		state.StatusDone:   {"run", "stage:plan"},
+		state.StatusPaused: {"run", "stage:plan", "stage:tasks"},
+	} {
+		runDir := pointRun(t, end).RunDir
+		appendRaw(t, filepath.Join(runDir, "events.jsonl"), declared+"\n")
+		src, err := Load(runDir, LoadOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var scopes []string
+		for _, item := range mustBuild(t, src, Options{Mode: usageview.ModeNoMoney}).Budgets.Items {
+			scopes = append(scopes, item.Scope)
+		}
+		if !slices.Equal(scopes, want) {
+			t.Errorf("budgets with a point in %s = %v, want %v", end, scopes, want)
+		}
+	}
+}
+
 // A person who names the point asks for it.
 func TestBuildOfAHiddenInsertionPointAskedByName(t *testing.T) {
 	r := mustBuild(t, pointRun(t, state.StatusDone), Options{Mode: usageview.ModeNoMoney, StageID: "tasks"})

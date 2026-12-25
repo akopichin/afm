@@ -149,7 +149,7 @@ func TestBuildStageViews_ShowDialogOnlyWithContent(t *testing.T) {
 
 func TestTopoOrder_NoDeps_PreservesDeclarationOrder(t *testing.T) {
 	ids := []string{"b", "a", "c"}
-	got := topoOrder(ids, nil)
+	got := DisplayOrder(ids, nil)
 	if !equalSlices(got, ids) {
 		t.Fatalf("got %v, want %v (unchanged)", got, ids)
 	}
@@ -159,7 +159,7 @@ func TestTopoOrder_DependencyRendersAfterItsDep(t *testing.T) {
 	// "child" declared BEFORE its dependency "parent" — must be reordered.
 	ids := []string{"child", "parent"}
 	deps := map[string]StageConfig{"child": {DependsOn: []string{"parent"}}}
-	got := topoOrder(ids, deps)
+	got := DisplayOrder(ids, deps)
 	want := []string{"parent", "child"}
 	if !equalSlices(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -174,7 +174,7 @@ func TestTopoOrder_UnrelatedSiblingsKeepDeclarationOrderRelativeToEachOther(t *t
 		"stage1": {DependsOn: []string{"stage2"}},
 		"stage6": {DependsOn: []string{"stage2", "stage3", "stage4", "stage5"}},
 	}
-	got := topoOrder(ids, deps)
+	got := DisplayOrder(ids, deps)
 	want := []string{"stage2", "stage3", "stage4", "stage5", "stage1", "stage6"}
 	if !equalSlices(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -184,7 +184,7 @@ func TestTopoOrder_UnrelatedSiblingsKeepDeclarationOrderRelativeToEachOther(t *t
 func TestTopoOrder_UnknownDepIgnored(t *testing.T) {
 	ids := []string{"a", "b"}
 	deps := map[string]StageConfig{"a": {DependsOn: []string{"does-not-exist"}}}
-	got := topoOrder(ids, deps)
+	got := DisplayOrder(ids, deps)
 	if !equalSlices(got, ids) {
 		t.Fatalf("got %v, want %v (unknown dep should be ignored, not block ordering)", got, ids)
 	}

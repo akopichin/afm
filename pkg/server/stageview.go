@@ -144,7 +144,7 @@ type VerifyView struct {
 // BuildStageViews joins event-log state, static configuration and on-disk artifacts. Ordering is
 // display-only: rs.StageOrder remains unchanged.
 func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageConfig, stageCosts map[string]*accounting.CostView) []StageView {
-	order := topoOrder(rs.StageOrder, stages)
+	order := DisplayOrder(rs.StageOrder, stages)
 	views := make([]StageView, 0, len(order))
 	verifyByStage := latestVerifyByStage(runDir)
 	for _, id := range order {
@@ -207,24 +207,28 @@ func (s *Server) hiddenPoints() map[string]bool {
 	return hidden
 }
 
-// lastFailure is the reason the journal gives for the last failure of the stage, without secrets.
-func (s *Server) lastFailure(stageID string) string {
+// lastFailure is the reason the journal gives for the last failure of the stage in rs, without secrets. The journal is
+// read after rs and may hold a later one.
+func (s *Server) lastFailure(rs state.RunState, stageID string) string {
 	history, _ := s.store.History() // without it the stage is shown as failed for no named reason
 	for _, t := range slices.Backward(history) {
-		if t.StageID == stageID && t.To == state.StatusFailed {
+		if t.Seq <= rs.LastSeq && t.StageID == stageID && t.To == state.StatusFailed {
 			return s.redact(t.Reason)
 		}
 	}
 	return ""
 }
 
-// topoOrder is the display order of the stages: every stage after its depends_on, as in the MCP status.
-func topoOrder(ids []string, stages map[string]StageConfig) []string {
+// DisplayOrder is the order both transports show the stages in: every stage after its depends_on. The run lists the
+// stages of an insertion point right after it, so a flow with one keeps to that list: no other branch splits them.
+func DisplayOrder(ids []string, stages map[string]StageConfig) []string {
 	dependsOn := make(map[string][]string, len(stages))
+	hasPoint := false
 	for id, cfg := range stages {
 		dependsOn[id] = cfg.DependsOn
+		hasPoint = hasPoint || cfg.StagesFrom != ""
 	}
-	return stagestatus.Order(ids, dependsOn)
+	return stagestatus.Order(ids, dependsOn, hasPoint)
 }
 
 func stageIsAutonomous(runDir, stageID string) bool {

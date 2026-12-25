@@ -31,6 +31,26 @@ func TestStatusLeavesOutAHiddenInsertionPoint(t *testing.T) {
 	}
 }
 
+// The stages of a plan stay together, whatever other branch waits for the same stage.
+func TestStatusListsAddedStagesAtTheirPoint(t *testing.T) {
+	order := []string{"plan", "tasks", "first", "second", "side"}
+	h := newHarness(t, "stages", func(c *Config) {
+		c.Stages = server.StaticStageConfigs{
+			"plan":   {},
+			"tasks":  {StagesFrom: "plan/stages.json", DependsOn: []string{"plan"}},
+			"first":  {DependsOn: []string{"plan"}},
+			"second": {DependsOn: []string{"first"}},
+			"side":   {DependsOn: []string{"plan"}},
+		}
+	})
+	for _, id := range order {
+		h.run.setStatus(id, state.StatusDone)
+	}
+	if got, want := summaryIDs(h.status()), []string{"plan", "first", "second", "side"}; !slices.Equal(got, want) {
+		t.Errorf("stages = %v, want %v", got, want)
+	}
+}
+
 func TestStatusReportsAFailedInsertionPoint(t *testing.T) {
 	h := newHarness(t, "stages", withInsertionPoint)
 	h.run.setStatus("plan", state.StatusDone)
