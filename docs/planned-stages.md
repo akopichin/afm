@@ -15,6 +15,7 @@ max_parallel_total: 4              # optional: at most 4 stages work at once
 templates:                         # what the plan can choose from
   research: { use: ./packs/research }        # a stage pack
   summary:                                   # or a stage written here, without id and depends_on
+    description: Merges several reports into one page.
     agents: [auto]
     prompt: Merge the reports into one.
 
@@ -28,6 +29,8 @@ stages:
     max_stages: 8                  # optional, 20 by default
   - id: publish
     depends_on: [deep-dive]        # waits for every stage the plan added
+    agents: [auto]
+    prompt: Publish the results of the stages you depend on.
 ```
 
 Two complete flows are in the repository:
@@ -129,8 +132,9 @@ stages[1] ("a"): depends_on "zzz" is not a stage of this plan
 ```
 
 `afm validate` also checks the flow: the templates like stages (commands, helper profiles, prices for a money
-budget), and the points. It picks the point whose `stages_from` ends with the file path, and otherwise the one with the
-lowest `max_stages`.
+budget), and the points. It picks the point whose `stages_from` is the end of the file path, and otherwise the one with the
+lowest `max_stages`. For a file from the directory of a run, such as `run/pick/out/many.json`, the point
+`stages_from: pick/out/many.json` matches; when several points match, the longest `stages_from` wins.
 
 ## After the group is added
 
@@ -155,7 +159,9 @@ templates and runs as before; a run that holds a group cannot be opened by an af
   not counted in "X of Y done".
 - After the group is added, its stages appear in place of the point without reloading the page.
 - A point that failed (a wrong file at the point) or is paused is shown as an ordinary stage, with the reason it
-  failed, and **Retry** reads the file again. A hidden point would hide the reason the run stopped.
+  failed. A hidden point would hide the reason the run stopped. For a failed point, fix the file and press **Retry**:
+  the file is read again. A paused point (for example, held by a budget) needs no new file: lift the hold and press
+  **Continue**.
 - `/api/status` marks the point with `stages_from`, and `hidden` while it is not shown; `afm report`, `afm check`,
   MCP and the SDK follow the same rule.
 - **+ Stage** with a stage that depends on a point shows the file of the plan, not the point.
