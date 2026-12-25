@@ -140,7 +140,8 @@ lowest `max_stages`. For a file from the directory of a run, such as `run/pick/o
 
 - **The plan is frozen.** If the author runs again and changes the file, the graph stays as it is and the feed of the
   author shows a warning.
-- **A failed added stage** is repaired like any stage: Retry, with a note if you like. The stages after it keep waiting.
+- **A failed added stage** is repaired like any stage: press **Retry**. To tell its agent something, use
+  [**Restart with note**](dashboard.md#restart-with-note) once the stage runs again. The stages after it keep waiting.
 - **A stop or a hold never fails the point.** Ctrl+C, a flow review pause or a budget hold delay it; it goes on after
   the hold or in the next start.
 - **No agent to talk to.** A running point refuses notes, buttons and Pause, and no helper can be attached to it.
@@ -194,5 +195,5 @@ test suite at once. Separate working copies for parallel code stages are not par
 - Templates are chosen from the flow and cannot be added by the plan; no template is added to a run that is
   already going.
 - A plan cannot be changed after the group is added, and an insertion point cannot be inside a template.
-- There is no re-planning when an added stage finds the plan was wrong: Retry the stage with a note, or edit
+- There is no re-planning when an added stage finds the plan was wrong: Retry the stage and send it a note, or edit
   the rest of the run by hand with **+ Stage**.

@@ -118,6 +118,8 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			if isPrepared && !config.ReExecedIntoContainer() {
 				return errors.New("--prepared-run is internal: only the container side of a Docker run accepts it")
 			}
+			// The host names the instance of every container it starts. One started by hand has no host that prepared it.
+			isFromHost := config.ReExecedIntoContainer() && instanceIDFlag != ""
 			resolvedExitOnFail, err := resolveExitOnFail(exitOnFail, cmd.Flags().Changed("exit-on-fail"), os.Getenv("AFM_EXIT_ON_FAIL"))
 			if err != nil {
 				return err
@@ -289,10 +291,10 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					if choice, err = choice.asPrepared(prepared, f); err != nil {
 						return err
 					}
-				case choice.isFinal && config.ReExecedIntoContainer():
+				case choice.isFinal && isFromHost:
 					return errors.New("the flow or the run to continue has got templates since the host prepared the container; nothing was started, run the command again")
 				default:
-					// The host chooses itself, and a container without templates lets the engine choose.
+					// The host and a container started by hand choose themselves; without templates the engine does.
 				}
 				// The flow, its packs and its pipeline are read before the run is chosen, for the run there was to continue then.
 				readFor := packs.ContinuedRun()
@@ -430,8 +432,8 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				return err
 			}
 			err = prepareAndRun(cfg)
-			if errors.Is(err, engine.ErrRunChanged) && !config.ReExecedIntoContainer() {
-				// Nothing exists yet: prepare again, for the run there is to continue now. A container cannot: the host prepared it.
+			if errors.Is(err, engine.ErrRunChanged) && !isFromHost {
+				// Nothing exists yet: prepare again, for the run there is to continue now. The host's container cannot.
 				err = prepareAndRun(cfg)
 			}
 			if errors.Is(err, engine.ErrRunChanged) {

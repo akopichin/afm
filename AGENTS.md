@@ -157,6 +157,8 @@ Linux-only код и тесты (например, `pkg/server/workspace`) тр�
   окружение процесса. Общий резолвер — `pkg/secrets`.
 - `InContainer()` определяет любой контейнер; `ReExecedIntoContainer()` — только
   собственный Docker re-exec с afm-транспортом. Эти проверки не взаимозаменяемы.
+  `AFM_IN_DOCKER=1` ставит и ручной `docker run` из `docs/docker.md`: хоста, который подготовил ран, у него нет.
+  Контейнер хоста в `afm run` отличает `--instance-id`.
 - Read-only промпт не даёт ОС-изоляции. Сохраняй различие гарантий host/container
   и не выдавай verify/helper-агентам managed browser.
 - Пины инструментов в `Dockerfile.runtime` меняй после ручной проверки с afm.

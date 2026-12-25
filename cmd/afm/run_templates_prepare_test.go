@@ -350,6 +350,71 @@ func TestDockerRunRefusesToStartWithoutTheRunItIsPreparedFor(t *testing.T) {
 	}
 }
 
+// Templates the flow got after the host prepared the container start nothing: it lacks their commands and secrets.
+func TestDockerRunRefusesTemplatesTheHostHasNotSeen(t *testing.T) {
+	h := newScriptDockerHarness(t)
+	flowPath := h.write("flow.yaml", "name: library\nstages:\n  - {id: only, script: 'true'}\n")
+	h.beforeContainer = func() { h.write("flow.yaml", h.ownStepFlow()) }
+
+	code, stdout, stderr := h.runAfm(flowPath)
+	if out := stdout + stderr + h.output.String(); code == 0 || !strings.Contains(out, "since the host prepared the container") {
+		t.Errorf("code=%d, want a refusal of the container\n%s", code, out)
+	}
+	if runs := h.runDirs(); len(runs) != 0 {
+		t.Errorf("runs %v, want nothing started", runs)
+	}
+}
+
+// No host has prepared a container somebody started by hand (docker run -e AFM_IN_DOCKER=1): afm chooses the run there
+// itself, and prepares again when another afm takes it.
+func TestAContainerStartedByHandChoosesTheRunItself(t *testing.T) {
+	const emptyPlan = `{"version": 1, "stages": []}`
+	packFlow := func(pf *pipelineFixture) string {
+		pf.writeLibraryStep(filepath.Join(pf.root, "stages"), "step", "own", "")
+		noTemplates := strings.Replace(pf.libraryFlowText(""), "templates_from:\n  - \n", "", 1)
+		return noTemplates + "  - id: packed\n    use: ./stages/step\n    depends_on: [chosen]\n"
+	}
+	for name, tc := range map[string]struct {
+		flow   func(*pipelineFixture) string
+		plan   string
+		isLost bool // another afm takes the run to continue once this start is prepared
+		runs   int
+	}{
+		"templates":                      {flow: (*pipelineFixture).ownStepFlow, plan: `{"version": 1, "stages": [{"id": "added", "template": "step"}]}`, runs: 1},
+		"templates, the run is lost":     {flow: (*pipelineFixture).ownStepFlow, plan: `{"version": 1, "stages": [{"id": "added", "template": "step"}]}`, isLost: true, runs: 2},
+		"a stage pack without templates": {flow: packFlow, plan: emptyPlan, runs: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pf := newPackFixture(t)
+			t.Setenv("AFM_IN_DOCKER", "1")
+			pf.openGate()
+			flowPath := pf.write("flow.yaml", tc.flow(pf))
+			pf.write("plan.json", noPlanYet)
+			if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+				t.Fatalf("a new run: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+			}
+			pf.write("plan.json", tc.plan)
+			if tc.isLost {
+				beforeFirstOpen(t, func() {
+					lock, err := implstate.TryLockRun(filepath.Join(pf.root, ".afm", "runs", pf.runDirs()[0]))
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { _ = lock.Close() })
+				})
+			}
+
+			code, stdout, stderr := pf.runAfm(flowPath)
+			if code != 0 || len(pf.runDirs()) != tc.runs {
+				t.Fatalf("the next start: code=%d, runs %v, want %d\n%s%s", code, pf.runDirs(), tc.runs, stdout, stderr)
+			}
+			if got := pf.logLines(); len(got) != 1 || !strings.HasSuffix(got[0], "own") {
+				t.Errorf("the stages logged %q, want one line", got)
+			}
+		})
+	}
+}
+
 // The next cycle of a continued run takes the flow as it is now, but the container was started for the templates of the
 // run: a cycle that needs another command asks for a restart instead of failing at its stage.
 func TestDockerRepeatAfterAContinuedRunNeedsARestartForAnEditedTemplate(t *testing.T) {
