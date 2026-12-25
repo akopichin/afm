@@ -255,6 +255,20 @@ type RecipeAuth struct {
 // EnvVarName strips the "env:" prefix from Auth.To.
 func (a RecipeAuth) EnvVarName() string { return strings.TrimPrefix(a.To, "env:") }
 
+// accountName names the account behind From without its secret: the variable, or the file with its
+// directory, since such files are often all called token. "" is the
+// default account: no From, or a variable claude itself reads, which a bare claude uses too.
+func (a RecipeAuth) accountName() string {
+	kind, source, _ := strings.Cut(a.From, ":")
+	if kind == "file" {
+		return filepath.Join(filepath.Base(filepath.Dir(source)), filepath.Base(source))
+	}
+	if isClaudeAuthEnvVar(source) {
+		return ""
+	}
+	return source
+}
+
 // ClaudeAuthEnvVars — env vars through which claude accepts tokens in a Linux
 // container (macOS Keychain is unavailable there).
 var ClaudeAuthEnvVars = []string{

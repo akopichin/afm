@@ -1,7 +1,9 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
+	"path"
 
 	"github.com/akopichin/afm/contracts/flow"
 )
@@ -79,12 +81,13 @@ func (c Config) IsCodexCommand(cmd string) bool {
 
 // UsageLimitProvider возвращает ключ аккаунта-провайдера, чей лимит исчерпывается командой cmd: общий для всех
 // путей запуска (стадия, verify-шаг, профиль помощника). Тип recipe перекрывает имя команды: все codex-recipe
-// делят лимит провайдера "codex", bare codex-as-claude — тоже. Остальные команды без recipe не делят ключ друг
-// с другом — ключом остаётся сама разрешённая команда. Секреты и auth в ключ не входят.
+// делят лимит провайдера "codex", bare codex-as-claude — тоже. Recipe со своим auth.from — отдельный аккаунт, в ключ
+// идёт имя источника, но не секрет: "claude/secrets/balian-key". Остальные команды без recipe не делят ключ друг с другом —
+// ключом остаётся сама разрешённая команда.
 func (c Config) UsageLimitProvider(cmd string) string {
 	resolved, _ := ResolveAgentCommand(cmd, c)
-	if recipe, ok := c.Docker.Agents[resolved]; ok && recipe.Type != "" {
-		return recipe.Type
+	if recipe, ok := c.Docker.Agents[resolved]; ok {
+		return path.Join(cmp.Or(recipe.Type, ClaudeCommand), recipe.Auth.accountName())
 	}
 	if resolved == codexAdapterCommand {
 		return RecipeTypeCodex
