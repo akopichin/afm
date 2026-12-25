@@ -91,12 +91,15 @@ Evidence: engine:internal/engine/normalize_test.go `TestNormalizeInteractiveStag
 engine:internal/engine/environment.go `normalizeInteractiveStages`; afm:cmd/afm/run.go `humanControl`
 
 ### STG-R26 Dependency context in prompts
-Planning and execution prompts include, for each direct dependency, its `plan.md`, or `execution_summary.md` for
-an autonomous dependency.
+Every prompt of a stage includes, for each direct dependency except insertion points, the absolute path of its
+`plan.md` with a note that it is another stage's plan to open when needed, never its text; an autonomous dependency
+gives the text of its `execution_summary.md`. The note calls a dependency finished only when it is `done`. A missing or
+empty file gives `(plan not available)` and a `context_warning`.
 
-Evidence: engine:internal/orchestrator/plan_source_test.go `TestCollectDependencyPlans_StandardPlan`,
-`TestCollectDependencyPlans_AutonomousFallback`; engine:internal/orchestrator/integration_test.go
-`TestIntegration_PlanningPromptIncludesDependencyPlan`
+Evidence: engine:specs/prompt-context/spec.md PCTX-R02; engine:internal/stagefiles/context_test.go
+`TestCollectDependencyPlans_FinishedDependencyGivesPathNotText`, `TestCollectDependencyPlans_UnfinishedDependencyIsNotCalledFinished`,
+`TestCollectDependencyPlans_AutonomousDependencyGivesSummaryText`; engine:internal/orchestrator/integration_test.go
+`TestIntegration_PlanningPromptIncludesDependencyPlanPath`
 
 ### STG-R27 Artifacts and inputs
 For each `inputs` ref the producer's artifact is inlined (`inline: true`, default) or passed as an absolute path.

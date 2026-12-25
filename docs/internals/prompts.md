@@ -15,7 +15,7 @@ structure and the default template content.
 </system_rules>
 
 [<context>
-  [<dependency_plans>]          ← plans of stages from depends_on
+  [<dependency_plans>]          ← for each stage from depends_on: the path of its plan.md, or the text of its execution_summary.md
   [<artifacts>]                 ← artifact files from dependencies
 </context>]
 
@@ -38,12 +38,20 @@ neutralized to prevent prompt injection.
 
 The `<skills>` block is included when a stage has required `skills` or a
 `skills_dir` catalog. Team agents receive the same loading rules on every
-turn. The block gives the required order, native-first lookup, exact-name
-library fallback, and instructions for a missing required skill. It lists
+turn. The block lists the required skills in order: the `SKILL.md` path for a skill the
+library has by that exact name, the native mechanism for any other. It also says what to do
+when a required skill is missing. It lists
 catalog metadata and absolute `SKILL.md` paths, not the full skill bodies; user
 supplied names, descriptions, and paths are escaped. The catalog alone asks the
 agent to choose relevant skills. This is a prompt contract, not an enforced
 tool call. See [Agent skills](../flow-reference.md#agent-skills).
+
+A dependency with a `plan.md` gives only the absolute path of that file and a note: it is the plan of
+another stage, not this agent's task, to open when the work needs to know what that stage did and
+why. The note says the dependency is not finished yet when its status is not `done`, which happens with
+`eager_planning`. A dependency on the autonomous track gives the whole text of its
+`execution_summary.md`, since that is a result and not instructions. A missing or empty file gives
+`(plan not available)` and a warning in the feed.
 
 For implementation and review, afm appends a completion contract requiring a
 non-empty `.done` file. For autonomous execution, it requires a non-empty

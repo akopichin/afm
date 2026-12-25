@@ -1,7 +1,9 @@
 # Passing context between stages
 
-Plans (and the `execution_summary.md` of [autonomous stages](autonomous-track.md))
-of dependent stages are automatically added to the prompt via `depends_on`. To pass
+A stage automatically learns about the stages in its `depends_on`. For a stage with a plan the prompt
+gives the path of its `plan.md`, not the text: the agent opens it when the work needs to know what that
+stage did and why. For an [autonomous stage](autonomous-track.md) the prompt has the text of its
+`execution_summary.md`. To pass a result the next stage must have, do not rely on the plan. For
 file artifacts, use `artifacts` + `inputs`:
 
 ```yaml

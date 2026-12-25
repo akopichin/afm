@@ -99,11 +99,11 @@ also when `prompts_dir` overrides a template.
 Evidence: `engine:internal/prompts/builder_test.go` `TestBuild_HasSystemRulesAndStageBlocks`, `TestBuild_PromptEscapesTags`, `TestBuild_IncludesImageOutputContract`; `engine:internal/orchestrator/completion_contract_prompt_test.go` `TestContractSurvivesPromptOverride`; `afm:docs/internals/prompts.md`
 
 ### EXE-R30 Skills block is a prompt contract
-The `<skills>` block lists required skills in order with native-first loading and an exact-name library
-fallback, or the catalog alone with no requirement; it carries metadata and `SKILL.md` paths, not bodies.
+The `<skills>` block lists required skills in order: the `SKILL.md` path for a skill the library has by its exact name
+(the library wins), native loading for any other; or the catalog alone with no requirement; it carries metadata and `SKILL.md` paths, not bodies.
 Verify prompts do not include the stage's skills.
 
-Evidence: `engine:internal/prompts/skills_test.go` `TestSkillsBlock_RequiredAndLibrary`, `TestSkillsBlock_LibraryOnlyRequiresNothing`, `TestSkillsBlock_EscapesUserValues`, `TestBuildVerify_NoSkillsOfTheStage`
+Evidence: `engine:internal/prompts/skills_test.go` `TestSkillsBlock_LibrarySkillIsReadByPath`, `TestSkillsBlock_NativeSkillHasNoPath`, `TestSkillsBlock_MixedKeepsDeclaredOrder`, `TestSkillsBlock_LibraryOnlyRequiresNothing`, `TestSkillsBlock_EscapesUserValues`, `TestBuildVerify_NoSkillsOfTheStage`
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |

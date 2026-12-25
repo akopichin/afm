@@ -254,11 +254,13 @@ without `SKILL.md`, invalid metadata, duplicate names, or a symlink escaping
 the library fails preflight. Internal symlinks are allowed. The catalog is
 limited to 256 skills and 32 KiB; exceeding either limit is an error.
 
-The prompt tells the agent to load each required skill through its native skill
-mechanism first. If that name is unavailable there, it reads the exact match
-from this library. If neither source has it, the agent must say so before work,
-avoid substituting a similar skill, continue with available tools, and report
-the missing name in its final answer. With only `skills_dir`, the agent chooses
+For each required skill whose exact name is in this library, the prompt gives the
+path of its `SKILL.md` and tells the agent to read that file. Any other required
+skill is loaded through the agent's native skill mechanism. When both have the
+name, the library wins, because `skills_dir` was set explicitly. If neither
+source has the skill, the agent must say so before work, avoid substituting a
+similar skill, continue with available tools, and report the missing name in its
+final answer. With only `skills_dir`, the agent chooses
 skills relevant to its task; the whole library is not activated. These are
 prompt instructions to the model, not a programmatic guarantee that it invoked
 a skill loader. afm validates the local library but cannot determine whether a

@@ -191,6 +191,10 @@ a non-zero exit, fails honestly. `cursor` recipes cannot be used as an
 [AI verify](verify.md#choosing-a-verifier) command: their structured verdict is
 unverified. The Cursor Cloud Agents API adapter is gone.
 
+An `openai` recipe has no tools, so it cannot open the files the prompt names by path: the plans of the
+stages in `depends_on` and the required skills of `skills_dir`. Use `openai-agent` for a stage that needs them, or
+pass the content as an [artifact](artifacts.md).
+
 An `openai-agent` recipe also checks its final answer when afm asks for a structured
 one (for verify and helpers): the adapter validates it with `afm schema validate` and
 asks the model to correct a schema violation up to twice, and it returns a tool error
