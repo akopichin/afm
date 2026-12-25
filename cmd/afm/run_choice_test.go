@@ -253,6 +253,130 @@ func TestARunWithTemplatesBegunMeanwhileKeepsItsHooks(t *testing.T) {
 	})
 }
 
+// runNotBegun leaves the run of a start of the library flow that stopped before it saved the run's definitions: whoever
+// continues it brings its own.
+func (pf *pipelineFixture) runNotBegun() (runDir string) {
+	pf.t.Helper()
+	pf.openGate()
+	runDir = filepath.Join(pf.root, ".afm", "runs", "library-20260101-100000-abcd")
+	writeTestFile(pf.t, filepath.Join(runDir, "events.jsonl"), "")
+	return runDir
+}
+
+// The host prepares the container to continue a run that has saved no templates yet. Once another start has saved its own
+// there, the container refuses the run, even with the same templates: hooks get their secrets by position.
+func TestDockerRunRefusesARunThatSavedItsTemplatesMeanwhile(t *testing.T) {
+	const script = "script: 'true'"
+	for name, tc := range map[string]struct {
+		other string // the variable the hook of the other start takes its secret from; empty for no other start
+	}{"nobody took it": {}, "other templates": {other: "EDITED_TOKEN"}, "the same templates": {other: bakeHookVar}} {
+		t.Run(name, func(t *testing.T) {
+			h := newDockerHarness(t)
+			h.configureDocker("")
+			t.Setenv(bakeHookVar, bakeHookSecret)
+			t.Setenv("EDITED_TOKEN", "edited")
+			runDir := h.runNotBegun()
+			h.write("plan.json", bakePlan)
+			flowPath := h.write("flow.yaml", h.bakeFlow(script, bakeHookVar))
+			h.beforeContainer = func() {
+				h.beforeContainer = nil
+				if tc.other == "" {
+					return
+				}
+				h.write("plan.json", noPlanYet)
+				h.write("flow.yaml", h.bakeFlow(script, tc.other))
+				if code, stdout, stderr := h.runAfm(flowPath); code != 0 || len(h.runDirs()) != 1 {
+					t.Fatalf("the other start: code=%d, runs %v\n%s%s%s", code, h.runDirs(), stdout, stderr, h.output.String())
+				}
+				h.write("plan.json", bakePlan)
+			}
+
+			code, stdout, stderr := h.runAfm(flowPath)
+			out, got := stdout+stderr+h.output.String(), h.logLines()
+			switch {
+			case len(h.runDirs()) != 1:
+				t.Errorf("runs %v, want the first one alone\n%s", h.runDirs(), out)
+			case tc.other == "":
+				if code != 0 || !slices.Equal(got, []string{"added " + bakeHookSecret}) {
+					t.Errorf("code=%d, the hook logged %q; want the run continued\n%s", code, got, out)
+				}
+			case code == 0 || len(got) != 0 || !strings.Contains(out, "continue run "+filepath.Base(runDir)) || !strings.Contains(out, "run the command again"):
+				t.Errorf("code=%d, the hook logged %q; want a refusal naming the run\n%s", code, got, out)
+			default:
+			}
+		})
+	}
+}
+
+// The stage packs of a start go into a run only with the templates of that start: a run that has saved the same templates,
+// written in the flow itself, since this start read it goes on without packs.
+func TestARunThatSavedTheSameTemplatesMeanwhileGetsNoPacks(t *testing.T) {
+	pf := newPipelineFixture(t)
+	runDir := pf.runNotBegun()
+	pf.writeLibraryStep(filepath.Join(pf.root, "stages"), "step", "same", "")
+	flowPath := pf.libraryFlow("use: ./stages")
+	beforeFirstOpen(t, func() {
+		snapshots, err := os.ReadDir(pf.snapshotsRoot())
+		if err != nil || len(snapshots) != 1 {
+			t.Fatalf("snapshots %v, %v; want the one of the pack", snapshots, err)
+		}
+		step := fmt.Sprintf("templates:\n  step: {name: Step, description: Logs a line, script: \"sh '%s/scripts/step.sh'\"}\n", filepath.Join(pf.snapshotsRoot(), snapshots[0].Name()))
+		pf.write("flow.yaml", strings.Replace(pf.libraryFlowText(""), "templates_from:\n  - \n", step, 1))
+		pf.write("plan.json", noPlanYet)
+		if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+			t.Fatalf("the other start: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+		}
+		pf.libraryFlow("use: ./stages")
+	})
+
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+		t.Fatalf("code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+	}
+	pf.wantStepRuns(1, "same")
+	for _, file := range []string{stagepack.ProvenanceFile, stagepack.ResolvedFile} {
+		if _, err := os.Stat(filepath.Join(runDir, file)); !os.IsNotExist(err) {
+			t.Errorf("%s of the run: %v, want none", file, err)
+		}
+	}
+}
+
+// Another start may record its packs and stop before it saves the run's definitions. This start then saves none either:
+// its own would not fit that record. The next one continues the run on the recorded packs.
+func TestARunThatRecordedItsPacksMeanwhileGetsNoOtherDefinitions(t *testing.T) {
+	pf := newPipelineFixture(t)
+	runDir := pf.runNotBegun()
+	lib := filepath.Join(pf.root, "stages")
+	pf.writeLibraryStep(lib, "step", "read", "")
+	flowPath := pf.libraryFlow("use: ./stages")
+	const registry = "graph_registry.json"
+	beforeFirstOpen(t, func() {
+		pf.writeLibraryStep(lib, "step", "recorded", "")
+		pf.write("plan.json", noPlanYet)
+		if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+			t.Fatalf("the other start: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+		}
+		pf.libraryFlow("use: ./stages")
+		writeTestFile(t, filepath.Join(runDir, "events.jsonl"), "")
+		for _, file := range []string{registry, "stage_templates~.json", "state.json"} {
+			if err := os.Remove(filepath.Join(runDir, file)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	code, stdout, stderr := pf.runAfm(flowPath)
+	if code == 0 || !strings.Contains(stderr, "run the command again") || len(pf.logLines()) != 0 {
+		t.Fatalf("code=%d, the stages logged %q; want a refusal\n%s%s", code, pf.logLines(), stdout, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(runDir, registry)); !os.IsNotExist(err) {
+		t.Errorf("%s of the run: %v, want none", registry, err)
+	}
+	if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.runDirs()) != 1 {
+		t.Fatalf("again: code=%d, runs %v\n%s%s", code, pf.runDirs(), stdout, stderr)
+	}
+	pf.wantStepRuns(1, "recorded")
+}
+
 // A flow that cannot be read stops the start with the reason, and nothing is created.
 func TestAFlowThatCannotBeReadStopsTheStart(t *testing.T) {
 	pf := newPipelineFixture(t)

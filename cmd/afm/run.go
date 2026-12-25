@@ -32,10 +32,10 @@ type runOptions struct {
 	requireApproval bool
 	exitOnFail      bool
 	launch          launchMode
-	worktreeDir     string // "" = agents run in the main checkout
-	forceNewRun     bool   // set by the clear flags: never resume
-	resumeRun       string // the only run the engine may resume; "" = any
-	runName         string // run directory prefix; f.Name when --worktree was not given
+	worktreeDir     string           // "" = agents run in the main checkout
+	forceNewRun     bool             // set by the clear flags: never resume
+	resumeRun       *engine.SavedRun // the only run the engine may resume, as this start read it; nil = any
+	runName         string           // run directory prefix; f.Name when --worktree was not given
 	// cycle — номер прохода с 1; метаданные repeat публикуются только при f.Repeat.Enabled. previousRunID —
 	// ран предыдущего цикла. afterRun вызывается после успешного рана, до паузы dashboard, и оценивает, последует
 	// ли ещё цикл: тогда dashboard держится недолго. Оценка выбирает лишь паузу; цикл стартует по свежему чтению.
@@ -95,7 +95,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 	var launchID string
 	var listenAnyPort bool
 	var flowLaunch string
-	var preparedRun string
+	var prepared preparedRun
 	var pf pipelineFlags
 
 	cmd := &cobra.Command{
@@ -286,7 +286,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				}
 				switch {
 				case isPrepared:
-					if choice, err = choice.asPrepared(preparedRun, f); err != nil {
+					if choice, err = choice.asPrepared(prepared, f); err != nil {
 						return err
 					}
 				case choice.isFinal && config.ReExecedIntoContainer():
@@ -299,7 +299,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				if plan != nil && plan.resume != nil {
 					readFor = plan.resume.RunID
 				}
-				if err := choice.checkReadFor(readFor, f, packs); err != nil {
+				if err := choice.checkReadFor(readFor, packs); err != nil {
 					return err
 				}
 				if err := config.ValidateVerifySpecs(choice.flow, cfg); err != nil {
@@ -373,7 +373,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 						launchArgs = append(launchArgs, "--task=@"+taskPath)
 					}
 					if choice.isFinal {
-						launchArgs = append(launchArgs, "--prepared-run="+choice.saved.RunID())
+						launchArgs = append(launchArgs, "--prepared-run="+choice.saved.RunID(), fmt.Sprintf("--prepared-own-templates=%t", choice.saved.HasOwnTemplates()))
 					}
 					launchArgs = append(launchArgs, "--instance-id="+instanceID)
 					containerStarted := func() bool { return false }
@@ -420,7 +420,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					listener:        apiListener,
 				}
 				if choice.isFinal {
-					loop.resumeRun = choice.saved.RunID()
+					loop.resumeRun = choice.saved
 				}
 				if plan != nil {
 					loop.binder = newPipelineBinder(plan.setup, plan.runName, worktreeName, plan.resume)
@@ -465,8 +465,10 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 	_ = cmd.Flags().MarkHidden("pipeline-launch")
 	cmd.Flags().StringVar(&flowLaunch, "flow-launch", "", "internal: the flow the host expanded, handed to the container")
 	_ = cmd.Flags().MarkHidden("flow-launch")
-	cmd.Flags().StringVar(&preparedRun, "prepared-run", "", "internal: the run the host prepared the container for, empty for a new one")
+	cmd.Flags().StringVar(&prepared.id, "prepared-run", "", "internal: the run the host prepared the container for, empty for a new one")
+	cmd.Flags().BoolVar(&prepared.hasOwnTemplates, "prepared-own-templates", false, "internal: that run had saved its templates by then")
 	_ = cmd.Flags().MarkHidden("prepared-run")
+	_ = cmd.Flags().MarkHidden("prepared-own-templates")
 	cmd.Flags().BoolVar(&noWorktree, "no-worktree", false, "run in the checkout itself even if the flow or config enables worktrees; cannot be combined with --worktree")
 	cmd.Flags().StringVar(&worktreeName, "worktree", "", "worktree/branch name (default: flow name); implies worktrees are enabled and isolates this run under .afm/runs/<name>-…")
 	return cmd
@@ -524,7 +526,8 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	// flow stays as the user wrote it.
 	passFlow := *f
 	var task string
-	// The binder cannot fail the engine's callback; its error is acted on right after Open, before anything starts.
+	// The callback cannot fail Open; the engine asks for the browser next, before it saves the run's definitions, and its
+	// error there leaves the run without them.
 	var runCreatedErr error
 	onRunCreated := func(runID string) {
 		if opts.pipeline != nil {
@@ -551,7 +554,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		RunName:   opts.runName,
 		ForceNew:  opts.forceNewRun,
 		ResumeRun: opts.resumeRun,
-		// f and hooks are of the templates of the run chosen; without any the engine still picks the run itself.
+		// f, hooks and packs are prepared for the run as it was then; without templates the engine still picks the run itself.
 		MatchTemplates: true,
 		Policies: engine.Policies{
 			HumanControl:       humanControl,
@@ -561,11 +564,16 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		},
 		Cycle:        engine.Cycle{Number: opts.cycle, PreviousRunID: opts.previousRunID},
 		OnRunCreated: onRunCreated,
-		Browser:      func() (*browser.Descriptor, func(), error) { return opts.runBrowser(ctx, cfg) },
-		Files:        files,
-		Debug:        debugEnabled,
-		Stdout:       os.Stdout,
-		Stderr:       os.Stderr,
+		Browser: func() (*browser.Descriptor, func(), error) {
+			if runCreatedErr != nil {
+				return nil, func() {}, runCreatedErr
+			}
+			return opts.runBrowser(ctx, cfg)
+		},
+		Files:  files,
+		Debug:  debugEnabled,
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
 	}
 	// Assigned only when set: a nil *budgetExporter in the interface would look like a configured exporter.
 	exporter := budgetExporterFor(opts.flowPath, f, opts.packs)

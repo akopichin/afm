@@ -98,22 +98,26 @@ func (h heldRuns) has(runID string) bool {
 	return held
 }
 
-// asPrepared is c, chosen in the container, turned into the run the host has prepared the container for: runID, empty for
-// a new one.
-func (c runChoice) asPrepared(runID string, f *flow.Flow) (runChoice, error) {
-	switch runID {
-	case "":
-		return runChoice{flow: f, isFinal: true}, nil
-	case c.saved.RunID():
-		return c, nil
-	default:
-		return c, errRunLost(runID)
-	}
+// preparedRun is what the host tells the container of the run it has prepared it for.
+type preparedRun struct {
+	id              string // empty for a new run
+	hasOwnTemplates bool   // the run had saved its templates by then
 }
 
-// checkReadFor refuses c when the flow f was read with packs for another run: for readFor, or for a new one when readFor
-// is empty. A run goes on with the stage packs it recorded and gets no pack template once it has templates of its own.
-func (c runChoice) checkReadFor(readFor string, f *flow.Flow, packs stagepack.Resolved) error {
+// asPrepared is c, chosen in the container for the flow f, turned into the run the host has prepared the container for.
+func (c runChoice) asPrepared(host preparedRun, f *flow.Flow) (runChoice, error) {
+	if host.id == "" {
+		return runChoice{flow: f, isFinal: true}, nil
+	}
+	if c.saved.RunID() != host.id || c.saved.SavedTemplatesSince(host.hasOwnTemplates, f) {
+		return c, errRunLost(host.id)
+	}
+	return c, nil
+}
+
+// checkReadFor refuses c when its flow was read with packs for another run: for readFor, or for a new one when readFor is
+// empty. A run goes on with the stage packs it recorded and gets no pack template once it has templates of its own.
+func (c runChoice) checkReadFor(readFor string, packs stagepack.Resolved) error {
 	chosen := c.saved.RunID()
 	if readFor != "" && readFor != chosen {
 		return errRunLost(readFor)
@@ -121,8 +125,7 @@ func (c runChoice) checkReadFor(readFor string, f *flow.Flow, packs stagepack.Re
 	if readFor != "" || chosen == "" || !c.isFinal {
 		return nil
 	}
-	hasOwnTemplates := c.flow != f
-	if recordedPacks(filepath.Join(runsDir(), chosen)) || hasOwnTemplates && packs.HasPackTemplates() {
+	if recordedPacks(filepath.Join(runsDir(), chosen)) || c.saved.HasOwnTemplates() && packs.HasPackTemplates() {
 		return fmt.Errorf("run %s was not there to continue when the flow was read: %w", chosen, engine.ErrRunChanged)
 	}
 	return nil
@@ -165,7 +168,7 @@ func continuedRun(worktreeName string, held heldRuns) func(flowName string, stag
 			return ""
 		}
 		// The engine takes the flow as it is for a run that has not fixed its templates.
-		if !recorded && saved.Flow(f) == f {
+		if !recorded && !saved.HasOwnTemplates() {
 			return ""
 		}
 		return latest
