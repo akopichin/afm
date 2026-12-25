@@ -800,6 +800,8 @@
   margin-bottom: 10px;
 }
 
+.quota-hint + .actions-row { margin-top: 10px; }
+
 .auto-approved-badge {
   display: inline-block;
   padding: 4px 10px;
@@ -898,6 +900,7 @@
 }
 .workspace-body #retry-section .actions-row,
 .workspace-body #paused-section .actions-row,
+.workspace-body #quota-section .actions-row,
 .workspace-body #hook-failed-section .actions-row,
 .workspace-body #auto-approved-section .actions-row {
   display: flex;
