@@ -153,6 +153,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		if v := resp.Stages[i].Verify; v != nil {
 			v.CommandName = verifyCommandName(v.Kind, v.Command, s.commandName)
 		}
+		if v := &resp.Stages[i]; v.StagesFrom != "" && v.Status == state.StatusFailed {
+			v.FailureReason = s.lastFailure(v.ID)
+		}
 	}
 	resp.Capabilities.FileBrowser = s.workspace != nil && len(s.workspace.Roots()) > 0
 	resp.Capabilities.SideAgent = s.sideAgent != nil

@@ -127,7 +127,7 @@ func (s *Server) usageResponse(values url.Values) (UsageAnalytics, error) {
 		Completeness: usageview.NewCompleteness(sel.Completeness()),
 		Query:        p.echo(),
 		Totals:       usageview.NewMetrics(sel.Totals()),
-		Catalog:      usageview.NewCatalog(facts.Catalog()),
+		Catalog:      usageview.NewCatalog(facts.Catalog()).WithoutStages(s.hiddenPoints()),
 	}
 	if outside := sel.Outside(); outside != nil {
 		m := usageview.NewMetrics(*outside)

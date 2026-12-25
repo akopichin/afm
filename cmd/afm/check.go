@@ -16,6 +16,7 @@ import (
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/stagestatus"
 	"github.com/spf13/cobra"
 )
 
@@ -104,7 +105,11 @@ func newCheckCmd() *cobra.Command {
 
 			type row struct{ id, status, updated, lastAction, tokens, cache, cost string }
 			var rows []row
+			hidden := stagestatus.HiddenPoints(latest, rs)
 			for id, s := range rs.Stages {
+				if hidden[id] {
+					continue
+				}
 				action := lastLogAction(filepath.Join(latest, id))
 				if s.Status == state.StatusAwaitingAssistants {
 					if blocked := blockingTaskNote(rs, id); blocked != "" {

@@ -14,6 +14,7 @@ import (
 	"github.com/akopichin/afm/contracts/mcp"
 	"github.com/akopichin/afm/contracts/state"
 	"github.com/akopichin/afm/internal/stagestatus"
+	"github.com/akopichin/afm/pkg/server"
 )
 
 // Pending action types; each one is a distinct reason the run waits for a person, so clients never have to
@@ -74,7 +75,7 @@ var activeStatuses = []state.StageStatus{
 
 // buildAttention derives the model from the run state, the dialog files, the plan snapshots and the budgets. It fails
 // while the run shuts down: a model without its holds and approvals would tell a waiting client nothing is left to do.
-func (s *Service) buildAttention(ctx context.Context, rs state.RunState) (attentionModel, error) {
+func (s *Service) buildAttention(ctx context.Context, rs state.RunState, configs map[string]server.StageConfig) (attentionModel, error) {
 	views, err := s.budgetViews(ctx)
 	if err != nil {
 		return attentionModel{}, err
@@ -94,6 +95,9 @@ func (s *Service) buildAttention(ctx context.Context, rs state.RunState) (attent
 	slices.Sort(ids)
 	for _, id := range ids {
 		st := rs.Stages[id]
+		if stagestatus.HidesPoint(configs[id].StagesFrom, st.Status) {
+			continue
+		}
 		model.Counts[string(st.Status)]++
 		if slices.Contains(activeStatuses, st.Status) {
 			model.ActiveStages = append(model.ActiveStages, id)

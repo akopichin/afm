@@ -36,7 +36,7 @@ func (s *Service) postState(ctx context.Context, stageID string) *postState {
 		RunStatus:   string(rs.RunStatus),
 	}
 	// A run shutting down has no cursor: a wait from an empty one returns at once and reports the closing.
-	if model, err := s.buildAttention(ctx, rs); err == nil {
+	if model, err := s.buildAttention(ctx, rs, s.stageConfigs()); err == nil {
 		post.Cursor = s.cursorOf(model)
 	}
 	return post

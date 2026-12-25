@@ -60,3 +60,10 @@ func TestDashboardStageConfigPreCompletionBudget(t *testing.T) {
 		t.Fatalf("budgets = %v, want %v", got, want)
 	}
 }
+
+func TestDashboardStageConfigNamesInsertionPoints(t *testing.T) {
+	cfg := dashboardStageConfig([]flow.Stage{{ID: "plan"}, {ID: "tasks", StagesFrom: "plan/stages.json"}}, profileTitles(nil))
+	if cfg["tasks"].StagesFrom != "plan/stages.json" || cfg["plan"].StagesFrom != "" {
+		t.Fatalf("configs = %+v, want only tasks as an insertion point", cfg)
+	}
+}

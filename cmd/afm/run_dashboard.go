@@ -50,6 +50,7 @@ func dashboardStageConfig(stages []flow.Stage, profileTitle func(string) string)
 			Artifacts:                declared,
 			Assistants:               declaredAssistants(s.Assistants, profileTitle),
 			PreCompletionMaxFailures: s.PreCompletion.CorrectionLimit(),
+			StagesFrom:               s.StagesFrom,
 		}
 	}
 	return configs

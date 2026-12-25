@@ -303,8 +303,12 @@ func (s *Server) handleMeshParticipants(w http.ResponseWriter, r *http.Request) 
 		s.writeError(w, err)
 		return
 	}
+	hidden := s.hiddenPoints()
 	views := make([]meshParticipantView, 0, len(participants))
 	for _, p := range participants {
+		if p.Kind == agentcomm.KindStageAgent && hidden[p.StageID] {
+			continue
+		}
 		views = append(views, s.meshParticipantView(p))
 	}
 	writeJSON(w, map[string]any{"participants": views})

@@ -139,6 +139,8 @@ type StageConfig struct {
 	Assistants []DeclaredAssistant
 	// PreCompletionMaxFailures is the stage's effective correction budget (default 1, explicit 0 allowed).
 	PreCompletionMaxFailures int
+	// StagesFrom is set for an insertion point only: the plan file whose stages it adds.
+	StagesFrom string
 }
 
 // DeclaredAssistant is one helper a stage declares, with Trigger and Mode already defaulted. It carries no

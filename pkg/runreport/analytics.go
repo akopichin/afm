@@ -47,7 +47,7 @@ func buildAnalytics(src *Sources, mode usageview.Mode, stageID string) (*Analyti
 		Health:       usageview.NewHealth(facts.Health()).ForMode(mode),
 		Completeness: usageview.NewCompleteness(sel.Completeness()).ForMode(mode),
 		Totals:       usageview.NewMetrics(sel.Totals()).ForMode(mode),
-		Catalog:      usageview.NewCatalog(facts.Catalog()),
+		Catalog:      usageview.NewCatalog(facts.Catalog()).WithoutStages(src.HiddenPoints),
 		Models:       usageview.RowsForMode(usageview.NewRows(sel.Rows(accounting.GroupModel, sortKey, true)), mode),
 		Agents:       usageview.RowsForMode(usageview.NewRows(sel.Rows(accounting.GroupAgent, sortKey, true)), mode),
 		Timeline:     usageview.NewTimeline(sel.Timeline(max(len(items), 1))),

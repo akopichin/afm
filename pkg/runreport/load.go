@@ -16,6 +16,7 @@ import (
 	"github.com/akopichin/afm/contracts/agentjobs"
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/stagestatus"
 )
 
 // SourceState is how one input of the report could be read.
@@ -78,6 +79,8 @@ type Sources struct {
 	Usage     Ledger
 	Jobs      Journal
 	Assistant Assistant
+	// HiddenPoints are the insertion points the report leaves out, unless it is asked for one by name.
+	HiddenPoints map[string]bool
 	// Budgets is nil when BudgetsErr is set; the budgets are a separate read of the run.
 	Budgets    []budget.View
 	BudgetsErr error
@@ -104,14 +107,15 @@ func Load(runDir string, opts LoadOptions) (*Sources, error) {
 		return nil, err
 	}
 	src := &Sources{
-		RunDir:  runDir,
-		RunID:   filepath.Base(runDir),
-		AsOf:    asOf,
-		State:   rs,
-		Meta:    meta,
-		MetaErr: metaErr,
-		Usage:   loadLedger(runDir),
-		Jobs:    loadJournal(runDir),
+		RunDir:       runDir,
+		RunID:        filepath.Base(runDir),
+		AsOf:         asOf,
+		State:        rs,
+		Meta:         meta,
+		MetaErr:      metaErr,
+		HiddenPoints: stagestatus.HiddenPoints(runDir, rs),
+		Usage:        loadLedger(runDir),
+		Jobs:         loadJournal(runDir),
 	}
 	absent := SourceStatus{State: SourceAbsent}
 	src.Assistant = Assistant{Usage: Ledger{Status: absent}, Journal: Journal{Status: absent}}

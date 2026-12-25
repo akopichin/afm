@@ -76,6 +76,8 @@ type Settings struct {
 	Name string
 	// PreCompletionMaxFailures is the stage's correction budget; an explicit zero is kept.
 	PreCompletionMaxFailures int
+	// StagesFrom is set for an insertion point only.
+	StagesFrom string
 }
 
 // Facts are the stage facts shared by the HTTP status and the MCP run status.
@@ -91,6 +93,9 @@ type Facts struct {
 	PreCompletionBlocked bool
 	// AssistantsBlocked is true only while a required helper waits for a person (awaiting_assistants).
 	AssistantsBlocked bool
+	StagesFrom        string
+	// Hidden stages are left out of what a person reads and counts.
+	Hidden bool
 }
 
 // Project derives the shared facts of stage id from the run state and its settings.
@@ -114,5 +119,7 @@ func Project(rs state.RunState, id string, s Settings) Facts {
 		PreCompletionBlocked: st.Status == state.StatusAwaitingPreCompletion &&
 			st.PreCompletion != nil && st.PreCompletion.Decision == state.PreCompletionNeedsDecision,
 		AssistantsBlocked: st.Status == state.StatusAwaitingAssistants && rs.Assistants.NeedsHumanDecision(id),
+		StagesFrom:        s.StagesFrom,
+		Hidden:            HidesPoint(s.StagesFrom, st.Status),
 	}
 }

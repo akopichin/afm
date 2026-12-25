@@ -5,6 +5,7 @@ import (
 
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
@@ -58,6 +59,12 @@ type StageView struct {
 	Timing *StageTimingView `json:"timing,omitempty"`
 	// DeclaredAssistants are the helpers flow.yaml declares for the stage; absent while collaboration is off.
 	DeclaredAssistants []DeclaredAssistant `json:"declared_assistants,omitempty"`
+	// StagesFrom marks an insertion point: the plan file whose stages it adds. It runs no agent.
+	StagesFrom string `json:"stages_from,omitempty"`
+	// Hidden stages are neither shown nor counted for a person; only an insertion point can be hidden.
+	Hidden bool `json:"hidden,omitempty"`
+	// FailureReason is why an insertion point failed: it has no agent whose log or feed would tell.
+	FailureReason string `json:"failure_reason,omitempty"`
 }
 
 // PreCompletionView is the client form of state.PreCompletionRound.
@@ -148,7 +155,7 @@ func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageCo
 		isScript := cfg.IsScript
 		// PlanPanel нужен failed/paused стадиям ради Retry/Continue, а awaiting_quota — ради причины ожидания и
 		// Pause → Continue, включая autonomous и script без plan.md.
-		showPlan := (st.Status != state.StatusPending && !isScript && !autonomous) ||
+		showPlan := (st.Status != state.StatusPending && !isScript && !autonomous && cfg.StagesFrom == "") ||
 			st.Status == state.StatusFailed || st.Status == state.StatusPaused || st.Status == state.StatusAwaitingQuota
 		// ShowDialog резервирует строку под DialogChannel в лейауте. interactive/autonomous сами по себе панель
 		// БОЛЬШЕ не открывают — раньше это и порождало пустую дыру.
@@ -156,6 +163,7 @@ func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageCo
 		facts := stagestatus.Project(rs, id, stagestatus.Settings{
 			Name:                     cfg.Name,
 			PreCompletionMaxFailures: cfg.PreCompletionMaxFailures,
+			StagesFrom:               cfg.StagesFrom,
 		})
 		views = append(views, StageView{
 			ID:                        facts.ID,
@@ -180,9 +188,34 @@ func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageCo
 			PreCompletionBlocked:      facts.PreCompletionBlocked,
 			Timing:                    newStageTimingView(st.Timing),
 			DeclaredAssistants:        cfg.Assistants,
+			StagesFrom:                facts.StagesFrom,
+			Hidden:                    facts.Hidden,
 		})
 	}
 	return views
+}
+
+// hiddenPoints are the insertion points left out of every list of stages, as in the status.
+func (s *Server) hiddenPoints() map[string]bool {
+	hidden := map[string]bool{}
+	rs := s.store.Snapshot()
+	for id, cfg := range s.stageConfigs() {
+		if stagestatus.HidesPoint(cfg.StagesFrom, rs.Stages[id].Status) {
+			hidden[id] = true
+		}
+	}
+	return hidden
+}
+
+// lastFailure is the reason the journal gives for the last failure of the stage, without secrets.
+func (s *Server) lastFailure(stageID string) string {
+	history, _ := s.store.History() // without it the stage is shown as failed for no named reason
+	for _, t := range slices.Backward(history) {
+		if t.StageID == stageID && t.To == state.StatusFailed {
+			return s.redact(t.Reason)
+		}
+	}
+	return ""
 }
 
 // topoOrder is the display order of the stages: every stage after its depends_on, as in the MCP status.

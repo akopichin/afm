@@ -26,6 +26,8 @@ type stageSummary struct {
 	PreCompletion        *stagestatus.PreCompletionView `json:"pre_completion,omitempty"`
 	PreCompletionBlocked bool                           `json:"pre_completion_blocked,omitempty"`
 	Artifacts            []artifactRef                  `json:"artifacts,omitempty"`
+	// StagesFrom marks an insertion point, listed only while it stands: it has no agent to talk to.
+	StagesFrom string `json:"stages_from,omitempty"`
 }
 
 // statusResult is the body of afm_run_status and of the status resource.
@@ -71,7 +73,8 @@ func (s *Service) buildStatus(ctx context.Context) (statusResult, error) {
 	if s.cfg.Cost != nil {
 		bundle = s.cfg.Cost.CostSnapshot()
 	}
-	attention, err := s.buildAttention(ctx, rs)
+	configs := s.stageConfigs()
+	attention, err := s.buildAttention(ctx, rs, configs)
 	if err != nil {
 		return statusResult{}, err
 	}
@@ -81,7 +84,7 @@ func (s *Service) buildStatus(ctx context.Context) (statusResult, error) {
 		Cursor:         s.cursorOf(attention),
 		LastSeq:        rs.LastSeq,
 		attentionModel: attention,
-		Stages:         s.stageSummaries(rs),
+		Stages:         s.stageSummaries(rs, configs),
 		Cost:           s.costOf(bundle),
 		Permissions:    s.cfg.Groups.Names(),
 	}
@@ -91,11 +94,14 @@ func (s *Service) buildStatus(ctx context.Context) (statusResult, error) {
 	return res, nil
 }
 
-func (s *Service) stageSummaries(rs state.RunState) []stageSummary {
-	var configs map[string]server.StageConfig
-	if s.cfg.Stages != nil {
-		configs = s.cfg.Stages.StageConfigs()
+func (s *Service) stageConfigs() map[string]server.StageConfig {
+	if s.cfg.Stages == nil {
+		return nil
 	}
+	return s.cfg.Stages.StageConfigs()
+}
+
+func (s *Service) stageSummaries(rs state.RunState, configs map[string]server.StageConfig) []stageSummary {
 	dependsOn := make(map[string][]string, len(configs))
 	for id, cfg := range configs {
 		dependsOn[id] = cfg.DependsOn
@@ -108,12 +114,17 @@ func (s *Service) stageSummaries(rs state.RunState) []stageSummary {
 		facts := stagestatus.Project(rs, id, stagestatus.Settings{
 			Name:                     cfg.Name,
 			PreCompletionMaxFailures: cfg.PreCompletionMaxFailures,
+			StagesFrom:               cfg.StagesFrom,
 		})
+		if facts.Hidden {
+			continue
+		}
 		out = append(out, stageSummary{
 			ID: facts.ID, Name: facts.Name, Status: facts.Status, PausedFrom: facts.PausedFrom,
 			Verify: verifies[id].Phase, Quota: facts.Quota,
 			PreCompletion: facts.PreCompletion, PreCompletionBlocked: facts.PreCompletionBlocked,
-			Artifacts: s.stageArtifacts(id, facts.Status, cfg.Artifacts),
+			Artifacts:  s.stageArtifacts(id, facts.Status, cfg.Artifacts),
+			StagesFrom: facts.StagesFrom,
 		})
 	}
 	return out

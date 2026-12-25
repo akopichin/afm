@@ -276,7 +276,7 @@ func buildStages(src *Sources, stageID string) ([]StageReport, StageTimeSum) {
 	stages := []StageReport{}
 	sum := StageTimeSum{IncompleteID: []string{}}
 	for _, id := range stageIDsOf(src.State) {
-		if stageID != "" && id != stageID {
+		if stageID != "" && id != stageID || stageID == "" && src.HiddenPoints[id] {
 			continue
 		}
 		st := src.State.Stages[id]

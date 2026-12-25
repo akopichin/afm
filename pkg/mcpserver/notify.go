@@ -130,7 +130,7 @@ func (s *Service) runNotifier() {
 // refresh recomputes the model, broadcasts a change to waiters and notifies resource subscribers. A model that
 // cannot be built (the run shuts down) changes nothing: waiters keep the last one they saw.
 func (s *Service) refresh(ctx context.Context) {
-	model, err := s.buildAttention(ctx, s.cfg.Reader.Snapshot())
+	model, err := s.buildAttention(ctx, s.cfg.Reader.Snapshot(), s.stageConfigs())
 	if err != nil {
 		return
 	}
