@@ -73,6 +73,7 @@ type SourceReport struct {
 	AssistantUsage SourceStatus `json:"assistant_usage"`
 	AssistantJobs  SourceStatus `json:"assistant_jobs"`
 	Budgets        SourceStatus `json:"budgets"`
+	Verify         SourceStatus `json:"verify"`
 }
 
 // Diagnostic is a machine-readable note about a gap or a degraded input.
@@ -151,7 +152,7 @@ func sourceReport(src *Sources) SourceReport {
 	return SourceReport{
 		Usage: src.Usage.Status, Jobs: src.Jobs.Status,
 		AssistantUsage: src.Assistant.Usage.Status, AssistantJobs: src.Assistant.Journal.Status,
-		Budgets: budgets,
+		Budgets: budgets, Verify: src.Verify.Status,
 	}
 }
 
@@ -168,6 +169,12 @@ func diagnostics(src *Sources, mode usageview.Mode, stageID string) []Diagnostic
 		default:
 			// absent or ok: nothing to flag
 		}
+	}
+	switch src.Verify.Status.State {
+	case SourceDegraded, SourceUnavailable:
+		add("verify_"+string(src.Verify.Status.State), "verify history %s (%s): outcomes of stages may be missing or out of date", src.Verify.Status.State, src.Verify.Status.Reason)
+	default:
+		// absent or ok: a stage without a recorded verification has no outcome
 	}
 	switch st := src.Jobs.Status; st.State {
 	case SourceAbsent:
@@ -244,11 +251,12 @@ func newStageTiming(tm state.StageTiming) StageTiming {
 	return view
 }
 
-// StageReport is one stage: its status and time.
+// StageReport is one stage: its status, time and checks.
 type StageReport struct {
-	ID     string      `json:"id"`
-	Status string      `json:"status"`
-	Timing StageTiming `json:"timing"`
+	ID     string        `json:"id"`
+	Status string        `json:"status"`
+	Timing StageTiming   `json:"timing"`
+	Verify *VerifyReport `json:"verify,omitempty"`
 }
 
 // StageTimeSum groups the stage times of the report. Stages with unknown time are listed, not counted.
@@ -281,7 +289,11 @@ func buildStages(src *Sources, stageID string) ([]StageReport, StageTimeSum) {
 		}
 		st := src.State.Stages[id]
 		timing := newStageTiming(st.Timing)
-		stages = append(stages, StageReport{ID: id, Status: string(st.Status), Timing: timing})
+		report := StageReport{ID: id, Status: string(st.Status), Timing: timing}
+		if sum, ok := src.Verify.Stages[id]; ok {
+			report.Verify = verifyReport(sum, st.Status)
+		}
+		stages = append(stages, report)
 		switch {
 		case timing.StageTimeSums != nil:
 			sum.WorkingMS += timing.working()

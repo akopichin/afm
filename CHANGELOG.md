@@ -3,6 +3,16 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2026-12-31
+
+### Improvement:
+
+- Show in `afm report` how the checks of each stage ended: the outcome, how many rounds verify took, how many returned the work to the author, and the reviewer's objection when a stage was accepted without the reviewer's agreement (`review_patience`). In JSON it is `stages[].verify`. See [Verification](docs/accounting.md#verification).
+
+### Fix:
+
+- Fill in the flow name in `afm report`: it was empty for every run.
+
 ## 2026-12-25
 
 ### Improvement:

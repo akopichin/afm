@@ -10,6 +10,7 @@ import (
 	"github.com/akopichin/afm/contracts/accounting"
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/state"
+	"github.com/akopichin/afm/internal/stagestatus"
 	"github.com/akopichin/afm/pkg/runreport"
 	"github.com/akopichin/afm/pkg/usageview"
 )
@@ -35,6 +36,7 @@ func renderReportMarkdown(w io.Writer, r *runreport.Report) {
 	m.header()
 	m.summary()
 	m.stages()
+	m.verification()
 	if r.Cost != nil && r.Cost.State == runreport.CostOK {
 		m.overhead()
 		m.unattributed()
@@ -143,6 +145,43 @@ func (m reportMarkdown) stages() {
 		m.printf(" %s |\n", statusAndTime(s))
 	}
 	m.printf("\n")
+}
+
+// verification lists the stages with recorded checks; what a reviewer never accepted is spelled out below the table.
+func (m reportMarkdown) verification() {
+	var checked []runreport.StageReport
+	for _, s := range m.r.Stages {
+		if s.Verify != nil {
+			checked = append(checked, s)
+		}
+	}
+	if len(checked) == 0 {
+		return
+	}
+	m.printf("## Verification\n\n")
+	m.tableHeader([]string{"Stage", "Outcome", "Rounds", "Returned to the author"})
+	for _, s := range checked {
+		m.tableRow([]string{cell(s.ID), verifyOutcome(s.Verify.Outcome), fmt.Sprint(s.Verify.Rounds), fmt.Sprint(s.Verify.Rejected)})
+	}
+	m.printf("\n")
+	for _, s := range checked {
+		if s.Verify.Objection == "" {
+			continue
+		}
+		m.printf("- %s: %s", cell(s.ID), cell(s.Verify.Objection))
+		if s.Verify.ReportPath != "" {
+			m.printf(" (report: `%s`)", s.Verify.ReportPath)
+		}
+		m.printf("\n")
+	}
+	m.printf("\n")
+}
+
+func verifyOutcome(outcome string) string {
+	if outcome == stagestatus.VerifyPhaseAcceptedStalemate {
+		return "**accepted without the reviewer's agreement**"
+	}
+	return strings.ReplaceAll(outcome, "_", " ")
 }
 
 func (m reportMarkdown) costNote(costState string) {

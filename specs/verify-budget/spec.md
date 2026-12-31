@@ -86,6 +86,13 @@ Evidence: engine:internal/orchestrator/verify_stalemate_loop_test.go `TestStalem
 - WHEN the verifier keeps rejecting
 - THEN stalemate never fires and the budget decides
 
+#### VER-S69 The report names the open objection
+- GIVEN a stage accepted by stalemate
+- WHEN `afm report` reads the run
+- THEN `stages[].verify` has outcome `accepted_stalemate`, the counts of rounds and rejections, and the last objection
+
+Evidence: afm:pkg/runreport/verify_test.go `TestReportShowsAStageAcceptedWithoutTheReviewer`, `TestReportVerifyOfAnUnfinishedStageIsNotAPass`, `TestReportSaysWhenTheVerifyHistoryIsIncomplete`; afm:internal/stagestatus/verify_test.go `TestSummarizeVerifyCountsRoundsAndKeepsTheOpenObjection`
+
 ### VER-R46 Stalemate never overrides a shell gate
 Only an AI step's rejection can be accepted, and only when no shell step follows
 it in the sequence. A shell rejection, or an AI rejection followed by an unrun

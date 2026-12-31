@@ -63,13 +63,13 @@ First check what the package needs. `inspect` shows its roles, models and missin
 requirements, and starts no agents:
 
 ```bash
-afm pipelines inspect github.com/akopichin/afm-pipelines//pipelines/dev-spec-lite@v2.14.3
+afm pipelines inspect github.com/akopichin/afm-pipelines//pipelines/dev-spec-lite@v2.15.0
 ```
 
 Then run it from your project:
 
 ```bash
-afm run --pipeline github.com/akopichin/afm-pipelines//pipelines/dev-spec-lite@v2.14.3 \
+afm run --pipeline github.com/akopichin/afm-pipelines//pipelines/dev-spec-lite@v2.15.0 \
   --worktree my-change --idle-timeout 24h
 ```
 
@@ -107,7 +107,7 @@ name: my-change
 stages:
   - use:
       git: https://github.com/akopichin/afm-pipelines.git
-      ref: stages-v1.2.3
+      ref: stages-v1.3.0
       path: stages/refine
     id: refine
 

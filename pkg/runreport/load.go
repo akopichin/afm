@@ -79,6 +79,7 @@ type Sources struct {
 	Usage     Ledger
 	Jobs      Journal
 	Assistant Assistant
+	Verify    Verification
 	// HiddenPoints are the insertion points the report leaves out, unless it is asked for one by name.
 	HiddenPoints map[string]bool
 	// Budgets is nil when BudgetsErr is set; the budgets are a separate read of the run.
@@ -106,6 +107,9 @@ func Load(runDir string, opts LoadOptions) (*Sources, error) {
 	if err != nil {
 		return nil, err
 	}
+	if rs.FlowName == "" {
+		rs.FlowName = flowNameFromSnapshot(runDir)
+	}
 	src := &Sources{
 		RunDir:       runDir,
 		RunID:        filepath.Base(runDir),
@@ -116,6 +120,7 @@ func Load(runDir string, opts LoadOptions) (*Sources, error) {
 		HiddenPoints: stagestatus.HiddenPoints(runDir, rs),
 		Usage:        loadLedger(runDir),
 		Jobs:         loadJournal(runDir),
+		Verify:       loadVerification(runDir),
 	}
 	absent := SourceStatus{State: SourceAbsent}
 	src.Assistant = Assistant{Usage: Ledger{Status: absent}, Journal: Journal{Status: absent}}

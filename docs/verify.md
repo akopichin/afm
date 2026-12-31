@@ -506,6 +506,10 @@ Important guarantees and guardrails:
 - Like the correction budget, the unchanged-round counter is **in-memory** and
   resets if the run is resumed after a restart.
 
+A stage accepted this way is `done` like any other, and the run finishes as usual. The reviewer's
+open objection stays visible: the dashboard marks the stage `accepted (stalemate)`, and
+[`afm report`](accounting.md#verification) lists it with the text of the objection.
+
 ## Reports and feedback files
 
 Every verification pass writes to `<stageDir>/verify/`:

@@ -367,7 +367,28 @@ Each block of the report has one named source, so numbers match the dashboard
 |---|---|
 | `cost`, per-stage rows, run overhead, `unattributed` | usage ledger (`usage.jsonl` invocations), with coverage issues and reported-vs-estimated mismatches |
 | `analytics` | agent-jobs journal (Facts): totals, models, agents, **all** jobs, timeline, completeness and health; the stages, their first starts and the agents come from the run's journal as the live run reads them, with task titles masked by the environment, the secrets.env, the configuration and the hooks of the run's own project: those of the configuration, of the stored stage definitions, the secret references the run recorded at its start in `hook-secret-refs.json` (a plain flow file's hooks are known by nothing else, so a run from before that record has none) and, for a pipeline run, of its flow and the recipes of its package and options file |
+| `stages[].verify` | the run's notices (`notices.jsonl`), see [Verification](#verification) |
 | `stage_time` | events log, grouped as in [Stage time](dashboard.md#stage-time) |
+
+### Verification
+
+For every stage with recorded [verify](verify.md) rounds the report says how its checks ended: a
+**Verification** table in Markdown, `stages[].verify` in JSON.
+
+| Field | Meaning |
+|---|---|
+| `outcome` | `pass`; `accepted_stalemate`: the stage was accepted although the reviewer still objected, see [Stalemate detection](verify.md#stalemate-detection-verifyreview_patience); `needs_changes`, `inconclusive` or `error`: the last check did not pass; `unfinished`: the stage is not done although its last recorded step passed or was still running |
+| `rounds` | How many times the checks were run, restarts of the stage included |
+| `rejected` | How many of those rounds returned the work to the author |
+| `objection`, `report_path` | What the last rejection said and where its full report is; only for `accepted_stalemate` and `needs_changes` |
+
+A stage without `verify` has no recorded round, which is not the same as a passed check. When the
+history itself is missing or damaged, `sources.verify` says so.
+
+```bash
+# stages that went on without the reviewer's agreement
+afm report --format json | jq '.stages[] | select(.verify.outcome == "accepted_stalemate") | {id, verify}'
+```
 
 ### Offline and live reading
 

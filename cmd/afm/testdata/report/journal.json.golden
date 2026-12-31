@@ -28,6 +28,9 @@
     },
     "budgets": {
       "state": "ok"
+    },
+    "verify": {
+      "state": "absent"
     }
   },
   "stages": [
