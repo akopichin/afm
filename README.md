@@ -1,18 +1,14 @@
 # afm
 
-## Your agents. One team. You're in control.
+## Build reliable AI workflows. Check every result. Know what it costs.
 
-[Build a pipeline](#build-your-own-flow) around the way you work, or start with
-[a ready-made one](#run-a-pipeline-on-your-project).
-Choose the stages, agents, checks and approval points — from a single task to
-hours of coordinated work. Use AFM to build a feature, review code, plan a
-refactor, or run a workflow of your own.
+AFM runs teams of AI agents through a process you define: stages, roles, checks
+and approval points. Start with [a ready-made pipeline](#run-a-ready-made-pipeline)
+or [build your own flow](#build-your-own-flow).
 
-Mix Claude, Codex and other compatible clients across roles. Review decisions,
-follow conversations, inspect results and control spending in a live dashboard.
-Stop and resume: AFM preserves the run's recorded progress.
-
-<br>
+Mix Claude, Codex and other compatible clients across roles. Answer questions,
+approve plans, inspect results and limit spending in a live dashboard. Stop at any
+point and resume later: AFM preserves the run's recorded progress.
 
 [![CI](https://github.com/akopichin/afm/actions/workflows/ci.yml/badge.svg)](https://github.com/akopichin/afm/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/akopichin/afm?sort=semver)](https://github.com/akopichin/afm/releases)
@@ -21,34 +17,15 @@ Stop and resume: AFM preserves the run's recorded progress.
 [![Docs](https://img.shields.io/badge/docs-akopichin.github.io%2Fafm-blue)](https://akopichin.github.io/afm/)
 [![Telegram](https://img.shields.io/badge/Telegram-%40afm__development-26A5E4?logo=telegram&logoColor=white)](https://t.me/afm_development)
 
-[Documentation ↓](#documentation)
+```bash
+brew install --cask akopichin/afm/afm
+```
 
-## Run a task in AFM Desktop
+[Linux and other setup](docs/getting-started.md#installation) · [Documentation ↓](#documentation)
 
-Connect a GitHub repository in **Settings → Library**. Open a project,
-choose an imported pipeline in **New run**, and give the ACP Assistant a
-task. The Assistant starts and watches the run. The pipeline's agents work
-through the stages. Answer a stage's question, review the worktree diff and
-test results, then compare usage across projects in **Costs**.
+![AFM playground: parallel agents, costs and a budget checkpoint](docs/assets/afm-playground.gif)
 
-![AFM Desktop demo: import pipelines from GitHub, launch Checkout Delivery with ACP Assistant, answer a stage question, review the patch and compare project costs](docs/assets/afm-desktop.gif)
-
-The demo uses a local Git fixture, synthetic projects, scripted agents and
-simulated prices.
-See the [Desktop setup guide](desktop/README.md#install-and-open-desktop).
-
-## What a long run looks like
-
-A real `dev-pipeline` run: **7 stages, 235 agent jobs and over 35 hours elapsed**,
-from planning through implementation, live acceptance checks, docs, commit and
-merge. The timeline shows parallel work, reviews and specialist interventions.
-This is an example of orchestration at scale, not a typical runtime or cost claim.
-
-<p align="center">
-<img src="docs/assets/long-flow.png" alt="A completed dev-pipeline run: seven stages, model token breakdown and a timeline of 235 agent jobs over 35 hours" width="900">
-</p>
-
-[Open the full-size screenshot](docs/assets/long-flow.png).
+*The dashboard is real; agent output and prices in this demo are simulated.*
 
 ## Try it without model accounts
 
@@ -59,126 +36,178 @@ python3 examples/playground/run.py
 ```
 
 It opens a separate playground with **simulated agents and real AFM state**.
-Answer the Scope question, watch parallel work, explore the Cost charts, then
-raise the deliberately small budget to let the final report start. No provider
-login is needed. The final agent posts a visual report directly into the feed;
-agent output, tokens, timelines in that image and prices are illustrative.
+Answer a question, watch parallel work, explore the Cost charts, then raise the
+deliberately small budget to let the final report start. No provider login is
+needed. Try `--scenario review` for five parallel reviewers or `--scenario refactor`
+for two architects. See the [playground walkthrough](docs/playground.md).
 
-![Illustrative playground report with parallel agents, costs and a budget checkpoint](examples/playground/report-development.png)
+## Run a ready-made pipeline
 
-Try `--scenario review` for five parallel reviewers or `--scenario refactor`
-for two architects. See the [playground walkthrough](docs/playground.md) for
-installation, restart, cost exploration and budget controls.
+[**afm-pipelines**](https://github.com/akopichin/afm-pipelines) is the catalog of
+reusable workflows. A package brings its flow, agent roles, skills and scripts;
+AFM fetches it from Git and does not change your configuration.
 
-## Run a pipeline on your project
-
-Install AFM ([other platforms and setup](docs/getting-started.md)):
-
-```bash
-brew install --cask akopichin/afm/afm
-```
-
-[**afm-pipelines**](https://github.com/akopichin/afm-pipelines) is the reusable
-workflow catalog for **AFM 3.1.4+**. Packages include the flow, agent roles,
-skills and supporting scripts. AFM fetches and snapshots the package; there is
-no separate catalog installation and it does not rewrite your configuration.
-
-| Pipeline | Use it for | Result |
+| You want to | Pipeline | What you get |
 |---|---|---|
-| [dev-pipeline](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/dev-pipeline) | Delivering a feature or fixing a bug with coordinated writers, independent reviews and acceptance checks | A checked change, documentation, commit and optional approved local merge |
-| [review](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/review) | Reviewing a branch, uncommitted changes or selected files from five perspectives | A deduplicated, ranked report with evidence and coverage gaps; no automatic fixes |
-| [refactor](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/refactor) | Understanding an architecture and agreeing on a refactoring direction with two architects | An interactive workshop and approved refactoring plans; implementation is a separate step |
+| Make a small or medium change | [dev-spec-lite](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/dev-spec-lite) | An agreed brief and split of the work, reviewed code, updated specs and a commit; a local merge if you approve it |
+| Deliver a change that must be exercised in the running app | [dev-spec](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/dev-spec) | An approved plan, independent review, live acceptance checks, updated specs and a commit; a local merge if you approve it |
+| Review a branch, uncommitted changes or selected files | [review](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/review) | One ranked report from five independent reviewers; no automatic fixes |
+| Agree on a refactoring direction | [refactor](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/refactor) | A workshop with two architects and approved plans; implementation is a separate step |
+| Turn a product idea into a prototype | [product-prototype-build](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/product-prototype-build) | Agreed scenarios, an interactive HTML prototype and its design system |
+| Turn Figma frames into a page | [figma-to-web](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/figma-to-web) | Static HTML compared with the frames in Chrome |
 
-From your project, after configuring the required tools and provider access:
+There is also [dev-spec-split](https://github.com/akopichin/afm-pipelines/tree/main/pipelines/dev-spec-split),
+a trial version of `dev-spec` that splits a large task into stages you approve.
 
-```bash
-afm run --pipeline github.com/akopichin/afm-pipelines//pipelines/dev-pipeline@v2.0.1 --worktree my-change
-```
-
-In a pipeline source, `//` separates the Git repository from the package folder:
-`afm-pipelines` is the repository, `pipelines/dev-pipeline` is the folder inside it.
-The format is `<repo>//<subdir>@<ref>`. Keep both slashes before `pipelines`:
-using a single slash makes AFM fetch the package folder as a repository and fails
-with `repository not found`.
-
-That is the one-command **run**, not a one-command provider setup. Before the
-first run, check the package's effective roles and missing requirements without
-starting agents:
+First check what the package needs. `inspect` shows its roles, models and missing
+requirements, and starts no agents:
 
 ```bash
-afm pipelines inspect github.com/akopichin/afm-pipelines//pipelines/dev-pipeline@v2.0.1
+afm pipelines inspect github.com/akopichin/afm-pipelines//pipelines/dev-spec-lite@v2.14.3
 ```
 
-The catalog currently recommends Opus 5.5 for planning/architecture, Sonnet 5.5
-for routine development, GPT-6.1 Sol for independent checks, and GPT-6 Astra for
-escalation in `dev-pipeline`. `review` pairs Sonnet with five Sol reviewers;
-`refactor` pairs Opus and Sol architects. **Use accounts with access to those
-models, or override the complete role recipes** with `--pipeline-options`.
-The identities are recommendations; the roles and workflow checks still matter.
-Inspect reports requested settings, not proof of provider access.
-
-Docker/autoShim, collaboration, browser support and runtime tools depend on the
-package. Follow the [catalog setup guide](https://github.com/akopichin/afm-pipelines/blob/main/docs/installer.md)
-and [model overrides](https://github.com/akopichin/afm-pipelines/blob/main/docs/model-bindings.md).
-The `afm-pipelines` agent skill can help choose and configure a package; use a
-current version that understands catalog v2.
-
-Repeat the same command to resume. Use a new worktree name for a new development
-task. Review uncommitted changes in the current checkout, without `--worktree`.
-The review package was added after `v2.0.1`; use the catalog revision that includes it:
-
-<!-- TODO: replace the review commit with the first catalog release tag that includes this package. -->
+Then run it from your project:
 
 ```bash
-afm run --pipeline github.com/akopichin/afm-pipelines//pipelines/review@c591e4256c1c04136615f3291429201e5e46e0ce
+afm run --pipeline github.com/akopichin/afm-pipelines//pipelines/dev-spec-lite@v2.14.3 \
+  --worktree my-change --idle-timeout 24h
 ```
 
-## See where time and money go
+- **Source format:** `<repo>//<folder>@<tag>`. Keep the double slash: it separates
+  the repository from the package folder.
+- **Setup:** these packages use Docker with autoShim and agent collaboration; some also
+  need the managed browser. Follow the
+  [catalog setup guide](https://github.com/akopichin/afm-pipelines/blob/main/docs/installer.md).
+- **Models:** the default roles use both Claude and Codex models. Without access to them,
+  [replace the roles' models](https://github.com/akopichin/afm-pipelines/blob/main/docs/model-bindings.md)
+  with `--pipeline-options`. `inspect` does not test provider access.
+- **Resume:** repeat the same command. For a new task, use a new worktree name.
+- **Uncommitted changes:** run `review` without `--worktree`, in the current checkout.
 
-In **Cost**, compare stages, then open **Models & agents**:
+## Pipelines, stage packs and planned stages
 
-- **Breakdown:** time, tokens and estimated cost by model or individual agent.
-- **Agent jobs:** each invocation's stage, start, duration and estimated cost.
-- **Charts:** compare cost, time or tokens; select a bar to inspect its jobs.
-  The **When agents worked** timeline reveals parallel work and long-running jobs.
-- **Budgets:** set limits for the run, stages or agents. Choose warnings only,
-  finish active work, or stop; raise a limit with **Save and continue**.
+Reuse a whole process, reuse one stage of it, or let an agent work out the stages:
+
+| | What it is | Use it when |
+|---|---|---|
+| [**Pipeline**](docs/pipelines.md) | A complete workflow in a folder or Git repository | You want to run a proven process with one command |
+| [**Stage pack**](docs/stage-packs.md) | One stage with its prompt, checks, scripts and skills | You have your own flow and want to plug in a ready-made part |
+| [**Planned stages**](docs/planned-stages.md) | Stages an agent adds to the current run, chosen from your templates | The parts of the work become clear only after someone has studied the task |
+
+They combine: `dev-spec-lite` is a pipeline built from stage packs, and its
+implementation stages are planned during the run, after you approve the split.
+
+### Plug a stage into your flow
+
+This flow takes the `refine` stage from the catalog: it studies the project, asks you
+questions and writes an agreed brief. The next stage is your own.
+
+```yaml
+name: my-change
+stages:
+  - use:
+      git: https://github.com/akopichin/afm-pipelines.git
+      ref: stages-v1.2.3
+      path: stages/refine
+    id: refine
+
+  - id: implement
+    depends_on: [refine]
+    agents: [auto]
+    prompt: |
+      Implement the change agreed in $AFM_STAGE_DIR/../refine/brief.md
+      and $AFM_STAGE_DIR/../refine/delta.md.
+    verify: "make test"
+```
+
+The catalog also has
+[`implement`, `integrate`, `docs` and `merge`](https://github.com/akopichin/afm-pipelines/blob/main/stages/README.md).
+To write your own pack, start from [`examples/stage-packs`](examples/stage-packs/).
+
+### Let an agent plan the stages
+
+Here the first stage chooses what to study. AFM adds a stage for each topic, and the
+digest waits for all of them:
+
+```yaml
+name: market-research
+max_parallel_total: 4
+
+templates:
+  research:
+    description: Studies one competitor and writes a short report.
+    agents: [auto]
+    prompt: Study the competitor named in your task and report the findings.
+
+stages:
+  - id: choose
+    agents: [auto]
+    prompt: Pick the main competitors of our product. Plan one research stage for each.
+
+  - id: deep-dive                    # the planned stages are added here
+    depends_on: [choose]
+    stages_from: choose/stages.json
+    max_stages: 8
+
+  - id: digest
+    depends_on: [deep-dive]
+    agents: [auto]
+    prompt: Merge the reports of the stages you depend on into one digest.
+```
+
+AFM checks the plan before adding anything, and a restart does not add the stages twice.
+Complete examples: [`planned-research`](examples/planned-research/) and
+[`planned-code`](examples/planned-code/).
+
+## Why you can rely on the result
+
+- **Checks before completion.** Gate a stage with
+  [test commands and independent AI review](docs/verify.md). A failed check sends the
+  work back for correction within a limit you set. Agents can also exercise the app in a
+  [managed browser](docs/browser.md).
+- **Your decisions stay yours.** Approve or comment on a plan before the work starts,
+  and answer agents' [questions](docs/interactive-stages.md) during it.
+- **Agents that work as a team.** Specialists exchange findings, share a board and wait
+  for colleagues' replies. See [helpers and collaboration](docs/collaboration.md).
+- **Durable progress.** Completed stages, approvals, conversations and pending waits
+  survive restarts. Logs, events and artifacts stay on disk. See
+  [resume on restart](docs/stage-lifecycle.md#resume-on-restart).
+- **Lessons that carry forward.** Turn on [memory](docs/agent-memory.md) to take project
+  rules into later runs.
+
+A real development run: **7 stages, 235 agent jobs and over 35 hours elapsed**, from
+planning to merge. It shows orchestration at scale, not a typical runtime or cost.
+
+<p align="center">
+<a href="docs/assets/long-flow.png"><img src="docs/assets/long-flow.png" alt="A completed development run: seven stages, model token breakdown and a timeline of 235 agent jobs over 35 hours" width="900"></a>
+</p>
+
+## Know what it costs
+
+- **Cost tab:** time, tokens and estimated cost by stage, model and agent, with a
+  [timeline of every agent job](https://akopichin.github.io/afm/dashboard/#models-and-agents).
+- **[Budgets](docs/budgets.md):** limit a run, a stage or an agent. Choose a warning,
+  finishing the active work, or a stop; raise the limit and continue.
+- **[`afm report`](docs/accounting.md#afm-report):** the same numbers as Markdown or JSON,
+  for a finished or a running run.
 
 Dollar figures require `accounting.show_money: true` and known prices. They are
-**list-price estimates**, including for subscription clients. A dollar budget
-requires explicit complete rate cards. See [accounting](docs/accounting.md),
-[budgets](docs/budgets.md) and the [hands-on demo](docs/playground.md).
+**list-price estimates**, including for subscription clients. A dollar budget needs
+explicit complete rate cards. See [accounting](docs/accounting.md).
 
-## Watch the controls in action
+## Follow and control runs
 
-A quick preview of the playground: inspect agent costs, raise a budget and
-open the visual report. Try the demo yourself to explore the full workflow.
+| From | What you can do |
+|---|---|
+| [Dashboard](docs/dashboard.md) | Everything about one run, at `http://localhost:9876` by default |
+| [AFM Desktop](desktop/README.md#install-and-open-desktop) | Import pipelines, start runs across projects, review diffs and compare costs |
+| [Telegram bot](docs/telegram-bot.md) | Follow a running flow, answer questions and approve plans from your phone |
+| [An AI client over MCP](docs/serve.md) | Let Claude Code or another client list, start and control runs through `afm serve` |
+| [Go SDK](docs/sdk.md) | Drive AFM from your own program |
 
-![AFM playground: your agents, your rules](docs/assets/afm-playground.gif)
+![AFM Desktop demo: import pipelines from GitHub, launch a run with the ACP Assistant, answer a stage question, review the patch and compare project costs](docs/assets/afm-desktop.gif)
 
-[Try the same playground](docs/playground.md)
-
-<details>
-<summary>Earlier demo: conversations, helper review and recovery after usage limits</summary>
-
-<img src="docs/assets/afm-team.gif" alt="Agents coordinate a checkout fix, exchange findings and resume after usage limits" width="900">
-
-</details>
-
-## Why afm
-
-- **Checks before completion.** Declare stage dependencies and artifacts, then
-  gate results with [test commands and independent AI review](docs/verify.md).
-  Agents can also exercise the app in a [managed browser](docs/browser.md).
-- **Coordination across agents.** Specialists exchange findings, track work on
-  a shared board and wait for colleagues' replies. See
-  [helpers and collaboration](docs/collaboration.md).
-- **Durable, inspectable progress.** Completed stages, approvals, conversations
-  and pending waits survive restarts. Logs, events and artifacts stay on disk.
-  See [resume on restart](docs/stage-lifecycle.md#resume-on-restart).
-- **Workflows that carry forward.** [Repeat a successful flow](docs/flow-reference.md#repeat-run-successful-flows-again),
-  schedule prompts with [`/loop`](docs/loops.md), or enable
-  [memory](docs/agent-memory.md) to carry project lessons into later runs.
+*Desktop demo with synthetic projects, scripted agents and simulated prices.*
 
 ## Build your own flow
 
@@ -189,15 +218,7 @@ afm init                                # scaffold a flow into .afm/flows/ inter
 afm run                                 # run the flow from .afm/flows (or: afm run path/to/flow.yaml)
 ```
 
-A live dashboard comes up at `http://localhost:9876` (its URL is printed to the log).
-
-After the planning phase each stage waits at `awaiting_approval` — review and approve
-the plan in the dashboard, and afm implements it. Follow along with `afm check` or the
-dashboard. (The CLI `afm approve`/`revise`/`retry` commands are for headless use — a
-live `afm run` holds an exclusive lock, so approve through the dashboard while it's
-running.)
-
-## A minimal flow.yaml
+A minimal `flow.yaml`:
 
 ```yaml
 name: my-feature
@@ -228,25 +249,17 @@ Replace `make test` with your project's test command. The frontend starts after
 the backend and its verification pass, and receives the declared API contract.
 A failed check sends the stage back for correction within its configured budget.
 
-For collaborating agents and independent AI review, see the
-[team review example](examples/agent-team-review/). More flows live in
-[`examples/`](examples/), and every field is described in the
-[flow.yaml reference](https://akopichin.github.io/afm/flow-reference/).
+By default a stage plans first and waits for your approval in the dashboard, then
+implements the plan. `agents: [auto]` skips planning and approval.
 
-To give a flow its own branch and working directory, set `worktrees: true` at the
-top of `flow.yaml`. afm runs its stages in `<project-root>/.worktrees/<flow-name>`
-and keeps run state in the original `.afm/`. Use `afm run --worktree <name>` to
-choose a different branch and worktree for a run. See
-[per-flow git worktrees](https://akopichin.github.io/afm/flow-reference/#per-flow-git-worktrees)
-for configuration and reset options.
+More flows live in [`examples/`](examples/), including an
+[agent team with independent review](examples/agent-team-review/). Every field is in the
+[flow.yaml reference](https://akopichin.github.io/afm/flow-reference/). To go further:
 
-## Lifecycle hooks
-
-Connect flow and stage events to notifications, metrics, or external status
-updates with [lifecycle hooks](docs/lifecycle-hooks.md). Hooks receive JSON on
-stdin and `AFM_*` environment variables, with secrets supplied by reference.
-They observe the flow; a hook failure does not change its result. See the guide
-for configuration and examples.
+- [run a flow in its own Git worktree](docs/flow-reference.md#per-flow-git-worktrees);
+- [repeat a successful flow](docs/flow-reference.md#repeat--run-successful-flows-again) or
+  schedule prompts with [`/loop`](docs/loops.md);
+- send events to notifications or metrics with [lifecycle hooks](docs/lifecycle-hooks.md).
 
 ## Documentation
 
@@ -257,6 +270,9 @@ Full documentation lives at **[akopichin.github.io/afm](https://akopichin.github
 | Install, first flow, approving plans | [Getting started](https://akopichin.github.io/afm/getting-started/) |
 | Every `flow.yaml` field | [flow.yaml reference](https://akopichin.github.io/afm/flow-reference/) |
 | `config.yaml`, `--dir`, `--debug` | [Configuration](https://akopichin.github.io/afm/config-reference/) |
+| Running and writing pipeline packages | [Pipeline packages](https://akopichin.github.io/afm/pipelines/) |
+| Reusable stages: `use`, `with`, `stage.yaml` | [Stage packs](https://akopichin.github.io/afm/stage-packs/) |
+| Stages an agent adds during a run | [Planned stages](https://akopichin.github.io/afm/planned-stages/) |
 | Statuses and resume | [Stage lifecycle](https://akopichin.github.io/afm/stage-lifecycle/) |
 | `agents: [auto]` | [Autonomous track](https://akopichin.github.io/afm/autonomous-track/) |
 | Test commands and independent AI review | [Verification](https://akopichin.github.io/afm/verify/) |
@@ -264,12 +280,15 @@ Full documentation lives at **[akopichin.github.io/afm](https://akopichin.github
 | Event notifications, secrets in hooks | [Lifecycle hooks](https://akopichin.github.io/afm/lifecycle-hooks/) |
 | Carrying lessons across runs | [Agent memory](https://akopichin.github.io/afm/agent-memory/) |
 | Token/cost tracking, `pricing:` overrides | [Cost accounting](https://akopichin.github.io/afm/accounting/) |
+| Limits for a run, stage or agent | [Spending budgets](https://akopichin.github.io/afm/budgets/) |
 | The web dashboard | [Dashboard](https://akopichin.github.io/afm/dashboard/) |
 | AFM from a private Telegram chat | [Telegram bot](https://akopichin.github.io/afm/telegram-bot/) |
 | Agent teams: run agents, conversations, board, helpers | [Helpers and collaboration](https://akopichin.github.io/afm/collaboration/) |
 | Recurring prompts during a run | [Repeating prompts](https://akopichin.github.io/afm/loops/) |
 | Exercising an app in Chrome | [Managed browser](https://akopichin.github.io/afm/browser/) |
 | Running in Docker, non-Claude agents | [Docker mode](https://akopichin.github.io/afm/docker/) |
+| Controlling one run from an AI client | [MCP](https://akopichin.github.io/afm/mcp/) |
+| One MCP host for all runs | [Serve](https://akopichin.github.io/afm/serve/) |
 | Driving afm from Go | [Go SDK](https://akopichin.github.io/afm/sdk/) |
 | Event log, directory layout, prompts | [Internals](https://akopichin.github.io/afm/internals/directory-layout/) |
 
@@ -291,22 +310,9 @@ make install      # go install
 make docker-build # build the Docker image
 ```
 
-Versioned release: `make release-patch` / `release-minor` / `release-major` bumps the
-SemVer tag and pushes it; the actual build (Docker image + binaries + GitHub Release +
-Homebrew cask) happens in GitHub Actions once the tag is pushed. Add `-alpha` or
-`-beta` to any release target for numbered prereleases, for example
-`make release-major-alpha` creates `v2.0.0-alpha.1` from stable `v1.x.y` and
-increments the alpha counter on subsequent calls. Install the separate Homebrew
-casks with `brew install --cask akopichin/afm/afm-alpha` or `afm-beta`; they provide
-commands `afm-alpha` and `afm-beta` alongside stable `afm`. Pushes to `main` run
-CI checks; releases require an explicit version tag, created with `make release-*`.
-See [Releases and prereleases](docs/releases.md) for details, the
-[CHANGELOG](CHANGELOG.md) for release history, and
-[CONTRIBUTING](CONTRIBUTING.md) to get started.
-
-For fixes and minor features on the old release line, use the `v1.x` maintenance
-branch. See [the 1.x contribution workflow](CONTRIBUTING.md#maintaining-the-1x-release-line)
-for feature worktrees, dev-pipeline, merging and separate patch/minor releases.
+See [CONTRIBUTING](CONTRIBUTING.md) to get started,
+[Releases and prereleases](docs/releases.md) for release channels and maintenance
+branches, and the [CHANGELOG](CHANGELOG.md) for release history.
 
 ## License
 
