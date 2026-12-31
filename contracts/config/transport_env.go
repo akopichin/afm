@@ -6,14 +6,13 @@ import (
 	"github.com/akopichin/afm/contracts/transportenv"
 )
 
-// Префиксы транспортных переменных, через которые pkg/docker передаёт секрет и system prompt recipe-команды
-// в контейнер, а executor — в процесс агента.
+// префиксы переменных, передающих секрет и system prompt recipe-команды в контейнер и агенту
 const (
 	SecretEnvPrefix    = transportenv.SecretPrefix
 	SyspromptEnvPrefix = transportenv.SyspromptPrefix
 )
 
-// CommandEnvName превращает имя команды в суффикс имени переменной: только [A-Z0-9_], остальное → '_'.
+// CommandEnvName: только [A-Z0-9_], остальное '_'.
 func CommandEnvName(cmd string) string {
 	var b strings.Builder
 	for _, r := range strings.ToUpper(cmd) {
@@ -26,8 +25,8 @@ func CommandEnvName(cmd string) string {
 	return b.String()
 }
 
-// SecretEnvVar — имя переменной с секретом команды (AFM_SECRET_<NAME>).
+// SecretEnvVar: переменная секрета команды (AFM_SECRET_<NAME>).
 func SecretEnvVar(cmd string) string { return SecretEnvPrefix + CommandEnvName(cmd) }
 
-// SyspromptEnvVar — имя переменной с system prompt команды (AFM_SYSPROMPT_<NAME>).
+// SyspromptEnvVar: переменная system prompt команды (AFM_SYSPROMPT_<NAME>).
 func SyspromptEnvVar(cmd string) string { return SyspromptEnvPrefix + CommandEnvName(cmd) }

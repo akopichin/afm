@@ -63,7 +63,7 @@ func TestCreateWrappers_ClaudeModelSelection(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			realClaude := stubClaudeOnPATH(t)
-			// Capture the actual argv crossing the shell boundary, without calling a model.
+			// capture the real argv without calling a model
 			if err := os.WriteFile(realClaude, []byte("#!/bin/sh\nprintf '%s\\000' \"$@\"\n"), 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +81,7 @@ func TestCreateWrappers_ClaudeModelSelection(t *testing.T) {
 			if len(args) < len(tc.args) || !slices.Equal(args[:len(tc.args)], tc.args) {
 				t.Fatalf("caller arguments changed: got %q, want prefix %q", args, tc.args)
 			}
-			// Claude's string option uses the last --model, including on --resume.
+			// the last --model wins, also on --resume
 			var model string
 			for i, arg := range args {
 				if arg == "--model" && i+1 < len(args) {

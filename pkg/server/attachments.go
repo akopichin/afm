@@ -8,8 +8,6 @@ import (
 	"github.com/akopichin/afm-engine/engine"
 )
 
-// allowedAttachmentTypes maps an accepted Content-Type to the file extension used when persisting the
-// upload.
 var allowedAttachmentTypes = map[string]string{
 	mimePNG:  ".png",
 	mimeJPEG: ".jpg",
@@ -17,8 +15,6 @@ var allowedAttachmentTypes = map[string]string{
 	mimeGIF:  ".gif",
 }
 
-// handleUploadAttachment saves a pasted clipboard image under the stage's attachments directory and returns
-// its absolute path as {"path": "..."}.
 func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
 	stageID, ok := stageCommandID(w, r, "/attachments")
 	if !ok {

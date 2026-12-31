@@ -18,8 +18,7 @@ func writeFile(t *testing.T, path, body string) {
 	}
 }
 
-// goJoined runs fn on a goroutine with its own context, which cleanup cancels and then joins, so the goroutine
-// ends on every path, including an early failure of the test.
+// Cleanup cancels and joins the goroutine on every path.
 func goJoined(parent context.Context, t *testing.T, fn func(ctx context.Context)) (context.Context, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(parent)
@@ -39,7 +38,6 @@ func goJoined(parent context.Context, t *testing.T, fn func(ctx context.Context)
 	return ctx, cancel
 }
 
-// runReportCmd runs `afm report` in-process against root and returns its streams and error.
 func runReportCmd(t *testing.T, root string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	prevRoot, prevNow := rootDir, reportNow
@@ -54,11 +52,10 @@ func runReportCmd(t *testing.T, root string, args ...string) (stdout, stderr str
 	return stdout, stderr, err
 }
 
-// fixedReportNow is the as_of of every report test, so documents do not depend on the clock.
+// as_of is fixed so documents do not depend on the clock.
 func fixedReportNow() time.Time { return time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC) }
 
-// captureStreams redirects os.Stdout and os.Stderr to files, so a document larger than a pipe buffer cannot
-// block the command while nobody reads.
+// Files, not pipes: a document larger than the pipe buffer must not block the command.
 func captureStreams(t *testing.T, fn func()) (stdout, stderr string) {
 	t.Helper()
 	dir := t.TempDir()

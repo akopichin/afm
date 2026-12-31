@@ -9,7 +9,6 @@ import (
 
 const configSchema = "../schema/config.schema.json"
 
-// A collaboration profile's budget gets the same verdict from the parser and the config schema.
 func TestProfileBudgetSchemaParity(t *testing.T) {
 	const tmpl = "collaboration:\n  profiles:\n    qa:\n      command: /abs/x.sh\n      budget: %s\n"
 	for _, tc := range budgetparity.Cases {
@@ -26,8 +25,7 @@ func TestProfileBudgetSchemaParity(t *testing.T) {
 	}
 }
 
-// A profile budget that arrives through an alias key or a << merge gets the same verdict too. The anchor
-// sits on the profile title, a field the schema allows.
+// anchor sits on title, a field the schema allows
 func TestProfileBudgetSchemaParity_EffectiveKeys(t *testing.T) {
 	const profile = "collaboration:\n  profiles:\n    qa:\n      title: &k budget\n      command: /abs/x.sh\n"
 	cases := []struct {

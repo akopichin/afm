@@ -6,8 +6,7 @@ import (
 	"github.com/akopichin/afm/contracts/budget"
 )
 
-// JSONCase is one JSON body of a container with a *budget.Spec field named Budget, and the budget the
-// container must decode to; Err means decoding must fail.
+// JSONCase is a JSON body with a Budget field and the budget it must decode to; Err means decoding fails.
 type JSONCase struct {
 	Name string
 	Body string
@@ -20,9 +19,7 @@ var (
 	twoUSD   = &budget.Spec{MoneyUSD: 2, StopPolicy: budget.PolicyHard}
 )
 
-// JSONContainerCases is the matrix every JSON container must pass. Only the Budget member is strict:
-// unrelated members, repeats included, keep the lenient encoding/json behavior they had. A key written
-// with JSON escapes is the same member as its plain spelling, as encoding/json decodes it.
+// Only Budget is strict: other members stay as lenient as encoding/json. An escaped key is the same member.
 var JSONContainerCases = []JSONCase{
 	{Name: "absent", Body: `{}`},
 	{Name: "null container", Body: `null`},
@@ -51,8 +48,7 @@ var JSONContainerCases = []JSONCase{
 	{Name: "case-folded budget key", Body: `{"Budget":{"Tokens":1}}`, Err: true},
 }
 
-// CheckJSONContainer runs JSONContainerCases through decode, which unmarshals a body into one container
-// (possibly nested in another) and returns that container's Budget.
+// CheckJSONContainer runs the cases through decode, which returns the container's Budget.
 func CheckJSONContainer(t *testing.T, decode func(body string) (*budget.Spec, error)) {
 	t.Helper()
 	for _, tc := range JSONContainerCases {

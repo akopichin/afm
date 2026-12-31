@@ -1,7 +1,5 @@
-/* pkg/web/dashboard/public/skins/base/plan-panel.css
-   Detail panel: header, status badges, plan review, comment form, action buttons. */
 
-/* === Detail panel header === */
+/* Detail panel header */
 .detail-empty {
   display: flex;
   align-items: center;
@@ -34,7 +32,6 @@
   flex: 1;
 }
 
-/* Ornament в углу */
 .ornament {
   width: 32px;
   height: 32px;
@@ -48,7 +45,7 @@
   height: 100%;
 }
 
-/* === Sections inside detail === */
+/* Sections */
 .section {
   margin-bottom: 18px;
 }
@@ -68,7 +65,7 @@
   letter-spacing: 0.05em;
 }
 
-/* The engine's own words: its line breaks stay, a long path wraps. */
+/* Keep the engine's line breaks, wrap long paths. */
 #failure-reason {
   margin: 0;
   font-size: 12px;
@@ -78,8 +75,7 @@
   overflow-wrap: anywhere;
 }
 
-/* === Plan block === Sentence-case sans headings and a 14px reading size, shared by the read-only plan and the
-   line-by-line approval document. */
+/* Plan block, shared by the read-only plan and line-by-line approval */
 .markdown-body {
   background: var(--surface-raised);
   border: 1px solid var(--separator-subtle);
@@ -144,7 +140,6 @@
   font-weight: 600;
 }
 
-/* Checkboxes in markdown: an outlined square, a filled one with a tick when done. */
 .cb {
   display: inline-block;
   box-sizing: border-box;
@@ -169,8 +164,7 @@
   color: transparent;
 }
 
-/* PlanPanel — единственный потребитель PanelFrame, рендерящий больше одной .section внутри
-   .panel-frame-body одновременно. */
+/* Только PlanPanel рендерит несколько .section в .panel-frame-body. */
 #actions-section,
 #auto-approved-section,
 #retry-section,
@@ -178,7 +172,7 @@
   flex: 0 0 auto;
 }
 
-/* === Plan line-by-line review === */
+/* Plan line-by-line review */
 #plan-content {
   background: var(--surface-raised);
   border: 1px solid var(--separator-subtle);
@@ -187,26 +181,22 @@
   overflow-y: auto;
 }
 
-/* Maximized-режим (портал Maximizable в <body>, см. .maximize-overlay в layout.css): фиксированный потолок
-   высоты снимается, план занимает всё доступное место оверлея. */
+/* Maximized: потолок высоты снимается. */
 .maximize-overlay #plan-content {
   max-height: none;
   flex: 1;
   min-height: 0;
 }
 
-/* === Построчные комментарии поверх блочного markdown === Якорь — под-элемент внутри .md-блока, помеченный
-   data-line: блок, строка продолжения абзаца, строка кода или строка-заглушка.
-
-   Каждая исходная строка — своя строка документа: высота текста --row-h плюс --row-pad сверху и снизу, поэтому
-   номер (плашка слева) и значок комментария (справа) всегда стоят на первой строке своего блока. Перенос строки
-   абзаца внутри исходника — настоящий перенос на экране (.md-first-line / .md-cont-line — блоки). */
+/*
+ * Построчные комментарии: якорь data-line. Каждая исходная строка своя строка высотой --row-h плюс --row-pad,
+ * поэтому номер и значок стоят на первой строке блока.
+ */
 .line-commented {
   --row-h: 24px;
   --row-pad: 4px;
   position: relative;
-  /* Левое поле — колонка номеров (см. ::before ниже), правое — колонка значков комментариев: у плана и у вопроса
-     диалога одна геометрия. */
+  /* Поля под номера и значки, та же геометрия у вопроса диалога. */
   padding-inline: 44px 34px;
   font-family: var(--font-ui);
   font-size: 14px;
@@ -226,7 +216,6 @@
 .line-commented .md-cont-line { padding-top: calc(2 * var(--row-pad)); }
 .line-commented .md strong { color: var(--text-primary); }
 
-/* Заголовки — обычная sans-проза в нижнем регистре, как в макете; плашка стоит по центру своей строки. */
 .line-commented .md :is(h1, h2, h3, h4, h5, h6) {
   margin: 0;
   color: var(--text-primary);
@@ -242,9 +231,8 @@
 .line-commented .md ul,
 .line-commented .md ol { padding-left: 22px; }
 .line-commented .md li::marker { color: var(--text-muted); }
-/* Пункты-чекбоксы: вместо маркера — квадрат, текст на одном уровне с абзацами. */
 .line-commented .md li:has(> .cb) { list-style: none; margin-left: -22px; }
-/* Пункт с вложенным списком: расстояние до вложенных строк даёт его первая строка, а не нижний отступ. */
+/* Расстояние до вложенных строк даёт первая строка, а не нижний отступ. */
 .line-commented .md li[data-line]:has(> :is(ul, ol)) { padding-bottom: 0; }
 .line-commented .md li:has(> :is(ul, ol)) > .md-first-line { padding-bottom: var(--row-pad); }
 
@@ -253,12 +241,10 @@
   border-left: 2px solid var(--success);
   color: var(--text-muted);
 }
-/* Строка цитаты наследует color, уже вычисленный на цитате, до подмены muted на secondary в своём подсвеченном
-   состоянии: поэтому цвет задаётся на самой строке. */
+/* Цитата подменяет muted в подсветке, а строка наследует уже вычисленный цвет: задаём на самой строке. */
 .line-commented .md blockquote [data-line] { color: var(--text-muted); }
 .line-commented .md hr { border: 0; border-top: 1px solid var(--separator-subtle); }
 
-/* Инлайн-код — чип, как file-tag в макете. */
 .line-commented .md code {
   padding: 1px 6px;
   border: 1px solid var(--separator-subtle);
@@ -269,8 +255,7 @@
   font-size: 12px;
 }
 
-/* Таблица: заголовок обычным регистром; строка-разделитель (|---|) — тонкая полоска без рамок. Широкая таблица
-   скроллится внутри себя, а не распирает документ; номера и значки висят на .line-commented и остаются на месте. */
+/* Широкая таблица скроллится внутри себя; номера и значки остаются на месте. */
 .line-commented .md table { display: block; max-width: 100%; margin: 4px 0; overflow-x: auto; }
 .line-commented .md img { max-width: 100%; height: auto; }
 .line-commented .md th,
@@ -289,7 +274,7 @@
   line-height: 0;
 }
 
-/* Код: рамка вокруг блока, внутри — своя строка на каждую строку исходника (включая строки ```). */
+/* Код: своя строка на каждую строку исходника, включая ```. */
 .line-commented .md pre {
   margin: 0;
   padding: 6px 12px;

@@ -17,8 +17,7 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// switchedOffCollaboration answers as the engine does with collaboration off: no new helper, while a helper
-// attached before the switch keeps its commands.
+// As the engine with collaboration off: no new helper, earlier helpers keep their commands.
 type switchedOffCollaboration struct {
 	engine.CollaborationAPI
 	calls []string
@@ -45,8 +44,7 @@ func (c *switchedOffCollaboration) WaiveTask(_ context.Context, id assistants.Ta
 	return nil
 }
 
-// A required helper attached before collaboration was switched off still blocks its stage, so the dashboard
-// keeps its task tree and the commands that release it; only the capability and new helpers stay off.
+// A required helper attached before still blocks its stage, so the commands releasing it stay.
 func TestWireCollaboration_KeepsExistingHelpersReachableWhenSwitchedOff(t *testing.T) {
 	store, err := implstate.Open(t.TempDir(), []string{"s1"})
 	if err != nil {
@@ -55,7 +53,7 @@ func TestWireCollaboration_KeepsExistingHelpersReachableWhenSwitchedOff(t *testi
 	t.Cleanup(func() { store.Close() })
 	api := &switchedOffCollaboration{}
 	cfg := server.Config{Store: store, RedactSecrets: testenv.RedactSecrets}
-	wireCollaboration(&cfg, engine.Capabilities{}, api, nil) // the discussion is not wired with collaboration off
+	wireCollaboration(&cfg, engine.Capabilities{}, api, nil)
 	handler := server.New(cfg).Handler()
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

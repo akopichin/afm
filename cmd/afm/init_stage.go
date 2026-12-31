@@ -31,8 +31,7 @@ var planModeOptions = []string{
 	"I already have a plan file (I'll provide the path)",
 }
 
-// phaseNameImplementation/phaseNameReview name the two selectable phases in phaseOptions — pulled out as
-// constants purely to satisfy goconst.
+// Constants only to satisfy goconst.
 const (
 	phaseNameImplementation = "implementation"
 	phaseNameReview         = "review"
@@ -40,8 +39,7 @@ const (
 
 var phaseOptions = []string{phaseNameImplementation, phaseNameReview}
 
-// stageDefaults configures the suggested defaults for one round of askStageDetails. DependsOn is used
-// verbatim unless AskDeps is true, in which case it's read interactively instead.
+// DependsOn is used as is unless AskDeps is set.
 type stageDefaults struct {
 	FixedID       string
 	SuggestedID   string
@@ -52,7 +50,6 @@ type stageDefaults struct {
 	ForceVerify   bool
 }
 
-// askStageDetails runs the full per-stage question sequence and returns the resulting Stage.
 func askStageDetails(scanner *bufio.Scanner, w io.Writer, d stageDefaults, priorStages []flow.Stage) flow.Stage {
 	id := d.FixedID
 	if id == "" {
@@ -119,7 +116,7 @@ func askStageDetails(scanner *bufio.Scanner, w io.Writer, d stageDefaults, prior
 	return stage
 }
 
-// askDependsOn selects dependencies from prior stages to prevent unknown IDs and forward references.
+// Only prior stages: no unknown IDs or forward references.
 func askDependsOn(scanner *bufio.Scanner, w io.Writer, priorStages []flow.Stage) []string {
 	if len(priorStages) == 0 {
 		return nil
@@ -144,8 +141,6 @@ func askDependsOn(scanner *bufio.Scanner, w io.Writer, priorStages []flow.Stage)
 	return deps
 }
 
-// askAdvanced collects the optional advanced fields: artifacts, inputs, a verify command, interactive
-// mode, and a custom agent command.
 func askAdvanced(scanner *bufio.Scanner, w io.Writer, stage *flow.Stage, priorStages []flow.Stage) {
 	for {
 		name := promptLine(scanner, w, "  Artifact name (empty to stop): ")

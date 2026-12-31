@@ -1,6 +1,4 @@
 'use strict';
-// The real assistant. Providers, settings and the conversation live in the main process; this page shows them,
-// streams the reply as events arrive and sends the user's choices back. The demo keeps its own sample replies.
 const newChatState=()=>({messages:[],queue:[],images:[],busy:false,local:''});
 let assistantChat=newChatState();
 const assistantDiscovery={scanned:false,scanning:null};
@@ -30,7 +28,6 @@ function authLabel(p){
   if(p.auth.state==='unknown')return p.credential?.type==='stored'?'Checking saved key and models…':'Checking…';
   return 'Needs sign-in';
 }
-// A provider as the settings UI expects it: model and reasoning belong to the selected provider only.
 function providerModel(p,settings){
   const selected=p.id===settings.provider;
   const unsupported=selected&&!p.permissions.includes(settings.permission);
@@ -374,7 +371,7 @@ function toolTimeline(msg,sections){
   for(const tool of tools.values()){
     if(tool.status==='error')continue;
     const at=tool.startedAt;
-    // Older calls carry a timestamp but no text offset. Place them before the next recorded text section.
+    // Older calls have a timestamp but no text offset.
     const nextSection=at&&sections.find(section=>Date.parse(section.at)>Date.parse(at));
     entries.push({tool,at,offset:tool.offset??nextSection?.offset??msg.text.length,order:tool.order});
   }
@@ -560,7 +557,7 @@ async function pasteAssistantImages(event){
   }
   drawAssistant();
 }
-// Streaming events arrive faster than the page needs to repaint.
+// Stream events arrive faster than the page needs to repaint.
 function queueChatDraw(){
   if(chatDrawQueued)return;
   chatDrawQueued=true;
@@ -616,7 +613,7 @@ async function drainAssistantQueue(id=activeConversation){
     drainAssistantQueue(id);
   }
 }
-// `/clear` is handled here, never sent to a provider: the main process drops the transcript and the provider session together.
+// `/clear` is never sent to a provider: main drops the transcript and the provider session together.
 const assistantCommands=[
   ['/new','Start a new conversation'],
   ['/resume','Resume a saved conversation'],
@@ -849,7 +846,7 @@ async function clearAssistant(){
   if(chat.clearing||chat.readingImages)return;
   chat.local='';
   if(chat.busy){chat.local='A reply is still running. Stop it first, then clear the chat.';drawAssistant();return}
-  // Nothing is sent while the main process rewrites the chat, and the first history load can no longer fill it back in.
+  // Blocks sending, and the first history load from refilling the chat, while main rewrites it.
   chat.clearing=true;
   try{
     await nativeAFM.assistant.clear(id==='main'?undefined:id);
@@ -909,7 +906,6 @@ function handleAssistantEvent(event){
       const at=messages.indexOf(reply);
       if(at>=0)messages[at]=final;else messages.push(final);
       chat.busy=false;chat.local='';chat.turnId=null;
-      // Reply finished while the assistant was open: the input is ready for the next message.
       if(id===activeConversation&&!$('assistant').hidden&&document.activeElement===document.body)$('chat-input').focus();
       drainAssistantQueue(id);
     }
@@ -939,7 +935,6 @@ $('messages').addEventListener('click',e=>{
   const button=e.target.closest('[data-approve]');
   if(button)nativeAFM.assistant.approve(button.dataset.approve,button.dataset.yes==='yes').catch(showNativeError);
 });
-// Called by native.js once every script has loaded.
 function startAssistant(){
   const main=stateFor('main');
   nativeAFM.assistant.onEvent(handleAssistantEvent);

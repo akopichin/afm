@@ -2,10 +2,10 @@ import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-// Desktop keeps its own files under ~/.afm/desktop so shared AFM files stay untouched.
+// Kept apart so shared AFM files stay untouched.
 export function desktopDir(home) { return path.join(home, '.afm', 'desktop'); }
 
-// Write through a temp file in the same directory so readers never see a partial file.
+// Temp file in the same directory, so readers never see a partial file.
 export async function writeAtomic(file, content, mode = 0o600) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
@@ -32,7 +32,7 @@ export async function readJSON(file, fallback) {
 
 export function writeJSON(file, value) { return writeAtomic(file, JSON.stringify(value, null, 2) + '\n'); }
 
-// Serializes async read-modify-write cycles of one store inside this process.
+// In-process only.
 export class Mutex {
   #tail = Promise.resolve();
   run(task) {

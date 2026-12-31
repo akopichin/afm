@@ -7,8 +7,7 @@ import (
 	"github.com/akopichin/afm/contracts/agentjobs"
 )
 
-// StageSnapshot is the cumulative time and token picture of one stage at the moment of a terminal
-// transition, for the lifecycle hook. It carries no money by construction.
+// StageSnapshot is one stage's time and tokens at a terminal transition, for the lifecycle hook. No money.
 type StageSnapshot struct {
 	AsOf          time.Time
 	UsageRevision uint64
@@ -17,9 +16,8 @@ type StageSnapshot struct {
 	Usage         StageUsage
 }
 
-// StageJobs counts the AI jobs of the stage and its helper descendants. Known is false when the journal
-// cannot give counts at all (legacy run, unreadable journal); Complete is true only for a picture that
-// nothing running, interrupted or unrecorded can still change.
+// StageJobs counts AI jobs of the stage and its helpers. Known false: the journal cannot count.
+// Complete only when nothing running, interrupted or unrecorded can still change it.
 type StageJobs struct {
 	Known       bool
 	Count       int
@@ -31,8 +29,7 @@ type StageJobs struct {
 	Reasons     []string
 }
 
-// StageUsage sums the tokens of the stage's finished jobs. Tokens is nil when the figure is unknown; an
-// honest zero is a non-nil value with no counts.
+// StageUsage sums finished jobs' tokens. Tokens nil means unknown; an honest zero is non-nil with no counts.
 type StageUsage struct {
 	Health    Health
 	Coverage  Coverage
@@ -43,8 +40,8 @@ type StageUsage struct {
 	Reasons   []string
 }
 
-// StageSnapshot freezes the stage as of at: later jobs are out, and a job not yet ended by then is active
-// with its usage left out, even if the journal knows its end. pendingStart flags unpublished helper work.
+// StageSnapshot freezes the stage as of at: a job not ended by then is active, its usage left out.
+// pendingStart flags unpublished helper work.
 func (f *Facts) StageSnapshot(stageID string, at time.Time, pendingStart bool) StageSnapshot {
 	snap := StageSnapshot{AsOf: at, UsageRevision: f.usageRev, JobsRevision: f.jobsRev}
 	jobGaps := f.coverageGaps(f.stageByID[stageID])
@@ -53,8 +50,7 @@ func (f *Facts) StageSnapshot(stageID string, at time.Time, pendingStart bool) S
 	var counted int
 	for i := range f.entries {
 		e := &f.entries[i]
-		// Usage of a job the frozen journal does not have belongs to work published after it; only legacy
-		// usage without a job ID is taken by its fields.
+		// Usage of an unjoined job was published after the freeze; legacy usage without a job ID is taken by its fields.
 		if e.stageID != stageID || e.unjoined {
 			continue
 		}
@@ -108,8 +104,7 @@ func (f *Facts) StageSnapshot(stageID string, at time.Time, pendingStart bool) S
 	return snap
 }
 
-// coverageGaps lists why the stage's zero jobs or tokens are not proven. A stage whose start is unknown ran
-// before the journal recorded it, like one that started before recording_started_at.
+// An unknown start counts as starting before recording_started_at.
 func (f *Facts) coverageGaps(st StageMeta) []string {
 	gaps := agentjobs.CoverageGaps(f.journal, st.StartedAt, true)
 	if st.StartUnknown && !f.legacyJournal() && !slices.Contains(gaps, agentjobs.GapStartedBeforeRecording) {
@@ -118,8 +113,7 @@ func (f *Facts) coverageGaps(st StageMeta) []string {
 	return gaps
 }
 
-// fillStageUsage decides what the usage side may claim. Zero finished entries is a proven zero only when
-// the journal can vouch that the stage started no job and none is about to start.
+// Zero finished entries is a proven zero only if the journal vouches no job started and none is about to.
 func (f *Facts) fillStageUsage(u *StageUsage, tokens Tokens, counted int, jobGaps []string, pendingStart bool) {
 	u.Health = HealthOK
 	if reasons := f.usageReasons(); len(reasons) > 0 {

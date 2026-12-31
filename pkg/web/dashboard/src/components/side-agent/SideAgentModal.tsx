@@ -8,33 +8,27 @@ import type { AssistantProfile } from '../../types/assistant-profile'
 import { trapTab } from '../../lib/focus-trap'
 import { ExecutorBadge } from '../ExecutorBadge'
 
-// Таймер, после которого закрывающееся окно уходит из hit-testing/a11y. 220 оставляет запас, чтобы фолбэк
-// не срезал анимацию.
+// 220ms с запасом, чтобы фолбэк не срезал анимацию закрытия.
 const CLOSE_ANIM_MS = 220
 
 type Phase = 'closed' | 'open' | 'closing'
 
 export type SideAgentModalProps = {
   api: SideAgentApi
-  // attentionShortcut — ждущее действие стадии: кнопка в шапке СНАЧАЛА скрывает Side agent, затем
-  // открывает нужный attention-воркспейс. null → нет ожидания.
+  // Кнопка в шапке сначала скрывает Side agent, затем открывает attention-воркспейс.
   attentionShortcut?: { label: string; onActivate: () => void } | null
-  // Without a stage list, keep the known context visible as its raw ID.
   stages?: { id: string; title: string }[]
-  // An empty profile list keeps helper mentions unavailable.
   assistantProfiles?: AssistantProfile[]
 }
 
-// SideAgentModal — центрированная модалка беседы поверх дашборда. Крестик = только скрытие (работа агента
-// продолжается под ctx менеджера на бэкенде).
+// Крестик только скрывает: агент продолжает работать на бэкенде.
 export function SideAgentModal({ api, attentionShortcut = null, stages = [], assistantProfiles = [] }: SideAgentModalProps): ReactElement {
   const {
     isOpen, close, command, commandName, events, draft, setDraft, send, interrupt, requestState, activeSource, error, unavailable,
     quote, clearQuote, contextStageId, setContextStageId, queue, removal, removeQueued, submitting,
   } = api
 
-  // phase: closed → open → closing → closed. Разведение open/closing нужно, чтобы закрытие доигрывалось,
-  // но окно сразу переставало быть интерактивным.
+  // closing отдельно: анимация доигрывается, но окно уже не интерактивно.
   const [phase, setPhase] = useState<Phase>('closed')
   const overlayRef = useRef<HTMLDivElement | null>(null)
   const modalRef = useRef<HTMLDivElement | null>(null)
@@ -42,20 +36,18 @@ export function SideAgentModal({ api, attentionShortcut = null, stages = [], ass
   const downOnScrim = useRef(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Синхронизация isOpen → phase. Открытие прерывает идущее закрытие (быстрый
-  // toggle разворачивается). Закрытие запускает анимацию с таймером-фолбэком.
+  // Открытие прерывает идущее закрытие.
   useEffect(() => {
     if (closeTimer.current !== null) {
       clearTimeout(closeTimer.current)
       closeTimer.current = null
     }
     if (isOpen) {
-      // Запоминаем инициатора ДО показа, чтобы вернуть ему фокус при скрытии.
+      // Инициатора запоминаем до показа, чтобы вернуть ему фокус.
       if (phase === 'closed') openerRef.current = document.activeElement as HTMLElement | null
       setPhase('open')
       return
     }
-    // isOpen === false
     setPhase((prev) => {
       if (prev === 'closed') return 'closed'
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'closed'
@@ -67,8 +59,7 @@ export function SideAgentModal({ api, attentionShortcut = null, stages = [], ass
     })
   }, [isOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // inert снимается ДО фокуса: focus() внутри inert-поддерева в браузере no-op
-  // (jsdom это не соблюдает, поэтому порядок проверяется отдельным тестом).
+  // inert снимается до фокуса: focus() внутри inert в браузере no-op (jsdom это не соблюдает).
   useEffect(() => {
     const el = overlayRef.current
     if (el !== null) el.inert = phase !== 'open'
@@ -87,8 +78,7 @@ export function SideAgentModal({ api, attentionShortcut = null, stages = [], ass
   )
 
   function onScrimDown(e: MouseEvent): void {
-    // Закрытие по клику снаружи только если взаимодействие и началось, и закончилось на самом scrim.
-    // Выделение текста с отпусканием за окном (down внутри модалки) не закрывает.
+    // Только если нажали и отпустили на scrim: выделение с отпусканием за окном не закрывает.
     downOnScrim.current = e.target === e.currentTarget
   }
   function onScrimUp(e: MouseEvent): void {
@@ -156,7 +146,6 @@ export function SideAgentModal({ api, attentionShortcut = null, stages = [], ass
           </div>
         </header>
 
-        {/* Context is captured when sending; changing it here only affects the next turn. */}
           <div className="side-agent-context-row">
             <span className="side-agent-context-label">{contextStageId !== '' || stages.length > 0 ? 'Context:' : 'Run-wide context'}</span>
             {stages.length > 0 ? (
@@ -168,7 +157,6 @@ export function SideAgentModal({ api, attentionShortcut = null, stages = [], ass
               >
                 <option value="">No stage</option>
                 {stages.map((s) => (
-                  // Keep nameless stages selectable with a visible ID.
                   <option key={s.id} value={s.id}>{s.title || s.id}</option>
                 ))}
               </select>

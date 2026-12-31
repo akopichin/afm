@@ -43,7 +43,7 @@ func TestDefaultConfig(t *testing.T) {
 }
 
 func TestClientConfig_IsClaudeBare(t *testing.T) {
-	// nil (поле отсутствует) → bare ВЫКЛЮЧЕН: skills нужны по умолчанию.
+	// nil: bare выключен, skills нужны по умолчанию
 	if (config.ClientConfig{}).IsClaudeBare() {
 		t.Error("nil ClaudeBare should default to false")
 	}
@@ -84,7 +84,6 @@ client:
 	}
 }
 
-// The limit of the whole run follows max_parallel: none by default, the project over the global value.
 func TestMaxParallelTotal(t *testing.T) {
 	for name, tc := range map[string]struct {
 		global, project string
@@ -112,7 +111,6 @@ func TestMaxParallelTotal(t *testing.T) {
 	}
 }
 
-// A value that is no whole number of 0 or more is an error in either layer, not a run without a limit.
 func TestMaxParallelTotal_WrongValueIsRejected(t *testing.T) {
 	const limited = "executor:\n  max_parallel_total: 4\n"
 	for _, wrong := range []string{"-1", "0.5", "-0.5", "null", "many"} {
@@ -387,7 +385,7 @@ func TestDockerConfig_IsDockerEnabled(t *testing.T) {
 		cfg          config.DockerConfig
 		envUseDocker string
 		envInDocker  string
-		marker       bool // foreign-container marker file present on disk
+		marker       bool
 		want         bool
 	}{
 		{"enabled=true", config.DockerConfig{Enabled: &trueVal}, "", "", false, true},
@@ -397,8 +395,7 @@ func TestDockerConfig_IsDockerEnabled(t *testing.T) {
 		{"nil+env=", config.DockerConfig{}, "", "", false, false},
 		{"in_docker overrides", config.DockerConfig{Enabled: &trueVal}, "", "1", false, false},
 		{"explicit=true wins over AFM_IN_DOCKER=1 not", config.DockerConfig{Enabled: &trueVal}, "", "1", false, false},
-		// Foreign container: marker file present, no AFM_IN_DOCKER. Auto-detect wins even over an explicit
-		// docker.enabled: true / AFM_USE_DOCKER=1 — afm must not attempt a nested re-exec.
+		// a foreign container wins even over enabled=true: no nested re-exec
 		{"marker overrides enabled=true", config.DockerConfig{Enabled: &trueVal}, "", "", true, false},
 		{"marker overrides env=1", config.DockerConfig{}, "1", "", true, false},
 		{"no marker, enabled=true → enabled", config.DockerConfig{Enabled: &trueVal}, "", "", false, true},
@@ -419,8 +416,7 @@ func TestDockerConfig_IsDockerEnabled(t *testing.T) {
 func TestInContainer(t *testing.T) {
 	t.Run("AFM_IN_DOCKER=1 wins without touching marker", func(t *testing.T) {
 		t.Setenv("AFM_IN_DOCKER", "1")
-		// Marker stub returns false — env alone must be enough, proving
-		// InContainer short-circuits before the disk check.
+		// env alone must be enough, short-circuiting before the disk check
 		config.SetContainerMarkerPresentForTest(t, false)
 		if !config.InContainer() {
 			t.Fatal("InContainer()=false, want true when AFM_IN_DOCKER=1")
@@ -435,7 +431,6 @@ func TestInContainer(t *testing.T) {
 		if !config.InContainer() {
 			t.Fatal("InContainer()=false, want true when marker present")
 		}
-		// A foreign container is NOT afm's own re-exec — transport is absent.
 		if config.ReExecedIntoContainer() {
 			t.Fatal("ReExecedIntoContainer()=true, want false in a foreign container")
 		}
@@ -609,7 +604,7 @@ extra_mounts:
 	want := config.ExtraMounts{
 		{Path: "../shared-contracts", Name: "contracts", Browse: true},
 		{Path: "~/.ai-free", Browse: false},
-		{Path: "~/.legacy-agent", Browse: false}, // legacy scalar → browse:false
+		{Path: "~/.legacy-agent", Browse: false},
 	}
 	if !reflect.DeepEqual(dc.ExtraMounts, want) {
 		t.Fatalf("got %+v want %+v", dc.ExtraMounts, want)
@@ -634,7 +629,7 @@ func TestFileBrowser_EnvOverridesConfig(t *testing.T) {
 	tr, f := true, false
 	cases := []struct {
 		name    string
-		env     string // "" = не задавать
+		env     string
 		enabled *bool
 		want    bool
 	}{
@@ -675,7 +670,7 @@ func TestAccounting_EnvOverridesConfig(t *testing.T) {
 	tr, f := true, false
 	cases := []struct {
 		name    string
-		env     string // "" = не задавать
+		env     string
 		enabled *bool
 		want    bool
 	}{
@@ -782,7 +777,7 @@ func TestAccounting_ShowMoneyEnvOverridesConfig(t *testing.T) {
 	tr, f := true, false
 	cases := []struct {
 		name      string
-		env       string // "" = не задавать
+		env       string
 		showMoney *bool
 		want      bool
 	}{
@@ -1022,7 +1017,7 @@ docker:
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.LoadFrom(dir, dir) // global=project=dir → один файл
+	cfg, err := config.LoadFrom(dir, dir)
 	if err != nil {
 		t.Fatalf("LoadFrom: %v", err)
 	}
@@ -1115,7 +1110,6 @@ func TestAgentRecipe_OpenAIType(t *testing.T) {
 				URL:   "https://api.openai.com/v1",
 				Auth:  config.RecipeAuth{From: "env:MY_CUSTOM_KEY", To: "env:MY_TARGET_KEY"},
 			},
-			// env: любой — ошибки нет
 		},
 		{
 			name: "claude type (empty): OPENAI_API_KEY still rejected",
@@ -1221,7 +1215,6 @@ func TestAgentRecipe_OpenAIAgentType(t *testing.T) {
 				URL:   "https://idealab.alibaba-inc.com/api/openai/v1",
 				Auth:  config.RecipeAuth{From: "env:MY_CUSTOM_KEY", To: "env:MY_TARGET_KEY"},
 			},
-			// env: любой — ошибки нет
 		},
 	}
 	for _, c := range cases {
@@ -1265,7 +1258,7 @@ func TestAgentRecipe_CursorType(t *testing.T) {
 			errSub: "model is required",
 		},
 		{
-			// cursor-agent — локальный CLI: url не нужен (старые рецепты Cloud Agents API с url остаются валидными).
+			// cursor-agent, локальный CLI: url не нужен (старые рецепты Cloud Agents API с url остаются валидными).
 			name: "cursor: url is optional",
 			recipe: config.AgentRecipe{
 				Type:  "cursor",
@@ -1281,7 +1274,6 @@ func TestAgentRecipe_CursorType(t *testing.T) {
 				URL:   "https://api.cursor.com/v1",
 				Auth:  config.RecipeAuth{From: "env:MY_KEY", To: "env:MY_CURSOR_KEY"},
 			},
-			// env: любой — ошибки нет
 		},
 	}
 	for _, c := range cases {
@@ -1681,7 +1673,7 @@ func TestDockerAutoShim_MergeLayers(t *testing.T) {
 }
 
 func TestVerify_ResolvedMaxFailuresDefault(t *testing.T) {
-	var v config.VerifyConfig // nil MaxFailures
+	var v config.VerifyConfig
 	if got := v.ResolvedMaxFailures(); got != 1 {
 		t.Errorf("ResolvedMaxFailures() = %d, want 1 (default)", got)
 	}
@@ -1719,8 +1711,7 @@ func TestVerifyMaxFailuresMerge_ProjectOverGlobal(t *testing.T) {
 	}
 }
 
-// TestVerifyMaxFailuresMerge_ProjectZeroOverGlobal — явный 0 в проектном слое
-// должен перекрыть глобальные 3 (указатель + != nil, а не int + != 0).
+// явный 0 в проекте перекрывает глобальные 3
 func TestVerifyMaxFailuresMerge_ProjectZeroOverGlobal(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "g"), 0o755); err != nil {
@@ -1752,15 +1743,13 @@ func TestVerifyMaxFailures_NegativeRejected(t *testing.T) {
 	}
 }
 
-// TestVerify_ResolvedReviewPatienceDefault — nil → 0 (disabled, today's behavior).
 func TestVerify_ResolvedReviewPatienceDefault(t *testing.T) {
-	var v config.VerifyConfig // nil ReviewPatience
+	var v config.VerifyConfig
 	if got := v.ResolvedReviewPatience(); got != 0 {
 		t.Errorf("ResolvedReviewPatience() = %d, want 0 (default disabled)", got)
 	}
 }
 
-// TestVerify_ResolvedReviewPatienceExplicit — явное значение (включая 0) берётся как есть.
 func TestVerify_ResolvedReviewPatienceExplicit(t *testing.T) {
 	n := 2
 	v := config.VerifyConfig{ReviewPatience: &n}
@@ -1774,7 +1763,6 @@ func TestVerify_ResolvedReviewPatienceExplicit(t *testing.T) {
 	}
 }
 
-// TestVerifyReviewPatienceMerge_ProjectOverGlobal — проектный слой переопределяет глобальный.
 func TestVerifyReviewPatienceMerge_ProjectOverGlobal(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "g"), 0755); err != nil {
@@ -1794,7 +1782,6 @@ func TestVerifyReviewPatienceMerge_ProjectOverGlobal(t *testing.T) {
 	}
 }
 
-// TestVerifyReviewPatience_NegativeRejected — отрицательное значение отвергается.
 func TestVerifyReviewPatience_NegativeRejected(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, "config.yaml", "verify:\n  review_patience: -1\n")
@@ -1807,15 +1794,13 @@ func TestVerifyReviewPatience_NegativeRejected(t *testing.T) {
 	}
 }
 
-// TestVerify_ResolvedFreshCorrectionDefault — nil → true (fresh session on correction).
 func TestVerify_ResolvedFreshCorrectionDefault(t *testing.T) {
-	var v config.VerifyConfig // nil FreshCorrection
+	var v config.VerifyConfig
 	if got := v.ResolvedFreshCorrection(); !got {
 		t.Errorf("ResolvedFreshCorrection() = %v, want true (default)", got)
 	}
 }
 
-// TestVerify_ResolvedFreshCorrectionExplicitFalse — явный false отключает fresh-session.
 func TestVerify_ResolvedFreshCorrectionExplicitFalse(t *testing.T) {
 	f := false
 	v := config.VerifyConfig{FreshCorrection: &f}
@@ -1824,8 +1809,7 @@ func TestVerify_ResolvedFreshCorrectionExplicitFalse(t *testing.T) {
 	}
 }
 
-// TestVerifyFreshCorrectionMerge_ProjectOverGlobal — явный false в проектном слое
-// должен перекрыть глобальные true (указатель + != nil, а не bool + zero-value).
+// явный false в проекте перекрывает глобальный true
 func TestVerifyFreshCorrectionMerge_ProjectOverGlobal(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "g"), 0o755); err != nil {
@@ -1908,8 +1892,7 @@ func TestSideAgent_ProjectOverridesGlobal(t *testing.T) {
 	}
 }
 
-// TestAddStage_Resolution — add_stage.enabled: env AFM_ADD_STAGE > project > global > ON by default.
-// Слои проходят через LoadFrom, чтобы проверить и merge (явный false не теряется), и IsEnabled.
+// слои идут через LoadFrom, чтобы проверить и merge
 func TestAddStage_Resolution(t *testing.T) {
 	const enabledTrue = "add_stage:\n  enabled: true\n"
 	const enabledFalse = "add_stage:\n  enabled: false\n"
@@ -1954,9 +1937,7 @@ func TestAddStage_Resolution(t *testing.T) {
 	}
 }
 
-// TestWorktrees_DefaultsDisabled — в отличие от SideAgent (default ON), nil
-// Worktrees.Enabled должен давать IsEnabled() == false. Это инверсия дефолта —
-// самое вероятное место для опечатки.
+// дефолт обратный SideAgent: nil значит выключено
 func TestWorktrees_DefaultsDisabled(t *testing.T) {
 	tr, f := true, false
 	cases := []struct {
@@ -2007,9 +1988,7 @@ func TestWorktrees_EnvOverridesConfig(t *testing.T) {
 	}
 }
 
-// TestLoadFrom_WorktreesMergesAcrossLayers — модель
-// TestLoadFrom_FileBrowserEnabledMergesAcrossLayers, но с инвертированным
-// дефолтом (both unset -> disabled). Ловит забытую ветку в mergeFile.
+// ловит забытую ветку в mergeFile
 func TestLoadFrom_WorktreesMergesAcrossLayers(t *testing.T) {
 	cases := []struct {
 		name        string

@@ -11,7 +11,6 @@ import (
 	"github.com/akopichin/afm/internal/stagestatus"
 )
 
-// A point is hidden only on its ordinary way: where it stands, nothing else says why the run does not go on.
 func TestProjectHidesAPointUnlessItStands(t *testing.T) {
 	hidden := map[state.StageStatus]bool{
 		state.StatusPending: true, state.StatusReady: true, state.StatusRunning: true, state.StatusDone: true,
@@ -32,7 +31,7 @@ func TestProjectHidesAPointUnlessItStands(t *testing.T) {
 	}
 }
 
-// savedRun is a run directory with the given stage registry; "" writes none.
+// "" writes no registry.
 func savedRun(t *testing.T, registry string) string {
 	t.Helper()
 	runDir := t.TempDir()

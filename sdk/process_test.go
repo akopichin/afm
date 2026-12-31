@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// shortGraces keeps process-lifecycle tests fast; the package defaults are production values.
 func shortGraces(t *testing.T) {
 	t.Helper()
 	oldShutdown, oldInterrupt, oldDelay := shutdownGrace, waitInterruptGrace, processWaitDelay
@@ -114,7 +113,6 @@ func waitOrphanPID(t *testing.T, pidFile string) int {
 	return 0
 }
 
-// killOrphan stops the pipe-holding child so it does not outlive the test.
 func killOrphan(t *testing.T, pidFile string) {
 	t.Helper()
 	raw, err := os.ReadFile(pidFile)
@@ -142,7 +140,7 @@ func TestShutdown_ConcurrentWithWait(t *testing.T) {
 	}
 }
 
-// waitReaped blocks until afm is reaped; with a pipe-holding child Run.exited is still open at that point.
+// With a pipe-holding child Run.exited is still open after afm is reaped.
 func waitReaped(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -259,7 +257,7 @@ func TestShutdown_ConcurrentCallersAgree(t *testing.T) {
 	}
 }
 
-// cancelOnSecondErr reports the context as live once, then cancelled: the cancel lands after Start's first check.
+// The cancel lands after Start's first check.
 type cancelOnSecondErr struct {
 	context.Context
 	calls atomic.Int32
@@ -357,7 +355,7 @@ func TestStart_UsesBinaryResolvedByNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Start must not look the name up again: that scan is a blocking step after the last cancellation check.
+	// Start must not look the name up again: the scan blocks after the last cancellation check.
 	t.Setenv("PATH", t.TempDir())
 	run, err := c.Start(context.Background(), "flow.yaml", t.TempDir())
 	if err != nil {

@@ -8,17 +8,16 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// verifyKindShell is the kind of a verify step whose command is the check itself rather than an agent.
+// A shell step's command is the check itself, not an agent.
 const verifyKindShell = "shell"
 
-// meshParticipantView is a roster entry for the dashboard: the participant plus its executor's display name.
-// The agent-facing roster stays without it.
+// The agent-facing roster stays without the display name.
 type meshParticipantView struct {
 	agentcomm.Participant
 	CommandName string `json:"command_name,omitempty"`
 }
 
-// commandName is the dashboard name of an agent command. Responses keep the raw command next to it for tooltips.
+// Responses keep the raw command next to it for tooltips.
 func (s *Server) commandName(command string) string {
 	return config.ResolveCommandName(s.commandNames, command)
 }
@@ -27,7 +26,6 @@ func (s *Server) meshParticipantView(p agentcomm.Participant) meshParticipantVie
 	return meshParticipantView{Participant: p, CommandName: s.commandName(p.Command)}
 }
 
-// verifyCommandName names the executor of an AI verify step; a shell step has no executor to name.
 func verifyCommandName(kind, command string, commandName func(string) string) string {
 	if kind == verifyKindShell {
 		return ""
@@ -35,8 +33,7 @@ func verifyCommandName(kind, command string, commandName func(string) string) st
 	return commandName(command)
 }
 
-// presentVerifyData adds command_name to a copy of a verify event's data, so the live stream and the history
-// replay show the same name while the bus event and notices.jsonl keep only the raw command.
+// Works on a copy: the bus event and notices.jsonl keep only the raw command.
 func presentVerifyData(eventType string, data any, commandName func(string) string) any {
 	fields, ok := data.(map[string]any)
 	if !ok || !strings.HasPrefix(eventType, "verify_") {

@@ -8,7 +8,7 @@ function readInitialMode(): ThemeMode {
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
 }
 
-// Переключатель dark/light, независимый от активного скина.
+// Независим от активного скина.
 export function useThemeMode(): { mode: ThemeMode; toggle: () => void } {
   const [mode, setMode] = useState<ThemeMode>(readInitialMode)
 

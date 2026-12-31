@@ -24,7 +24,6 @@ import { countInFolder } from './FileCommentCount'
 
 export type SelectedFile = { root: string; path: string; displayPath: string; reference: string }
 
-// BrowserView — что открыто в Files; провайдер хранит его между закрытиями модалки.
 export type BrowserView = { root: string | null; file: ActiveFile | null; tab: PreviewTab; scrollTop: number }
 
 export const EMPTY_BROWSER_VIEW: BrowserView = { root: null, file: null, tab: 'FILE', scrollTop: 0 }
@@ -32,19 +31,16 @@ export const EMPTY_BROWSER_VIEW: BrowserView = { root: null, file: null, tab: 'F
 export type FileBrowserModalProps = {
   initialView?: BrowserView
   onViewChange?: (view: BrowserView) => void
-  // 'browse' — свободный просмотр проекта, кнопка снизу копирует референсы в буфер.
   mode: 'browse' | 'picker'
   selection: SelectedFile[]
   onToggleSelect: (root: string, entry: TreeEntry) => void
   onRemoveSelect: (root: string, path: string) => void
   onClose: () => void
   onSubmit: () => void
-  // Кнопка ждущего действия закрывает Files и открывает вопрос или approval; без ожидания скрыта.
+  // Закрывает Files и открывает вопрос или approval; без ожидания скрыта.
   attentionShortcut?: { label: string; onActivate: () => void } | null
 }
 
-// Resizable left panel: the file list/tree column can be dragged wider/narrower via the divider between it
-// and the preview pane. The width persists across opens.
 const LEFT_MIN = 220
 const RIGHT_MIN = 300
 const KEY_STEP = 24
@@ -61,23 +57,19 @@ function loadLeftWidth(): number {
   return DEFAULT_LEFT_WIDTH
 }
 
-// После успешной отправки открывший диалог элемент пропадает (карточка) или отключается (Send all (0)):
-// фокус уходит на статус «Accepted», иначе на кнопку закрытия Files, чтобы Tab не утёк на страницу под модалкой.
+// Элемент, открывший диалог, после отправки пропадает или отключается: фокус не должен уйти под модалку.
 function sendReturnTarget(opener: HTMLElement, modal: HTMLElement | null, closeButton: HTMLElement | null): HTMLElement | null {
   if (opener.isConnected && !(opener instanceof HTMLButtonElement && opener.disabled)) return opener
   return modal?.querySelector<HTMLElement>('.file-comment-send-status button') ?? closeButton
 }
 
-// Живой файл может прийти с невалидной/пустой modified_at (см. бэкенд — content.go отдаёт то, что вернул
-// stat()) — тогда просто ничего не показываем вместо "Invalid Date" в заголовке.
+// Бэкенд может прислать пустую или невалидную modified_at: не показываем "Invalid Date".
 function formatModifiedAt(modifiedAt: string): string | null {
   if (modifiedAt === '') return null
   const d = new Date(modifiedAt)
   return Number.isNaN(d.getTime()) ? null : d.toLocaleString()
 }
 
-// FileBrowserModal владеет деревом и preview; FileBrowserProvider хранит selection между закрытиями
-// модалки.
 type ViewMode = 'all' | 'index' | 'head' | 'base'
 
 export function FileBrowserModal({
@@ -96,12 +88,9 @@ export function FileBrowserModal({
   const [selectedRoot, setSelectedRoot] = useState<string | null>(initialView.root)
   const [activeFile, setActiveFile] = useState<ActiveFile | null>(initialView.file)
   const [activeTab, setActiveTab] = useState<PreviewTab>(initialView.tab)
-  // Левая панель: файлы или список комментариев; режим файлов (All/Unstaged/…) при этом не теряется.
   const [panel, setPanel] = useState<'files' | 'comments'>('files')
-  // Строка, к которой нужно прокрутить после загрузки файла (переход из списка комментариев).
   const [focusLine, setFocusLine] = useState<{ root: string; path: string; line: number } | null>(null)
   const { comments, send } = useComments()
-  // Диалог отправки: only — ключ одного комментария или null для Send all; opener — кнопка, на которую вернётся фокус.
   const [sendDialog, setSendDialog] = useState<{ only: string | null; opener: HTMLElement } | null>(null)
   const sendDialogOpen = sendDialog !== null
   const fileComments = comments.filter(isSendableFileComment)
@@ -114,14 +103,10 @@ export function FileBrowserModal({
     return (dir: string) => countInFolder(paths, dir)
   }
 
-  // Left-panel width (px) + drag state. bodyRef anchors clientX to the body's
-  // left edge; draggingRef gates the document-level move/up listeners.
   const [leftWidth, setLeftWidth] = useState<number>(loadLeftWidth)
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const draggingRef = useRef(false)
 
-  // Мобильный режим модалки: узкий вьюпорт → дерево становится слайд-овером над превью. treeOpen управляет
-  // шторкой; на десктопе дерево всегда в колонке.
   const [isNarrowModal, setIsNarrowModal] = useState(false)
   const [treeOpen, setTreeOpen] = useState(false)
   useEffect(() => {
@@ -132,14 +117,13 @@ export function FileBrowserModal({
     return () => mq.removeEventListener('change', update)
   }, [])
 
-  // Закрытое mobile-дерево inert, чтобы скрытые элементы не попадали в tab-order.
+  // Закрытое mobile-дерево inert, чтобы не попадать в tab-order.
   useEffect(() => {
     const el = asideRef.current
     if (el === null) return
     el.inert = isNarrowModal && !treeOpen
   }, [isNarrowModal, treeOpen])
 
-  // На мобиле открытие фокусирует первый элемент дерева, закрытие возвращает фокус на тумблер.
   const prevTreeOpen = useRef(false)
   useEffect(() => {
     if (!isNarrowModal) { prevTreeOpen.current = treeOpen; return }
@@ -147,14 +131,12 @@ export function FileBrowserModal({
       const el = asideRef.current
       if (el !== null) visibleFocusables(el)[0]?.focus()
     } else if (!treeOpen && prevTreeOpen.current) {
-      // Фокус возвращается на кнопку, которая открыла шторку: дерево или комментарии.
       ;(panel === 'comments' ? commentsToggleRef : treeToggleRef).current?.focus()
     }
     prevTreeOpen.current = treeOpen
   }, [treeOpen, isNarrowModal, panel])
 
-  // Переключатель вида левой панели: 'all' — дерево + поиск, 'index'/'head'/'base' — плоский список
-  // изменённых файлов ('base' — изменения ветки worktree от точки форка, только если корень их содержит).
+  // 'base': изменения ветки worktree от точки форка.
   const [viewMode, setViewMode] = useState<ViewMode>('all')
   const [changesRevision, setChangesRevision] = useState(0)
   const [changes, setChanges] = useState<ChangeList | null>(null)
@@ -162,17 +144,14 @@ export function FileBrowserModal({
   const [changesError, setChangesError] = useState<string | null>(null)
   const changesGenRef = useRef(0)
 
-  // The "vs base" view exists only for a root that physically contains a linked git worktree.
   const selectedRootHasWorktrees = roots.find((r) => r.id === selectedRoot)?.hasWorktrees ?? false
-  // If the selected root loses the capability (root switch), don't leave the view stuck on 'base'.
   useEffect(() => {
     if (viewMode === 'base' && !selectedRootHasWorktrees) setViewMode('all')
   }, [viewMode, selectedRootHasWorktrees])
 
   const { content, contentLoading, contentError, diff, diffLoading, diffError, reloading, reloadError, reload: handleReload } = useFilePreview(activeFile, activeTab)
 
-  // Прокрутка восстанавливается один раз после загрузки восстановленного файла; любой другой выбор
-  // начинает с верха, поэтому pending сбрасывается в openFile/selectTab.
+  // Прокрутка восстанавливается один раз; любой другой выбор (openFile/selectTab) начинает с верха.
   const pendingScrollRef = useRef<number | null>(initialView.file !== null ? initialView.scrollTop : null)
   const scrollTopRef = useRef(initialView.scrollTop)
   const previewReady = activeTab === 'FILE' ? content !== null : diff !== null
@@ -190,7 +169,7 @@ export function FileBrowserModal({
   }
   useEffect(reportView, [selectedRoot, activeFile, activeTab]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Пока превью грузится, браузер зажимает scrollTop до 0 — это не выбор пользователя.
+  // Пока превью грузится, браузер зажимает scrollTop до 0: это не выбор пользователя.
   function onPaneScroll(e: React.UIEvent<HTMLDivElement>): void {
     if (!previewReady || pendingScrollRef.current !== null) return
     scrollTopRef.current = e.currentTarget.scrollTop
@@ -201,7 +180,6 @@ export function FileBrowserModal({
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null)
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
-  // Поколение поиска: инкрементируется на КАЖДЫЙ запуск эффекта.
   const searchGenRef = useRef(0)
 
   const modalRef = useRef<HTMLDivElement | null>(null)
@@ -216,7 +194,7 @@ export function FileBrowserModal({
       .then((r) => {
         if (cancelled) return
         setRoots(r)
-        // Восстановленный корень не перетираем запоздавшим ответом; исчезнувший корень заменяем первым.
+        // Восстановленный корень не перетираем запоздавшим ответом.
         setSelectedRoot((prev) => (prev !== null && r.some((root) => root.id === prev) ? prev : (r[0]?.id ?? null)))
       })
       .catch((e: unknown) => {
@@ -228,12 +206,9 @@ export function FileBrowserModal({
     }
   }, [])
 
-  // Поиск с debounce ~250мс и отменой устаревшего запроса. Пустой запрос — немедленно сбрасываем
-  // результаты (дерево показывается снова), без сетевого вызова.
   useEffect(() => {
-    // Bump generation even for empty queries or null roots so every prior request becomes stale.
+    // Bump even for an empty query or null root, so every prior request becomes stale.
     const generation = ++searchGenRef.current
-    // При смене режима очищаем скрытый поиск и инвалидируем его запросы.
     if (selectedRoot === null || viewMode !== 'all') {
       setSearchResult(null)
       setSearchError(null)
@@ -248,8 +223,7 @@ export function FileBrowserModal({
       return
     }
     const controller = new AbortController()
-    // Сразу очищаем старые результаты при смене root/query: иначе клик во время loading откроет файл из
-    // прежнего root.
+    // Иначе клик во время loading откроет файл из прежнего root.
     setSearchResult(null)
     setSearchLoading(true)
     setSearchError(null)
@@ -261,7 +235,6 @@ export function FileBrowserModal({
           setSearchResult(r)
         })
         .catch((e: unknown) => {
-          // Отменённый запрос (abort) и устаревшее поколение — не ошибки UI.
           if (controller.signal.aborted || generation !== searchGenRef.current) return
           setSearchLoading(false)
           setSearchError(e instanceof Error ? e.message : 'search failed')
@@ -273,7 +246,6 @@ export function FileBrowserModal({
     }
   }, [query, selectedRoot, viewMode])
 
-  // Загрузка списка изменений для index/head.
   useEffect(() => {
     const generation = ++changesGenRef.current
     if (viewMode === 'all' || selectedRoot === null) {
@@ -304,27 +276,25 @@ export function FileBrowserModal({
     return () => controller.abort()
   }, [viewMode, selectedRoot, changesRevision])
 
-  // Стартовый фокус — на гарантированно ВИДИМУЮ кнопку Close, но ТОЛЬКО при монтировании. Теперь начальный
-  // фокус отделён и не реагирует на смену состояния шторки.
+  // Только при монтировании: фокус не зависит от состояния шторки.
   useEffect(() => {
     const modal = modalRef.current
     ;(closeBtnRef.current ?? (modal !== null ? visibleFocusables(modal)[0] : undefined))?.focus()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Esc закрывает, Tab крутит фокус по кругу внутри модалки.
   const isNarrowModalRef = useRef(isNarrowModal)
   isNarrowModalRef.current = isNarrowModal
   const treeOpenRef = useRef(treeOpen)
   treeOpenRef.current = treeOpen
   useEffect(() => {
-    // Пока открыт диалог отправки, Escape и Tab обрабатывает он: иначе один Escape закрыл бы и Files.
+    // Пока открыт диалог отправки, Escape и Tab его: иначе один Escape закрыл бы и Files.
     if (sendDialogOpen) return
     const modal = modalRef.current
     function onKeyDown(e: KeyboardEvent): void {
       if (e.key === 'Escape') {
         e.preventDefault()
-        // Escape сначала закрывает mobile-дерево, затем оверлей Files.
+        // Escape сначала закрывает mobile-дерево.
         if (isNarrowModalRef.current && treeOpenRef.current) {
           setTreeOpen(false)
           return
@@ -350,7 +320,6 @@ export function FileBrowserModal({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose, sendDialogOpen])
 
-  // Persist the panel width so it survives close/reopen and reload.
   useEffect(() => {
     try {
       localStorage.setItem(LEFT_WIDTH_KEY, String(leftWidth))
@@ -359,8 +328,6 @@ export function FileBrowserModal({
     }
   }, [leftWidth])
 
-  // Document-level drag listeners: attached once, gated by draggingRef so they only act while a drag is in
-  // progress.
   useEffect(() => {
     function onMove(e: MouseEvent): void {
       if (!draggingRef.current || bodyRef.current === null) return
@@ -389,13 +356,10 @@ export function FileBrowserModal({
     document.body.style.userSelect = 'none' // no text selection mid-drag
   }
 
-  // Keyboard resize: Left/Right nudge the width by KEY_STEP. The dynamic max needs the body width; fall
-  // back to a static upper bound when it isn't measurable (jsdom / before first layout).
   function onResizeKey(e: React.KeyboardEvent): void {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
-    // width 0 means "not laid out yet" (jsdom / before first paint) — fall back
-    // to a static upper bound rather than clamping to the useless LEFT_MIN.
+    // width 0: not laid out yet (jsdom, first paint), use a static bound.
     const bw = bodyRef.current?.getBoundingClientRect().width ?? 0
     const max = bw > 0 ? Math.max(LEFT_MIN, bw - RIGHT_MIN) : 900
     const delta = e.key === 'ArrowRight' ? KEY_STEP : -KEY_STEP
@@ -417,11 +381,9 @@ export function FileBrowserModal({
     setFocusLine(null)
     setActiveFile({ root, entry })
     setActiveTab('FILE')
-    // На мобиле выбор файла = дерево своё отработало → закрываем шторку, показываем превью.
     if (isNarrowModal) setTreeOpen(false)
   }
 
-  // Переход из списка комментариев: тот же файл не перезагружаем, а только прокручиваем к строке.
   function openComment({ root, path, line }: CommentTarget): void {
     setSelectedRoot(root)
     if (activeFile?.root === root && activeFile.entry.path === path && activeTab === 'FILE') {
@@ -446,8 +408,6 @@ export function FileBrowserModal({
         <header className="file-browser-header">
           <h2>{mode === 'picker' ? 'Insert file references' : 'Browse project files'}</h2>
           <div className="file-browser-header-actions">
-            {/* Тумблер дерева (Finding #3): только на узком вьюпорте — открывает
-                слайд-овер со списком файлов поверх превью. */}
             <button
               ref={treeToggleRef}
               type="button"
@@ -467,7 +427,7 @@ export function FileBrowserModal({
                 <path d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
-            {/* На узком экране левая панель — шторка, поэтому вход в комментарии лежит в шапке. */}
+            {/* На узком экране панель это шторка, поэтому вход в комментарии в шапке. */}
             {isNarrowModal && (
               <button
                 ref={commentsToggleRef}
@@ -486,9 +446,7 @@ export function FileBrowserModal({
                 Comments ({fileCommentCount})
               </button>
             )}
-            {/* Шорткат к ждущему действию (Finding #4): не даём ожиданию
-                потеряться за непрозрачным оверлеем — закрывает Files и открывает
-                нужный attention-воркспейс. */}
+            {/* Не даём ожиданию потеряться за непрозрачным оверлеем. */}
             {attentionShortcut !== null && (
               <button
                 type="button"
@@ -509,7 +467,6 @@ export function FileBrowserModal({
         </header>
 
         <div className={`file-browser-body${isNarrowModal ? ' narrow' : ''}${treeOpen ? ' tree-open' : ''}`} ref={bodyRef}>
-          {/* Скрим под шторкой дерева (только на мобиле при открытой шторке). */}
           <button
             type="button"
             className="file-browser-tree-scrim"
@@ -659,9 +616,7 @@ export function FileBrowserModal({
                   />
                 ) : null}
 
-                {/* Дерево остаётся смонтированным вне 'all' и во время поиска
-                    (hidden, не размонтирование) — переключение обратно
-                    возвращает раскрытые каталоги без повторной загрузки. */}
+                {/* hidden, а не размонтирование: раскрытые каталоги не грузятся повторно. */}
                 <div className="file-browser-tree-wrap" hidden={viewMode !== 'all' || query.trim() !== ''}>
                   <FileTree
                     root={selectedRoot}
@@ -744,11 +699,6 @@ export function FileBrowserModal({
           </section>
         </div>
 
-        {/* Футер с выбором (чипы + «Insert/Copy references») — только в режиме
-            attach (picker). В режиме просмотра (открыт из шапки) файлы не
-            выбираются: чекбоксов нет, поэтому и футер выбора не нужен —
-            модалка становится чистым просмотрщиком (дерево + превью + diff),
-            закрывается кнопкой Close в шапке / Esc. */}
         {mode === 'browse' && (
           <footer className="file-browser-footer file-browser-send-footer">
             <FileCommentSendStatus />
@@ -773,10 +723,7 @@ export function FileBrowserModal({
         {mode === 'picker' && (
           <footer className="file-browser-footer">
             <div className="file-browser-chips">
-              {/* f.displayPath уже приходит от бэкенда в виде "<root label>/<path>"
-                  (workspace.FS.Reference — см. pkg/server/workspace/content.go) —
-                  повторно приписывать rootLabel(f.root) спереди значило бы задвоить
-                  метку root'а в каждом чипе. */}
+              {/* displayPath уже содержит метку root: не приписывать её повторно. */}
               {selection.map((f) => (
                 <span key={`${f.root}:${f.path}`} className="file-chip">
                   {f.displayPath}

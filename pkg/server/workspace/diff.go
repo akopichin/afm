@@ -15,38 +15,32 @@ import (
 	"github.com/aymanbagabas/go-udiff"
 )
 
-// maxDiffBytes caps inline unified diffs, truncating at a line boundary with Truncated=true.
+// Truncated at a line boundary, with Truncated=true.
 const maxDiffBytes = 4 << 20
 
-// gitTimeout bounds every git subprocess this package spawns. git reads a single blob from the local
-// object store — anything slower than this signals a wedged repo, not real work.
+// git reads one blob from the local store; anything slower means a wedged repo.
 const gitTimeout = 3 * time.Second
 
-// Diff.Status values.
 const (
 	statusModified = "modified"
 	statusAdded    = "added"
 	statusClean    = "clean"
 )
 
-// Diff computes the unified diff of relPath against its baseline — HEAD for a normal repo, or the branch's
-// fork point inside a linked worktree (see diffBaselineRef). Only then is the current content read (fs.Read,
-// itself openat-guarded).
+// Baseline is HEAD, or the fork point inside a linked worktree.
 func (fs *fsImpl) Diff(ctx context.Context, rootID, relPath string) (Diff, error) {
 	rh, clean, err := fs.resolve(rootID, relPath)
 	if err != nil {
 		return Diff{}, err
 	}
 
-	// Locate a usable, in-root repo BEFORE deciding the binary response: a
-	// file with no verified in-root repo cannot be diffed, binary or not.
+	// A file without a verified in-root repo cannot be diffed, binary or not.
 	gitDir, repoRel, ok := findGitDir(rh, clean)
 	if !ok {
 		return Diff{}, ErrDiffUnavailable
 	}
 
-	// Inside a linked git worktree, baseline against the branch's fork point so work the agent has already
-	// committed on the worktree branch still shows. A normal repo (or any git hiccup) resolves to "HEAD".
+	// The fork point keeps work already committed on the worktree branch visible.
 	baseRef := diffBaselineRef(ctx, gitDir, rh.root.Path)
 
 	cur, rerr := fs.Read(ctx, rootID, relPath)
@@ -70,8 +64,7 @@ func (fs *fsImpl) Diff(ctx context.Context, rootID, relPath string) (Diff, error
 		return Diff{}, ErrReadFailed
 	}
 	if oversize {
-		// The baseline blob is larger than the max viewable file — an inline diff wouldn't be useful and
-		// buffering it risks OOM.
+		// Buffering an oversized baseline risks OOM.
 		return Diff{Path: clean, Baseline: baseRef, Status: statusModified, Truncated: true}, nil
 	}
 
@@ -82,7 +75,6 @@ func (fs *fsImpl) Diff(ctx context.Context, rootID, relPath string) (Diff, error
 	case baseline == cur.Content:
 		return Diff{Path: clean, Baseline: baseRef, Status: statusClean}, nil
 	default:
-		// tracked and content differs → modified (already set).
 	}
 
 	body := udiff.Unified(baseRef+":"+repoRel, repoRel, baseline, cur.Content)
@@ -94,14 +86,12 @@ func (fs *fsImpl) Diff(ctx context.Context, rootID, relPath string) (Diff, error
 	return Diff{Path: clean, Baseline: baseRef, Status: status, Diff: body, Truncated: truncated}, nil
 }
 
-// diffBaselineRef returns the ref to diff a file of the checkout at gitDir against — gitcmd.DiffBaseRef, the
-// policy a helper's task context shares, with the common git directory required to lie within the browse root.
+// The common git directory must lie within the browse root.
 func diffBaselineRef(ctx context.Context, gitDir, rootAbs string) string {
 	return gitcmd.DiffBaseRef(ctx, runGit, gitDir, rootAbs)
 }
 
-// findGitDir walks up from clean's directory to the root, locating a `.git` entry through the secure fd at
-// each level.
+// Looks up `.git` through the secure fd at each level.
 func findGitDir(rh *rootHandle, clean string) (gitDir, repoRel string, ok bool) {
 	rootPath := filepath.Clean(rh.root.Path)
 	relDir := "."
@@ -121,16 +111,14 @@ func findGitDir(rh *rootHandle, clean string) (gitDir, repoRel string, ok bool) 
 			}
 			gd, contained := gitDirFromEntry(rootPath, absDir, isDir, isRegular, content)
 			if !contained {
-				return "", "", false // external / unusable → refuse, don't fall through
+				return "", "", false // external or unusable: refuse, don't fall through
 			}
 			return gd, repoRelPath(relDir, clean), true
 		}
 		if errors.Is(err, ErrSymlink) {
-			// A symlink `.git` is a deliberate escape attempt — refuse entirely
-			// rather than silently diffing against an outer repo.
+			// A symlink `.git` is an escape attempt: refuse, never diff against an outer repo.
 			return "", "", false
 		}
-		// Not found at this level (or an unreadable entry) → keep walking up.
 		if relDir == "." {
 			return "", "", false
 		}
@@ -138,8 +126,7 @@ func findGitDir(rh *rootHandle, clean string) (gitDir, repoRel string, ok bool) 
 	}
 }
 
-// gitDirFromEntry resolves the real git directory for a `.git` entry that sits in absDir, and requires the
-// result to reside within rootPath. Anything else is refused.
+// The resolved git dir must reside within rootPath.
 func gitDirFromEntry(rootPath, absDir string, isDir, isRegular bool, content []byte) (string, bool) {
 	if isDir {
 		return filepath.Join(absDir, hiddenGitDir), true
@@ -157,8 +144,7 @@ func gitDirFromEntry(rootPath, absDir string, isDir, isRegular bool, content []b
 	return verifyContained(rootPath, target)
 }
 
-// parseGitfile extracts the target of a git worktree/submodule gitfile, whose sole meaningful line is
-// `gitdir: <path>`. It returns ok=false when no such line is present.
+// The target of a worktree/submodule gitfile's `gitdir: <path>` line.
 func parseGitfile(s string) (string, bool) {
 	for _, line := range strings.Split(s, "\n") {
 		if rest, found := strings.CutPrefix(strings.TrimSpace(line), "gitdir:"); found {
@@ -170,8 +156,7 @@ func parseGitfile(s string) (string, bool) {
 	return "", false
 }
 
-// verifyContained resolves symlinks in both the candidate git dir and the root and returns the real git
-// dir only if it is the root itself or lies strictly beneath it.
+// Resolves symlinks in both paths; the git dir must be the root or beneath it.
 func verifyContained(rootPath, gitDir string) (string, bool) {
 	resolved, err := filepath.EvalSymlinks(gitDir)
 	if err != nil {
@@ -187,7 +172,6 @@ func verifyContained(rootPath, gitDir string) (string, bool) {
 	return "", false
 }
 
-// repoRelPath returns clean re-based onto the work-tree dir relDir.
 func repoRelPath(relDir, clean string) string {
 	if relDir == "." {
 		return clean
@@ -195,19 +179,18 @@ func repoRelPath(relDir, clean string) string {
 	return strings.TrimPrefix(clean, relDir+"/")
 }
 
-// gitBaseline reads the baseRef blob for repoRel out of the verified gitDir's object store, with an explicit
-// --git-dir so git never re-discovers or re-follows `.git`.
+// Explicit --git-dir so git never re-discovers or re-follows `.git`.
 func gitBaseline(ctx context.Context, gitDir, baseRef, repoRel string) (content string, tracked, oversize bool, err error) {
 	out, ok, err := runGit(ctx, gitDir, "cat-file", "-s", baseRef+":"+repoRel)
 	if err != nil {
 		return "", false, false, err
 	}
 	if !ok {
-		return "", false, false, nil // not in baseRef → untracked
+		return "", false, false, nil
 	}
 	size, perr := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
 	if perr != nil {
-		return "", false, false, nil // unexpected output → treat as untracked, don't crash
+		return "", false, false, nil // unexpected output is treated as untracked
 	}
 	if size > maxContentBytes {
 		return "", true, true, nil
@@ -222,8 +205,7 @@ func gitBaseline(ctx context.Context, gitDir, baseRef, repoRel string) (content 
 	return string(blob), true, false, nil
 }
 
-// gitTracked reports whether repoRel exists in baseRef, without reading its blob. Used for binary files,
-// where only tracked/untracked matters.
+// For binary files, without reading the blob.
 func gitTracked(ctx context.Context, gitDir, baseRef, repoRel string) (bool, error) {
 	_, ok, err := runGit(ctx, gitDir, "cat-file", "-e", baseRef+":"+repoRel)
 	if err != nil {
@@ -232,10 +214,7 @@ func gitTracked(ctx context.Context, gitDir, baseRef, repoRel string) (bool, err
 	return ok, nil
 }
 
-// runGitExit runs `git --git-dir=<gitDir> <args...>` bounded by gitTimeout and returns stdout plus the
-// process exit code. err is non-nil ONLY when git could not be run at all (failed to start, or the context
-// deadline/cancellation fired); a non-zero exit is reported via code, not err, so a caller can distinguish
-// git's individual statuses (e.g. merge-base: 0 = base printed, 1 = no common ancestor, 128 = fatal).
+// err only when git could not run or the context ended; a non-zero exit is in code.
 func runGitExit(ctx context.Context, gitDir string, args ...string) (out []byte, code int, err error) {
 	cctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
@@ -247,18 +226,16 @@ func runGitExit(ctx context.Context, gitDir string, args ...string) (out []byte,
 		return out, 0, nil
 	}
 	if cerr := cctx.Err(); cerr != nil {
-		return nil, -1, cerr // deadline / cancellation → infra failure
+		return nil, -1, cerr // infra failure
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return out, exitErr.ExitCode(), nil // git ran and exited non-zero → report the code
+		return out, exitErr.ExitCode(), nil
 	}
-	return nil, -1, err // exec could not start git → infra failure
+	return nil, -1, err // infra failure
 }
 
-// runGit is runGitExit collapsed to the common "ran cleanly?" question: ok=true on exit 0, ok=false on any
-// non-zero exit (benign, e.g. a path untracked), err only on an infra failure. Callers that must tell
-// non-zero exit codes apart use runGitExit directly (see forkPoint).
+// ok=false on any non-zero exit, err only on infra failure. Use runGitExit to tell exit codes apart.
 func runGit(ctx context.Context, gitDir string, args ...string) (out []byte, ok bool, err error) {
 	out, code, err := runGitExit(ctx, gitDir, args...)
 	if err != nil {
@@ -267,8 +244,7 @@ func runGit(ctx context.Context, gitDir string, args ...string) (out []byte, ok 
 	return out, code == 0, nil
 }
 
-// truncateOnLine cuts s at the last newline at or before byte offset limit, so a truncated diff never
-// splits a line in half.
+// limit is a byte offset; a line is never split.
 func truncateOnLine(s string, limit int) string {
 	if len(s) <= limit {
 		return s

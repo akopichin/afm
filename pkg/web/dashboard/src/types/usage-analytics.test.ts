@@ -10,7 +10,7 @@ import {
   type UsageAnalytics,
 } from './usage-analytics'
 
-// Golden JSON of the Go contract (pkg/server/testdata/usage-analytics): the same bytes the server tests pin.
+// The same golden JSON the server tests pin.
 const fixtureFiles = import.meta.glob('../../../../server/testdata/usage-analytics/*.json', {
   eager: true,
   query: '?raw',
@@ -36,7 +36,7 @@ const viewFixtures = [
   'legacy-breakdown', 'partial-jobs', 'focus-filtered-out',
 ]
 
-// keysAt lists every object key at any depth.
+// At any depth.
 function allKeys(value: unknown, into: Set<string> = new Set()): Set<string> {
   if (Array.isArray(value)) value.forEach((v) => allKeys(v, into))
   else if (value !== null && typeof value === 'object') {

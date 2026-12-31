@@ -1,8 +1,4 @@
-/* pkg/web/dashboard/skins/base/layout.css Dashboard body shell: a two-column grid — stage rail (resizable
-   by its divider) and a single tabbed workspace. Semantic tokens only. */
 
-/* Верхний уровень — flex-колонка на всю высоту вьюпорта: шапка и review-баннер занимают натуральную
-   высоту, #main забирает остаток. */
 #root {
   display: flex;
   flex-direction: column;
@@ -10,8 +6,7 @@
   min-height: 0;
 }
 
-/* #main fills the remaining space under header (+ banner); the body scrolls
-   inside its columns, never the page. Calm flat canvas (graphite drops any grid image). */
+/* The body scrolls inside its columns, never the page. */
 #main {
   position: relative;
   flex: 1;
@@ -20,7 +15,7 @@
   background-color: var(--surface-canvas);
 }
 
-/* === Dashboard body: rail + resizer + workspace === Ширина рейла — переменная --rail-width. */
+/* Rail + resizer + workspace */
 .dashboard-body {
   position: relative;
   display: grid;
@@ -37,10 +32,10 @@
   height: 100%;
 }
 
-/* Запасная цель фокуса шторки, пока в рейле нет стадий: сама по себе не интерактивна. */
+/* Запасная цель фокуса шторки, пока в рейле нет стадий. */
 .rail-slot:focus-visible { outline: none; }
 
-/* Делитель: тонкая полоса-хит-эриа на всю высоту, центрирована на границе. */
+/* Делитель */
 .rail-resizer {
   position: absolute;
   top: 0;
@@ -57,10 +52,8 @@
   border: 0;
   padding: 0;
 }
-/* Фокус показывает только короткая ручка (кольцо вокруг неё), а не рамка на всю высоту делителя. */
+/* Фокус показывает только ручка, а не рамка на всю высоту. */
 .rail-resizer:focus-visible { outline: none; }
-/* Видимая ручка — маленькая вертикальная полоска ПО ЦЕНТРУ. Едва заметна в покое (чтобы её можно было
-   найти), подсвечивается акцентом и вырастает при наведении/перетаскивании. */
 .rail-resizer-grip {
   width: 4px;
   height: 40px;
@@ -82,7 +75,7 @@
   .rail-resizer-grip { transition: none; }
 }
 
-/* === Workspace (right column) === */
+/* Workspace */
 .workspace {
   display: flex;
   flex-direction: column;
@@ -91,8 +84,6 @@
   background: var(--surface-canvas);
 }
 
-/* Topbar: rail-toggle (mobile only) + the tab strip on one row. On desktop the
-   toggle is hidden and the tab strip spans the row exactly as before. */
 .workspace-topbar {
   display: flex;
   align-items: stretch;
@@ -105,8 +96,7 @@
   overflow-x: auto;
 }
 
-/* Run conversations opener: at the right edge of the tab strip, outside the tablist. It continues the strip's
-   bottom border so the row stays one track. */
+/* Outside the tablist; continues the strip's bottom border. */
 .run-conversations-toggle {
   display: inline-flex;
   align-items: center;
@@ -141,8 +131,6 @@
   .run-conversations-toggle-label { display: none; }
 }
 
-/* Rail drawer toggle — hidden on desktop; revealed only under the drawer
-   breakpoint (see the max-width:900px block below). */
 .rail-toggle {
   display: none;
   align-items: center;
@@ -158,7 +146,6 @@
 .rail-toggle:hover { background: var(--surface-hover); color: var(--text-primary); }
 .rail-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
-/* Scrim behind the drawer — inert on desktop. */
 .rail-scrim {
   display: none;
   position: absolute;
@@ -170,7 +157,7 @@
   cursor: pointer;
 }
 
-/* Tab strip: plain underline tabs; the selected one gets a 2px accent underline. */
+/* Tab strip */
 .workspace-tabs {
   display: flex;
   align-items: stretch;
@@ -210,7 +197,6 @@
   height: 2px;
   background: var(--accent-primary);
 }
-/* Фокус с клавиатуры — та же полоса снизу, что у активного таба, цветом фокуса вместо рамки. */
 .workspace-tab:focus-visible { outline: none; }
 .workspace-tab:focus-visible::after {
   content: "";
@@ -226,8 +212,7 @@
   white-space: nowrap;
 }
 
-/* Square count badge ("Approval 1"); an attention tab tints it and the label with its tone, nothing glows.
-   Feed focus hides the tabs, and the stage bar's waiting-item button repeats the beacon with the same look. */
+/* Count badge; in Feed focus the stage bar's waiting button reuses the look. */
 .feed-focus-wait-count,
 .workspace-tab-count {
   padding: 0 5px;
@@ -258,7 +243,7 @@
   color: var(--danger-text);
 }
 
-/* === Attention banner — a quiet bordered card; the tone colours only the icon and a thin border === */
+/* Attention banner */
 .attention-banner {
   display: flex;
   align-items: center;
@@ -290,7 +275,7 @@
   line-height: 1.5;
 }
 
-/* === Workspace body: the active workspace fills and scrolls === */
+/* Workspace body */
 .workspace-body {
   flex: 1;
   min-height: 0;
@@ -301,16 +286,14 @@
   gap: 12px;
 }
 .detail-panels { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-/* Attention-баннер теперь рендерится ПЕРВЫМ ребёнком внутри скролл-области панели, а не как sibling над
-   ней — поэтому уезжает вместе с контентом и не занимает высоту постоянно. */
+/* Баннер внутри скролл-области: уезжает с контентом и не занимает высоту постоянно. */
 #plan-section > .attention-banner,
 #dialog-scroll > .attention-banner {
   flex: none;
   margin-top: 8px;
 }
 
-/* History view switch (Plan | Dialog) — shown for a finished stage that has both
-   a plan and a dialog, so the plan stays reachable. A compact segmented control. */
+/* History view switch (Plan | Dialog), so the plan stays reachable. */
 .history-switch {
   display: inline-flex;
   align-self: flex-start;
@@ -340,7 +323,7 @@
 }
 .history-switch-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
-/* Stage context bar above the feed / detail panels: title + status chip, then the stage actions. */
+/* Stage context bar */
 .workspace-header {
   display: flex;
   align-items: center;
@@ -374,7 +357,7 @@
   flex-shrink: 0;
 }
 
-/* Stage buttons from flow.yaml: a divided group right after the status; a long group scrolls inside itself. */
+/* Stage buttons from flow.yaml */
 .stage-buttons {
   display: flex;
   align-items: center;
@@ -405,7 +388,7 @@
 .stage-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .stage-button:disabled { color: var(--text-disabled); cursor: default; }
 
-/* Status chip: sentence case, a dot and the status word, tinted by the status colour. */
+/* Status chip */
 .status-badge {
   display: inline-flex;
   align-items: center;
@@ -442,11 +425,11 @@
 .status-badge[data-status="awaiting_assistants"]  { --status-tone: var(--c-awaiting-assistants); }
 .status-badge[data-status="awaiting_pre_completion"] { --status-tone: var(--c-awaiting-pre-completion); }
 .status-badge[data-status="awaiting_quota"]       { --status-tone: var(--c-awaiting-quota); }
-/* Blocked — a required helper gate that needs a human decision reads as failed, like the rail node. */
+/* A gate that needs a human decision reads as failed. */
 .status-badge[data-status="awaiting_assistants"][data-blocked="true"],
 .status-badge[data-status="awaiting_pre_completion"][data-blocked="true"] { --status-tone: var(--c-failed); }
 
-/* "Agent is working" dots inside the running chip; the word itself is for screen readers only. */
+/* The word itself is for screen readers only. */
 .thinking {
   display: inline-flex;
   align-items: center;
@@ -467,7 +450,7 @@
   .thinking .td { animation: none; }
 }
 
-/* Stage actions: quiet text/icon buttons; Retry is the one filled call to action. */
+/* Stage actions */
 .workspace-action,
 .workspace-header .stage-people-toggle {
   display: inline-flex;
@@ -521,7 +504,6 @@
 .workspace-reply-needed-btn:hover { text-decoration: underline; }
 .workspace-reply-needed svg { width: 14px; height: 14px; }
 .workspace-action-error { color: var(--danger-text); font-size: 12px; overflow-wrap: anywhere; }
-/* Focus / Exit focus and, in focus mode, the waiting item: text actions whose label never wraps inside 28px. */
 .feed-focus-toggle,
 .feed-focus-feed,
 .feed-focus-wait { padding: 4px 6px; white-space: nowrap; }
@@ -533,12 +515,11 @@
   color: var(--text-secondary);
   font: 10px var(--font-ui);
 }
-/* Narrower windows keep only the Focus icon; aria-label and title still name it. Focus mode shows the label again. */
+/* Only the Focus icon; aria-label and title still name it. */
 @media (max-width: 1180px) {
   .feed-focus-toggle-label { display: none; }
 }
 
-/* Column of stacked detail panels (plan / dialog). */
 .detail-panels {
   flex: 1 1 0;
   min-height: 0;
@@ -547,7 +528,6 @@
   gap: 12px;
 }
 
-/* Autonomous stage with neither plan nor dialog — center the hint. */
 .detail-empty {
   flex: 1 1 0;
   min-height: 0;
@@ -557,8 +537,7 @@
   color: var(--text-muted);
 }
 
-/* === Panel frame (feed + plan/dialog) — kept from the old layout ===
-   Header on top, body scrolls. */
+/* Panel frame */
 .panel-frame {
   display: flex;
   flex-direction: column;
@@ -593,14 +572,11 @@
   flex: 1;
   min-height: 0;
   padding: 12px;
-  /* flex column: an inner scroll container (dialog / event-feed) fills the
-     height; panels without one (plan / log) scroll the body itself. */
   display: flex;
   flex-direction: column;
   overflow: auto;
 }
-/* Direct child of the body fills the height and becomes a flex column, so the inner scroll container gets
-   a height instead of collapsing. */
+/* The child needs a height, or the inner scroll container collapses. */
 .panel-frame-body > * {
   flex: 1 1 0;
   min-height: 0;
@@ -608,8 +584,7 @@
   flex-direction: column;
 }
 
-/* Maximizable wrapper — always mounted in place; maximized swaps to a fixed overlay. Non-maximized it just
-   forwards 100% height down to .panel-frame so inner scroll containers don't collapse. */
+/* Always mounted in place; maximized swaps to a fixed overlay. */
 .maximizable-frame {
   height: 100%;
   min-height: 0;
@@ -628,7 +603,6 @@
   padding: 16px;
 }
 
-/* The feed panel outer element fills its frame and scrolls itself. */
 #feed-panel {
   display: flex;
   flex-direction: column;
@@ -636,7 +610,7 @@
   overflow: visible;
 }
 
-/* === Auto-scroll containers: dialog + feed (useStickToBottom) === */
+/* Auto-scroll containers */
 .dialog-scroll,
 .event-feed-scroll {
   overflow-y: auto;
@@ -651,14 +625,13 @@
   min-height: 0;
 }
 
-/* Плавающая круглая иконка «вниз, к последнему»: sticky к низу скролл-контейнера, прижата вправо. */
+/* Jump to latest */
 .jump-latest {
   position: sticky;
   bottom: 10px;
   margin-left: auto;
   margin-right: 8px;
-  /* Кнопка — flex-элемент: без align-self родительский align-items:stretch растягивал её по
-     ширине, и border-radius:50% давал овал вместо круга. */
+  /* Без flex:none родительский stretch растягивал круг в овал. */
   flex: none;
   align-self: flex-end;
   box-sizing: border-box;
@@ -685,12 +658,9 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-/* В диалоге снизу залипает action-бар — приподнимаем иконку над ним, чтобы не садилась на строку
-   SEND/«AGENT IS WAITING». В ленте/логе такого бара нет (raised не ставится). */
+/* Выше sticky action-бара диалога. */
 .jump-latest-raised { bottom: 74px; }
-/* Поверх списка в его рамке (лента стадии): абсолютная позиция вместо sticky внутри скроллера. */
 .jump-latest--overlay { position: absolute; right: 16px; bottom: 30px; margin: 0; z-index: 1; }
-/* Сколько событий пришло ниже, пока лента отпущена от низа. */
 .jump-latest-count {
   position: absolute;
   top: -7px;
@@ -714,7 +684,7 @@
   .jump-latest:hover { transform: none; }
 }
 
-/* === Icon buttons (theme toggle, files, maximize, mode-toggle) === */
+/* Icon buttons */
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -748,14 +718,13 @@
   color: var(--accent-text);
 }
 
-/* C1 — smooth cross-fade on theme change over the large surfaces. */
+/* Cross-fade on theme change. */
 #main, #header, #stages-panel, .workspace, .workspace-tabs, .panel-frame,
 #plan-section, #dialog-section, #feed-panel, .markdown-body {
   transition: background-color 0.28s ease, border-color 0.28s ease, color 0.28s ease;
 }
 
-/* === Workspace document mode: hide redundant panel chrome === Inside the workspace the panel-frame
-   becomes a transparent flex column. */
+/* Workspace document mode: hide panel chrome */
 .workspace-body .panel-frame {
   border: 0;
   background: transparent;
@@ -775,15 +744,14 @@
   flex: 1;
   min-height: 0;
 }
-/* Plan/dialog read as full-bleed documents: drop the body's inner padding so the bottom action bar /
-   sticky answer bar span the whole width. */
+/* No inner padding, so the sticky bars span the whole width. */
 .workspace-body .panel-frame-body:has(#plan-section),
 .workspace-body .panel-frame-body:has(#dialog-section) {
   padding: 0;
   overflow: hidden;
 }
 
-/* === Attention navigation (prev / position / next), right side of header === */
+/* Attention navigation */
 .attention-nav {
   display: inline-flex;
   align-items: center;
@@ -828,19 +796,16 @@
   text-align: center;
 }
 
-/* === Narrow viewports: the stage rail becomes a slide-over drawer === Below 900px the two-column grid
-   collapses to one; the rail leaves the flow and slides over the workspace on demand. */
+/* Narrow viewports: the rail becomes a drawer */
 @media (max-width: 900px) {
   .dashboard-body { grid-template-columns: minmax(0, 1fr); }
   .workspace-tabs { gap: 20px; padding: 0 12px; }
 
-  /* Делитель не нужен, пока рейл — слайд-овер фиксированной ширины. */
   .rail-resizer { display: none; }
 
   .rail-toggle { display: inline-flex; }
 
-  /* Слайд-овер спозиционирован относительно .dashboard-body (position:relative),
-     поэтому сам встаёт под шапку + review-баннер, без хардкода top:61px. */
+  /* .dashboard-body — position:relative, поэтому шторка встаёт под шапку без хардкода top. */
   .rail-slot {
     position: absolute;
     top: 0;
@@ -858,15 +823,13 @@
   .dashboard-body.rail-open .rail-scrim { display: block; }
 }
 
-/* Phone: the header wraps, so title and actions stay readable on a narrow row. */
 @media (max-width: 600px) {
-  /* Кнопка уходит на свою строку, чтобы текст баннера не сжимался в узкую колонку. */
   .attention-banner { flex-wrap: wrap; }
   .attention-banner-action { margin-inline-start: 0; }
   .workspace-header { flex-wrap: wrap; padding: 5px 0; }
   .workspace-header-actions { flex-wrap: wrap; }
   .workspace-title { max-width: 44%; }
-  /* Title, status, free space, right-hand group. The percent max-width above would resolve against the title's own column. */
+  /* The percent max-width above would resolve against the title's own column. */
   .workspace-header:has(.stage-buttons) { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr) auto; gap: 5px 9px; }
   .workspace-header:has(.stage-buttons) .workspace-title { max-width: none; }
   .workspace-header:has(.stage-buttons) .status-badge-wrap { justify-self: start; }
@@ -884,8 +847,7 @@
   .rail-slot { transition: none; }
 }
 
-/* === Feed focus === Only the stage bar, filters, Feed and composer stay. Everything else is hidden with CSS and
-   stays mounted, so the draft, reading position and panel widths survive the switch. */
+/* Feed focus: the rest is hidden but stays mounted, so draft, position and widths survive. */
 .global-header[hidden] { display: none; }
 .dashboard-body.dashboard-body--feed-focus { grid-template-columns: minmax(0, 1fr); }
 .dashboard-body--feed-focus .rail-slot,

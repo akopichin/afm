@@ -56,7 +56,7 @@ describe('useDesktopNotifications', () => {
     rerender({ stages: [stage('awaiting_approval')] })
     expect(MockNotification.instances).toHaveLength(1)
     expect(MockNotification.instances[0]?.title).toBe('Need Approve')
-    // The body names the stage by its id, not its long name.
+    // The id, not the long name.
     expect(MockNotification.instances[0]?.options?.body).toMatch(/^s — click to view\n/)
 
     rerender({ stages: [stage('awaiting_approval')] })
@@ -89,23 +89,19 @@ describe('useDesktopNotifications', () => {
   })
 
   it('повторный вопрос ТОЙ ЖЕ стадии уведомляет заново, даже если промежуточный не-attention снимок не наблюдался (баг: полёшка пропустила running между q1 и q2)', () => {
-    // Реальный сценарий из репорта: агент интерактивной стадии задаёт вопрос, пользователь отвечает, агент
-    // тут же задаёт следующий.
     const onFocusStage = vi.fn()
     const { rerender } = renderHook(({ stages }) => useDesktopNotifications(stages, onFocusStage), {
       initialProps: { stages: [stage('awaiting_user_input', 's', 't1')] },
     })
     expect(MockNotification.instances).toHaveLength(1)
 
-    // q2 у той же стадии — статус тот же, но updatedAt новый; промежуточного
-    // running-снимка фронт не увидел.
+    // Тот же статус, новый updatedAt: промежуточный running фронт не увидел.
     rerender({ stages: [stage('awaiting_user_input', 's', 't2')] })
     expect(MockNotification.instances).toHaveLength(2)
   })
 
   it('уведомляет заново, если стадия вышла из attention и зашла снова', () => {
-    // Считаем только attention-нотификации (исключаем flow-finished, которая
-    // независимо срабатывает на завершении флоу с failed-стадией).
+    // Без flow-finished: она приходит отдельно.
     const attn = () => MockNotification.instances.filter((n) => !/flow/i.test(n.title))
     const onFocusStage = vi.fn()
     const { rerender } = renderHook(({ stages }) => useDesktopNotifications(stages, onFocusStage), {
@@ -208,9 +204,9 @@ describe('useDesktopNotifications', () => {
 
     it('re-notifies after a retry re-activates and the flow finishes again', () => {
       const { rerender } = render([stage('running', 'a')])
-      rerender({ s: [stage('failed', 'a')] }) // finished (with failure) → notif 1
-      rerender({ s: [stage('running', 'a')] }) // manual retry re-activates → reset
-      rerender({ s: [stage('done', 'a')] }) // finished again → notif 2
+      rerender({ s: [stage('failed', 'a')] })
+      rerender({ s: [stage('running', 'a')] })
+      rerender({ s: [stage('done', 'a')] })
       expect(MockNotification.instances.filter((n) => /flow/i.test(n.title))).toHaveLength(2)
     })
 
@@ -228,29 +224,27 @@ describe('useDesktopNotifications', () => {
     })
 
     it('does not notify when opening an already-finished run (useStatus starts as [] then a finished snapshot)', () => {
-      // Real app path: useStatus's first render is stages:[] (no data yet), then the first /api/status
-      // snapshot is already terminal. Must NOT notify — the run finished before the tab was opened.
+      // First status render is empty, the next is already terminal: the run finished before the tab opened.
       const { rerender } = render([])
       rerender({ s: [stage('done', 'a'), stage('failed', 'b')] })
       expect(MockNotification.instances.filter((n) => /flow/i.test(n.title))).toHaveLength(0)
     })
 
     it('re-notifies on a second finish even if the active snapshot was skipped between polls', () => {
-      // A retried stage's updatedAt changes, so the finish signature differs — we
-      // notify again even if the intermediate running snapshot was never observed.
+      // A new updatedAt notifies even if the running snapshot was missed.
       const { rerender } = render([stage('running', 'a')])
-      rerender({ s: [stage('done', 'a', 'u1')] }) // finish #1
+      rerender({ s: [stage('done', 'a', 'u1')] })
       rerender({ s: [stage('done', 'a', 'u2')] }) // retried+re-finished, active skipped
       expect(MockNotification.instances.filter((n) => /flow/i.test(n.title))).toHaveLength(2)
     })
 
     it('enabling notifications AFTER the flow already finished does not fire retroactively', async () => {
-      window.localStorage.removeItem('afm-notifications-enabled') // start disabled
+      window.localStorage.removeItem('afm-notifications-enabled')
       const { result, rerender } = render([stage('running', 'a')])
       rerender({ s: [stage('done', 'a')] }) // finished while disabled → no notif, signature consumed
       expect(MockNotification.instances.filter((n) => /flow/i.test(n.title))).toHaveLength(0)
       await act(async () => {
-        result.current.requestEnable() // user enables later → must NOT fire the past finish
+        result.current.requestEnable() // user enables later: must not fire the past finish
       })
       expect(MockNotification.instances.filter((n) => /flow/i.test(n.title))).toHaveLength(0)
     })

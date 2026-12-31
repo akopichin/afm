@@ -14,12 +14,10 @@ import (
 // DefaultTimeout bounds a single git invocation.
 const DefaultTimeout = 10 * time.Second
 
-// maxOutputBytes caps stdout captured from one git process; the rest is
-// drained and discarded so a runaway command can't exhaust memory.
+// Output past this cap is drained and discarded, so a runaway command can't exhaust memory.
 const maxOutputBytes = 4 << 20
 
-// SanitizeEnv returns env without any GIT_* variable: an ambient GIT_DIR or
-// GIT_COMMON_DIR would silently redirect an explicitly addressed repository.
+// SanitizeEnv drops GIT_* variables: an ambient GIT_DIR would silently redirect an explicitly addressed repository.
 func SanitizeEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
@@ -31,8 +29,7 @@ func SanitizeEnv(env []string) []string {
 	return out
 }
 
-// cappedWriter captures up to cap bytes and keeps draining past it (returns
-// len(p), nil) so the child process is never blocked on a full pipe.
+// cappedWriter keeps draining past the cap so the child is never blocked on a full pipe.
 type cappedWriter struct {
 	buf bytes.Buffer
 	cap int
@@ -49,16 +46,12 @@ func (c *cappedWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Run executes `git -C dir <args...>` with a sanitized environment and no pager, bounded by DefaultTimeout.
-// ok reports a zero exit status; a non-zero exit is returned as ok=false, err=nil.
-// err is non-nil only when git could not be run at all (or the context ended).
+// Run executes git in dir; a non-zero exit is ok=false, err=nil, and err means git could not run or ctx ended.
 func Run(ctx context.Context, dir string, args ...string) (stdout string, ok bool, err error) {
 	return RunWithTimeout(ctx, DefaultTimeout, dir, args...)
 }
 
-// RunWithTimeout is Run with an explicit timeout, for invocations — like a worktree checkout or
-// teardown — that do real file I/O and can legitimately take longer than DefaultTimeout on a large
-// repo; a kill mid-checkout would otherwise leave a half-populated worktree that later looks valid.
+// RunWithTimeout is Run for slow file I/O: a kill mid-checkout leaves a half worktree that later looks valid.
 func RunWithTimeout(ctx context.Context, timeout time.Duration, dir string, args ...string) (stdout string, ok bool, err error) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -68,18 +61,18 @@ func RunWithTimeout(ctx context.Context, timeout time.Duration, dir string, args
 	cmd.Env = SanitizeEnv(os.Environ())
 	out := &cappedWriter{cap: maxOutputBytes}
 	cmd.Stdout = out
-	cmd.Stderr = nil // discard git diagnostics
+	cmd.Stderr = nil
 
 	runErr := cmd.Run()
 	if runErr == nil {
 		return out.buf.String(), true, nil
 	}
 	if cerr := cctx.Err(); cerr != nil {
-		return "", false, cerr // deadline / cancellation → infra failure
+		return "", false, cerr
 	}
 	var exitErr *exec.ExitError
 	if errors.As(runErr, &exitErr) {
-		return "", false, nil // git exited non-zero → benign signal
+		return "", false, nil
 	}
-	return "", false, runErr // could not start git → infra failure
+	return "", false, runErr
 }

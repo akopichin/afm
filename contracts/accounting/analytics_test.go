@@ -14,7 +14,7 @@ import (
 
 var anT0 = time.Date(2026, 10, 31, 11, 0, 0, 0, time.UTC)
 
-// anJournal builds journal snapshots without touching disk; the store's own tests cover the file side.
+// Journal snapshots without disk; the store's own tests cover the file side.
 type anJournal struct {
 	header  agentjobs.Header
 	records []agentjobs.Record
@@ -103,8 +103,7 @@ func anTok(in, cr, cw5, out uint64) Tokens {
 	return Tokens{UncachedInput: in, CacheRead: cr, CacheWrite5m: cw5, Output: out}
 }
 
-// anFullRun mirrors the contract fixture of the dashboard: six run jobs, one running, one interrupted
-// by a crash, one Assistant job outside the run total.
+// Mirrors the dashboard contract fixture.
 func anFullRun() AnalyticsInput {
 	j := newAnJournal(anT0)
 	j.start(withTitle(anStageMeta("build", "", anT0), "j1", "Build · planning"), anT0, 0)
@@ -217,7 +216,7 @@ func TestAnalytics_JobsJoinUsageByJobID(t *testing.T) {
 		t.Fatalf("j2 stage = %q", j2.StageID)
 	}
 
-	// A helper job is attributed to the stage that owns it, under its own agent.
+	// A helper job goes to the owning stage, under its own agent.
 	j3 := anJob(t, jobs, "j3")
 	if j3.StageID != "build" || j3.Agent.ID != "helper:t-1" || j3.Agent.Title != "Reviewer" {
 		t.Fatalf("j3 = %+v", j3)
@@ -272,7 +271,7 @@ func TestAnalytics_RunningJobElapsedFollowsAsOfButFactsAreShared(t *testing.T) {
 	if at12.Tokens.Pending != 1 || at12.Tokens.Counts != nil {
 		t.Fatalf("running job tokens = %+v", at12.Tokens)
 	}
-	// A running job placed before its own start is never negative.
+	// Never negative.
 	early := anJob(t, f.Select(Filter{}, anT0.Add(7*time.Minute)).Jobs(SortStarted, true), "j5")
 	if early.DurationMS == nil || *early.DurationMS != 0 {
 		t.Fatalf("early = %+v", early)
@@ -287,7 +286,7 @@ func TestAnalytics_OpenJobFromEarlierProcessIsInterruptedWithUnknownTime(t *test
 	if j7.Status != "interrupted" || j7.DurationMS != nil {
 		t.Fatalf("j7 = %+v", j7)
 	}
-	// Its start stays a fact, and a timer never keeps ticking for it.
+	// No timer may keep ticking for it.
 	later := anJob(t, f.Select(Filter{}, anT0.Add(time.Hour)).Jobs(SortStarted, true), "j7")
 	if later.DurationMS != nil || !later.StartedAt.Equal(anT0.Add(420*time.Second)) {
 		t.Fatalf("later = %+v", later)
@@ -337,11 +336,10 @@ func TestAnalytics_StartFailedIsNotAJobButIsReported(t *testing.T) {
 			t.Fatal("start_failed attempt listed as a job")
 		}
 	}
-	// Its unmetered usage record still counts, as it does in the run total.
+	// As in the run total.
 	if totals.Tokens.Unmetered != 2 {
 		t.Fatalf("unmetered = %d, want j7 + the failed attempt", totals.Tokens.Unmetered)
 	}
-	// Scoping to another stage leaves the reason out.
 	review := f.Select(Filter{Scope: FilterStage, StageID: "review"}, anAsOf()).Completeness()
 	if slices.Contains(review.Time.Reasons, "start_failed") {
 		t.Fatalf("review reasons = %v", review.Time.Reasons)
@@ -415,7 +413,7 @@ func TestAnalytics_ModelProvenanceAndUnknown(t *testing.T) {
 	if j6 := anJob(t, jobs, "j6"); j6.Model != nil || j6.ModelSource != "" {
 		t.Fatalf("no model stays unknown, not guessed: %+v", j6)
 	}
-	// j7 was configured as opus-less: its usage is unmetered and carries no model, so it is unknown too.
+	// j7's usage is unmetered and has no model, so it is unknown.
 	if j7 := anJob(t, jobs, "j7"); j7.Model != nil {
 		t.Fatalf("j7 model = %+v", j7.Model)
 	}
@@ -455,12 +453,12 @@ func TestAnalytics_ColorOrdinalIsFirstAppearanceAndStable(t *testing.T) {
 		return out
 	}
 	got := ordinals(before)
-	// opus first (j1), codex (j3), glm (j5, hint): in order of first appearance.
+	// Order of first appearance: opus (j1), codex (j3), glm (j5, hint).
 	if got["anthropic/claude-opus-4-8"] != 0 || got["codex/gpt-5.6-sol"] != 1 || got["anthropic/glm-5.3"] != 2 {
 		t.Fatalf("ordinals = %v", got)
 	}
 
-	// A new model that appears later takes the next free ordinal and moves nobody.
+	// A later model takes the next free ordinal and moves nobody.
 	jr := newAnJournal(anT0)
 	jr.records = slices.Clone(in.Jobs.Records)
 	jr.start(withTitle(anStageMeta("build", "", anT0), "j9", "late"), anT0.Add(11*time.Minute), 660000)
@@ -477,7 +475,7 @@ func TestAnalytics_ColorOrdinalIsFirstAppearanceAndStable(t *testing.T) {
 		t.Fatalf("new model ordinal = %v", after)
 	}
 
-	// Filters never renumber: the catalog ignores them and the rows reuse the same refs.
+	// Filters never renumber.
 	rows := BuildFacts(in).Select(Filter{Scope: FilterStage, StageID: "review"}, anAsOf()).Rows(GroupModel, SortName, false)
 	for _, r := range rows {
 		if r.Model != nil && r.Model.ColorOrdinal != after[r.Model.Key] {
@@ -500,7 +498,7 @@ func TestAnalytics_CatalogIgnoresFilters(t *testing.T) {
 	if !slices.Equal(stageIDs, []string{"build", "review"}) {
 		t.Fatalf("stages = %v", stageIDs)
 	}
-	// Agents appear in order of their first job.
+	// Order of their first job.
 	want := []string{"stage:build", "helper:t-1", "verify:review#0", "stage:review", "side:run-1"}
 	if !slices.Equal(agentIDs, want) {
 		t.Fatalf("agents = %v, want %v", agentIDs, want)
@@ -560,7 +558,7 @@ func TestAnalytics_LegacyUsageKeepsItsAttribution(t *testing.T) {
 	if !f.Catalog().Scopes.Unattributed {
 		t.Fatal("unattributed scope must be offered")
 	}
-	// The helper's usage is attributed to its root stage for the stage filter.
+	// Attributed to its root stage.
 	stage := f.Select(Filter{Scope: FilterStage, StageID: "build"}, anAsOf()).Totals()
 	if stage.Tokens.Metered != 3 {
 		t.Fatalf("stage build = %+v", stage.Tokens)
@@ -582,13 +580,13 @@ func TestAnalytics_UsageWithUnknownJobIDFallsBackToItsFields(t *testing.T) {
 
 func TestAnalytics_TotalsReconcileWithRunSummary(t *testing.T) {
 	in := anFullRun()
-	// Mix in legacy, run-overhead and unattributed records so every bucket is exercised.
+	// Exercise the legacy, run-overhead and unattributed buckets.
 	in.Usage = append(in.Usage,
 		UsageRecord{RecordVersion: 1, StageID: "build", Phase: "implementation", Channel: "anthropic", Model: "claude-opus-4-8", Metered: true, Priced: true, EstimatedCostUSD: 0.7, Tokens: anTok(500, 100, 0, 50)},
 		UsageRecord{RecordVersion: 1, Phase: "memory", Scope: ScopeRunOverhead, Channel: "anthropic", Model: "glm-5.3", Metered: true, Priced: true, EstimatedCostUSD: 0.05, Tokens: anTok(70, 0, 0, 7)},
 		UsageRecord{RecordVersion: 1, Phase: "?", Channel: "anthropic", Model: "mystery", Metered: true, Tokens: anTok(9, 0, 0, 1)},
 	)
-	// The Assistant keeps its own ledger, so the run's usage never holds its records.
+	// The Assistant has its own ledger, so run usage never holds its records.
 	run := slices.DeleteFunc(slices.Clone(in.Usage), func(r UsageRecord) bool { return r.JobID == "j6" })
 	in.Usage = run
 
@@ -699,7 +697,7 @@ func TestAnalytics_SortsBothWaysWithUnknownLast(t *testing.T) {
 
 	desc := jobIDs(sel.Jobs(SortTime, true))
 	asc := jobIDs(sel.Jobs(SortTime, false))
-	// j7 has no duration: last in both directions, never first.
+	// j7 has no duration: last in both directions.
 	if desc[0] != "j2" || asc[0] != "j6" || desc[len(desc)-1] != "j7" || asc[len(asc)-1] != "j7" {
 		t.Fatalf("time sort desc=%v asc=%v", desc, asc)
 	}
@@ -707,7 +705,7 @@ func TestAnalytics_SortsBothWaysWithUnknownLast(t *testing.T) {
 	if tokDesc[0] != "j2" {
 		t.Fatalf("tokens desc = %v", tokDesc)
 	}
-	// Unmetered and pending jobs have no token count: after every metered job.
+	// Unmetered and pending jobs go after every metered one.
 	metered := map[string]bool{"j1": true, "j2": true, "j3": true, "j4": true}
 	for i, id := range tokDesc {
 		if !metered[id] && i < 4 {
@@ -722,7 +720,7 @@ func TestAnalytics_SortsBothWaysWithUnknownLast(t *testing.T) {
 	if started[0] != "j6" || started[len(started)-1] != "j1" {
 		t.Fatalf("started desc = %v", started)
 	}
-	// Equal keys keep a stable order: repeated calls agree.
+	// Equal keys keep a stable order.
 	for i := 0; i < 5; i++ {
 		if !slices.Equal(jobIDs(sel.Jobs(SortName, false)), jobIDs(sel.Jobs(SortName, false))) {
 			t.Fatal("unstable order")
@@ -749,7 +747,7 @@ func TestAnalytics_CompletenessIsJudgedIndependently(t *testing.T) {
 		t.Fatalf("price = %+v", c.Price)
 	}
 
-	// A fully measured stage has full time even though its price is incomplete.
+	// Full time despite incomplete price.
 	verify := BuildFacts(anFullRun()).Select(Filter{Agent: "verify:review#0"}, anAsOf()).Completeness()
 	if verify.Time.Status != CompletenessFull || verify.Tokens.Status != CompletenessFull || verify.Price.Status != CompletenessFull {
 		t.Fatalf("verify = %+v", verify)
@@ -817,14 +815,14 @@ func TestAnalytics_JournalHealthShowsInCompleteness(t *testing.T) {
 
 func TestAnalytics_StageStartedBeforeRecordingIsNotProven(t *testing.T) {
 	in := anFullRun()
-	in.Jobs.Header.RecordingStartedAt = anT0.Add(5 * time.Minute) // journal created on a run that was already going
+	in.Jobs.Header.RecordingStartedAt = anT0.Add(5 * time.Minute) // journal created on a run already going
 	f := BuildFacts(in)
 
 	build := f.Select(Filter{Scope: FilterStage, StageID: "build"}, anAsOf()).Completeness()
 	if !slices.Contains(build.Time.Reasons, "started_before_recording") {
 		t.Fatalf("build = %+v", build.Time)
 	}
-	// The review stage started at 400s: it is flagged when the journal began later, clean when earlier.
+	// Flagged when the journal began after the stage, clean when earlier.
 	in.Meta.Stages = []StageMeta{{ID: "build", Title: "Build", StartedAt: anT0}, {ID: "review", Title: "Review", StartedAt: anT0.Add(400 * time.Second)}}
 	in.Jobs.Header.RecordingStartedAt = anT0.Add(7 * time.Minute)
 	review := BuildFacts(in).Select(Filter{Scope: FilterStage, StageID: "review"}, anAsOf()).Completeness()
@@ -864,7 +862,7 @@ func TestAnalytics_FactsAreImmutableViews(t *testing.T) {
 	f := BuildFacts(in)
 	before := f.Select(Filter{}, anAsOf()).Jobs(SortStarted, true)
 
-	// Mutating the inputs afterwards (as a live writer would) must not reach into built facts.
+	// As a live writer would.
 	in.Usage[0].Tokens.Output = 999999
 	in.Jobs.Records[0].Title = "mutated"
 	in.Meta.Stages[0].Title = "mutated"
@@ -981,7 +979,7 @@ func TestAnalytics_ModelRowCountsItsAgentsInScope(t *testing.T) {
 		filter Filter
 		want   map[string]int
 	}{
-		// gpt is used by the helper and by the verify agent; the Assistant's job has no model.
+		// gpt is used by the helper and the verify agent; the Assistant's job has no model.
 		{"all", Filter{}, map[string]int{"anthropic/claude-opus-4-8": 1, "codex/gpt-5.6-sol": 2, "anthropic/glm-5.3": 1, UnknownModelKey: 1}},
 		{"review stage", Filter{Scope: FilterStage, StageID: "review"}, map[string]int{"codex/gpt-5.6-sol": 1, "anthropic/glm-5.3": 1}},
 	}
@@ -1037,8 +1035,7 @@ func TestAnalytics_RunCountsIgnoreFiltersAndAssistantOnlyModels(t *testing.T) {
 	}
 }
 
-// Usage a run agent wrote before jobs existed belongs to the participant its task maps to, in either ID form a
-// run may use, so the old tokens and a new job of the same task are one agent.
+// In either task ID form: old tokens and a new job of the same task are one agent.
 func TestAnalytics_LegacyUsageOfARunAgentJoinsItsParticipant(t *testing.T) {
 	for _, agentID := range []string{"run:t-qa", "run:qa"} {
 		t.Run(agentID, func(t *testing.T) {
@@ -1074,8 +1071,7 @@ func TestAnalytics_LegacyUsageOfARunAgentJoinsItsParticipant(t *testing.T) {
 	}
 }
 
-// An earlier job that ends with a model nobody has used yet takes the next free ordinal: the model of a job
-// that started later and is already on screen keeps its colour.
+// The model of a later-started job already on screen keeps its colour.
 func TestAnalytics_ObservedModelOfAnEarlierJobTakesTheNextOrdinal(t *testing.T) {
 	jr := newAnJournal(anT0)
 	jr.start(withHint(withTitle(anStageMeta("build", "", anT0), "early", "early"), "anthropic", "hint-h"), anT0.Add(time.Minute), 60000)
@@ -1097,7 +1093,7 @@ func TestAnalytics_ObservedModelOfAnEarlierJobTakesTheNextOrdinal(t *testing.T) 
 	x := anUsage("early", "build", "anthropic", "observed-x", anTok(1, 0, 0, 1), 0)
 	x.StartedAt, x.FinishedAt = anT0.Add(3*time.Minute).Format(time.RFC3339), anT0.Add(3*time.Minute).Format(time.RFC3339)
 	in.Usage = []UsageRecord{x}
-	// The replaced hint keeps its 0 reserved; the catalog lists only models that are still in use.
+	// The replaced hint keeps its 0 reserved; the catalog lists only models in use.
 	want := map[string]int{"anthropic/hint-m": 1, "anthropic/observed-x": 2}
 	for i := range 2 { // the second build is the rebuild of the next poll
 		if got := ordinals(in); !maps.Equal(got, want) {
@@ -1106,8 +1102,7 @@ func TestAnalytics_ObservedModelOfAnEarlierJobTakesTheNextOrdinal(t *testing.T) 
 	}
 }
 
-// A stage that ran before its run was recorded (migrated from state.json) has no first start the read model
-// can compare with the journal, yet its earlier work is unknown: its time is never a proven zero.
+// Its earlier work is unknown, so its time is never a proven zero.
 func TestAnalytics_StageThatRanBeforeTheRunWasRecordedIsNotProven(t *testing.T) {
 	in := anFullRun()
 	in.Meta.Stages = append(in.Meta.Stages, StageMeta{ID: "old", Title: "Old", StartUnknown: true})

@@ -80,7 +80,6 @@ test('Hide prices removes every price from the page and asks the main process', 
   assert.doesNotMatch(page, /Est\. cost/);
   assert.equal(shell.d.querySelectorAll('thead th').length, 5);
   assert.equal(shell.get('cost-price-toggle').textContent, 'Show prices');
-  // The dialog shows no price either.
   shell.d.querySelector('[data-cost-run]').click();
   assert.doesNotMatch(shell.get('run-cost-body').innerHTML, /\$\d/);
 });
@@ -433,7 +432,7 @@ test('missing period readings are no data, a recorded zero is zero', async t => 
   assert.match(kpi(), /Idle 0s/);
 });
 
-// What the history read reports each run ended with, as Costs.period does: no money for a run whose price is not shown.
+// No money for a run whose price is not shown, as in Costs.period.
 const anchorsOf = (run, hidePrices = false) => ({ cost: !hidePrices && run.price === 'visible' ? run.money?.usd ?? null : null, work: run.stageWork?.ms ?? null });
 
 async function openHome(t, runs, snapshot, options = {}) {
@@ -555,9 +554,7 @@ test('a new charge never rewrites earlier points of the Home line', async t => {
   assert.equal(shell.native.periodCalls.length, 1, 'no extra history read inside the cache window');
 });
 
-// Home fed by the real collector and history store, on a clock the test moves. Each minute of the hour before BASE the
-// run cost $9, and $10 from a minute before BASE; its open Stage work started two hours before BASE. Reading its
-// analytics waits for `gate`.
+// Run cost: $9 each minute of the hour before BASE, $10 from a minute before; analytics wait for `gate`.
 const BASE = Date.parse('2026-11-20T12:00:00Z');
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 async function observedHome(t, { hidePrices = false, ids = ['ra'] } = {}) {
@@ -581,7 +578,6 @@ async function observedHome(t, { hidePrices = false, ids = ['ra'] } = {}) {
     stages: [{ id: 's', timing: { started: true, complete: true, work_ms: 0, open: { kind: 'work', since: new Date(BASE - 2 * 3600000).toISOString() } } }],
     accounting: { show_money: showMoney }, run_cost: { estimated_cost_usd: usd, total_tokens: 100, coverage: 'full' },
     capabilities: { usage_analytics: analytics }, analytics: { revision: 'r' + now } });
-  // The first run costs `usd`; any other run always $5.
   const observe = (usd, options) => costs.observe(inventory, new Map(inventory.map(({ run }, i) => [run.key, i === 0 ? status(usd, options) : status(5)])));
   for (let minute = 61; minute >= 0; minute--) {
     now = BASE - minute * 60000;
@@ -604,7 +600,7 @@ async function observedHome(t, { hidePrices = false, ids = ['ra'] } = {}) {
 test('a Home line opened while analytics are read still starts from the history it was measured with', async t => {
   const home = await observedHome(t);
   home.setNow(BASE + 60000);
-  // The history already has $20, the page still has the $10 view: the view is sent once analytics are read.
+  // The history has $20 while the page has the $10 view, sent once analytics are read.
   const pending = home.observe(20, { analytics: true });
   await home.asked.promise;
   try {

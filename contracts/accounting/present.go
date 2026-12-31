@@ -26,7 +26,7 @@ type Attribution struct {
 	StageID string   `json:"stage_id,omitempty"`
 }
 
-// CostView is the JSON DTO for cost information displayed in the UI.
+// CostView is the cost JSON DTO of the UI.
 type CostView struct {
 	DisplayCost       string         `json:"display_cost"`
 	Coverage          string         `json:"coverage"`
@@ -59,8 +59,6 @@ type CoverageIssue struct {
 	Count       int         `json:"count"`
 }
 
-// The two values CoverageIssue.Kind ever takes — exported so every consumer compares against the same
-// identifier instead of re-typing the literal.
 const (
 	IssueKindUnmetered = "unmetered"
 	IssueKindUnpriced  = "unpriced"
@@ -79,7 +77,7 @@ func coverageOf(s Summary) Coverage {
 	}
 }
 
-// DisplayCost is the one cost string every surface renders. Never gates on the money value.
+// DisplayCost is the one cost string every surface renders; never gated on the money value.
 func DisplayCost(s Summary) string {
 	switch coverageOf(s) {
 	case CoverageFull:
@@ -91,8 +89,7 @@ func DisplayCost(s Summary) string {
 	}
 }
 
-// AttributionOf is the record's place in the ledger: run overhead first, then its stage when the stage ID is
-// nonempty, otherwise unknown.
+// AttributionOf: run overhead first, then a nonempty stage ID, else unknown.
 func AttributionOf(r UsageRecord) Attribution {
 	if r.Scope == ScopeRunOverhead {
 		return Attribution{Kind: AttrRunOverhead}
@@ -103,8 +100,7 @@ func AttributionOf(r UsageRecord) Attribution {
 	return Attribution{Kind: AttrUnknown}
 }
 
-// Label renders the Attribution as a display string: - AttrRunOverhead → "run_overhead" - AttrStage → the
-// stage id - AttrUnknown → dashUnknown ("—")
+// Label renders "run_overhead", the stage id, or "—".
 func (a Attribution) Label() string {
 	switch a.Kind {
 	case AttrRunOverhead:
@@ -116,8 +112,6 @@ func (a Attribution) Label() string {
 	}
 }
 
-// aggregateIssues processes a slice of UsageRecords and returns a sorted list of CoverageIssues. A record
-// is an issue if it is unpriced (!Priced && Metered) or unmetered (!Metered).
 func aggregateIssues(recs []UsageRecord) []CoverageIssue {
 	type issueKey struct {
 		attrKind  AttrKind
@@ -132,21 +126,17 @@ func aggregateIssues(recs []UsageRecord) []CoverageIssue {
 	m := make(map[issueKey]*CoverageIssue)
 
 	for _, r := range recs {
-		// Determine if this record is an issue
 		var issueKind string
 		if !r.Metered {
 			issueKind = IssueKindUnmetered
 		} else if !r.Priced {
 			issueKind = IssueKindUnpriced
 		} else {
-			// Record is priced and metered, not an issue
 			continue
 		}
 
-		// Get attribution
 		attr := AttributionOf(r)
 
-		// Build the issue key
 		key := issueKey{
 			attrKind:  attr.Kind,
 			stageID:   attr.StageID,
@@ -157,7 +147,6 @@ func aggregateIssues(recs []UsageRecord) []CoverageIssue {
 			issueKind: issueKind,
 		}
 
-		// Either increment existing or create new
 		if issue, exists := m[key]; exists {
 			issue.Count++
 		} else {
@@ -173,53 +162,43 @@ func aggregateIssues(recs []UsageRecord) []CoverageIssue {
 		}
 	}
 
-	// Collect and sort
 	issues := make([]CoverageIssue, 0, len(m))
 	for _, issue := range m {
 		issues = append(issues, *issue)
 	}
 
-	// Sort by: attrKind, stageID, phase, issueKind, channel, model, reason
 	slices.SortStableFunc(issues, func(a, b CoverageIssue) int {
-		// Compare attribution kind
 		if a.Attribution.Kind != b.Attribution.Kind {
 			return strings.Compare(string(a.Attribution.Kind), string(b.Attribution.Kind))
 		}
 
-		// Compare stage id
 		if a.Attribution.StageID != b.Attribution.StageID {
 			return strings.Compare(a.Attribution.StageID, b.Attribution.StageID)
 		}
 
-		// Compare phase
 		if a.Phase != b.Phase {
 			return strings.Compare(a.Phase, b.Phase)
 		}
 
-		// Compare issue kind
 		if a.Kind != b.Kind {
 			return strings.Compare(a.Kind, b.Kind)
 		}
 
-		// Compare channel
 		if a.Channel != b.Channel {
 			return strings.Compare(a.Channel, b.Channel)
 		}
 
-		// Compare model
 		if a.Model != b.Model {
 			return strings.Compare(a.Model, b.Model)
 		}
 
-		// Compare reason
 		return strings.Compare(a.Reason, b.Reason)
 	})
 
 	return issues
 }
 
-// cacheHitRatioPtr returns a pointer to the cache hit ratio if InputTotal > 0,
-// otherwise returns nil.
+// nil when InputTotal is 0
 func cacheHitRatioPtr(t Tokens) *float64 {
 	if t.InputTotal() == 0 {
 		return nil
@@ -228,7 +207,7 @@ func cacheHitRatioPtr(t Tokens) *float64 {
 	return &ratio
 }
 
-// BuildCostView constructs a CostView DTO from a Summary and phases map.
+// BuildCostView builds a CostView from a Summary.
 func BuildCostView(s Summary, phases map[string]int) *CostView {
 	return &CostView{
 		DisplayCost:       DisplayCost(s),

@@ -15,22 +15,13 @@ type PasteableTextareaProps = {
   disabled?: boolean
   maxHeight?: number
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void
-  // onFocus/onBlur — прокидываются во внутренний <textarea> как есть. Нужны «pause on focus» композеру
-  // (фокус ставит стадию на паузу, blur снимает).
+  // Нужны «pause on focus»: фокус ставит стадию на паузу, blur снимает.
   onFocus?: () => void
   onBlur?: () => void
-  // onSubmit — отправка по Enter; Shift+Enter добавляет строку. Встроено в PasteableTextarea, чтобы каждый потребитель не
-  // дублировал обработчик и это не «отваливалось» при рефакторингах.
   onSubmit?: () => void
-  // Показывает кнопку "Attach project file": открывает пикер файлов проекта и вставляет собранные
-  // референсы в текущую позицию каретки.
   allowFileReferences?: boolean
-  // attachInline — кнопка Attach рендерится ВНУТРИ строки ввода рядом с textarea, а не на верхней полосе.
-  // Включает FeedComposer, где строка ввода — `[attach] [textarea] [✈]`.
   attachInline?: boolean
-  // Card composers put their actions beside Attach below the input without duplicating attachment logic.
   toolbar?: ReactNode
-  // rows — начальное число строк <textarea>. По умолчанию не задано (браузерный дефолт rows=2).
   rows?: number
   attachmentDraft?: ImagePasteDraft
   attachmentActionsRef?: MutableRefObject<AttachmentActions | null>
@@ -39,8 +30,6 @@ type PasteableTextareaProps = {
   textareaProps?: Pick<TextareaHTMLAttributes<HTMLTextAreaElement>, 'aria-label' | 'aria-describedby' | 'aria-controls' | 'aria-expanded' | 'aria-activedescendant' | 'aria-autocomplete' | 'role'>
 }
 
-// Drop-in replacement for a plain <textarea>, used everywhere a user writes text that ends up in front of
-// the agent.
 export function PasteableTextarea({
   stageId,
   value,
@@ -69,8 +58,7 @@ export function PasteableTextarea({
   if (attachmentActionsRef !== undefined) attachmentActionsRef.current = attachmentActions
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const { nodeRef: caretNodeRef, insertAtCaret } = useCaretInsert(value, onChange)
-  // Скрепка: поле, включившее allowFileReferences, всегда получает загрузку изображения — attachment
-  // endpoint работает и в host-режиме, не только в Docker.
+  // Загрузка изображения работает и в host-режиме, не только в Docker.
   const showAttachButton = allowFileReferences && disabled !== true
 
   const setRefs = useCallback(
@@ -79,7 +67,6 @@ export function PasteableTextarea({
       else if (textareaRef !== undefined && textareaRef !== null) (textareaRef as { current: HTMLTextAreaElement | null }).current = node
       nodeRef.current = node
       caretNodeRef.current = node
-      // Note: autoGrowRef is called after nodeRef is set, in a stable manner
       autoGrowRef(node)
     },
     [textareaRef, autoGrowRef],
@@ -94,8 +81,7 @@ export function PasteableTextarea({
     onKeyDown?.(event)
   }
 
-  // Кнопка Attach + её скрытый file-input — единый блок, рендерится РОВНО один раз: либо на полосе, либо
-  // во входной строке. Общий JSX-фрагмент гарантирует единственный `<input type=file>`.
+  // Общий фрагмент гарантирует единственный <input type=file>.
   const attachControls = showAttachButton ? (
     <>
       <AttachMenu
@@ -110,8 +96,7 @@ export function PasteableTextarea({
         hidden
         onChange={(e) => {
           const files = Array.from(e.target.files ?? [])
-          // Сброс value ДО await — иначе повторный выбор того же файла
-          // не вызовет onChange (браузер сравнивает значения).
+          // Сброс value до await, иначе повторный выбор того же файла не вызовет onChange.
           e.target.value = ''
           if (files.length > 0) void uploadFiles(files)
         }}
@@ -137,8 +122,6 @@ export function PasteableTextarea({
     />
   )
 
-  // attachInline: кнопка ушла в строку ввода, поэтому полоса нужна только под
-  // превью. Дефолт: полоса как раньше (превью + кнопка) — DOM не меняется.
   const showStrip = attachments.length > 0 || (showAttachButton && !attachInline && toolbar === undefined)
 
   return (
@@ -151,8 +134,6 @@ export function PasteableTextarea({
               <div key={attachment.id} className="pasteable-attachment-item">
                 <div className={`pasteable-attachment${attachment.uploading ? ' uploading' : ''}${attachment.failed ? ' failed' : ''}`}>
                   <img src={attachment.previewUrl} alt={attachment.failed ? `Failed upload: ${reason}` : 'Pasted screenshot'} />
-                  {/* Упавшая загрузка НЕ исчезает — остаётся чипом с Retry + Remove
-                      (Finding #6c), вместо авто-исчезновения через 4с. */}
                   {attachment.failed && (
                     <button
                       type="button"
@@ -172,15 +153,13 @@ export function PasteableTextarea({
                     ✕
                   </button>
                 </div>
-                {/* Причина видна текстом (Finding #6, раунд 3): на touch title
-                    не показывается, поэтому дублируем видимой подписью + role=alert. */}
+                {/* Причина видна текстом: на touch title не показывается. */}
                 {attachment.failed && (
                   <span className="pasteable-attachment-reason" role="alert">{reason}</span>
                 )}
               </div>
             )
           })}
-          {/* Дефолт: кнопка на полосе. attachInline: кнопка — в строке ввода ниже. */}
           {!attachInline && toolbar === undefined && attachControls}
         </div>
       )}
@@ -204,8 +183,7 @@ export function PasteableTextarea({
   )
 }
 
-// Отдельный компонент вызывает useFileBrowser только при allowFileReferences, сохраняя textarea пригодной
-// без провайдера.
+// Отдельный компонент: textarea остаётся пригодной без провайдера.
 function AttachMenu({
   onInsertFileReference,
   onUploadImage,
@@ -213,15 +191,14 @@ function AttachMenu({
   onInsertFileReference: (text: string) => void
   onUploadImage: () => void
 }): ReactElement | null {
-  // Не throwing-версия: «Upload image…» доступен и без FileBrowserProvider;
-  // «Choose project file…» — только когда провайдер есть и enabled (Docker).
+  // Не бросает вне провайдера: «Upload image…» доступен и без него.
   const fb = useFileBrowserOptional()
   const enabled = fb?.enabled ?? false
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const attachBtnRef = useRef<HTMLButtonElement | null>(null)
 
-  // mountedRef запрещает picker-callback вставлять ссылки после размонтирования целевого редактора.
+  // Picker-callback не должен вставлять ссылки после размонтирования редактора.
   const mountedRef = useRef(true)
   useEffect(
     () => () => {
@@ -230,7 +207,6 @@ function AttachMenu({
     [],
   )
 
-  // Закрытие меню кликом вне / по Escape.
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent): void => {
@@ -238,7 +214,7 @@ function AttachMenu({
     }
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.key !== 'Escape') return
-      // Поглощаем Escape: тем же нажатием не выходим из фокуса Feed.
+      // Поглощаем Escape, чтобы тем же нажатием не выйти из фокуса Feed.
       e.preventDefault()
       setOpen(false)
     }
@@ -250,12 +226,10 @@ function AttachMenu({
     }
   }, [open])
 
-  // enabled гейтит ТОЛЬКО проект-пикер; «Upload image…» доступен всегда.
   function chooseProjectFile(): void {
-    // FileBrowserProvider сохраняет document.activeElement как opener при pickFiles.
+    // Провайдер запоминает document.activeElement как opener.
     attachBtnRef.current?.focus()
     setOpen(false)
-    // Пункт рендерится только при enabled → fb гарантированно не null.
     fb?.pickFiles((refs) => {
       if (!mountedRef.current) {
         window.alert('Target comment is no longer available')

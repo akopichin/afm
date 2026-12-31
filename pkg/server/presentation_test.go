@@ -30,12 +30,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// resolveBuiltinNames is the resolver without configured names: a built-in name, then the file name.
 func resolveBuiltinNames(command string) string { return config.ResolveCommandName(nil, command) }
 
 var reviewerNames = map[string]string{"codex-as-claude": "Codex Reviewer"}
 
-// newRunServer serves runDir whose store holds stageIDs, with cfg's names and services.
 func newRunServer(t *testing.T, runDir string, stageIDs []string, cfg Config) *Server {
 	t.Helper()
 	store, err := implstate.Open(runDir, stageIDs)
@@ -82,7 +80,7 @@ func TestPresentVerifyData_NamesTheAIStepExecutorOnACopy(t *testing.T) {
 	}
 }
 
-// verify_tree_modified carries no kind: only an AI step fires it, so it is named like one.
+// Only an AI step fires verify_tree_modified, which carries no kind.
 func TestPresentVerifyData_TreeModifiedIsAnAIStep(t *testing.T) {
 	data := map[string]any{"step": 1, "command": "claude"}
 
@@ -110,7 +108,7 @@ func TestPresentVerifyData_LeavesOtherDataUnchanged(t *testing.T) {
 	}
 }
 
-// unknown_command_name is always sent: the dashboard's fallback labels need a prefix even without config.
+// The dashboard's fallback labels need a prefix even without config.
 func TestStatus_UnknownCommandName(t *testing.T) {
 	if got := getJSON(t, newTestServer(t, Config{}), "/api/status")["unknown_command_name"]; got != config.DefaultUnknownCommandName {
 		t.Errorf("unknown_command_name without config = %v, want %q", got, config.DefaultUnknownCommandName)
@@ -220,7 +218,6 @@ func TestGraph_PreviewAndCommitCarryCommandName(t *testing.T) {
 	}
 }
 
-// Each stage's verify view keeps its own step name; only an AI step names an executor.
 func TestStatus_VerifyViewCarriesStepNameAndExecutor(t *testing.T) {
 	runDir := t.TempDir()
 	appendVerifyNotice(t, runDir, "impl", string(bus.EventVerifyResult),
@@ -245,7 +242,7 @@ func TestStatus_VerifyViewCarriesStepNameAndExecutor(t *testing.T) {
 	}
 }
 
-// A legacy notice has no name: the view omits it and the dashboard falls back to "Verify step N".
+// The dashboard falls back to "Verify step N".
 func TestBuildStageViews_LegacyVerifyNoticeHasNoName(t *testing.T) {
 	runDir := t.TempDir()
 	appendVerifyNotice(t, runDir, "build", string(bus.EventVerifyStarted), map[string]any{"step": 1, "kind": "agent", "command": "codex"})
@@ -258,8 +255,7 @@ func TestBuildStageViews_LegacyVerifyNoticeHasNoName(t *testing.T) {
 	}
 }
 
-// The live stream and the history replay present one verify notice identically, and neither rewrites the
-// journal nor the event the bus shares between subscribers.
+// Neither rewrites the journal nor the event the bus shares between subscribers.
 func TestVerifyEvents_LiveAndHistoryCarryTheSameNames(t *testing.T) {
 	runDir := t.TempDir()
 	data := map[string]any{"verification_id": "v1", "step": 2, "kind": "agent", "command": "codex-as-claude",
@@ -309,8 +305,7 @@ func historyVerifyData(t *testing.T, srv *Server) map[string]any {
 	return nil
 }
 
-// liveVerifyData publishes ev until the WebSocket client receives it: the server subscribes to the bus only
-// after the handshake the client waits for.
+// Publishes until received: the server subscribes to the bus only after the handshake.
 func liveVerifyData(t *testing.T, srv *Server, ev bus.Event) map[string]any {
 	t.Helper()
 	ts := httptest.NewServer(srv.Handler())

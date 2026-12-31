@@ -10,8 +10,6 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// Задача помощника, ждущая сброса usage-limit, отдаёт дашборду свою quota (until/provider/источник/причину паузы),
-// а задача без парка поле не отдаёт вовсе.
 func TestList_ParkedHelperTaskCarriesItsQuota(t *testing.T) {
 	until := time.Date(2026, 10, 23, 23, 51, 0, 0, time.UTC)
 	reader := &fakeAssistantsReader{tree: []AssistantTaskView{

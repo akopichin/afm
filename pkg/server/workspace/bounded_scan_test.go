@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// mkTempDirWithFiles creates n empty files "f0".."f{n-1}" inside a fresh temp
-// directory and returns it opened for reading.
 func mkTempDirWithFiles(t *testing.T, n int) *os.File {
 	t.Helper()
 	dir := t.TempDir()
@@ -72,8 +70,7 @@ func TestReadDirBounded(t *testing.T) {
 	})
 
 	t.Run("cancelled context stops before reading", func(t *testing.T) {
-		// A context cancelled before the first batch must abort with the ctx error rather than draining the
-		// directory — this is what lets a superseded search stop promptly on a huge root.
+		// Lets a superseded search stop promptly on a huge root.
 		f := mkTempDirWithFiles(t, 10)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -84,8 +81,7 @@ func TestReadDirBounded(t *testing.T) {
 	})
 
 	t.Run("cap smaller than a single batch still works", func(t *testing.T) {
-		// dirReadBatch is 4096; this exercises the remaining-vs-batch clamp
-		// in readDirBounded's loop with a cap far below one batch.
+		// A cap far below dirReadBatch (4096) exercises the clamp.
 		f := mkTempDirWithFiles(t, 3)
 		entries, truncated, err := readDirBounded(context.Background(), f, 2)
 		if err != nil {

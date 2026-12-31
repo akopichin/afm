@@ -3,18 +3,15 @@ import type { AttentionKind } from '../../hooks/use-workspace-view'
 
 type AttentionBannerProps = {
   kind: AttentionKind
-  // budget — стадию на паузе держит бюджет: его текст заменяет текст «paused», ведь Continue здесь открывает окно бюджета.
+  // Паузу держит бюджет: Continue здесь открывает окно бюджета.
   budget?: { title: string; subtitle: string }
-  // Какие виды получают действие, решает вызывающий код: сам баннер остаётся презентационным.
   onViewFeed?: () => void
 }
 
-// Тонкие линейные иконки: круг + знак, цвет берут у тона баннера.
 const ICON_ALERT = <path d="M12 7v6m0 3v.1" />
 const ICON_HELP = <path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2.9-1.2 1.8M12 16.5v.1" />
 const ICON_PAUSE = <path d="M10 9v6M14 9v6" />
 
-// Текст баннера по виду attention: заголовок «что происходит» + подзаголовок.
 const COPY: Record<AttentionKind, { title: string; subtitle: string; icon: ReactElement }> = {
   approval: { title: 'Plan needs your approval', subtitle: 'Review the plan below. The agent will proceed after approval.', icon: ICON_HELP },
   question: { title: 'Agent needs your input', subtitle: 'Your answer will help the agent decide how to proceed.', icon: ICON_HELP },
@@ -28,8 +25,6 @@ const COPY: Record<AttentionKind, { title: string; subtitle: string; icon: React
   },
 }
 
-// AttentionBanner — шапка внутри контекстной вкладки: тихая линейная иконка + заголовок «что происходит»
-// + подзаголовок. Данные не тянет — чистый презентационный компонент.
 export function AttentionBanner({ kind, budget, onViewFeed }: AttentionBannerProps): ReactElement {
   const copy = budget === undefined ? COPY[kind] : { ...budget, icon: ICON_PAUSE }
   const tone = kind === 'failed' || kind === 'hook_failed' ? 'danger' : 'attention'

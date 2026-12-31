@@ -17,8 +17,7 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// openableGateManifest is a script pack whose stage logs "<version> <msg>" and fails until the file open exists, so
-// that a run is left unfinished and its pack stage runs again when the run continues. extraParams adds parameters.
+// A script pack logging "<version> <msg>" that fails until the file open exists, so the run stays unfinished.
 const openableGateManifest = `schema_version: 2
 kind: stage
 name: gate
@@ -33,7 +32,7 @@ params:
   script: sh ${pack.dir}/scripts/gate.sh ${params.msg} >> ${params.log} && test -f ${params.open}
 `
 
-// writeOpenableGate lays out version tag (v1, v2) of the openable gate pack at dir; v2 also declares extra.
+// v2 also declares extra.
 func writeOpenableGate(t *testing.T, dir, tag string) {
 	t.Helper()
 	version, extra := "1.0.0", ""
@@ -44,12 +43,12 @@ func writeOpenableGate(t *testing.T, dir, tag string) {
 	writeTestFile(t, filepath.Join(dir, "scripts", "gate.sh"), "echo \""+tag+" $1\"\n")
 }
 
-// openableGateFlow uses the gate pack at use with the message msg; with adds entries to with.
+// with adds entries to with.
 func (pf *pipelineFixture) openableGateFlow(use, msg, with string) string {
 	return fmt.Sprintf("name: packed\nstages:\n  - use: %s\n    id: gate\n    with: {msg: %s, log: %s, open: %s%s}\n", use, msg, pf.log, pf.gate, with)
 }
 
-// gitGate is a Git repository with the openable gate pack in gate/, version 1 tagged v1.
+// Version 1 is tagged v1.
 type gitGate struct {
 	url, work, bare string
 }
@@ -71,7 +70,7 @@ func newGitGate(t *testing.T) *gitGate {
 	return g
 }
 
-// commitV2 commits version 2 of the pack and tags it, moving the tag when force is set; it returns the commit.
+// force moves the tag.
 func (g *gitGate) commitV2(t *testing.T, tag string, force bool) string {
 	t.Helper()
 	writeOpenableGate(t, filepath.Join(g.work, "gate"), "v2")
@@ -91,7 +90,6 @@ func (g *gitGate) use(ref string) string {
 	return "{git: '" + g.url + "', ref: " + ref + ", path: gate}"
 }
 
-// wantRanAgainAs requires the gate to have run again after the before lines of the first start, every time as line.
 func (pf *pipelineFixture) wantRanAgainAs(before int, line string) {
 	pf.t.Helper()
 	lines := pf.logLines()
@@ -105,7 +103,7 @@ func (pf *pipelineFixture) wantRanAgainAs(before int, line string) {
 	}
 }
 
-// packNotices are the stage pack notices of the run in runDir, as the dashboard replays them.
+// As the dashboard replays them.
 func packNotices(t *testing.T, runDir string) []map[string]any {
 	t.Helper()
 	f, err := os.Open(filepath.Join(runDir, "notices.jsonl"))
@@ -124,8 +122,6 @@ func packNotices(t *testing.T, runDir string) []map[string]any {
 	return notices
 }
 
-// wantOneWarning requires exactly one warning about the gate stage on the console and one notice in the run's feed,
-// both mentioning text.
 func (pf *pipelineFixture) wantOneWarning(stderr, text string) {
 	pf.t.Helper()
 	if strings.Count(stderr, `stage "gate"`) != 1 || !strings.Contains(stderr, text) || !strings.Contains(stderr, "the change applies to a new run") {
@@ -141,8 +137,7 @@ func (pf *pipelineFixture) wantOneWarning(stderr, text string) {
 	}
 }
 
-// A run interrupted on v1 continues on v1 after the flow moved to ref v2 and gave a parameter only v2 has: the stage
-// runs as recorded, with the recorded message, and afm warns once instead of refusing the parameter.
+// Parameter only v2 has: warns once instead of refusing it.
 func TestContinuedRunKeepsTheRecordedVersionOfAGitPack(t *testing.T) {
 	pf := newPackFixture(t)
 	g := newGitGate(t)
@@ -163,7 +158,6 @@ func TestContinuedRunKeepsTheRecordedVersionOfAGitPack(t *testing.T) {
 	pf.wantOneWarning(stderr, "its use in the flow file changed")
 }
 
-// An edited pack folder does not reach a continued run; afm warns once, on the console and in the feed.
 func TestContinuedRunKeepsTheSnapshotOfAnEditedFolder(t *testing.T) {
 	pf := newPackFixture(t)
 	pack := filepath.Join(pf.root, "packs", "gate")
@@ -184,7 +178,6 @@ func TestContinuedRunKeepsTheSnapshotOfAnEditedFolder(t *testing.T) {
 	pf.wantOneWarning(stderr, "its source now has other content: version 2.0.0")
 }
 
-// A snapshot that is gone while the pack folder changed cannot be rebuilt: the start stops and says what to do.
 func TestContinuedRunWithAMissingSnapshotNamesTheWayBack(t *testing.T) {
 	pf := newPackFixture(t)
 	pack := filepath.Join(pf.root, "packs", "gate")
@@ -211,8 +204,6 @@ func TestContinuedRunWithAMissingSnapshotNamesTheWayBack(t *testing.T) {
 	}
 }
 
-// A pipeline whose flow uses a Git pack records the pack's ref and commit in the run's binding, and its run continues
-// on that commit after the tag moved, with one warning.
 func TestPipelineRunPinsTheGitPacksOfItsFlow(t *testing.T) {
 	pf := newPackFixture(t)
 	g := newGitGate(t)
@@ -240,8 +231,7 @@ func TestPipelineRunPinsTheGitPacksOfItsFlow(t *testing.T) {
 	pf.wantOneWarning(stderr, moved[:12])
 }
 
-// "Save to flow.yaml" in a continued run reads the flow the way the run does: the pack stage as recorded, so a
-// parameter only the folder's new version declares does not refuse the export, and the budget the flow has now.
+// The export reads the flow as the run does, so a parameter only the new version declares does not refuse it.
 func TestBudgetExportInAContinuedRun(t *testing.T) {
 	pf := newPackFixture(t)
 	pack := filepath.Join(pf.root, "packs", "gate")
@@ -275,7 +265,6 @@ func TestBudgetExportInAContinuedRun(t *testing.T) {
 	}
 }
 
-// commitFlow replaces the package's flow with text and publishes the commit on main.
 func (r *gitPackageRepo) commitFlow(text string) {
 	r.t.Helper()
 	writeTestFile(r.t, filepath.Join(r.work, "pipelines", "tpkg", "flow.yaml"), text)
@@ -283,8 +272,7 @@ func (r *gitPackageRepo) commitFlow(text string) {
 	r.git(r.work, "push", "-q", r.bare, "main")
 }
 
-// A new run of a pipeline commit that already ran takes the Git commits of the stage packs the earlier run recorded
-// in its binding, although their tag moved since: one pipeline commit runs the same packs.
+// One pipeline commit runs the same packs, although their tag moved since.
 func TestNewPipelineRunOfTheSameCommitTakesTheRecordedPackCommits(t *testing.T) {
 	pf := newPackFixture(t)
 	g := newGitGate(t)
@@ -312,8 +300,7 @@ func TestNewPipelineRunOfTheSameCommitTakesTheRecordedPackCommits(t *testing.T) 
 	}
 }
 
-// A run stopped right after it recorded its stage packs, before its journal or stage registry got anything, is
-// continued on what it recorded, like any other unfinished run.
+// Stopped before its journal or stage registry got anything.
 func TestContinuedRunStoppedBeforeItsJournalHadAStage(t *testing.T) {
 	pf := newPackFixture(t)
 	pack := filepath.Join(pf.root, "packs", "gate")
@@ -343,8 +330,7 @@ func TestContinuedRunStoppedBeforeItsJournalHadAStage(t *testing.T) {
 	pf.wantRanAgainAs(before, "v1 first")
 }
 
-// startBoundRun starts the gate pipeline on tag v1 of g and leaves its run as one stopped after its binding was
-// written but before it recorded its stage packs: no record, an empty journal. It returns the package and the run.
+// As a run stopped after its binding was written but before it recorded its packs.
 func (pf *pipelineFixture) startBoundRun(g *gitGate) (string, string) {
 	pf.t.Helper()
 	dir := pf.writePackage("tpkg", "packed", map[string]string{"flow.yaml": pf.openableGateFlow(g.use("v1"), "first", "")})
@@ -364,8 +350,7 @@ func (pf *pipelineFixture) startBoundRun(g *gitGate) (string, string) {
 	return dir, runID
 }
 
-// Such a run continues on the Git commits its binding holds, although their tag moved since, warns once that it did,
-// and records its stage packs.
+// The binding's commits win over the moved tag.
 func TestContinuedPipelineRunWithoutItsRecordTakesTheCommitsOfItsBinding(t *testing.T) {
 	pf := newPackFixture(t)
 	g := newGitGate(t)
@@ -390,8 +375,7 @@ func TestContinuedPipelineRunWithoutItsRecordTakesTheCommitsOfItsBinding(t *test
 	}
 }
 
-// Such a run continues on the snapshot its binding names while it is there: neither the Git cache nor the repository
-// is needed, and a source that cannot be reached is not reported.
+// With an intact snapshot neither the Git cache nor the repository is needed.
 func TestContinuedPipelineRunWithoutItsRecordNeedsNoGitForAnIntactSnapshot(t *testing.T) {
 	pf := newPackFixture(t)
 	g := newGitGate(t)
@@ -415,8 +399,6 @@ func TestContinuedPipelineRunWithoutItsRecordNeedsNoGitForAnIntactSnapshot(t *te
 	}
 }
 
-// A pipeline from a local directory runs its packs from its snapshot; an edit of a pack in the directory is named
-// per stage, once on the console and once in the feed.
 func TestContinuedPipelineRunReportsAnEditOfItsLocalPack(t *testing.T) {
 	pf := newPackFixture(t)
 	manifest := "schema_version: 2\nname: tpkg\nversion: 1.0.0\nentrypoint: flow.yaml\nresources: [packs]\n"
@@ -437,8 +419,6 @@ func TestContinuedPipelineRunReportsAnEditOfItsLocalPack(t *testing.T) {
 	pf.wantOneWarning(stderr, "its source now has other content: version 2.0.0")
 }
 
-// The flow file moved to another directory continues the run on the recorded pack and warns once about the pack its
-// relative use names from there, which a new run would take.
 func TestContinuedRunOfAMovedFlowWarnsAboutThePackBesideIt(t *testing.T) {
 	pf := newPackFixture(t)
 	writeOpenableGate(t, filepath.Join(pf.root, "packs", "gate"), "v1")
@@ -460,7 +440,7 @@ func TestContinuedRunOfAMovedFlowWarnsAboutThePackBesideIt(t *testing.T) {
 	pf.wantOneWarning(stderr, "its source now has other content: version 2.0.0")
 }
 
-// A flow read from a pipe is continued like a flow file: the run is chosen by the name in the bytes afm read.
+// The run is chosen by the name in the bytes afm read.
 func TestContinuedRunOfAFlowFromAPipe(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no /dev/fd")
@@ -484,7 +464,7 @@ func TestContinuedRunOfAFlowFromAPipe(t *testing.T) {
 	pf.wantOneWarning(stderr, "its source now has other content")
 }
 
-// pipeOf is a /dev/fd path that reads text once.
+// Reads text once.
 func pipeOf(t *testing.T, text string) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -501,7 +481,6 @@ func pipeOf(t *testing.T, text string) string {
 	return fmt.Sprintf("/dev/fd/%d", r.Fd())
 }
 
-// A flow without a name runs under the name --worktree gives it, and that run is continued on what it recorded.
 func TestContinuedRunOfANamelessFlowUnderAWorktreeName(t *testing.T) {
 	pf := newPackFixture(t)
 	t.Setenv("AFM_WORKTREES", "1")
@@ -523,8 +502,7 @@ func TestContinuedRunOfANamelessFlowUnderAWorktreeName(t *testing.T) {
 	pf.wantRanAgainAs(before, "v1 first")
 }
 
-// The run's stages run the pack from the snapshot directory they were frozen with: under another home the recorded
-// directory still serves, and when it is gone the start names it and the command that continues the run.
+// Stages were frozen with the recorded snapshot directory, so it still serves under another home.
 func TestContinuedRunUnderAnotherHomeRunsTheRecordedSnapshot(t *testing.T) {
 	pf := newPackFixture(t)
 	pack := filepath.Join(pf.root, "packs", "gate")
@@ -565,8 +543,6 @@ func TestContinuedRunUnderAnotherHomeRunsTheRecordedSnapshot(t *testing.T) {
 	pf.wantRanAgainAs(len(before), "v1 first")
 }
 
-// The error about a snapshot that cannot be rebuilt names the command that continues the run: the pipeline and the
-// afm root as given.
 func TestMissingSnapshotOfAPipelineRunNamesThePipelineCommand(t *testing.T) {
 	pf := newPackFixture(t)
 	g := newGitGate(t)

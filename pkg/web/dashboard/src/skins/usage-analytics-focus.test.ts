@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import usageCss from '../../skins/base/usage-analytics.css?raw'
 
-// The focus look of the Models & agents controls: a filled tint instead of a rectangular outline, so keyboard focus
-// stays visible without a border around every button. jsdom does not resolve color-mix()/var(), so the test reads the declarations of the rules that match the control.
+// Focus is a tint, not an outline. jsdom does not resolve color-mix()/var(), so matching declarations are read.
 
 const CONTROLS = [
   { name: 'tab', markup: '<nav class="usage-views"><button>Breakdown</button></nav>' },
@@ -22,7 +21,7 @@ const mount = (markup: string, scoped: boolean): HTMLElement => {
   return host.querySelector('button, summary') as HTMLElement
 }
 
-// Declarations of the stylesheet rules that match the element in the given state, last rule wins.
+// Last rule wins.
 const declared = (el: HTMLElement, focused: boolean): Map<string, string> => {
   const result = new Map<string, string>()
   const sheet = document.styleSheets[0]!
@@ -36,8 +35,7 @@ const declared = (el: HTMLElement, focused: boolean): Map<string, string> => {
   return result
 }
 
-// Bare controls get the tint as a soft pill: horizontal padding around the label, cancelled by an equal negative margin
-// so the label stays where it was (first tab on the content edge, table header columns in place).
+// Padding cancelled by a negative margin, so the label stays where it was.
 const PILLS = [
   { name: 'tab', markup: '<nav class="usage-views"><button>Breakdown</button></nav>', pad: 12 },
   { name: 'back', markup: '<button class="usage-back">Back</button>', pad: 12 },
@@ -51,7 +49,6 @@ const PILLS = [
 ]
 const ROUNDED = [...PILLS.map(({ name, markup }) => ({ name, markup })), CONTROLS[3]!, { name: 'drill', markup: '<table class="usage-table"><tbody><tr><td><button class="usage-drill">go</button></td></tr></tbody></table>' }]
 
-// Left/right side of a padding or margin declared as a one-to-four value shorthand.
 const side = (declarations: Map<string, string>, property: 'padding' | 'margin', edge: 'left' | 'right'): number => {
   const parts = (declarations.get(property) ?? '').split(/\s+/)
   const horizontal = parts[edge === 'left' ? 3 : 1] ?? parts[1] ?? parts[0]
@@ -64,7 +61,7 @@ const load = (): void => {
   document.head.append(style)
 }
 
-// Border declarations that draw a line: the corner radius and a reset to 0/none draw nothing.
+// Radius and reset to 0/none draw nothing.
 const frameLines = (declarations: Map<string, string>): string[] =>
   [...declarations]
     .filter(([name, value]) => name.startsWith('border') && !name.endsWith('radius') && !/^(0(px)?|none)$/.test(value.trim()))
@@ -136,7 +133,7 @@ describe('usage analytics focus look', () => {
   it('draws no rectangular focus outline on any control of the details', () => {
     const focusRules = [...usageCss.matchAll(/([^{}]*:focus-visible[^{}]*)\{([^}]*)\}/g)]
     const outlined = focusRules.filter(([, selector, body]) => /outline:\s*\d/.test(body!) && !/select/.test(selector!))
-    // only the bar-fill emphasis (not a control border) may keep an outline
+    // Only the bar-fill emphasis may keep an outline.
     expect(outlined.map(([, selector]) => selector!.trim()).filter((s) => !s.includes('.usage-bar-fill'))).toEqual([])
   })
 
@@ -155,7 +152,7 @@ describe('usage analytics focus look', () => {
   })
 })
 
-// By model / By agent is a frameless group where only the selected item is tinted; Compare stays an outlined pill.
+// By model / By agent is frameless; Compare stays an outlined pill.
 describe('usage analytics switches', () => {
   afterEach(() => {
     document.body.innerHTML = ''

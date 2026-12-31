@@ -1,6 +1,4 @@
-// Package clocktest держит тестовые хелперы над pkg/clock, общие для разных
-// test-пакетов (internal/external split не даёт шарить неэкспортируемые
-// хелперы между package foo и package foo_test в одном каталоге).
+// Package clocktest: общие тестовые хелперы над pkg/clock для internal и external тестов.
 package clocktest
 
 import (
@@ -10,11 +8,7 @@ import (
 	"github.com/akopichin/afm/contracts/clock"
 )
 
-// NewFakeWithPump возвращает fake-часы, которые фоновая горутина непрерывно
-// проматывает (намного больше любого прод-backoff'а) на всё время теста. Тесты,
-// которым не важна точная длительность backoff'а (это отдельно проверяется
-// TestRunScriptWithRetry_RespectsBackoffTiming), используют это, чтобы
-// часозависимый ретрай разрешался почти мгновенно, а не спал реальные секунды.
+// NewFakeWithPump возвращает fake-часы, которые горутина непрерывно проматывает, чтобы ретраи не спали.
 func NewFakeWithPump(t *testing.T) *clock.FakeClock {
 	t.Helper()
 	fc := clock.NewFake(time.Unix(0, 0))

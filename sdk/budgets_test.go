@@ -123,7 +123,6 @@ func TestUpdateBudget_SendsStrictBodyWithOrigin(t *testing.T) {
 	}
 }
 
-// A saved override whose continue was refused is a result and an error at once.
 func TestUpdateBudget_PartialResultKeepsTheSavedView(t *testing.T) {
 	run := budgetServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"view":%s,"resume_error":{"code":"budget_still_limited","message":"still limited by stage:build"}}`, heldViewJSON)
@@ -173,7 +172,6 @@ func TestBudgetCommands_TypedErrors(t *testing.T) {
 	}
 }
 
-// An afm that predates budgets has no routes: the SDK says so instead of returning an HTTP error.
 func TestBudgets_OldServerIsUnavailable(t *testing.T) {
 	run := budgetServer(t, http.NotFound)
 	ctx := context.Background()

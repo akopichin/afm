@@ -15,18 +15,14 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// meshActions adapts engine.Mesh to server.MeshActions, the UI-facing /api/mesh/* surface. Every call is the
-// human dashboard operator: meshUIActor/meshUIParticipant are fixed, never derived from the HTTP request.
+// Every call is the human operator: the identity is fixed, never derived from the HTTP request.
 type meshActions struct{ orch engine.Mesh }
 
-// meshServerActions returns the UI-facing adapter, wired unconditionally: the Service methods themselves
-// reject requests when collaboration is disabled, so there is no gate to mirror here.
+// Wired unconditionally: the Service itself rejects requests when collaboration is disabled.
 func meshServerActions(orch engine.Mesh) server.MeshActions {
 	return meshActions{orch}
 }
 
-// meshUIActor/meshUIParticipant are the fixed identity every /api/mesh/* call uses — see the package doc
-// comment above.
 var meshUIActor = state.Actor{Kind: "user"}
 
 const meshUIParticipant = agentcomm.UserParticipantID
@@ -39,17 +35,12 @@ func (a meshActions) ListParticipants(ctx context.Context) ([]agentcomm.Particip
 	return page.Participants, nil
 }
 
-// Threads implements the T7.3 dependency's HTTP side: every thread the human dashboard operator belongs to.
-// orchestrator.ListThreads already treats meshUIParticipant ("user") as the run owner who sees every thread,
-// not just the ones naming it as a Member (the same carve-out ReadThread/Inbox use elsewhere on this
-// adapter) — exactly what the Team view's "Conversations" grouping needs.
+// "user" is the run owner, so ListThreads returns every thread, not only those naming it as a Member.
 func (a meshActions) Threads(ctx context.Context) (orchestrator.ThreadPage, error) {
 	return a.orch.ListThreads(ctx, orchestrator.ListThreadsRequest{Participant: meshUIParticipant, Actor: meshUIActor})
 }
 
-// OpenThread ensures the human is a member of every thread it opens through this endpoint — a thread the
-// operator cannot send into would make the UI's own composer useless, and ensureParticipantEffects
-// (pkg/orchestrator/agentcomm_roster.go) already treats "user" as always resolvable.
+// The human must be a member of a thread opened here, or the UI composer could not send into it.
 func (a meshActions) OpenThread(ctx context.Context, requestID string, req server.MeshOpenThreadRequest) (agentcomm.Thread, error) {
 	members := host.ToParticipantIDs(req.Members)
 	if !slices.Contains(members, meshUIParticipant) {
@@ -74,10 +65,7 @@ func (a meshActions) UpdateThreadTitle(ctx context.Context, requestID, threadID 
 	})
 }
 
-// Send is the human's message, through the same name-resolving send agents use (orchestrator.SendFromAgent):
-// recipients may be aliases; without a thread it goes into the open conversation of exactly those people that
-// the origin stage's feed shows, or opens one in the same operation. A retry under the same request id
-// replays the committed message.
+// Without a thread it uses or opens the conversation of exactly those recipients; a request id retry replays.
 func (a meshActions) Send(ctx context.Context, requestID string, req server.MeshUserSendRequest) (server.MeshSendReceipt, error) {
 	var inReplyTo *agentcomm.MessageID
 	if req.InReplyTo != "" {
@@ -121,7 +109,7 @@ func (a meshActions) Inbox(ctx context.Context, cursor uint64, limit int) (serve
 	return host.ToMeshMessagePage(page), nil
 }
 
-// StageMessages is the stage feed's conversation page; empty lists, never null, for the dashboard.
+// Empty lists, never null, for the dashboard.
 func (a meshActions) StageMessages(ctx context.Context, stageID string, cursor uint64, limit int) (server.MeshStageMessagePage, error) {
 	view := toMeshStagePage(a.orch.StageMessages(stageID, cursor, limit))
 	view.SideAgentFailedIDs = a.sideAgentFailures(view.Messages)
@@ -160,12 +148,6 @@ func (a meshActions) Board(ctx context.Context, key string) ([]agentcomm.BoardEn
 	return page.Entries, nil
 }
 
-// AttachAndSend delegates to the T6.2 composite verbatim — this adapter composes nothing beyond translating
-// ids/strings, per dev-plan.md's T7.1 note ("the handler itself composes nothing"). Scope/Mode pass through
-// as given: AttachAndSendRequest's own zero values already mean ScopeStage/ModeAdvisory, so there is no
-// default to duplicate here.
-// PublishBoard posts a board entry as the human operator (meshUIActor) — e.g. a task the agents pick up — and
-// notifies req.Notify about it.
 func (a meshActions) PublishBoard(ctx context.Context, requestID string, req server.MeshBoardPublishRequest) (agentcomm.BoardEntry, error) {
 	return a.orch.Publish(ctx, orchestrator.PublishRequest{
 		OperationID: requestID, Author: meshUIParticipant, Key: req.Key, Status: req.Status,
@@ -180,7 +162,6 @@ func (a meshActions) BoardTasks(ctx context.Context, key string) ([]agentcomm.Bo
 	return a.orch.BoardTasks(ctx, key)
 }
 
-// BoardTask makes a board task change as the human operator (meshUIParticipant).
 func (a meshActions) BoardTask(ctx context.Context, requestID string, req server.MeshBoardTaskRequest) (orchestrator.BoardTaskReceipt, error) {
 	return a.orch.BoardTask(ctx, host.BoardTaskRequest(requestID, meshUIParticipant, req))
 }
@@ -205,7 +186,7 @@ func (a meshActions) AttachAndSend(ctx context.Context, requestID string, req se
 	}, nil
 }
 
-// participant is id's current roster entry (with its alias), or nil when the roster does not list it.
+// nil when the roster does not list it.
 func (a meshActions) participant(ctx context.Context, id agentcomm.ParticipantID) *agentcomm.Participant {
 	roster, err := a.ListParticipants(ctx)
 	if err != nil {
@@ -218,26 +199,24 @@ func (a meshActions) participant(ctx context.Context, id agentcomm.ParticipantID
 	return &roster[i]
 }
 
-// Loops lists every loop of the run: the human operator sees the agents' loops too.
+// The human sees the agents' loops too.
 func (a meshActions) Loops(ctx context.Context) (orchestrator.LoopPage, error) {
 	return a.orch.ListLoops(ctx, orchestrator.ListLoopsRequest{Actor: meshUIActor})
 }
 
-// Loop adds or stops a loop as the human operator; origin_stage is the Feed it is created from.
+// origin_stage is the Feed it is created from.
 func (a meshActions) Loop(ctx context.Context, requestID string, cmd server.MeshLoopCommand) (orchestrator.LoopView, error) {
 	return host.ApplyLoopCommand(ctx, a.orch, requestID, meshUIActor, cmd)
 }
 
-// ownerWaitActions adapts the orchestrator to server.OwnerWaitActions; the server has already authenticated the
-// run owner by token, so every call is the human, whatever the request says.
+// The server has already authenticated the owner by token, so every call is the human.
 type ownerWaitActions struct{ orch engine.Mesh }
 
 func (a ownerWaitActions) StageWaits(_ context.Context, stageID string) ([]orchestrator.StageWaitView, error) {
 	return a.orch.StageWaits(stageID)
 }
 
-// CancelStageWaits ends the listed waits in one operation, then reads them back: a wait answered first shows
-// that outcome, and a repeat of the request answers the same.
+// A wait answered first shows that outcome, and a repeated request answers the same.
 func (a ownerWaitActions) CancelStageWaits(ctx context.Context, requestID, stageID string, req server.OwnerCancelWaitsRequest) ([]orchestrator.StageWaitView, error) {
 	waitIDs := make([]agentcomm.WaitID, len(req.WaitIDs))
 	for i, id := range req.WaitIDs {

@@ -1,5 +1,4 @@
-// Barrel-фасад клеточки src/types: все общие типы данных дашборда реэкспортируются
-// отсюда, чтобы остальные клетки импортировали их через '../../types' (см. dashboard-data-types).
+// Barrel: остальные клетки импортируют общие типы через '../../types'.
 export type { Stage, StagePreCompletion, StageQuota, StageStatus, StageVerify } from './stage'
 export type { AfmEvent, AfmEventType } from './afm-event'
 export type { DialogQuestion } from './dialog-question'

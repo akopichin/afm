@@ -1,6 +1,6 @@
 const MAX_LINE = 1 << 20;
 
-// Chat with an OpenAI-compatible endpoint: streamed text only, no tools and no file access.
+// Streamed text only, no tools and no file access.
 export function runEndpoint({ endpoint, apiKey, model, reasoning, messages, onEvent, fetchImpl = fetch }) {
   const controller = new AbortController();
   let cancelled = false;

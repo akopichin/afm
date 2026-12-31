@@ -38,7 +38,7 @@ func TestResolveHookEnv_MissingIsError(t *testing.T) {
 	if !strings.Contains(err.Error(), "tg") || !strings.Contains(err.Error(), "X") {
 		t.Fatalf("error must name hook id and var: %v", err)
 	}
-	// значение секрета НЕ должно попадать в текст ошибки — источник может быть в проце
+	// Значение секрета не должно попадать в текст ошибки.
 }
 
 func TestResolveHookEnv_EmptyNil(t *testing.T) {
@@ -49,8 +49,6 @@ func TestResolveHookEnv_EmptyNil(t *testing.T) {
 }
 
 func TestTransportName_InjectiveByIndex(t *testing.T) {
-	// Разные (hookIdx,varIdx) → разные имена; одинаковые (hookIdx,varIdx) →
-	// одно и то же имя (детерминированность, не только уникальность).
 	names := map[string]bool{}
 	for hookIdx := 0; hookIdx < 3; hookIdx++ {
 		for varIdx := 0; varIdx < 3; varIdx++ {
@@ -85,10 +83,9 @@ func TestSortedEnvKeys_Deterministic(t *testing.T) {
 
 func TestResolveHookEnvFromTransport(t *testing.T) {
 	h := Hook{ID: "tg", Env: map[string]SecretRef{
-		"TELEGRAM_BOT_TOKEN": "env:TELEGRAM", // ref сам НЕ используется в this path
+		"TELEGRAM_BOT_TOKEN": "env:TELEGRAM",
 		"TELEGRAM_CHAT_ID":   "env:CHAT",
 	}}
-	// hookIdx=2 — произвольная позиция, ровно как это было бы в combined.
 	keys := SortedEnvKeys(h) // [TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID]
 	t.Setenv(TransportName(2, 0), "bot-token")
 	t.Setenv(TransportName(2, 1), "-100500")

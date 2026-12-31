@@ -7,7 +7,6 @@ $('next-notice').setAttribute('aria-keyshortcuts',`${ariaModKey}+J`);
 let cursorNotice=null;
 let focusedFrame=null;
 let pendingStage=null;
-// Notices of the real app come from running stages; the demo derives them from its sample runs.
 function nativeNotices(){
   const byKey=new Map(projects.flatMap(p=>p.runs.map(r=>[r.key,{p,r}])));
   return attentionItems.flatMap(item=>{
@@ -57,8 +56,7 @@ function jumpTo(item){
   setTimeout(deliverStage,0);
   paintQueue();
 }
-// A clicked system banner opens its exact stage; a request that is already resolved opens the run only.
-// A queued click needs a current inventory to distinguish a missing run from a lost connection.
+// A queued click needs a current inventory to tell a missing run from a lost connection.
 let pendingNotice=null;
 function openNoticeTarget(target){pendingNotice=target;openPendingNotice()}
 function openPendingNotice(){
@@ -67,11 +65,10 @@ function openPendingNotice(){
   const target=projects.flatMap(p=>p.runs.map(r=>({p,r}))).find(({r})=>r.key===runKey);
   pendingNotice=null;
   if(!target)return;
-  // The user chose this request explicitly, so it takes priority over an open dialog.
+  // The user chose this request, so it takes priority over an open dialog.
   for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
   openRun(target,stageId);
 }
-// Opens a run at the stage that still waits for an answer, otherwise the run itself.
 function openRun(target,stageId){
   const item=notices().find(n=>n.r.key===target.r.key&&n.stage===stageId);
   if(item){jumpTo(item);return}
@@ -93,7 +90,7 @@ function runTab(number){
   return tabs.length>1?tabs[number-1]:undefined;
 }
 function navigateApp(command){
-  // A summary dialog gives way to the navigation shortcuts; any other dialog keeps them for itself.
+  // Only the summary dialog gives way to navigation shortcuts.
   if(['home','next','previous'].includes(command))closeReportForNavigation();
   if(document.querySelector('dialog[open]'))return;
   if(Number.isInteger(command)){
@@ -120,7 +117,7 @@ function navigateApp(command){
   if(command==='model'){showQuickModel();return}
   if(command==='changes'){toggleRunChanges();return}
   if(command==='live'){
-    // The native Live view is outside the page's tab order; this opens the run's Live tab if needed and hands it the keyboard.
+    // The native Live view is outside the page's tab order.
     closeFocus();
     const focusLive=()=>{
       const tab=$('native-live-tab');

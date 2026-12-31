@@ -1,4 +1,4 @@
-/* Three depth planes share the assembly clock so pause and reduced motion apply to the entire scene. */
+/* Depth planes share the assembly clock so pause and reduced motion apply to the whole scene. */
 function createSignalField(T, scene) {
   const uniforms = {
     uTime:{value:0}, uScroll:{value:0}, uPointer:{value:new T.Vector2()},
@@ -76,7 +76,7 @@ function createSignalField(T, scene) {
   }));
   background.frustumCulled=false;background.renderOrder=-10;scene.add(background);
 
-  // Tessellate each route so the ripple and its travelling highlight share the same curved path.
+  // Tessellated so the ripple and its highlight share the same curved path.
   const bus=new T.Group();scene.add(bus);
   const positions=[],distances=[],lanes=[];
   function trace(points, lane) {

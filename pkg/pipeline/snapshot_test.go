@@ -255,14 +255,12 @@ func TestSnapshotHashCoversExecBit(t *testing.T) {
 	}
 }
 
-// onOpenComponent runs fn just before each path element is opened, for this test only.
 func onOpenComponent(t *testing.T, fn func(rel, prefix string)) {
 	t.Helper()
 	t.Cleanup(func() { beforeOpenComponent = func(string, string) {} })
 	beforeOpenComponent = fn
 }
 
-// linkSkills moves root/skills aside and puts a symlink to target in its place; unlinkSkills undoes it.
 func linkSkills(t *testing.T, root, target string) {
 	t.Helper()
 	if err := os.Rename(filepath.Join(root, "skills"), filepath.Join(root, "skills.real")); err != nil {
@@ -321,8 +319,7 @@ func TestBuildSnapshotRefusesAncestorLinkedBeforeItIsOpened(t *testing.T) {
 	}
 }
 
-// The link is in place for every lookup below skills and gone whenever skills itself is looked up, so while one file
-// is copied it is swapped in, out and in again; a recheck of the path cannot tell.
+// skills is swapped in, out and in again during one copy, so a recheck of the path cannot tell.
 func TestBuildSnapshotCopiesOnlyDeclaredBytesWhileAncestorFlips(t *testing.T) {
 	root, m := newPackage(t)
 	writeFile(t, root, "private/a/SKILL.md", "undeclared-secret")
@@ -354,7 +351,7 @@ func TestBuildSnapshotCopiesOnlyDeclaredBytesWhileAncestorFlips(t *testing.T) {
 	}
 }
 
-// The walk stats skills and then lists it; a link swapped in between must not make it list another directory.
+// The walk stats skills and then lists it; a link swapped in between must not redirect the listing.
 func TestBuildSnapshotRefusesDirectoryListedThroughSwappedLink(t *testing.T) {
 	root, m := newPackage(t)
 	if err := os.MkdirAll(filepath.Join(root, "private/undeclared-empty"), 0o755); err != nil {

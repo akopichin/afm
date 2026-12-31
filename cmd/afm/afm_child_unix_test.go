@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// childOutput is the child's combined stdout and stderr, safe to read while the child still writes.
+// Safe to read while the child still writes.
 type childOutput struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -36,10 +36,8 @@ func (o *childOutput) String() string {
 	return o.buf.String()
 }
 
-// childShutdownGrace is how long cleanup waits for a SIGINTed child before killing its group.
 const childShutdownGrace = 10 * time.Second
 
-// afmChild is `afm <args>` running as a child of the test binary (see afmRunTestChildArgsEnv).
 type afmChild struct {
 	cmd  *exec.Cmd
 	out  *childOutput
@@ -47,21 +45,19 @@ type afmChild struct {
 	err  error // cmd.Wait's result, valid once done is closed
 }
 
-// startAfmChild starts runMain(args) in a child with only PATH, a throwaway HOME, the local LLM-free switches
-// and env (KEY=VALUE, later wins). It leads its own process group; at cleanup it gets SIGINT, then kill.
+// The child gets only PATH, a throwaway HOME, the LLM-free switches and env (KEY=VALUE, later wins), in its own group.
 func startAfmChild(t *testing.T, dir string, env []string, args ...string) *afmChild {
 	t.Helper()
 	return startAfmChildWithFiles(t, dir, env, nil, args...)
 }
 
-// startAfmChildWithFiles is startAfmChild that also hands the child files as descriptors 3, 4, …
+// files become descriptors 3, 4, …
 func startAfmChildWithFiles(t *testing.T, dir string, env []string, files []*os.File, args ...string) *afmChild {
 	t.Helper()
 	raw, err := json.Marshal(args)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// os.Args[0] is the test binary itself, not user input — the standard os/exec "helper process" pattern.
 	cmd := exec.Command(os.Args[0]) //nolint:gosec // G702: os.Args[0] here is the test binary itself
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -95,8 +91,7 @@ func startAfmChildWithFiles(t *testing.T, dir string, env []string, files []*os.
 		case <-c.done:
 		case <-time.After(childShutdownGrace):
 		}
-		// The child is the group leader and is reaped only by the goroutine above, so its pid still names the
-		// group until done closes; after that nothing is signalled.
+		// Child is the group leader, reaped only by the goroutine above: its pid names the group until done closes.
 		select {
 		case <-c.done:
 		default:
@@ -106,8 +101,7 @@ func startAfmChildWithFiles(t *testing.T, dir string, env []string, files []*os.
 	return c
 }
 
-// kill is the emergency stop of a child that ignored SIGINT: it is frozen first, then its children's groups
-// are killed while their ids still name them, because a dead afm reaps nothing.
+// For a child that ignored SIGINT: freeze it, then kill its children's groups while their ids still name them.
 func (c *afmChild) kill(t *testing.T) {
 	t.Helper()
 	pid := c.cmd.Process.Pid
@@ -118,8 +112,7 @@ func (c *afmChild) kill(t *testing.T) {
 	<-c.done
 }
 
-// killChildGroups SIGKILLs every process group that holds a direct child of parent, except parent's own
-// group and the test process's.
+// Spares parent's own group and the test process's.
 func killChildGroups(t *testing.T, parent int) {
 	t.Helper()
 	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=").Output()
@@ -140,7 +133,6 @@ func killChildGroups(t *testing.T, parent int) {
 	}
 }
 
-// waitOutput blocks until the child has printed text.
 func (c *afmChild) waitOutput(t *testing.T, text string) {
 	t.Helper()
 	waitFor(t, fmt.Sprintf("child output %q", text), func() bool {
@@ -153,7 +145,6 @@ func (c *afmChild) waitOutput(t *testing.T, text string) {
 	})
 }
 
-// exitCode waits for the child to exit by itself and returns its code.
 func (c *afmChild) exitCode(t *testing.T) int {
 	t.Helper()
 	select {
@@ -173,7 +164,6 @@ func (c *afmChild) exitCode(t *testing.T) int {
 	}
 }
 
-// interrupt sends SIGINT and returns the child's exit code.
 func (c *afmChild) interrupt(t *testing.T) int {
 	t.Helper()
 	if err := c.cmd.Process.Signal(os.Interrupt); err != nil {
@@ -182,8 +172,7 @@ func (c *afmChild) interrupt(t *testing.T) int {
 	return c.exitCode(t)
 }
 
-// A child that ignores SIGINT is killed together with the groups of its agents: afm gives every agent its own
-// anchor group, so killing only afm's group would leave the agent running.
+// afm gives every agent its own anchor group: killing only afm's group would leave the agent running.
 func TestAfmChildKill_StopsAnchoredAgent(t *testing.T) {
 	fx := newCoreFixture(t)
 	pidFile := filepath.Join(fx.root, "agent.pid")
@@ -203,8 +192,7 @@ func TestAfmChildKill_StopsAnchoredAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Safety net for a failing run: the agent must not outlive the test. A pid freed and reused by an unrelated
-	// process belongs to another group, so the pair is checked before the signal.
+	// A freed pid may be reused by an unrelated process in another group, so check the pair before the signal.
 	t.Cleanup(func() {
 		if got, err := syscall.Getpgid(agentPID); err == nil && got == pgid {
 			_ = syscall.Kill(agentPID, syscall.SIGKILL)
@@ -229,7 +217,7 @@ func TestAfmChildKill_StopsAnchoredAgent(t *testing.T) {
 	})
 }
 
-// A ps that cannot run says nothing about the process, so it must never read as the process being dead.
+// A failed ps must never read as the process being dead.
 func TestAfmChildKill_ProcessGoneReportsPSFailure(t *testing.T) {
 	if gone, err := processGone(os.Getpid()); err != nil || gone {
 		t.Fatalf("processGone(own pid) = %v, %v; want false, nil", gone, err)
@@ -249,8 +237,7 @@ func TestAfmChildKill_ProcessGoneReportsPSFailure(t *testing.T) {
 	}
 }
 
-// processGone reports whether pid no longer runs: it is absent or an unreaped zombie. ps exits 1 without any
-// output when no process matches; every other failure is returned, not read as a death.
+// Gone = absent or an unreaped zombie. ps exits 1 with no output when nothing matches; other failures are errors.
 func processGone(pid int) (bool, error) {
 	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
 	var exitErr *exec.ExitError

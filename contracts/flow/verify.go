@@ -9,8 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// VerifyKind различает два вида verify-шага: обычная shell-команда или
-// делегирование агенту (напр. codex), выполняющему проверку сам.
+// VerifyKind различает shell-команду и делегирование проверки агенту.
 type VerifyKind int
 
 const (
@@ -21,38 +20,32 @@ const (
 // VerifyStep — один шаг проверки завершённости стадии.
 type VerifyStep struct {
 	Kind VerifyKind
-	// Name — необязательное имя проверки для ленты: что проверяет шаг, а не кто его выполняет.
+	// Name: необязательное имя проверки для ленты: что проверяет шаг, а не кто.
 	Name string
 	// Run — shell-команда (Kind == VerifyShell).
 	Run string
 	// Command — алиас агента-исполнителя (Kind == VerifyAgent), напр. "codex".
 	Command string
-	// Prompt — дополнительный критерий для агента (необязателен).
+	// Prompt: необязательный дополнительный критерий для агента.
 	Prompt string
-	// Timeout — необязательный таймаут шага; 0 значит "не задан".
+	// Timeout: таймаут шага; 0 значит "не задан".
 	Timeout time.Duration
 }
 
-// VerifySpec — нормализованный verify стадии: один или несколько шагов, выполняемых по порядку после того
-// как стадия заявила о завершении.
+// VerifySpec: verify стадии: шаги выполняются по порядку после заявления о завершении.
 type VerifySpec struct {
 	Steps []VerifyStep
-	// MaxFailures — сколько отклонений verify допускает, прежде чем стадия проваливается: N = число
-	// retry-коррекций автора.
+	// MaxFailures: число retry-коррекций автора до провала стадии.
 	MaxFailures *int
-	// ReviewPatience — сколько ПОДРЯД идущих verify-отклонений, НЕ изменивших рабочее дерево, допустить до
-	// принятия стадии.
+	// ReviewPatience: сколько отклонений подряд без изменений рабочего дерева терпеть до принятия стадии.
 	ReviewPatience *int
-	// FreshCorrection — давать ли автору СВЕЖУЮ сессию (без --resume) на verify-коррекцию ДЛЯ ЭТОЙ стадии;
-	// переопределяет глобальный конфиг verify.fresh_correction; nil значит "наследовать".
+	// FreshCorrection: свежая сессия (без --resume) на коррекцию; nil значит "наследовать" verify.fresh_correction.
 	FreshCorrection *bool
-	// fromScalar отмечает, что спека получена из legacy-скаляра — используется ТОЛЬКО для симметричной
-	// сериализации обратно в тот же вид. На валидацию и исполнение не влияет.
+	// fromScalar нужен только для сериализации обратно в скаляр.
 	fromScalar bool
 }
 
-// NewShellVerify собирает VerifySpec из одной shell-команды программно — то же самое, что получилось бы
-// при разборе YAML-скаляра verify: "команда".
+// NewShellVerify: то же, что разбор YAML-скаляра verify: "команда".
 func NewShellVerify(cmd string) VerifySpec {
 	if cmd == "" {
 		return VerifySpec{}
@@ -60,15 +53,13 @@ func NewShellVerify(cmd string) VerifySpec {
 	return VerifySpec{Steps: []VerifyStep{{Kind: VerifyShell, Run: cmd}}, fromScalar: true}
 }
 
-// IsEmpty сообщает, что verify не задан — стадия завершается без проверки.
+// IsEmpty сообщает, что verify не задан.
 func (s VerifySpec) IsEmpty() bool { return len(s.Steps) == 0 }
 
-// IsZero нужен yaml.v3 для тега omitempty: пустая спека опускается при
-// сериализации целиком, а не пишется как пустой список/объект.
+// IsZero нужен yaml.v3 для omitempty.
 func (s VerifySpec) IsZero() bool { return s.IsEmpty() }
 
-// UnmarshalYAML принимает shell-скаляр, объект run/command или список шагов; скаляр всегда shell.
-// Бизнес-правила проверяет validate.
+// UnmarshalYAML принимает shell-скаляр, объект или список шагов; бизнес-правила проверяет validate.
 func (s *VerifySpec) UnmarshalYAML(value *yaml.Node) error {
 	value = resolveAlias(value)
 	switch value.Kind {
@@ -84,8 +75,7 @@ func (s *VerifySpec) UnmarshalYAML(value *yaml.Node) error {
 		return nil
 
 	case yaml.MappingNode:
-		// Наличие ключа steps отличает container-форму
-		// ({steps: [...], max_failures: N}) от одиночного шага ({run: ...}).
+		// Ключ steps отличает container-форму от одиночного шага.
 		if mappingHasKey(value, verifyKeySteps) {
 			return s.unmarshalContainer(value)
 		}
@@ -120,8 +110,6 @@ func (s *VerifySpec) UnmarshalYAML(value *yaml.Node) error {
 	}
 }
 
-// Ключи YAML-полей verify. Вынесены в константы, чтобы одни и те же имена
-// использовались и в разборе одиночного шага, и в разборе container-формы.
 const (
 	verifyKeyName            = "name"
 	verifyKeyRun             = "run"
@@ -134,7 +122,6 @@ const (
 	verifyKeyFreshCorrection = "fresh_correction"
 )
 
-// verifyStepFromMapping декодирует один mapping-узел verify в VerifyStep.
 func verifyStepFromMapping(node *yaml.Node) (VerifyStep, error) {
 	var step VerifyStep
 	var timeoutRaw string
@@ -175,13 +162,12 @@ func verifyStepFromMapping(node *yaml.Node) (VerifyStep, error) {
 	return step, nil
 }
 
-// yamlStringTag — тег YAML-строки: числа, bool и null получают другие теги.
+// Числа, bool и null получают другие теги.
 const yamlStringTag = "!!str"
 
-// yamlIntTag — тег YAML-целого числа.
 const yamlIntTag = "!!int"
 
-// verifyStepName требует непустую строку: yaml.v3 иначе молча превратил бы 123 или null в текст имени.
+// Иначе yaml.v3 молча превратил бы 123 или null в текст имени.
 func verifyStepName(node *yaml.Node) (string, error) {
 	if node.Kind != yaml.ScalarNode || node.ShortTag() != yamlStringTag {
 		return "", errors.New("verify: name must be a string")
@@ -193,7 +179,6 @@ func verifyStepName(node *yaml.Node) (string, error) {
 	return name, nil
 }
 
-// mappingHasKey сообщает, есть ли у mapping-узла ключ key.
 func mappingHasKey(node *yaml.Node, key string) bool {
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		if resolveAlias(node.Content[i]).Value == key {
@@ -203,8 +188,7 @@ func mappingHasKey(node *yaml.Node, key string) bool {
 	return false
 }
 
-// unmarshalContainer разбирает container-форму verify: verify: steps: - run: ... max_failures: N #
-// необязателен В отличие от одиночной формы, здесь допустимы только ключи steps и max_failures.
+// В container-форме допустимы только ключи steps и бюджеты.
 func (s *VerifySpec) unmarshalContainer(node *yaml.Node) error {
 	var stepsNode *yaml.Node
 	var maxFailures *int
@@ -262,13 +246,12 @@ func (s *VerifySpec) unmarshalContainer(node *yaml.Node) error {
 	return nil
 }
 
-// MarshalYAML сохраняет форму VerifySpec: legacy-скаляр, объект для одного шага или список для нескольких.
+// MarshalYAML сохраняет исходную форму: скаляр, объект или список.
 func (s VerifySpec) MarshalYAML() (any, error) {
 	if s.IsEmpty() {
 		return nil, nil
 	}
-	// Явно заданный max_failures/review_patience/fresh_correction переводит спеку в container-форму
-	// — иначе он бы потерялся при сериализации скаляром/одиночным шагом/списком.
+	// Явно заданные бюджеты требуют container-формы, иначе потеряются.
 	if s.MaxFailures != nil || s.ReviewPatience != nil || s.FreshCorrection != nil {
 		steps := make([]map[string]any, len(s.Steps))
 		for i, step := range s.Steps {
@@ -318,8 +301,7 @@ func verifyStepToMap(step VerifyStep) map[string]any {
 	return m
 }
 
-// VerifyAgentCommands возвращает команды всех агентских шагов verify стадии, без дублей внутри стадии, в
-// порядке появления. Shell-шаги пропускаются — у них нет отдельного агента-исполнителя.
+// VerifyAgentCommands возвращает команды агентских шагов без дублей, в порядке появления.
 func (s Stage) VerifyAgentCommands() []string {
 	if s.Verify.IsEmpty() {
 		return nil
@@ -336,8 +318,7 @@ func (s Stage) VerifyAgentCommands() []string {
 	return cmds
 }
 
-// validate проверяет бизнес-правила шагов verify: ровно один из run/command на шаг, непустое значение
-// выбранного поля, неотрицательный timeout.
+// Ровно один из run/command на шаг, непустое значение, неотрицательный timeout.
 func (s VerifySpec) validate(stageID string) error {
 	if s.MaxFailures != nil {
 		if len(s.Steps) == 0 {

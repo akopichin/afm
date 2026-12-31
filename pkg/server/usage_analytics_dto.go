@@ -7,11 +7,9 @@ import (
 	"github.com/akopichin/afm/pkg/usageview"
 )
 
-// Wire contract of GET /api/usage/analytics; the dashboard parses testdata/usage-analytics, keep them in sync.
-// Everywhere null means unknown and 0 means measured zero. Money and tokens are optional objects that
-// ForMode drops, so a mode that hides them has no such key at any depth.
+// Wire contract of GET /api/usage/analytics, kept in sync with testdata/usage-analytics. null is unknown, 0 is measured.
+// Money and tokens are optional objects ForMode drops, so hidden ones have no key at any depth.
 
-// UsageAnalyticsMode is the display mode the server computed from accounting.enabled and show_money.
 type UsageAnalyticsMode = usageview.Mode
 
 const (
@@ -20,7 +18,6 @@ const (
 	UsageModeTimeOnly = usageview.ModeTimeOnly
 )
 
-// UsageMetric is a quantity the client can compare and sort by.
 type UsageMetric = usageview.Metric
 
 const (
@@ -46,7 +43,7 @@ const (
 	UsageGroupAgent UsageGroup = "agent"
 
 	UsageScopeAll          UsageScope = "all"
-	UsageScopeStage        UsageScope = "stage" // together with stage_id
+	UsageScopeStage        UsageScope = "stage"
 	UsageScopeRunWide      UsageScope = "run_wide"
 	UsageScopeUnattributed UsageScope = "unattributed"
 
@@ -108,9 +105,7 @@ const (
 	UsageJobInterrupted = usageview.JobInterrupted
 )
 
-// UsageAnalyticsStatus is the analytics part of /api/status: enough to open the details, to notice changes
-// (the revision is opaque, compared for equality) and to label the overview without a request. Models and
-// Agents count the run total, Assistant excluded, in every mode.
+// Revision is opaque, compared for equality. Models and Agents leave the Assistant out, in every mode.
 type UsageAnalyticsStatus struct {
 	Revision string             `json:"revision"`
 	Mode     UsageAnalyticsMode `json:"mode"`
@@ -118,25 +113,21 @@ type UsageAnalyticsStatus struct {
 	Agents   int                `json:"agents"`
 }
 
-// UsageAnalytics is the response of GET /api/usage/analytics. View says which of Breakdown, Jobs
-// and Charts is set; everything else comes from one revision.
+// View says which of Breakdown, Jobs and Charts is set.
 type UsageAnalytics struct {
-	View     UsageView          `json:"view"`
-	AsOf     time.Time          `json:"as_of"` // anchor for the elapsed time of running jobs
-	Revision string             `json:"revision"`
-	Mode     UsageAnalyticsMode `json:"mode"`
-	Metrics  []UsageMetric      `json:"metrics"`
-	Health   UsageHealth        `json:"health"`
-	// Completeness of time, tokens and price is judged independently.
-	Completeness UsageCompleteness `json:"completeness"`
-	// Query is the normalized request this response answers; the client drops answers that differ
-	// from its current state.
+	View         UsageView          `json:"view"`
+	AsOf         time.Time          `json:"as_of"`
+	Revision     string             `json:"revision"`
+	Mode         UsageAnalyticsMode `json:"mode"`
+	Metrics      []UsageMetric      `json:"metrics"`
+	Health       UsageHealth        `json:"health"`
+	Completeness UsageCompleteness  `json:"completeness"`
+	// The client drops answers that differ from its current state.
 	Query UsageQuery `json:"query"`
-	// Totals cover the filtered jobs except agents flagged outside_run_total (the Assistant), so
-	// unfiltered totals equal the run total. OutsideRunTotal sums those agents.
+	// Totals leave out outside_run_total agents (the Assistant), so unfiltered totals equal the run total.
 	Totals          UsageMetrics  `json:"totals"`
 	OutsideRunTotal *UsageMetrics `json:"outside_run_total,omitempty"`
-	// Catalog ignores the filters: it is the source for filter menus and model colors.
+	// Ignores the filters: the source for filter menus and model colors.
 	Catalog UsageCatalog `json:"catalog"`
 
 	Breakdown *UsageBreakdown `json:"breakdown,omitempty"`
@@ -144,7 +135,7 @@ type UsageAnalytics struct {
 	Charts    *UsageCharts    `json:"charts,omitempty"`
 }
 
-// UsageQuery echoes the applied parameters after defaults and normalization. Limit is set for jobs only.
+// Limit is set for jobs only.
 type UsageQuery struct {
 	View    UsageView  `json:"view"`
 	Group   UsageGroup `json:"group"`
@@ -168,16 +159,14 @@ const (
 	UsageFocusNotFound    = "not_found"
 )
 
-// UsageFocus answers focus_job. When found, the page holds the job and Index is its 0-based
-// position in the sorted, filtered list.
+// Index is the job's 0-based position in the sorted, filtered list.
 type UsageFocus struct {
 	Status string `json:"status"`
 	JobID  string `json:"job_id"`
 	Index  *int   `json:"index,omitempty"`
 }
 
-// UsageJobsPage is a page of jobs in a stable order. Total counts all jobs matching the filters,
-// including those of agents outside the run total.
+// Total includes jobs of agents outside the run total.
 type UsageJobsPage struct {
 	Items      []UsageJob  `json:"items"`
 	Total      int         `json:"total"`
@@ -187,14 +176,12 @@ type UsageJobsPage struct {
 	Focus      *UsageFocus `json:"focus,omitempty"`
 }
 
-// UsageCharts holds the comparison rows and a bounded timeline of the same revision.
 type UsageCharts struct {
 	Group      UsageGroup    `json:"group"`
 	Comparison []UsageRow    `json:"comparison"`
 	Timeline   UsageTimeline `json:"timeline"`
 }
 
-// UsageErrorCode is the machine-readable part of an error answer.
 type UsageErrorCode string
 
 const (
@@ -209,14 +196,12 @@ func (c UsageErrorCode) HTTPStatus() int {
 	return http.StatusBadRequest
 }
 
-// UsageAnalyticsError is the JSON body of a 400 or 409 answer.
 type UsageAnalyticsError struct {
 	Code    UsageErrorCode `json:"code"`
 	Message string         `json:"message"`
 }
 
-// ForMode returns a copy of the response restricted to what the mode may show. It never modifies
-// the receiver, so a cached response can serve every mode.
+// Returns a copy, so a cached response can serve every mode.
 func (r UsageAnalytics) ForMode(mode UsageAnalyticsMode) UsageAnalytics {
 	r.Mode = mode
 	r.Metrics = mode.Metrics()

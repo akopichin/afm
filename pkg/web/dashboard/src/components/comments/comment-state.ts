@@ -1,8 +1,6 @@
-// Чистое copy-on-write состояние комментариев одного рана: plan/question/file-черновики живут здесь,
-// а не в локальном state компонентов, поэтому переживают переключение вкладок, стадий и размонтирование Files.
+// Copy-on-write. Черновики живут здесь, чтобы переживать смену вкладок, стадий и размонтирование Files.
 
-// CommentAnchor — к чему привязан комментарий. Plan/question-ключ строится из якоря (commentKey), у файловых
-// комментариев стабильный ID: root/path/line редактируемы (re-anchor), а ETag — лишь поле якоря.
+// Файловым нужен стабильный ID: root/path/line меняются при re-anchor, ETag — лишь поле якоря.
 export type CommentAnchor =
   | { kind: 'plan'; stageId: string; document: string; version: string; line: number }
   | { kind: 'question'; stageId: string; phase: string; questionId: string; line: number | null }
@@ -11,19 +9,19 @@ export type CommentAnchor =
 export type CommentEntry = {
   key: string
   anchor: CommentAnchor
-  quote: string // исходная строка, к которой привязан комментарий
-  text: string // текущий ввод — пишется на каждый onChange
-  saved: string // текст последнего Save
+  quote: string
+  text: string // пишется на каждый onChange
+  saved: string
   editorOpen: boolean
   recipientId: string
-  revision: number // из общего счётчика состояния: уникальна и после удаления с повторным созданием ключа
+  revision: number // уникальна и после удаления с повторным созданием ключа
 }
 
 export type CommentState = {
-  epoch: number // эпоха рана: подтверждение от прошлого рана не должно трогать текст нового
+  epoch: number // подтверждение прошлого рана не должно трогать новый текст
   entries: ReadonlyMap<string, CommentEntry>
   lastRecipientId: string
-  revisionClock: number // последняя выданная ревизия; не уменьшается, поэтому Discard и новый ввод не совпадут
+  revisionClock: number // не уменьшается, поэтому Discard и новый ввод не совпадут
 }
 
 export type CommentInit = { anchor: CommentAnchor; quote: string }
@@ -34,8 +32,7 @@ export function emptyCommentState(epoch: number): CommentState {
   return { epoch, entries: new Map(), lastRecipientId: '', revisionClock: 0 }
 }
 
-// commentKey — ключ plan/question-комментария; JSON-кортеж исключает ложные коллизии между полями.
-// Файловые комментарии получают ID от вызывающего (файл может уехать на другую строку).
+// JSON-кортеж исключает ложные коллизии между полями.
 export function commentKey(anchor: CommentAnchor): string {
   switch (anchor.kind) {
     case 'plan':
@@ -59,13 +56,11 @@ function withEntry(state: CommentState, entry: CommentEntry): CommentState {
   return { ...state, entries: new Map(state.entries).set(entry.key, entry) }
 }
 
-// withNewRevision — записывает запись с новой ревизией из общего счётчика.
 function withNewRevision(state: CommentState, entry: CommentEntry): CommentState {
   const revision = state.revisionClock + 1
   return { ...withEntry(state, { ...entry, revision }), revisionClock: revision }
 }
 
-// openComment — создаёт пустую форму или снова открывает свёрнутый комментарий с его текстом.
 export function openComment(state: CommentState, key: string, init: CommentInit): CommentState {
   const existing = state.entries.get(key)
   if (existing !== undefined) return withEntry(state, { ...existing, editorOpen: true })
@@ -93,9 +88,7 @@ export function saveComment(state: CommentState, key: string): CommentState {
   return withEntry(state, { ...entry, saved: entry.text })
 }
 
-// foldComment — крестик/Escape: форма закрывается. Пустой текст (в т.ч. из одних пробелов) не стирает
-// сохранённый комментарий — возвращается saved; без saved пустая запись исчезает совсем, иначе невидимый
-// черновик не попал бы ни в карточки, ни в счётчик, но блокировал бы строку.
+// Пустой текст не стирает сохранённое. Без saved запись удаляется: невидимый черновик блокировал бы строку.
 export function foldComment(state: CommentState, key: string): CommentState {
   const entry = state.entries.get(key)
   if (entry === undefined) return state
@@ -104,7 +97,6 @@ export function foldComment(state: CommentState, key: string): CommentState {
   return withNewRevision(state, { ...entry, text: entry.saved, editorOpen: false })
 }
 
-// foldFileComments — уход из файла: открытые формы этого файла сворачиваются в карточки (несохранённый текст — Draft).
 export function foldFileComments(state: CommentState, root: string, path: string): CommentState {
   let next = state
   for (const entry of state.entries.values()) {
@@ -116,8 +108,7 @@ export function foldFileComments(state: CommentState, root: string, path: string
   return next
 }
 
-// saveAndFoldComment — кнопка Save/Add: сохраняет непустой текст и сворачивает форму; пустой Save ничего
-// не сохраняет и не удаляет — удаление остаётся явным Delete/Discard.
+// Пустой Save ничего не удаляет: удаление только явное.
 export function saveAndFoldComment(state: CommentState, key: string): CommentState {
   const entry = state.entries.get(key)
   if (entry === undefined) return state
@@ -131,7 +122,6 @@ export function discardComment(state: CommentState, key: string): CommentState {
   return { ...state, entries }
 }
 
-// reanchorComment — перепривязка файлового комментария к другой строке/версии: ID и текст остаются.
 // Занятую строку того же файла не перетираем: объединение комментариев — явный выбор пользователя.
 export function reanchorComment(state: CommentState, key: string, target: Reanchor): CommentState {
   const entry = state.entries.get(key)
@@ -159,13 +149,12 @@ export function setCommentRecipient(state: CommentState, key: string, recipientI
   return { ...withEntry(state, { ...entry, recipientId }), lastRecipientId: recipientId }
 }
 
-// rememberRecipient — только умолчание для новых комментариев (Send all): записи и ревизии не трогаем.
+// Записи и ревизии не трогает.
 export function rememberRecipient(state: CommentState, recipientId: string): CommentState {
   return state.lastRecipientId === recipientId ? state : { ...state, lastRecipientId: recipientId }
 }
 
-// acknowledgeSent — после принятия сервером удаляет только отправленные ревизии: если пользователь продолжил
-// печатать во время запроса, ревизия выросла и свежий текст остаётся.
+// Удаляет только отправленные ревизии: набранное во время запроса остаётся.
 export function acknowledgeSent(state: CommentState, epoch: number, sent: readonly SentRevision[]): CommentState {
   if (state.epoch !== epoch) return state
   const entries = new Map(state.entries)

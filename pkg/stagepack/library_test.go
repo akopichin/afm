@@ -16,14 +16,12 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// writeLibraryPack lays out the pack name in the library folder dir; its stage echoes text.
 func writeLibraryPack(t *testing.T, dir, name, text string) {
 	t.Helper()
 	writeFile(t, filepath.Join(dir, name), ManifestFile, "schema_version: 2\nkind: stage\nname: "+name+
 		"\nversion: 1.0.0\ndescription: Pack "+name+"\nstage: {script: echo "+text+"}\n")
 }
 
-// newLibrary is a project with a library of the packs brew and roast in stages/, next to flows/.
 func newLibrary(t *testing.T) (project, string) {
 	t.Helper()
 	p := newProject(t)
@@ -49,8 +47,7 @@ func wantTemplates(t *testing.T, f *flow.Flow, want map[string]string) {
 	}
 }
 
-// Every folder right under the library that holds stage.yaml is a template named after the folder, exactly as if the
-// flow had declared it with use; anything else there is not looked at.
+// Only folders right under the library holding stage.yaml count.
 func TestALibraryGivesATemplatePerPack(t *testing.T) {
 	p, dir := newLibrary(t)
 	writeFile(t, dir, "README.md", "# stages\n")
@@ -136,7 +133,6 @@ func TestLibraryMistakesNameTheWayOut(t *testing.T) {
 	}
 }
 
-// Names of the library and paths may come from anchors, as anywhere in a flow.
 func TestALibraryReadsAliases(t *testing.T) {
 	p, _ := newLibrary(t)
 	f, _ := p.load(p.flow("lib.yaml", "name: lib\nx-names: &names [brew]\nx-lib: &lib ../stages\ntemplates_from:\n  - {use: *lib, pick: *names}\n"+plannedStages))
@@ -145,7 +141,6 @@ func TestALibraryReadsAliases(t *testing.T) {
 	wantTemplates(t, f, map[string]string{"brew": "first", "roast": "first"})
 }
 
-// An empty list takes nothing, and the flow is parsed from its own file.
 func TestAnEmptyListOfLibrariesIsAPlainFlow(t *testing.T) {
 	p := newProject(t)
 	f, r := p.load(p.flow("lib.yaml", "name: lib\ntemplates_from: []\n"+plannedStages))
@@ -154,7 +149,7 @@ func TestAnEmptyListOfLibrariesIsAPlainFlow(t *testing.T) {
 	}
 }
 
-// A pipeline's flow takes a local library only from the pipeline's own snapshot.
+// Only from the pipeline's own snapshot.
 func TestAPipelineTakesLibrariesFromItsPackage(t *testing.T) {
 	p, _ := newLibrary(t)
 	path := p.flow("lib.yaml", libraryFlow("  - use: ../stages\n"))
@@ -165,7 +160,6 @@ func TestAPipelineTakesLibrariesFromItsPackage(t *testing.T) {
 	}
 }
 
-// gitLibrary is a repository with a library in stages/: tag v1 holds the packs brew and roast.
 type gitLibrary struct {
 	*gitPacks
 }
@@ -180,7 +174,6 @@ func newGitLibrary(t *testing.T) gitLibrary {
 	return g
 }
 
-// commitAsV1 commits the working tree and moves the tag v1 to it.
 func (g gitLibrary) commitAsV1(t *testing.T) string {
 	t.Helper()
 	testenv.Git(t, g.work, "add", "-A")
@@ -194,7 +187,7 @@ func (g gitLibrary) flow(entry string) string {
 	return libraryFlow("  - use: {git: '" + g.url + "', ref: v1, path: stages}\n" + entry)
 }
 
-// The ref of a library is resolved once: all its packs come from one commit, though the tag moves while they are read.
+// The tag moves while the packs are read.
 func TestAGitLibraryTakesAllItsPacksFromOneCommit(t *testing.T) {
 	g := newGitLibrary(t)
 	want := testenv.Git(t, g.work, "rev-parse", "HEAD")
@@ -233,7 +226,6 @@ func TestAGitLibraryNamesItsMistakes(t *testing.T) {
 	wantErr(t, err, "templates_from[0]", "git "+g.url+"//none@v1", `"none"`, "commit")
 }
 
-// A new run of the same pipeline commit takes the library at the commit the earlier one recorded, new packs left out.
 func TestAPinnedLibraryKeepsItsCommit(t *testing.T) {
 	g := newGitLibrary(t)
 	p := newProject(t)
@@ -252,8 +244,7 @@ func TestAPinnedLibraryKeepsItsCommit(t *testing.T) {
 	wantTemplates(t, fresh, map[string]string{"brew": "second", "grind": "second", "roast": "first"})
 }
 
-// Within one afm run a library is what the start found: packs added, edited or deleted since are not seen, and one the
-// start did not take, or another library, needs a restart.
+// Within one afm run a library is what the start found; changes and other libraries need a restart.
 func TestAReReadKeepsTheLibrariesOfTheStart(t *testing.T) {
 	p, dir := newLibrary(t)
 	all, picked := libraryFlow("  - use: ../stages\n"), libraryFlow("  - {use: ../stages, pick: [brew]}\n")
@@ -295,8 +286,7 @@ func TestAReReadKeepsTheLibrariesOfTheStart(t *testing.T) {
 	wantErr(t, err, "templates_from[0]", "restart")
 }
 
-// A continued run has the templates it recorded, whatever became of its library or of templates_from; what changed is
-// reported, a source that cannot be reached is not.
+// An unreachable source is not reported.
 func TestContinueKeepsTheLibraryTemplates(t *testing.T) {
 	const entry = "  - use: ../stages\n"
 	for name, c := range map[string]struct {
@@ -361,7 +351,6 @@ func TestContinueKeepsTheLibraryTemplates(t *testing.T) {
 	}
 }
 
-// A broken templates_from says nothing about the templates, but a pack stage that left the flow is still reported.
 func TestContinueReportsAGoneStageNextToABrokenLibrary(t *testing.T) {
 	p, _ := newLibrary(t)
 	path := p.flow("lib.yaml", libraryFlow("  - use: ../stages\n")+"  - {id: extra, use: ../stages/roast}\n")
@@ -381,8 +370,7 @@ func mustRemove(t *testing.T, dir string) {
 	}
 }
 
-// A pipeline run stopped before it recorded its stage packs continues on the binding, and the record it gets then holds
-// the library. The snapshots are enough for it, and a repository that cannot be reached is no change.
+// The snapshots suffice, so an unreachable repository is no change.
 func TestContinueOnTheBindingKeepsALibrary(t *testing.T) {
 	g := newGitLibrary(t)
 	p := newProject(t)
@@ -406,7 +394,6 @@ func TestContinueOnTheBindingKeepsALibrary(t *testing.T) {
 	}
 }
 
-// A moved tag does not reach a continued run, offline or not; the changed and the new pack are reported.
 func TestContinueKeepsAGitLibraryWhoseTagMoved(t *testing.T) {
 	g := newGitLibrary(t)
 	p := newProject(t)
@@ -442,8 +429,7 @@ func TestContinueKeepsAGitLibraryWhoseTagMoved(t *testing.T) {
 	wantChanges(t, p.changes(r), nil)
 }
 
-// In the container of a Docker run neither the library nor the host's home is there: the next cycle and a budget
-// export still find what the host found.
+// The container has neither the library nor the host's home.
 func TestAHandedOverLibraryIsReadAgainInTheContainer(t *testing.T) {
 	p, dir := newLibrary(t)
 	home := t.TempDir()
@@ -508,7 +494,6 @@ func TestShowNamesThePacksOfALibrary(t *testing.T) {
 	}
 }
 
-// Which list the ordinary stages come from says nothing about the library: its new pack is reported.
 func TestContinueReportsALibraryNextToMergedStages(t *testing.T) {
 	p, dir := newLibrary(t)
 	const text = "name: lib\ncommon: &common\n  stages:\n    - {id: choose, agents: [auto]}\n    - {id: chosen, depends_on: [choose], stages_from: choose/stages.json}\n" +
@@ -526,18 +511,17 @@ func TestContinueReportsALibraryNextToMergedStages(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"templates/grind": "not part of this run", "templates/roast": "no longer comes from"})
 }
 
-// newUnreadableLibrary is newLibrary with the folder locked, which cannot be looked into.
 func newUnreadableLibrary(t *testing.T) (project, string) {
 	t.Helper()
 	p, dir := newLibrary(t)
-	// A link to itself cannot be followed by any user, unlike a folder without permissions, which root can read.
+	// A self-link fails for every user; root can read a folder without permissions.
 	if err := os.Symlink("locked", filepath.Join(dir, "locked")); err != nil {
 		t.Skip("no symbolic links here:", err)
 	}
 	return p, dir
 }
 
-// A folder that cannot be looked into may hold a pack: a start that takes every pack does not go on without it.
+// It may hold a pack.
 func TestAnUnreadableFolderOfALibraryIsNotLeftOut(t *testing.T) {
 	p, dir := newUnreadableLibrary(t)
 	err := p.loadErr(p.flow("all.yaml", libraryFlow("  - use: ../stages\n")))
@@ -548,8 +532,7 @@ func TestAnUnreadableFolderOfALibraryIsNotLeftOut(t *testing.T) {
 	wantTemplates(t, f, map[string]string{"brew": "first"})
 }
 
-// For a continued run a folder that cannot be looked into is as unreachable as a missing library: neither the pack
-// the run took from it nor one it may hold is a change.
+// As unreachable as a missing library.
 func TestContinueDoesNotReportAnUnreadableFolder(t *testing.T) {
 	p, dir := newLibrary(t)
 	path := p.flow("lib.yaml", libraryFlow("  - use: ../stages\n"))
@@ -569,7 +552,7 @@ func TestContinueDoesNotReportAnUnreadableFolder(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"templates/grind": "not part of this run"})
 }
 
-// A pack folder closed to this user is unreachable too, not deleted or changed.
+// Unreachable, not deleted or changed.
 func TestContinueDoesNotReportAFolderWithoutPermission(t *testing.T) {
 	p, dir := newLibrary(t)
 	path := p.flow("lib.yaml", libraryFlow("  - use: ../stages\n"))
@@ -585,7 +568,6 @@ func TestContinueDoesNotReportAFolderWithoutPermission(t *testing.T) {
 	wantErr(t, p.loadErr(path), "templates_from[0]", closed, "pick")
 }
 
-// closeFolder takes the permissions of dir away until the test ends.
 func closeFolder(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.Chmod(dir, 0); err != nil {
@@ -597,8 +579,6 @@ func closeFolder(t *testing.T, dir string) {
 	}
 }
 
-// A stage or a template that names its pack itself is still told that the closed folder does not load, whether the
-// flow also takes that pack from a library or not.
 func TestContinueReportsAClosedPackTheFlowNames(t *testing.T) {
 	const stage = "  - {id: extra, use: ../stages/roast}\n"
 	for name, c := range map[string]struct {
@@ -625,7 +605,6 @@ func TestContinueReportsAClosedPackTheFlowNames(t *testing.T) {
 	}
 }
 
-// A closed folder of a library is no change either while the flow's templates_from has a mistake.
 func TestContinueDoesNotReportAClosedFolderOfABrokenLibrary(t *testing.T) {
 	p, dir := newLibrary(t)
 	path := p.flow("lib.yaml", libraryFlow("  - use: ../stages\n"))
@@ -640,7 +619,7 @@ func TestContinueDoesNotReportAClosedFolderOfABrokenLibrary(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"": `no stage pack "grind"`})
 }
 
-// A stage may be called like the key of the libraries: what is said about the one is not taken for the other.
+// What is said about the libraries key must not be taken for a stage of that name.
 func TestAStageNamedLikeTheLibrariesKeepsItsName(t *testing.T) {
 	p, dir := newLibrary(t)
 	stage := "  - {id: templates_from, use: ../stages/roast}\n"

@@ -1,4 +1,3 @@
-// Типизированный клиент к GET /api/files/* — дереву проекта в браузере файлов дашборда.
 
 export class FilesApiError extends Error {
   constructor(
@@ -48,8 +47,7 @@ export type FileContent = {
   size: number
   modifiedAt: string
   content: string
-  // etag приходит не в теле ответа, а в заголовке ETag — нужен вызывающему,
-  // чтобы передать его следующим запросом через If-None-Match.
+  // etag берётся из заголовка ETag и нужен для If-None-Match.
   etag: string
 }
 
@@ -62,7 +60,6 @@ export type FileDiff = {
   diff: string
 }
 
-// fetchOk делает GET и бросает типизированную FilesApiError на не-ok ответ.
 async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init)
   if (response.ok || response.status === 304) return response
@@ -143,8 +140,7 @@ export async function getReference(root: string, path: string): Promise<FileRefe
   }
 }
 
-// getContent возвращает undefined на 304 вместо того, чтобы бросать ошибку: это ожидаемый, а не
-// исключительный исход условного запроса.
+// undefined на 304: ожидаемый исход условного запроса.
 export async function getContent(root: string, path: string, etag?: string): Promise<FileContent | undefined> {
   const response = await fetchOk(`/api/files/content${query({ root, path })}`, etag ? { headers: { 'If-None-Match': etag } } : undefined)
   if (response.status === 304) return undefined
@@ -180,8 +176,7 @@ export type SearchResult = {
   truncated: boolean
 }
 
-// getSearch запрашивает GET /api/files/search. signal позволяет вызывающему
-// отменить устаревший запрос (см. FileBrowserModal — debounce + AbortController).
+// signal отменяет устаревший запрос.
 export async function getSearch(root: string, query2: string, signal?: AbortSignal): Promise<SearchResult> {
   const response = await fetchOk(`/api/files/search${query({ root, q: query2 })}`, signal ? { signal } : undefined)
   const data = (await response.json()) as { entries?: unknown; truncated?: unknown }
@@ -199,7 +194,7 @@ function isChangeStatus(value: unknown): value is ChangeStatus {
   return value === 'modified' || value === 'added' || value === 'deleted'
 }
 
-// toChangeEntry требует строковые name/path и известный status; иначе строка отбрасывается.
+// null, если нет строковых name/path или status неизвестен.
 function toChangeEntry(raw: unknown): ChangeEntry | null {
   if (!isRecord(raw) || typeof raw.name !== 'string' || typeof raw.path !== 'string' || !isChangeStatus(raw.status)) {
     return null
@@ -213,8 +208,7 @@ function toChangeEntry(raw: unknown): ChangeEntry | null {
   }
 }
 
-// getChanged запрашивает GET /api/files/changed (git-статус относительно индекса/HEAD, либо — для linked
-// worktree — относительно точки форка ветки: mode 'base'). signal — тот же паттерн отмены, что и у getSearch.
+// mode 'base': для linked worktree статус считается от точки форка ветки.
 export async function getChanged(root: string, mode: 'index' | 'head' | 'base', signal?: AbortSignal): Promise<ChangeList> {
   const response = await fetchOk(`/api/files/changed${query({ root, mode })}`, signal ? { signal } : undefined)
   const data = (await response.json()) as { entries?: unknown; truncated?: unknown }

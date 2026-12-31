@@ -89,7 +89,6 @@ func TestRun_InstanceID(t *testing.T) {
 			if got := run.InstanceID(); got != id {
 				t.Errorf("InstanceID = %q, want %q", got, id)
 			}
-			// A handle that attaches to the same process reads it from /api/runtime too.
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			conn, err := Connect(ctx, run.Port())
@@ -103,7 +102,6 @@ func TestRun_InstanceID(t *testing.T) {
 	}
 }
 
-// An afm that predates the field simply has no instance id.
 func TestRun_InstanceIDEmptyForOlderAfm(t *testing.T) {
 	run := startOptionsFake(t, fakeCfg{}, ModeCore, nil)
 	if got := run.InstanceID(); got != "" {

@@ -20,43 +20,36 @@ import (
 // MaxAgentMeshBodyBytes bounds every POST body on this surface.
 const MaxAgentMeshBodyBytes = 32 << 10
 
-// AgentMeshActions is the agent-facing Service adapter. nil = capability off: every route 404s (same
-// nil-service convention as AssistantActions/SideAgent).
+// AgentMeshActions is the agent-facing Service. nil means off: every route 404s.
 type AgentMeshActions interface {
-	// ResolveToken validates a per-invocation bearer token, returning the authenticated participant id.
+	// ResolveToken returns the participant of a per-invocation bearer token.
 	ResolveToken(token string) (participantID string, ok bool)
 	ListParticipants(ctx context.Context, actor string) ([]agentcomm.Participant, error)
 	Send(ctx context.Context, requestID, actor string, req MeshSendRequest) (MeshSendReceipt, error)
-	// Inbox returns the messages addressed to actor that it has not been handed yet, or with all its whole
-	// inbox history.
+	// Inbox returns messages not handed to actor yet; with all, the whole history.
 	Inbox(ctx context.Context, actor string, cursor uint64, limit int, all bool) (MeshMessagePage, error)
 	Thread(ctx context.Context, actor, threadID string, cursor uint64, limit int) (MeshMessagePage, error)
 	Ack(ctx context.Context, requestID, actor, messageID string) error
 	Wait(ctx context.Context, requestID, actor string, req MeshWaitRequest) (MeshWaitReceipt, error)
-	// WaitStatus reads the waits actor registered: every batch with an empty id, else the batch or single wait of
-	// that id as a group. One of another participant is refused as unknown.
+	// WaitStatus: empty id means every batch; another participant's wait is unknown.
 	WaitStatus(ctx context.Context, actor, id string) ([]MeshWaitReceipt, error)
 	CancelWait(ctx context.Context, requestID, actor string, req MeshCancelWaitRequest) error
-	// Spawn starts a one-shot (or, on request, on_message) helper of actor's stage. Only a stage agent may; the helper's stage, scope, mode and
-	// executor all follow from the actor and the profile.
+	// Spawn starts a helper of actor's stage; only a stage agent may.
 	Spawn(ctx context.Context, requestID, actor string, req MeshSpawnRequest) (MeshSpawnReceipt, error)
-	// HelperResult reads the status and the last committed result of a helper of actor's stage, or, with a
-	// messageID, how that request of an on_message helper stands and its answer. A task of another stage is
-	// refused as unknown.
+	// HelperResult reads a helper of actor's stage, or with messageID one request of an on_message helper.
 	HelperResult(ctx context.Context, actor, taskID, messageID string) (MeshHelperResult, error)
 	PublishBoard(ctx context.Context, requestID, actor string, req MeshPublishRequest) (agentcomm.BoardEntry, error)
 	Board(ctx context.Context, key string) ([]agentcomm.BoardEntry, error)
 	// BoardTask makes one change to a typed board task as actor.
 	BoardTask(ctx context.Context, requestID, actor string, req MeshBoardTaskRequest) (orchestrator.BoardTaskReceipt, error)
-	// BoardTasks returns every typed board task, or only the one under key.
+	// BoardTasks returns all typed board tasks, or the one under key.
 	BoardTasks(ctx context.Context, key string) ([]agentcomm.BoardTaskView, error)
-	// Loops lists the loops actor created; Loop adds or stops one of them as actor.
+	// Loops lists actor's loops; Loop adds or stops one.
 	Loops(ctx context.Context, actor string) (orchestrator.LoopPage, error)
 	Loop(ctx context.Context, requestID, actor string, cmd MeshLoopCommand) (orchestrator.LoopView, error)
 }
 
-// MeshSendRequest is POST /api/agent-mesh/{send,reply}'s body. Kind is set by the handler for /reply
-// ("reply", requiring InReplyTo), and read from the body for /send.
+// MeshSendRequest is the body of /send and /reply; /reply sets Kind "reply" and requires InReplyTo.
 type MeshSendRequest struct {
 	ThreadID     string   `json:"thread_id"`
 	Recipients   []string `json:"recipient_ids"`
@@ -69,19 +62,18 @@ type MeshSendRequest struct {
 type MeshSendReceipt struct {
 	MessageID string `json:"message_id"`
 	Seq       uint64 `json:"seq"`
-	// ThreadID — the thread the message went into; an agent that sent without --thread continues there.
+	// The thread the message went into; a send without --thread continues there.
 	ThreadID string `json:"thread_id,omitempty"`
 }
 
 type MeshMessagePage struct {
 	Messages   []agentcomm.Message `json:"messages"`
 	NextCursor uint64              `json:"next_cursor"`
-	// SideAgentFailedIDs is a read-only UI projection, never a Mesh journal field.
+	// UI projection, never a Mesh journal field.
 	SideAgentFailedIDs map[agentcomm.MessageID]bool `json:"-"`
 }
 
-// MeshWaitRequest is POST /api/agent-mesh/wait's body. MessageIDs turns a reply_to condition into a batch: one
-// wait for the answer of every listed request, with one deadline for the whole set.
+// MeshWaitRequest is the /wait body; MessageIDs makes a batch wait with one deadline.
 type MeshWaitRequest struct {
 	Condition        agentcomm.WaitCondition `json:"condition"`
 	MessageIDs       []string                `json:"message_ids,omitempty"`
@@ -89,9 +81,7 @@ type MeshWaitRequest struct {
 	ContinuationNote string                  `json:"continuation_note,omitempty"`
 }
 
-// MeshWaitReceipt answers a single wait with WaitID, or a batch with BatchID and one Item per request. Status
-// is that of the wait, or of the batch as a whole. AlreadyPending says no new wait was registered: an equivalent
-// one is still pending and WaitID is that one.
+// MeshWaitReceipt has WaitID, or BatchID and Items. AlreadyPending: WaitID is an equivalent pending wait.
 type MeshWaitReceipt struct {
 	WaitID         string         `json:"wait_id,omitempty"`
 	Status         string         `json:"status"`
@@ -100,7 +90,7 @@ type MeshWaitReceipt struct {
 	AlreadyPending bool           `json:"already_pending,omitempty"`
 }
 
-// MeshWaitItem is the wait of one request of a batch. Reason says why a wait ended without an answer.
+// MeshWaitItem is one request of a batch; Reason says why it ended without an answer.
 type MeshWaitItem struct {
 	MessageID string `json:"message_id"`
 	WaitID    string `json:"wait_id"`
@@ -108,17 +98,14 @@ type MeshWaitItem struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
-// MeshCancelWaitRequest is POST /api/agent-mesh/cancel-wait's body: one wait, or every still-pending wait of a
-// batch.
+// MeshCancelWaitRequest cancels one wait or the pending waits of a batch.
 type MeshCancelWaitRequest struct {
 	WaitID  string `json:"wait_id,omitempty"`
 	BatchID string `json:"batch_id,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 }
 
-// MeshSpawnRequest is POST /api/agent-mesh/spawn's body: the helper's profile, its task's title and its
-// instruction, and optionally its trigger (one_shot by default, or on_message) — nothing else is the agent's
-// to choose.
+// MeshSpawnRequest is the /spawn body; Trigger is one_shot by default, or on_message.
 type MeshSpawnRequest struct {
 	ProfileID   string `json:"profile_id"`
 	Title       string `json:"title"`
@@ -126,17 +113,14 @@ type MeshSpawnRequest struct {
 	Trigger     string `json:"trigger,omitempty"`
 }
 
-// MeshSpawnReceipt names what a spawn created. MessageID is the request a one-shot helper answers: wait for it
-// like for any other request. An on_message helper is created without a request, so it has none.
+// MeshSpawnReceipt: MessageID is the request to wait for; an on_message helper has none.
 type MeshSpawnReceipt struct {
 	TaskID        string `json:"task_id"`
 	ParticipantID string `json:"participant_id"`
 	MessageID     string `json:"message_id,omitempty"`
 }
 
-// MeshHelperResult is GET /api/agent-mesh/helper's answer. Result is the helper's last committed result (with
-// message_id: that request's answer), absent while it runs and when it ended without one (StatusReason then says
-// why). Request is set only when message_id was asked for.
+// MeshHelperResult: Result is absent while running or ended without one; Request only with message_id.
 type MeshHelperResult struct {
 	TaskID       string             `json:"task_id"`
 	Title        string             `json:"title"`
@@ -147,7 +131,7 @@ type MeshHelperResult struct {
 	Result       json.RawMessage    `json:"result,omitempty"`
 }
 
-// MeshHelperRequest is one request of an on_message helper: pending, active, result or failed (Reason says why).
+// MeshHelperRequest is one on_message request: pending, active, result or failed.
 type MeshHelperRequest struct {
 	MessageID string `json:"message_id"`
 	State     string `json:"state"`
@@ -155,7 +139,7 @@ type MeshHelperRequest struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
-// MeshHelperResultOf is the wire form of what the orchestrator read, shared by every adapter of the Service.
+// MeshHelperResultOf is the wire form of an orchestrator result view.
 func MeshHelperResultOf(view orchestrator.HelperResultView) MeshHelperResult {
 	out := MeshHelperResult{
 		TaskID: string(view.TaskID), Title: view.Title, Status: string(view.Status), StatusReason: view.StatusReason,
@@ -174,7 +158,7 @@ type MeshPublishRequest struct {
 	ExpectedVersion int      `json:"expected_version"`
 }
 
-// Pointer fields distinguish omitted values from explicit clears. The authenticated caller supplies the actor.
+// Pointers tell omitted from cleared; the authenticated caller is the actor.
 type MeshBoardTaskRequest struct {
 	Action          string    `json:"action"`
 	Key             string    `json:"key"`
@@ -188,7 +172,7 @@ type MeshBoardTaskRequest struct {
 	ArtifactRefs    *[]string `json:"artifact_refs,omitempty"`
 }
 
-// DecodeBoardTaskBody reads a board task change's body; it has answered the request itself when ok is false.
+// DecodeBoardTaskBody reads a board task change; when ok is false it has already responded.
 func DecodeBoardTaskBody(w http.ResponseWriter, r *http.Request) (requestID string, req MeshBoardTaskRequest, ok bool) {
 	var body struct {
 		RequestID string `json:"request_id"`
@@ -204,14 +188,12 @@ func DecodeBoardTaskBody(w http.ResponseWriter, r *http.Request) (requestID stri
 	return body.RequestID, body.MeshBoardTaskRequest, true
 }
 
-// The two loop actions of POST /api/agent-mesh/loop and POST /api/mesh/loop.
 const (
 	MeshLoopAdd  = "add"
 	MeshLoopStop = "stop"
 )
 
-// MeshLoopCommand shares the dashboard and agent body, with caller identity supplied by the adapter.
-// Every is parsed before the Service validates the target and stage semantics.
+// MeshLoopCommand is the loop body shared by dashboard and agent; the adapter supplies the caller.
 type MeshLoopCommand struct {
 	Action      string
 	Target      string
@@ -222,7 +204,7 @@ type MeshLoopCommand struct {
 	LoopID      string
 }
 
-// DecodeLoopBody reads a loop change's body; it has answered the request itself when ok is false.
+// DecodeLoopBody reads a loop change; when ok is false it has already responded.
 func DecodeLoopBody(w http.ResponseWriter, r *http.Request) (requestID string, cmd MeshLoopCommand, ok bool) {
 	var body struct {
 		RequestID   string `json:"request_id"`
@@ -268,7 +250,7 @@ func DecodeLoopBody(w http.ResponseWriter, r *http.Request) (requestID string, c
 	return body.RequestID, cmd, true
 }
 
-// LoopsForClient shows no loops as an empty list, never null.
+// LoopsForClient shows no loops as [], never null.
 func LoopsForClient(page orchestrator.LoopPage) orchestrator.LoopPage {
 	if page.Loops == nil {
 		page.Loops = []orchestrator.LoopView{}
@@ -276,8 +258,7 @@ func LoopsForClient(page orchestrator.LoopPage) orchestrator.LoopPage {
 	return page
 }
 
-// BoardTasksForClient shows a task without active assignments with an empty assignments array, never null,
-// and no tasks as an empty list.
+// BoardTasksForClient replaces null arrays with empty ones.
 func BoardTasksForClient(tasks []agentcomm.BoardTaskView) []agentcomm.BoardTaskView {
 	out := make([]agentcomm.BoardTaskView, len(tasks))
 	for i, t := range tasks {
@@ -289,9 +270,7 @@ func BoardTasksForClient(tasks []agentcomm.BoardTaskView) []agentcomm.BoardTaskV
 	return out
 }
 
-// authenticateAgentMesh resolves the bearer token from r's Authorization header. A missing, malformed or
-// unknown token gets 401 and the handler returns before touching the Service — "changes nothing" by
-// construction, since nothing downstream of this check ever runs.
+// 401 before touching the Service.
 func (s *Handler) authenticateAgentMesh(w http.ResponseWriter, r *http.Request) (actor string, ok bool) {
 	token := BearerToken(r)
 	if token == "" {
@@ -306,7 +285,7 @@ func (s *Handler) authenticateAgentMesh(w http.ResponseWriter, r *http.Request) 
 	return participant, true
 }
 
-// BearerToken is the token of r's Authorization header, "" when there is none.
+// BearerToken is the request's bearer token, "" when there is none.
 func BearerToken(r *http.Request) string {
 	token, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !found {
@@ -315,13 +294,12 @@ func BearerToken(r *http.Request) string {
 	return token
 }
 
-// WithMeshToken returns ctx carrying the bearer token a request was authenticated with. The orchestrator decides a
-// wait against that invocation: the actor alone cannot tell two invocations of one stage apart.
+// WithMeshToken keeps the token: the actor alone cannot tell two invocations of a stage apart.
 func WithMeshToken(ctx context.Context, token string) context.Context {
 	return orchestrator.WithMeshInvocation(ctx, token)
 }
 
-// Agent CLI requests use invocation bearer tokens and do not require a browser Origin header.
+// Agent requests use bearer tokens and need no Origin header.
 const AgentMeshActionReply = "reply"
 
 func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -475,8 +453,7 @@ func (s *Handler) handleAgentMeshLoops(w http.ResponseWriter, r *http.Request, a
 	WriteJSON(w, LoopsForClient(page))
 }
 
-// handleAgentMeshLoop is POST /api/agent-mesh/loop. The agent's Feed is derived from the agent itself, so a
-// body origin_stage is dropped here rather than trusted.
+// The agent's Feed comes from its identity, so a body origin_stage is dropped, not trusted.
 func (s *Handler) handleAgentMeshLoop(w http.ResponseWriter, r *http.Request, actor string) {
 	requestID, cmd, ok := DecodeLoopBody(w, r)
 	if !ok {

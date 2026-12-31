@@ -4,13 +4,11 @@ import { executorLabel, executorTooltip, useUnknownCommandName } from '../lib/ex
 type ExecutorBadgeProps = {
   command: string
   commandName?: string
-  // className — each surface keeps its own chip styling (and ellipsis).
   className?: string
   style?: CSSProperties
 }
 
-// ExecutorBadge — text chip with the readable executor name; the tooltip keeps the full name for a clipped
-// label and the raw command. Rendered as text only.
+// Rendered as text only; the tooltip keeps the full name and raw command.
 export function ExecutorBadge({ command, commandName, className = 'executor-badge', style }: ExecutorBadgeProps): ReactElement | null {
   const executor = executorLabel(command, commandName, useUnknownCommandName())
   if (executor.label === '') return null

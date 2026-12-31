@@ -13,7 +13,7 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// An empty stage feed answers with empty lists, not null: the dashboard appends them as they are.
+// Not null: the dashboard appends them as they are.
 func TestToMeshStagePage_EmptyListsNotNull(t *testing.T) {
 	data, err := json.Marshal(toMeshStagePage(orchestrator.StageMessagePage{NextCursor: 7}))
 	if err != nil {

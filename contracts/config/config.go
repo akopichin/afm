@@ -19,14 +19,12 @@ import (
 	"github.com/akopichin/afm/contracts/skills"
 )
 
-// envFlag reports whether an environment variable is truthy ("1" or "true").
 func envFlag(name string) bool {
 	v, _ := envBool(name)
 	return v
 }
 
-// envBool читает булев env-флаг, отличая "не задан" от "задан пустым".
-// set=false, если переменной нет или она пустая; иначе value = 1/true.
+// envBool отличает незаданную или пустую переменную (set=false) от значения.
 func envBool(name string) (value, set bool) {
 	v, ok := os.LookupEnv(name)
 	if !ok || v == "" {
@@ -40,55 +38,42 @@ type ClientConfig struct {
 	Command    string   `yaml:"command"`
 	ExtraArgs  []string `yaml:"extra_args"`
 	ClaudeBare *bool    `yaml:"claude_bare"` // nil → --bare OFF (default, нужны skills); true → --bare on
-	// Reasoning задаёт уровень рассуждения (minimal..max) для дефолтного claude-клиента; afm клампит его в
-	// claude --effort. Пусто → не передаётся. Работает на host и в Docker (default claude exec'ается напрямую).
+	// Уровень рассуждения дефолтного claude; afm клампит его в --effort. Пусто не передаётся. Host и Docker.
 	Reasoning string `yaml:"reasoning"`
 }
 
-// IsClaudeBare сообщает, добавлять ли --bare в генерируемые claude-врапперы. По умолчанию (nil) → false:
-// --bare ВЫКЛЮЧЕН, т.к. он skip'ает skills auto-discovery (Skill-tool перестаёт резолвить goga-* skills).
-// claude_bare: true включает --bare (body ~4 KB вместо ~127 KB, ниже нагрузка на шлюз) — для stages без skills.
+// IsClaudeBare по умолчанию false: --bare отключает auto-discovery skills; true уменьшает body для stages без skills.
 func (c ClientConfig) IsClaudeBare() bool {
 	return c.ClaudeBare != nil && *c.ClaudeBare
 }
 
-// ExecutorConfig controls agent execution parameters.
+// ExecutorConfig controls agent execution.
 type ExecutorConfig struct {
 	IdleTimeout time.Duration `yaml:"idle_timeout"`
 	MaxParallel int           `yaml:"max_parallel"`
-	// MaxParallelTotal limits the stages working at once in the whole run, whatever their command; 0 means no limit.
-	// An engine reads only this value: a flow's own max_parallel_total is applied here by whoever starts the run.
+	// Limit of stages working at once in the whole run, 0 is none; whoever starts the run applies flow.yaml's value.
 	MaxParallelTotal int `yaml:"max_parallel_total"`
 	TruncateOutput   int `yaml:"truncate_output"`
 }
 
-// defaultVerifyMaxFailures — сколько отклонений verify допускает по умолчанию: N = число retry-коррекций
-// автора. 1 сохраняет прежнее поведение (ровно одна коррекция, затем провал).
 const defaultVerifyMaxFailures = 1
 
-// defaultVerifyReviewPatience — дефолт review_patience: 0 = ВЫКЛЮЧЕНО.
 const defaultVerifyReviewPatience = 0
 
-// defaultVerifyFreshCorrection — дефолт fresh_correction: true = автор получает свежую
-// сессию (без --resume) на verify-коррекции.
+// true: коррекция после verify идёт в свежей сессии, без --resume
 const defaultVerifyFreshCorrection = true
 
-// VerifyConfig — глобальные настройки verify-гейта.
+// VerifyConfig: настройки verify-гейта.
 type VerifyConfig struct {
-	// MaxFailures — сколько отклонений verify допускать до провала стадии. Указатель, чтобы отличить «не
-	// задано» (nil → дефолт 1) от явного значения, включая 0.
+	// Отклонения verify до провала стадии; nil значит 1, 0 это явное значение.
 	MaxFailures *int `yaml:"max_failures"`
-	// ReviewPatience — сколько ПОДРЯД идущих verify-отклонений, НЕ изменивших рабочее дерево, допустить,
-	// прежде чем принять стадию как завершённую.
+	// Сколько подряд отклонений без изменения дерева допустить, прежде чем принять стадию.
 	ReviewPatience *int `yaml:"review_patience"`
-	// FreshCorrection — выдавать ли автору ФРЕШ-сессию на коррекции после verify-отклонения, вместо
-	// продолжения прежней (резюмированный автор склонен защищать свой прежний подход вместо правки по
-	// фидбэку). Указатель, чтобы отличить «не задано» (nil → true) от явного false.
+	// Свежая сессия на коррекции: резюмированный автор склонен защищать прежний подход. nil значит true.
 	FreshCorrection *bool `yaml:"fresh_correction"`
 }
 
-// ResolvedMaxFailures возвращает бюджет отклонений verify: значение из конфига,
-// если задано, иначе дефолт 1.
+// ResolvedMaxFailures: значение из конфига или 1.
 func (c VerifyConfig) ResolvedMaxFailures() int {
 	if c.MaxFailures != nil {
 		return *c.MaxFailures
@@ -96,8 +81,7 @@ func (c VerifyConfig) ResolvedMaxFailures() int {
 	return defaultVerifyMaxFailures
 }
 
-// ResolvedReviewPatience возвращает бюджет stalemate: значение из конфига, если
-// задано, иначе дефолт 0 (выключено).
+// ResolvedReviewPatience: значение из конфига или 0 (выключено).
 func (c VerifyConfig) ResolvedReviewPatience() int {
 	if c.ReviewPatience != nil {
 		return *c.ReviewPatience
@@ -105,8 +89,7 @@ func (c VerifyConfig) ResolvedReviewPatience() int {
 	return defaultVerifyReviewPatience
 }
 
-// ResolvedFreshCorrection возвращает, давать ли автору фреш-сессию на verify-коррекции:
-// значение из конфига, если задано, иначе дефолт true.
+// ResolvedFreshCorrection: значение из конфига или true.
 func (c VerifyConfig) ResolvedFreshCorrection() bool {
 	if c.FreshCorrection != nil {
 		return *c.FreshCorrection
@@ -114,7 +97,6 @@ func (c VerifyConfig) ResolvedFreshCorrection() bool {
 	return defaultVerifyFreshCorrection
 }
 
-// Дефолты usage_limit: сколько ждать сброса лимита подписки/квоты провайдера.
 const (
 	defaultUsageLimitResumeMargin  = time.Minute
 	defaultUsageLimitProbeInterval = 15 * time.Minute
@@ -122,20 +104,19 @@ const (
 	defaultUsageLimitMaxWaits      = 4
 )
 
-// UsageLimitConfig — как стадия ждёт сброса лимита провайдера (awaiting_quota). Указатели отличают «не
-// задано» (дефолт) от явного значения, чтобы неположительное значение было ошибкой, а не молча дефолтом.
+// UsageLimitConfig: ожидание сброса лимита (awaiting_quota); неположительное значение это ошибка, не дефолт.
 type UsageLimitConfig struct {
-	// ResumeMargin — запас сверх известного времени сброса, до которого стадия не просыпается.
+	// запас сверх времени сброса
 	ResumeMargin *time.Duration `yaml:"resume_margin"`
-	// ProbeInterval — как часто перепроверять лимит, если время сброса неизвестно.
+	// как часто перепроверять, если время сброса неизвестно
 	ProbeInterval *time.Duration `yaml:"probe_interval"`
-	// MaxWait — дольше этого ждать не стоит: стадия ставится на паузу с причиной.
+	// дольше не ждать: стадия ставится на паузу
 	MaxWait *time.Duration `yaml:"max_wait"`
-	// MaxWaits — сколько подряд отказов агента без прогресса терпеть, прежде чем поставить стадию на паузу.
+	// отказов подряд без прогресса до паузы
 	MaxWaits *int `yaml:"max_waits"`
 }
 
-// ResolvedResumeMargin возвращает запас после сброса: значение из конфига или 60s.
+// ResolvedResumeMargin: из конфига или 60s.
 func (c UsageLimitConfig) ResolvedResumeMargin() time.Duration {
 	if c.ResumeMargin != nil {
 		return *c.ResumeMargin
@@ -143,7 +124,7 @@ func (c UsageLimitConfig) ResolvedResumeMargin() time.Duration {
 	return defaultUsageLimitResumeMargin
 }
 
-// ResolvedProbeInterval возвращает интервал перепроверки при неизвестном сбросе: значение из конфига или 15m.
+// ResolvedProbeInterval: из конфига или 15m.
 func (c UsageLimitConfig) ResolvedProbeInterval() time.Duration {
 	if c.ProbeInterval != nil {
 		return *c.ProbeInterval
@@ -151,7 +132,7 @@ func (c UsageLimitConfig) ResolvedProbeInterval() time.Duration {
 	return defaultUsageLimitProbeInterval
 }
 
-// ResolvedMaxWait возвращает предел ожидания одного сброса: значение из конфига или 12h.
+// ResolvedMaxWait: из конфига или 12h.
 func (c UsageLimitConfig) ResolvedMaxWait() time.Duration {
 	if c.MaxWait != nil {
 		return *c.MaxWait
@@ -159,7 +140,7 @@ func (c UsageLimitConfig) ResolvedMaxWait() time.Duration {
 	return defaultUsageLimitMaxWait
 }
 
-// ResolvedMaxWaits возвращает предел последовательных отказов: значение из конфига или 4.
+// ResolvedMaxWaits: из конфига или 4.
 func (c UsageLimitConfig) ResolvedMaxWaits() int {
 	if c.MaxWaits != nil {
 		return *c.MaxWaits
@@ -173,16 +154,14 @@ type ServerConfig struct {
 	OpenBrowser *bool `yaml:"open_browser"`
 }
 
-// AccountingConfig controls the cost/usage accounting DISPLAY surfaces.
+// AccountingConfig controls the display of cost and usage.
 type AccountingConfig struct {
 	Enabled *bool `yaml:"enabled"` // nil = отображение включено по умолчанию; env AFM_ACCOUNTING имеет приоритет
-	// ShowMoney управляет показом денежных величин. nil/false = скрыты, показываем только токены; true =
-	// показываем и деньги.
+	// nil/false: только токены, деньги скрыты.
 	ShowMoney *bool `yaml:"show_money"`
 }
 
-// IsEnabled сообщает, показывать ли accounting. Только явный enabled: false (или AFM_ACCOUNTING=0) прячет
-// отображение; сбор usage.jsonl при этом продолжается.
+// IsEnabled прячет только отображение; usage.jsonl собирается всегда.
 func (c AccountingConfig) IsEnabled() bool {
 	if v, set := envBool("AFM_ACCOUNTING"); set {
 		return v
@@ -190,8 +169,7 @@ func (c AccountingConfig) IsEnabled() bool {
 	return c.Enabled == nil || *c.Enabled
 }
 
-// ShowMoneyEnabled сообщает, показывать ли денежные величины. Влияет только на отображение (dashboard,
-// `afm check`/`report`) — сбор стоимости в usage.jsonl продолжается независимо.
+// ShowMoneyEnabled влияет только на отображение.
 func (c AccountingConfig) ShowMoneyEnabled() bool {
 	if v, set := envBool("AFM_ACCOUNTING_SHOW_MONEY"); set {
 		return v
@@ -199,7 +177,7 @@ func (c AccountingConfig) ShowMoneyEnabled() bool {
 	return c.ShowMoney != nil && *c.ShowMoney
 }
 
-// IsOpenBrowser returns OpenBrowser value (defaults to false).
+// IsOpenBrowser defaults to false.
 func (s ServerConfig) IsOpenBrowser() bool {
 	if s.OpenBrowser == nil {
 		return false
@@ -207,7 +185,7 @@ func (s ServerConfig) IsOpenBrowser() bool {
 	return *s.OpenBrowser
 }
 
-// GetPort returns Port value (defaults to 9876).
+// GetPort defaults to 9876.
 func (s ServerConfig) GetPort() int {
 	if s.Port == nil {
 		return 9876
@@ -218,46 +196,41 @@ func (s ServerConfig) GetPort() int {
 // AgentRecipe describes how to generate a claude-compatible wrapper for a custom agent command inside
 // Docker, so the host binary is not mounted.
 
-// ClaudeCommand — каноническое имя CLI-агента по умолчанию.
+// каноническое имя CLI-агента по умолчанию
 const ClaudeCommand = "claude"
 
-// RecipeTypeOpenAI/RecipeTypeCursor — остальные допустимые значения AgentRecipe.Type/WrapperSpec.Type.
 const (
 	RecipeTypeOpenAI      = "openai"
-	RecipeTypeOpenAIAgent = "openai-agent" // OpenAI-совместимый function calling + реальный tool-loop (см. scripts/openai-agent-as-claude.sh)
-	RecipeTypeCursor      = "cursor"       // локальный cursor-agent CLI через cursor-agent-as-claude (см. scripts/cursor-agent-as-claude.sh)
+	RecipeTypeOpenAIAgent = "openai-agent" // OpenAI function calling с tool-loop
+	RecipeTypeCursor      = "cursor"       // локальный cursor-agent CLI
 	RecipeTypeCodex       = "codex"        // codex CLI через codex-as-claude (см. scripts/codex-as-claude.sh)
 )
 
-// AfmDir — имя служебного каталога afm: и глобального (~/.afm), и per-project.
+// служебный каталог afm, глобальный и проектный
 const AfmDir = ".afm"
 
 type AgentRecipe struct {
-	Type         string     `yaml:"type"`          // "" | "claude" = claude (default); "openai" = OpenAI-compatible; "openai-agent" = OpenAI-compatible + real tool-loop; "cursor" = local cursor-agent CLI; url is ignored
-	Model        string     `yaml:"model"`         // claude: --model + DEFAULT_* aliases; openai/openai-agent: OPENAI_MODEL; cursor: CURSOR_MODEL; codex: CODEX_MODEL
-	URL          string     `yaml:"url"`           // optional (claude); required (openai, openai-agent) — agent gateway; ignored by cursor
+	Type         string     `yaml:"type"`          // "" или claude (default), openai, openai-agent, cursor (url ignored), codex
+	Model        string     `yaml:"model"`         // claude: --model; openai*: OPENAI_MODEL; cursor, codex: CURSOR_MODEL, CODEX_MODEL
+	URL          string     `yaml:"url"`           // gateway: required for openai*, optional for claude, ignored by cursor
 	SystemPrompt string     `yaml:"system_prompt"` // optional; "file:<path>" → --append-system-prompt-file content
-	Auth         RecipeAuth `yaml:"auth"`          // required
-	MaxTurns     int        `yaml:"max_turns"`     // openai-agent only: max tool-call iterations per stage invocation; 0 → script default (40)
-	// Reasoning задаёт уровень рассуждения (minimal..max) для этого рецепта; afm клампит его в механизм семьи
-	// (codex model_reasoning_effort / claude --effort / openai reasoning_effort). Docker-only: врапперы
-	// генерируются только в контейнере. Пусто → не передаётся; cursor игнорирует (у cursor-agent нет такой настройки).
+	Auth         RecipeAuth `yaml:"auth"`
+	MaxTurns     int        `yaml:"max_turns"` // openai-agent only: tool-call iteration limit; 0 is 40
+	// Уровень рассуждения рецепта, клампится в механизм семьи. Только Docker; пусто не передаётся, cursor игнорирует.
 	Reasoning string `yaml:"reasoning"`
 }
 
-// RecipeAuth describes where afm reads the secret on the host (From) and which
-// claude auth env var the generated wrapper exports (To).
+// RecipeAuth: where the secret is read on the host (From) and which env var the wrapper exports (To).
 type RecipeAuth struct {
 	From string `yaml:"from"` // "env:VAR" | "file:<path>"
 	To   string `yaml:"to"`   // "env:<VAR>"; VAR ∈ ClaudeAuthEnvVars
 }
 
-// EnvVarName strips the "env:" prefix from Auth.To.
+// EnvVarName strips "env:" from Auth.To.
 func (a RecipeAuth) EnvVarName() string { return strings.TrimPrefix(a.To, "env:") }
 
-// accountName names the account behind From without its secret: the variable, or the file with its
-// directory, since such files are often all called token. "" is the
-// default account: no From, or a variable claude itself reads, which a bare claude uses too.
+// names the account without its secret; with the directory, since files are often all called token.
+// "" is the default account, the one a bare claude uses.
 func (a RecipeAuth) accountName() string {
 	kind, source, _ := strings.Cut(a.From, ":")
 	if kind == "file" {
@@ -269,8 +242,7 @@ func (a RecipeAuth) accountName() string {
 	return source
 }
 
-// ClaudeAuthEnvVars — env vars through which claude accepts tokens in a Linux
-// container (macOS Keychain is unavailable there).
+// env vars claude accepts tokens from in a Linux container (no macOS Keychain there)
 var ClaudeAuthEnvVars = []string{
 	"CLAUDE_CODE_OAUTH_TOKEN",
 	"ANTHROPIC_API_KEY",
@@ -286,14 +258,12 @@ func isClaudeAuthEnvVar(name string) bool {
 	return false
 }
 
-// reservedRecipeAuthVars — execution-control переменные генерируемых врапперов, которые НИКОГДА не должны
-// быть целью auth.to ни у одного рецепта.
+// переменные управления врапперами, которые не могут быть целью auth.to
 var reservedRecipeAuthVars = []string{
 	"CODEX_VERIFY",
 }
 
-// isReservedAuthVarName запрещает auth.to перезаписывать AFM-транспорт и управляющие флаги; сравнение
-// регистронезависимое.
+// регистронезависимо: auth.to не должен перезаписать AFM-транспорт и управляющие флаги
 func isReservedAuthVarName(name string) bool {
 	up := strings.ToUpper(name)
 	if strings.HasPrefix(up, "AFM_") {
@@ -307,26 +277,22 @@ func isReservedAuthVarName(name string) bool {
 	return false
 }
 
-// Identity — sha256-дайджест (hex) всех полей рецепта. Входят только селекторы (auth.from — ссылка, а не
-// секрет; system_prompt — спецификация, а не содержимое файла), поэтому дайджест безопасно хранить в журнале.
-// Новое поле AgentRecipe попадает в дайджест автоматически.
+// Identity: sha256 всех полей рецепта; там только ссылки, а не секреты, поэтому можно хранить в журнале.
 func (r AgentRecipe) Identity() string {
-	data, _ := json.Marshal(r) // строки и int: ошибки быть не может
+	data, _ := json.Marshal(r)
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-// Validate returns an error if the recipe is malformed.
+// Validate returns an error for a malformed recipe.
 func (r AgentRecipe) Validate() error {
-	// type — allow-list; неизвестное значение (напр. опечатка "openapi") молча
-	// трактовалось бы как claude, что ведёт к некорректной генерации обёртки.
+	// неизвестный type (опечатка) иначе молча считался бы claude
 	switch r.Type {
 	case "", ClaudeCommand, RecipeTypeOpenAI, RecipeTypeOpenAIAgent, RecipeTypeCursor, RecipeTypeCodex:
 	default:
 		return fmt.Errorf("recipe: type must be \"\", \"claude\", \"openai\", \"openai-agent\", \"cursor\", or \"codex\"; got %q", r.Type)
 	}
-	// codex: model опционален; auth опционален — авторизация идёт через смонтированную ~/.codex, а не через
-	// AFM_SECRET_<CMD>.
+	// codex авторизуется через смонтированную ~/.codex, не через AFM_SECRET_<CMD>
 	if r.Type == RecipeTypeCodex {
 		if r.Auth == (RecipeAuth{}) {
 			return nil
@@ -348,19 +314,17 @@ func (r AgentRecipe) Validate() error {
 	if isReservedAuthVarName(r.Auth.EnvVarName()) {
 		return fmt.Errorf("recipe: auth.to env var %q is reserved for afm control/transport, cannot be used for auth", r.Auth.EnvVarName())
 	}
-	// cursor — локальный CLI без шлюза: url не нужен, auth.to не ограничен ClaudeAuthEnvVars (CURSOR_API_KEY).
+	// локальный CLI без шлюза: url не нужен, auth.to не ограничен
 	if r.Type == RecipeTypeCursor {
 		return nil
 	}
-	// openai и openai-agent — внешние шлюзы: url обязателен, auth.to не ограничен ClaudeAuthEnvVars
-	// (используют свои env vars: OPENAI_API_KEY и т.д.).
+	// внешние шлюзы: url обязателен, auth.to со своими env vars
 	if r.Type == RecipeTypeOpenAI || r.Type == RecipeTypeOpenAIAgent {
 		if r.URL == "" {
 			return fmt.Errorf("recipe: url is required for type: %s", r.Type)
 		}
 		return nil
 	}
-	// claude (type == "" или "claude"): auth.to ограничен ClaudeAuthEnvVars
 	if !isClaudeAuthEnvVar(r.Auth.EnvVarName()) {
 		return fmt.Errorf("recipe: auth.to env var %q is not one of %v", r.Auth.EnvVarName(), ClaudeAuthEnvVars)
 	}
@@ -371,36 +335,31 @@ func (r AgentRecipe) Validate() error {
 type DockerConfig struct {
 	Enabled *bool  `yaml:"enabled"` // nil = смотрим AFM_USE_DOCKER
 	Image   string `yaml:"image"`
-	// AutoShim включает генерацию claude-совместимых обёрток для recipe-агентов внутри контейнера, чтобы не
-	// монтировать хостовый бинарник :ro. nil = выключено (монтирование :ro как раньше).
+	// claude-совместимые обёртки в контейнере вместо монтирования хостового бинарника :ro; nil выключено.
 	AutoShim *bool `yaml:"autoShim"`
-	// Agents — recipe-агенты: имя команды → рецепт генерации обёртки.
+	// имя команды к рецепту
 	Agents map[string]AgentRecipe `yaml:"agents"`
-	// SecretsFile — опц. путь к файлу с секретами; по умолчанию global ~/.afm
-	// + project .afm.
+	// по умолчанию global ~/.afm и project .afm
 	SecretsFile string `yaml:"secrets_file"`
-	// ExtraMounts — дополнительные хост-пути, которые пробрасываются в контейнер по тому же пути только для
-	// чтения.
+	// доп. хост-пути, read-only по тому же пути
 	ExtraMounts ExtraMounts `yaml:"extra_mounts"`
-	// RunArgs — свои флаги docker run в форме --flag или --flag=value (см. validateRunArgs).
+	// свои флаги docker run в форме --flag или --flag=value
 	RunArgs []string `yaml:"run_args"`
-	// FileBrowser настраивает встроенный файловый браузер проекта в dashboard.
+	// файловый браузер проекта в dashboard
 	FileBrowser DockerFileBrowserConfig `yaml:"file_browser"`
 }
 
-// DockerFileBrowserConfig настраивает встроенный файловый браузер проекта.
+// DockerFileBrowserConfig: настройки файлового браузера.
 type DockerFileBrowserConfig struct {
 	Enabled *bool `yaml:"enabled"` // nil = включено по умолчанию; env AFM_FILE_BROWSER имеет приоритет
 }
 
-// SideAgentConfig gates the dashboard side-agent. nil Enabled = ON by default;
-// env AFM_SIDEAGENT wins over this field.
+// SideAgentConfig gates the dashboard side agent; nil is ON, env AFM_SIDEAGENT wins.
 type SideAgentConfig struct {
 	Enabled *bool `yaml:"enabled,omitempty"`
 }
 
-// IsEnabled сообщает, включён ли боковой агент дашборда. Приоритет: env AFM_SIDEAGENT > config > по
-// умолчанию ВКЛЮЧЕНО. Зеркалит DockerFileBrowserConfig.IsEnabled.
+// IsEnabled: env AFM_SIDEAGENT > config > включено.
 func (c SideAgentConfig) IsEnabled() bool {
 	if v, set := envBool("AFM_SIDEAGENT"); set {
 		return v
@@ -408,14 +367,12 @@ func (c SideAgentConfig) IsEnabled() bool {
 	return c.Enabled == nil || *c.Enabled
 }
 
-// AddStageConfig gates adding stages to a running flow (dashboard "+ Stage" button, graph API and
-// agent proposals). nil Enabled = ON by default; env AFM_ADD_STAGE wins over this field.
+// AddStageConfig gates adding stages to a running flow; nil is ON, env AFM_ADD_STAGE wins.
 type AddStageConfig struct {
 	Enabled *bool `yaml:"enabled,omitempty"`
 }
 
-// IsEnabled сообщает, разрешено ли добавлять стадии во время рана. Приоритет: env AFM_ADD_STAGE > config
-// (проект > глобальный) > по умолчанию ВКЛЮЧЕНО. Зеркалит SideAgentConfig.IsEnabled.
+// IsEnabled: env AFM_ADD_STAGE > config (проект > глобальный) > включено.
 func (c AddStageConfig) IsEnabled() bool {
 	if v, set := envBool("AFM_ADD_STAGE"); set {
 		return v
@@ -423,16 +380,12 @@ func (c AddStageConfig) IsEnabled() bool {
 	return c.Enabled == nil || *c.Enabled
 }
 
-// WorktreesConfig gates per-flow git worktrees. nil/absent Enabled = OFF by
-// default — the inverse of SideAgentConfig's default (nil/true = ON there).
-// env AFM_WORKTREES wins over this field; flow.yaml worktrees overrides both.
+// WorktreesConfig gates per-flow git worktrees; nil is OFF. env AFM_WORKTREES wins, flow.yaml overrides both.
 type WorktreesConfig struct {
 	Enabled *bool `yaml:"enabled,omitempty"`
 }
 
-// IsEnabled сообщает, включены ли git worktrees на флоу. Приоритет: env
-// AFM_WORKTREES > config > по умолчанию ВЫКЛЮЧЕНО. Только явный enabled: true
-// (или AFM_WORKTREES=1) включает их.
+// IsEnabled: env AFM_WORKTREES > config > выключено.
 func (c WorktreesConfig) IsEnabled() bool {
 	if v, set := envBool("AFM_WORKTREES"); set {
 		return v
@@ -440,8 +393,7 @@ func (c WorktreesConfig) IsEnabled() bool {
 	return c.Enabled != nil && *c.Enabled
 }
 
-// IsEnabled сообщает, включён ли файловый браузер. Приоритет: env AFM_FILE_BROWSER > config > по умолчанию
-// ВКЛЮЧЕНО. Только явный enabled: false (или AFM_FILE_BROWSER=0) выключает его.
+// IsEnabled: env AFM_FILE_BROWSER > config > включено.
 func (c DockerFileBrowserConfig) IsEnabled() bool {
 	if v, set := envBool("AFM_FILE_BROWSER"); set {
 		return v
@@ -449,19 +401,17 @@ func (c DockerFileBrowserConfig) IsEnabled() bool {
 	return c.Enabled == nil || *c.Enabled
 }
 
-// ExtraMount — один дополнительный хост-путь, монтируемый в контейнер. Path может начинаться с ~.
+// ExtraMount: один доп. хост-путь; Path может начинаться с ~.
 type ExtraMount struct {
 	Path   string `yaml:"path"`
 	Name   string `yaml:"name,omitempty"`
 	Browse bool   `yaml:"browse,omitempty"`
 }
 
-// ExtraMounts — список доп. хост-путей. Каждый элемент YAML-списка может быть либо строкой (legacy-форма
-// "~/path", Browse:false), либо мапой {path, name, browse}.
+// ExtraMounts: элемент списка это строка (legacy, browse:false) или {path, name, browse}.
 type ExtraMounts []ExtraMount
 
-// UnmarshalYAML принимает как строковые (legacy), так и объектные элементы
-// списка extra_mounts.
+// UnmarshalYAML принимает обе формы элементов.
 func (m *ExtraMounts) UnmarshalYAML(value *yaml.Node) error {
 	if value.Kind != yaml.SequenceNode {
 		return errors.New("extra_mounts must be a list")
@@ -485,8 +435,7 @@ func (m *ExtraMounts) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// Validate rejects malformed extra_mounts entries: empty path, browse:true
-// with an empty path, or two entries pointing at the same normalized path.
+// Validate rejects empty paths and duplicate normalized paths.
 func (m ExtraMounts) Validate() error {
 	seen := map[string]bool{}
 	for i, em := range m {
@@ -502,10 +451,10 @@ func (m ExtraMounts) Validate() error {
 	return nil
 }
 
-// IsAutoShim reports whether wrapper auto-generation is enabled.
+// IsAutoShim reports whether wrappers are generated.
 func (d DockerConfig) IsAutoShim() bool { return d.AutoShim != nil && *d.AutoShim }
 
-// ValidateAgents validates every recipe. Called only when autoShim is enabled.
+// ValidateAgents is called only with autoShim.
 func (d DockerConfig) ValidateAgents() error {
 	for name, r := range d.Agents {
 		if err := r.Validate(); err != nil {
@@ -515,17 +464,13 @@ func (d DockerConfig) ValidateAgents() error {
 	return nil
 }
 
-// containerMarkerPresent reports whether a conventional container marker file exists on disk: /.dockerenv
-// or /run/.containerenv.
+// reports a /.dockerenv or /run/.containerenv marker
 var containerMarkerPresent = defaultContainerMarkerPresent
 
-// containerMarkerPaths are the well-known marker files a container runtime leaves behind: /.dockerenv,
-// /run/.containerenv.
 var containerMarkerPaths = []string{"/.dockerenv", "/run/.containerenv"}
 
 func defaultContainerMarkerPresent() bool {
-	// Any existing marker path counts — file or directory. That's an accepted limit of marker-based detection
-	// (см. дизайн: только Docker+Podman маркеры).
+	// any existing path counts, file or directory: an accepted limit of marker detection
 	for _, p := range containerMarkerPaths {
 		if _, err := os.Stat(p); err == nil {
 			return true
@@ -534,16 +479,14 @@ func defaultContainerMarkerPresent() bool {
 	return false
 }
 
-// SwapContainerMarkerPresent replaces the container-marker detector used by InContainer and returns a
-// function that restores the previous one.
+// SwapContainerMarkerPresent replaces the detector and returns a restore function.
 func SwapContainerMarkerPresent(fn func() bool) (restore func()) {
 	prev := containerMarkerPresent
 	containerMarkerPresent = fn
 	return func() { containerMarkerPresent = prev }
 }
 
-// InContainer detects managed or foreign containers. Use ReExecedIntoContainer to gate afm transport
-// consumers.
+// InContainer detects managed or foreign containers; gate afm transport on ReExecedIntoContainer.
 func InContainer() bool {
 	if ReExecedIntoContainer() {
 		return true
@@ -551,13 +494,12 @@ func InContainer() bool {
 	return containerMarkerPresent()
 }
 
-// ReExecedIntoContainer reports whether THIS process is afm's own Docker re-exec — i.e. docker.ReExec
-// launched it and set AFM_IN_DOCKER=1 together with the transport env.
+// ReExecedIntoContainer reports that this process is afm's own Docker re-exec, with its transport env.
 func ReExecedIntoContainer() bool {
 	return os.Getenv("AFM_IN_DOCKER") == "1"
 }
 
-// IsDockerEnabled returns true if Docker mode should be used.
+// IsDockerEnabled reports whether Docker mode is used.
 func (d DockerConfig) IsDockerEnabled() bool {
 	if InContainer() {
 		return false
@@ -568,7 +510,7 @@ func (d DockerConfig) IsDockerEnabled() bool {
 	return envFlag("AFM_USE_DOCKER")
 }
 
-// GetImage returns the Docker image to use, preferring AFM_DOCKER_IMAGE env var.
+// GetImage prefers AFM_DOCKER_IMAGE.
 func (d DockerConfig) GetImage() string {
 	if img := os.Getenv("AFM_DOCKER_IMAGE"); img != "" {
 		return img
@@ -579,7 +521,7 @@ func (d DockerConfig) GetImage() string {
 	return "akopichin/afm:4"
 }
 
-// Config is the merged configuration for afm.
+// Config is the merged configuration.
 type Config struct {
 	Client     ClientConfig   `yaml:"client"`
 	Executor   ExecutorConfig `yaml:"executor"`
@@ -588,50 +530,37 @@ type Config struct {
 	PromptsDir string         `yaml:"prompts_dir"`
 	Theme      string         `yaml:"theme"`
 	SkinDir    string         `yaml:"skin_dir"`
-	// SkillsDir is the default extra skill library for runs; a flow, stage or team member setting wins.
-	// A relative path is resolved from the effective project root, not from the config's directory.
+	// Default extra skill library; flow, stage or member wins. Relative to the project root, not the config dir.
 	SkillsDir skills.Dir `yaml:"skills_dir,omitempty"`
-	// CommandNames maps an exact agent command to its dashboard display name. It is presentation only and
-	// never part of the executor identity. Project keys override global ones; values are stored trimmed.
+	// Display names by exact command, presentation only; project keys override global ones.
 	CommandNames map[string]string `yaml:"command_names,omitempty"`
-	// UnknownCommandName is the label prefix the dashboard uses when the server sent no command name;
-	// read it through EffectiveUnknownCommandName.
+	// Read it through EffectiveUnknownCommandName.
 	UnknownCommandName string `yaml:"unknown_command_name,omitempty"`
-	// AutoRecover controls whether failed stages are automatically reset to pending when a run
-	// starts/resumes. nil/true = enabled (default); explicit false disables.
+	// nil/true resets failed stages to pending on start or resume.
 	AutoRecover *bool `yaml:"auto_recover"`
-	// Pricing overrides/extends the built-in accounting rate table (list-price
-	// USD per 1M tokens, an estimate — not a bank charge). Empty = builtins only.
+	// List-price USD per 1M tokens over the builtins, an estimate, not a bank charge.
 	Pricing accounting.PricingConfig `yaml:"pricing"`
-	// Accounting toggles the cost/usage DISPLAY. Collection into usage.jsonl is unaffected.
+	// Display only; usage.jsonl collection is unaffected.
 	Accounting AccountingConfig `yaml:"accounting"`
-	// Hooks — lifecycle-хуки глобального и проектного слоёв. mergeFile мёржит их keyed по id: проектный слой
-	// заменяет одноимённый глобальный хук, остальные складываются.
+	// Global and project hooks merge by id: a project hook replaces the same-id global one.
 	Hooks []lifecyclehooks.Hook `yaml:"hooks,omitempty"`
-	// Verify — глобальные настройки verify-гейта (число допустимых отклонений).
-	// Per-stage override — flow.VerifySpec.MaxFailures.
+	// per-stage override: flow.VerifySpec.MaxFailures
 	Verify VerifyConfig `yaml:"verify"`
-	// UsageLimit — сколько ждать сброса лимита подписки/квоты провайдера до паузы стадии.
+	// ожидание сброса лимита до паузы стадии
 	UsageLimit UsageLimitConfig `yaml:"usage_limit"`
-	// Browser — managed Chrome DevTools browser capability (afm_chrome MCP).
-	// nil/auto = offered on a supported host; per-stage opt-out via flow.Stage.Browser.
+	// nil/auto offers the browser on a supported host; flow.Stage.Browser opts out per stage.
 	Browser BrowserConfig `yaml:"browser"`
-	// SideAgent gates the dashboard side-agent. nil/true = ON by default;
-	// explicit false / AFM_SIDEAGENT=0 disables it. flow.yaml side_agent overrides.
+	// nil is ON; flow.yaml side_agent overrides.
 	SideAgent SideAgentConfig `yaml:"side_agent,omitempty"`
-	// Worktrees gates per-flow git worktrees. nil/false = OFF by default (the
-	// inverse of SideAgent's default-ON); explicit true / AFM_WORKTREES=1
-	// enables it. flow.yaml worktrees overrides both.
+	// nil is OFF; flow.yaml worktrees overrides.
 	Worktrees WorktreesConfig `yaml:"worktrees,omitempty"`
-	// Collaboration gates the helper-agent ("collaboration") feature: side helpers/sub-tasks a stage agent
-	// can delegate to. nil/true = ON by default; explicit false / AFM_COLLABORATION=0 disables it.
+	// nil is ON; AFM_COLLABORATION=0 disables.
 	Collaboration CollaborationConfig `yaml:"collaboration,omitempty"`
-	// AddStage gates adding stages during a run (dashboard "+ Stage" button, graph API, agent proposals).
-	// nil/true = ON by default; explicit false / AFM_ADD_STAGE=0 disables it. No flow.yaml override.
+	// nil is ON; AFM_ADD_STAGE=0 disables. No flow.yaml override.
 	AddStage AddStageConfig `yaml:"add_stage,omitempty"`
 }
 
-// Default returns the built-in default configuration.
+// Default returns the built-in configuration.
 func Default() Config {
 	openBrowser := false
 	port := 9876
@@ -644,24 +573,20 @@ func Default() Config {
 	}
 }
 
-// IsAutoRecover reports whether failed stages should be auto-retried when a run starts or resumes.
-// Defaults to true; only an explicit `auto_recover: false` disables it.
+// IsAutoRecover defaults to true.
 func (c Config) IsAutoRecover() bool {
 	return c.AutoRecover == nil || *c.AutoRecover
 }
 
-// Dashboard theme names returned by EffectiveTheme.
 const (
 	ThemeGoga      = "goga"
 	ThemeNovacorps = "novacorps"
 	ThemeGraphite  = "graphite"
-	// ThemeCoffee — устаревший алиас: нормализуется в graphite (совместимость
-	// со старыми конфигами `theme: coffee`, встроенного coffee-скина больше нет).
+	// устаревший алиас, нормализуется в graphite
 	ThemeCoffee = "coffee"
 )
 
-// EffectiveTheme returns the normalized dashboard theme name. "goga"/"novacorps" activate those built-in
-// skins; empty or unknown values fall back to the default "graphite".
+// EffectiveTheme returns the theme; empty or unknown gives "graphite".
 func (c Config) EffectiveTheme() string {
 	switch strings.ToLower(strings.TrimSpace(c.Theme)) {
 	case ThemeGoga:
@@ -679,8 +604,7 @@ func (c Config) EffectiveTheme() string {
 	}
 }
 
-// LoadFrom loads and merges config from explicit global and project dirs.
-// Missing files are silently ignored; defaults apply.
+// LoadFrom merges global and project config; missing files are ignored.
 func LoadFrom(globalDir, projectDir string) (Config, error) {
 	cfg := Default()
 	if err := mergeFile(&cfg, filepath.Join(globalDir, "config.yaml"), "global"); err != nil {
@@ -713,8 +637,7 @@ func LoadFrom(globalDir, projectDir string) (Config, error) {
 	return cfg, nil
 }
 
-// validateUsageLimit отвергает неположительные значения usage_limit: ноль или минус не имеют смысла для
-// ожидания и не должны молча превращаться в дефолт.
+// ноль или минус не должны молча превращаться в дефолт
 func validateUsageLimit(u UsageLimitConfig) error {
 	durations := []struct {
 		name string
@@ -735,8 +658,7 @@ func validateUsageLimit(u UsageLimitConfig) error {
 	return nil
 }
 
-// validateVerify отвергает отрицательный verify.max_failures. Клампа нет —
-// ошибка конфигурации должна быть явной.
+// без клампа: ошибка конфигурации должна быть явной
 func validateVerify(v VerifyConfig) error {
 	if v.MaxFailures != nil && *v.MaxFailures < 0 {
 		return fmt.Errorf("verify.max_failures: must not be negative, got %d", *v.MaxFailures)
@@ -747,8 +669,7 @@ func validateVerify(v VerifyConfig) error {
 	return nil
 }
 
-// validatePricing rejects a PricingConfig containing any negative rate. Explicit 0 is a valid rate
-// (disables that category).
+// explicit 0 is valid and disables the category
 func validatePricing(p accounting.PricingConfig) error {
 	for model, rc := range p.Models {
 		if err := validateRateCard(fmt.Sprintf("pricing.models.%s", model), rc); err != nil {
@@ -765,7 +686,6 @@ func validatePricing(p accounting.PricingConfig) error {
 	return nil
 }
 
-// validateRateCard rejects a RateCard with any negative category rate.
 func validateRateCard(label string, rc accounting.RateCard) error {
 	fields := []struct {
 		name string
@@ -786,7 +706,7 @@ func validateRateCard(label string, rc accounting.RateCard) error {
 	return nil
 }
 
-// mergeMaxParallelTotal takes the limit a layer writes, a 0 included: it lifts the limit of the layer below.
+// a written 0 lifts the limit of the layer below
 func mergeMaxParallelTotal(dst *Config, root *yaml.Node) error {
 	executor := findMapValue(root, "executor")
 	if executor == nil {
@@ -872,7 +792,7 @@ func mergeFile(dst *Config, path string, layer string) error {
 			dst.CommandNames = map[string]string{}
 		}
 		for command, name := range overlay.CommandNames {
-			dst.CommandNames[command] = strings.TrimSpace(name) // per-key overlay: project layer wins
+			dst.CommandNames[command] = strings.TrimSpace(name)
 		}
 	}
 	if overlay.Server.Port != nil {
@@ -928,7 +848,6 @@ func mergeFile(dst *Config, path string, layer string) error {
 		case "project":
 			dst.Collaboration.maxDepthProject = overlay.Collaboration.MaxDepth
 		default:
-			// unreachable: LoadFrom only ever calls mergeFile with "global" or "project".
 		}
 	}
 	if overlay.Collaboration.Profiles != nil {
@@ -936,7 +855,7 @@ func mergeFile(dst *Config, path string, layer string) error {
 			dst.Collaboration.Profiles = map[string]ProfileConfig{}
 		}
 		for id, p := range overlay.Collaboration.Profiles {
-			dst.Collaboration.Profiles[id] = p // per-id overlay: later layer replaces the WHOLE profile definition
+			dst.Collaboration.Profiles[id] = p // a later layer replaces the whole profile
 		}
 	}
 	if overlay.Collaboration.Limits.MaxTasks != nil {
@@ -956,7 +875,7 @@ func mergeFile(dst *Config, path string, layer string) error {
 			dst.Docker.Agents = map[string]AgentRecipe{}
 		}
 		for k, v := range overlay.Docker.Agents {
-			dst.Docker.Agents[k] = v // per-key overlay: проектный слой дополняет/переопределяет глобальный
+			dst.Docker.Agents[k] = v
 		}
 	}
 	if overlay.AutoRecover != nil {
@@ -973,7 +892,7 @@ func mergeFile(dst *Config, path string, layer string) error {
 			dst.Pricing.Models = map[string]accounting.RateCard{}
 		}
 		for model, rc := range overlay.Pricing.Models {
-			dst.Pricing.Models[model] = rc // per-model overlay: проектный слой переопределяет глобальный целиком для этой модели
+			dst.Pricing.Models[model] = rc
 		}
 	}
 	if overlay.Pricing.Channels != nil {
@@ -1023,8 +942,7 @@ func mergeFile(dst *Config, path string, layer string) error {
 		dst.Browser.ExecutablePath = overlay.Browser.ExecutablePath
 	}
 	if overlay.Hooks != nil {
-		// Слой overlay валидируется ДО keyed-merge: иначе дубль id внутри
-		// одного файла молча «схлопнется» заменой до ValidateLayer в LoadFrom.
+		// слой проверяется до merge: иначе дубль id в одном файле молча схлопнется
 		if err := lifecyclehooks.ValidateLayer(overlay.Hooks, false); err != nil {
 			return fmt.Errorf("hooks: %w", err)
 		}
@@ -1035,7 +953,7 @@ func mergeFile(dst *Config, path string, layer string) error {
 			replaced := false
 			for i := range dst.Hooks {
 				if dst.Hooks[i].ID == h.ID {
-					dst.Hooks[i] = h // более специфичный слой заменяет по id
+					dst.Hooks[i] = h
 					replaced = true
 					break
 				}

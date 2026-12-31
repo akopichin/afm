@@ -8,7 +8,6 @@ import { FileBrowserProvider } from '../file-browser'
 import { CommentProvider } from '../comments/CommentProvider'
 import { answerDialog, FlowApiError } from '../../api/run-client'
 
-// vi.fn оборачивает реальный answerDialog; отдельные тесты подменяют rejection без потери проверок fetch.
 vi.mock('../../api/run-client', async () => {
   const actual = await vi.importActual<typeof import('../../api/run-client')>('../../api/run-client')
   return {
@@ -17,8 +16,7 @@ vi.mock('../../api/run-client', async () => {
   }
 })
 
-// jumpToBottom заспайен на уровне модуля — так тест #7 может проверить сам факт вызова при переходе панели
-// в maximized, не завися от layout jsdom.
+// Заспайен на уровне модуля: проверка не зависит от layout jsdom.
 const mockJumpToBottom = vi.fn()
 const mockRelease = vi.fn()
 
@@ -42,8 +40,7 @@ function jsonResponse(data: unknown): Response {
   return { ok: true, json: async () => data } as Response
 }
 
-// Filter scrollIntoView calls to block:start so textarea auto-grow does not affect target-scroll
-// assertions.
+// Only block:start calls, so textarea auto-grow does not affect the assertions.
 function centeredScrollCalls(spy: ReturnType<typeof vi.spyOn>): HTMLElement[] {
   return spy.mock.calls
     .map((call, index) => ({ arg: call[0] as ScrollIntoViewOptions | undefined, context: spy.mock.contexts[index] }))
@@ -71,9 +68,7 @@ function makeStage(overrides: Partial<Stage> = {}): Stage {
   }
 }
 
-// DialogChannel's per-line question-comment textarea renders with allowFileReferences — its "Attach project file"
-// button calls useFileBrowser, which throws outside a FileBrowserProvider. CommentProvider owns drafts for the
-// whole run, so rerenderChannel keeps it mounted while the channel itself comes and goes.
+// "Attach project file" throws outside FileBrowserProvider. CommentProvider stays mounted across rerenders.
 function Wrap({ children, enabled }: { children: ReactElement; enabled: boolean }): ReactElement {
   return (
     <CommentProvider runId="run-1">
@@ -181,7 +176,7 @@ describe('DialogChannel', () => {
     await waitFor(() => expect(container.querySelector('#dialog-pending.dialog-flash')).not.toBeNull())
   })
 
-  // allow_custom приходит от сервера как legacy-поле: UI обязан вести себя одинаково при false, true и без него.
+  // Legacy-поле: UI ведёт себя одинаково при false, true и без него.
   const allowCustomCases: Array<boolean | undefined> = [false, true, undefined]
 
   function mockAnswerServer(pending: RawDialogEntry): FetchCall[] {
@@ -525,16 +520,12 @@ describe('DialogChannel', () => {
     const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
     await waitFor(() => expect(container.querySelectorAll('[data-line]').length).toBe(3))
 
-    // M3: поле кастомного ответа тоже имеет скрепку, поэтому до открытия
-    // line-комментария она уже одна.
     expect(screen.getAllByRole('button', { name: 'Attach' })).toHaveLength(1)
     fireEvent.click(container.querySelector('[data-line="1"]') as HTMLElement)
-    // Форма line-комментария добавляет свою скрепку → теперь две.
     expect(screen.getAllByRole('button', { name: 'Attach' })).toHaveLength(2)
   })
 
-  // Finding 5 + R2 #6a: capabilities.file_browser=false must hide the PROJECT picker, но НЕ саму скрепку —
-  // «Upload image…» работает и в host mode.
+  // file_browser=false прячет только проект-пикер: «Upload image…» работает и в host mode.
   test('capabilities.file_browser=false: the comment textarea offers Upload image but no project picker and never calls the files API', async () => {
     const pending: RawDialogEntry = {
       id: 'q1',
@@ -551,7 +542,6 @@ describe('DialogChannel', () => {
 
     fireEvent.click(container.querySelector('[data-line="1"]') as HTMLElement)
 
-    // Скрепка есть (upload-only), но проект-пикера нет.
     const attachButtons = screen.getAllByRole('button', { name: 'Attach' })
     expect(attachButtons.length).toBeGreaterThan(0)
     fireEvent.click(attachButtons[0]!)
@@ -578,8 +568,6 @@ describe('DialogChannel', () => {
     const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
     await waitFor(() => expect(container.querySelector('textarea.dialog-custom')).not.toBeNull())
 
-    // Поле кастомного ответа теперь имеет свою скрепку (M3) — до открытия
-    // line-комментария она одна и принадлежит именно этому полю.
     expect(screen.getAllByRole('button', { name: 'Attach' })).toHaveLength(1)
     const customAnswerWrap = (container.querySelector('textarea.dialog-custom') as HTMLTextAreaElement).closest(
       '.pasteable-textarea-wrap',
@@ -804,8 +792,6 @@ describe('DialogChannel', () => {
 
     expect(container.querySelector('.line-comment-display')).toBeNull()
     expect(container.querySelector('.line-comment-form')).toBeNull()
-    // Removing the last comment flips the action back from "Send feedback" to
-    // the normal answer UI: options + the Send answer → button reappear.
     expect(screen.queryByRole('button', { name: /Send feedback/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'Send answer →' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Alpha' })).toBeInTheDocument()
@@ -888,8 +874,7 @@ describe('DialogChannel', () => {
     expect(screen.getByRole('button', { name: 'Send feedback (1)' })).toBeInTheDocument()
   })
 
-  // Task 2: opening a comment form — regardless of whether the draft text is empty — must gate answer
-  // SEND/Send feedback via doc.activeCommentLine, not just doc.hasOpenDraft.
+  // An open comment form gates sending even with an empty draft.
   test('Send answer → is disabled while an empty comment form is open, and re-enables once closed', async () => {
     const pending: RawDialogEntry = {
       id: 'q1',
@@ -930,7 +915,6 @@ describe('DialogChannel', () => {
     const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
     await waitFor(() => expect(container.querySelectorAll('[data-line]').length).toBe(3))
 
-    // Save one comment on line 1 — the answer UI switches to "Send feedback".
     fireEvent.click(container.querySelector('[data-line="1"]') as HTMLElement)
     fireEvent.change(container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement, {
       target: { value: 'please clarify' },
@@ -940,7 +924,6 @@ describe('DialogChannel', () => {
     const feedbackBtn = screen.getByRole('button', { name: 'Send feedback (1)' })
     expect(feedbackBtn).not.toBeDisabled()
 
-    // Open a SECOND, still-empty comment form on a different line.
     fireEvent.click(container.querySelector('[data-line="3"]') as HTMLElement)
     expect(container.querySelector('.line-comment-form[data-comment-line="3"]')).not.toBeNull()
     expect(feedbackBtn).toBeDisabled()
@@ -949,8 +932,7 @@ describe('DialogChannel', () => {
     expect(feedbackBtn).not.toBeDisabled()
   })
 
-  // codex MEDIUM: the answer textarea's Ctrl/Cmd+Enter is a keyboard-submit path that a disabled SEND
-  // button does not intercept — it must be gated separately.
+  // Ctrl/Cmd+Enter bypasses the disabled SEND button, so it is gated separately.
   test('Ctrl+Enter in the answer textarea does not send while a comment form is open', async () => {
     const calls: FetchCall[] = []
     const pending: RawDialogEntry = {
@@ -974,8 +956,6 @@ describe('DialogChannel', () => {
     const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
     await waitFor(() => expect(container.querySelectorAll('[data-line]').length).toBe(3))
 
-    // Open an (empty) comment form — nothing saved yet, so the options/free-text
-    // answer UI stays mounted alongside it.
     fireEvent.click(container.querySelector('[data-line="1"]') as HTMLElement)
     expect(container.querySelector('.line-comment-form')).not.toBeNull()
 
@@ -1031,7 +1011,7 @@ describe('DialogChannel', () => {
     await screen.findByRole('button', { name: 'CANCEL STAGE' })
     fireEvent.click(screen.getByRole('button', { name: 'CANCEL STAGE' }))
 
-    // Give any fetch call a chance to happen before asserting its absence.
+    // Give a fetch a chance to happen before asserting its absence.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20))
     })
@@ -1157,8 +1137,7 @@ describe('DialogChannel', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  // Finding #7: overlapping /dialog polls can resolve out of order. An older (pre-answer) response
-  // resolving AFTER a newer (answered) one must not revert the answered question back to pending.
+  // Overlapping /dialog polls can resolve out of order.
   test('stale dialog response does not revert an answered question to pending', async () => {
     vi.useFakeTimers()
 
@@ -1181,21 +1160,17 @@ describe('DialogChannel', () => {
 
     const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
 
-    // Mount issued request #1 (firstPromise, still pending). Advance to the next
-    // poll → request #2 (secondPromise).
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000)
     })
 
-    // Newer request resolves FIRST with the answered state.
     await act(async () => {
       resolveSecond(jsonResponse([answered]))
       await Promise.resolve()
     })
     expect(container.querySelector('#dialog-pending')).toBeNull()
 
-    // Older (stale) request resolves LATER with the pre-answer pending state —
-    // the generation guard must drop it, keeping the answered view.
+    // The generation guard must drop the older response.
     await act(async () => {
       resolveFirst(jsonResponse([pending]))
       await Promise.resolve()
@@ -1203,8 +1178,6 @@ describe('DialogChannel', () => {
     expect(container.querySelector('#dialog-pending')).toBeNull()
   })
 
-  // Finding #7: a transient fetch failure must not wipe the last successful
-  // dialog to an empty panel (loadDialog returns null, not []).
   test('transient fetch error keeps the last successful dialog', async () => {
     vi.useFakeTimers()
 
@@ -1216,21 +1189,18 @@ describe('DialogChannel', () => {
 
     const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
 
-    // First poll succeeds → pending question shown.
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
     })
     expect(container.querySelector('#dialog-pending')).not.toBeNull()
 
-    // Second poll rejects → must NOT wipe the visible dialog.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000)
     })
     expect(container.querySelector('#dialog-pending')).not.toBeNull()
   })
 
-  // A stale poll must not overwrite the question applied by reload after answering.
   test('a stale in-flight poll resolving after reload() does not revert to the previous question', async () => {
     vi.useFakeTimers()
 
@@ -1248,17 +1218,16 @@ describe('DialogChannel', () => {
       if (url.endsWith('/dialog/answer')) return { ok: true } as Response
       if (url.endsWith('/dialog')) {
         getCallCount++
-        if (getCallCount === 1) return jsonResponse([q1]) // mount poll
+        if (getCallCount === 1) return jsonResponse([q1])
         if (getCallCount === 2) return stalePollPromise as unknown as Promise<Response> // in-flight poll, stays pending
-        return jsonResponse([q2]) // reload() after the answer is sent
+        return jsonResponse([q2])
       }
       return jsonResponse([])
     })
 
     renderDialogChannel(<DialogChannel stage={makeStage()} />)
 
-    // Fake timers are active — findByRole/waitFor's internal polling would
-    // never fire; flush the mount fetch's microtasks manually instead.
+    // Fake timers: findByRole/waitFor polling would never fire, flush microtasks manually.
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
@@ -1266,14 +1235,11 @@ describe('DialogChannel', () => {
     expect(screen.getByRole('button', { name: 'Alpha' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Alpha' }))
 
-    // Next 2s poll fires WHILE the answer hasn't been sent yet — it becomes the
-    // stale in-flight request (call #2), left unresolved.
+    // This poll becomes the stale in-flight request.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000)
     })
 
-    // Send the answer: answerDialog POST resolves, then reload() issues call #3
-    // and applies q2. Flush the microtask chain (fetch → .json() → reload()).
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send answer →' }))
       for (let i = 0; i < 10; i++) {
@@ -1282,8 +1248,7 @@ describe('DialogChannel', () => {
     })
     expect(screen.getByRole('button', { name: 'Beta' })).toBeInTheDocument()
 
-    // The stale poll (call #2, requestId assigned before reload's own bump) resolves LATE with the OLD q1
-    // data — the shared generation guard must drop it instead of reverting the just-applied q2.
+    // The stale poll resolves late and must not revert q2.
     await act(async () => {
       resolveStalePoll(jsonResponse([q1]))
       await Promise.resolve()
@@ -1293,7 +1258,6 @@ describe('DialogChannel', () => {
     expect(screen.getByRole('button', { name: 'Beta' })).toBeInTheDocument()
   })
 
-  // The next poll must preserve a draft started after reload applies a new question.
   test('a poll right after reload() does not re-clear a draft started on the new pending question', async () => {
     vi.useFakeTimers()
 
@@ -1306,15 +1270,14 @@ describe('DialogChannel', () => {
       if (url.endsWith('/dialog/answer')) return { ok: true } as Response
       if (url.endsWith('/dialog')) {
         getCallCount++
-        return getCallCount === 1 ? jsonResponse([q1]) : jsonResponse([q2]) // mount sees q1, reload() and every poll after sees q2
+        return getCallCount === 1 ? jsonResponse([q1]) : jsonResponse([q2])
       }
       return jsonResponse([])
     })
 
     const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
 
-    // Fake timers are active — findByRole/waitFor's internal polling would
-    // never fire; flush the mount fetch's microtasks manually instead.
+    // Fake timers: findByRole/waitFor polling would never fire, flush microtasks manually.
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
@@ -1334,16 +1297,14 @@ describe('DialogChannel', () => {
     fireEvent.change(textarea, { target: { value: 'draft for q2' } })
     expect(textarea.value).toBe('draft for q2')
 
-    // Next poll (2s) re-fetches q2 — unchanged since reload() already applied
-    // it — and must NOT see it as a fresh pending question.
+    // q2 is unchanged since reload() applied it and must not look like a new question.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000)
     })
     expect((container.querySelector('textarea.dialog-custom') as HTMLTextAreaElement).value).toBe('draft for q2')
   })
 
-  // codex MAJOR: reload used to be bound only to the `stage` closed over at the moment it was invoked, not
-  // to whichever stage is CURRENTLY mounted in the panel.
+  // reload must act on the currently mounted stage, not the one captured at invocation.
   test("an answer POST for stage A resolving after switching to stage B does not overwrite B's panel", async () => {
     const stageA = makeStage({ id: 'A' })
     const stageB = makeStage({ id: 'B' })
@@ -1367,16 +1328,12 @@ describe('DialogChannel', () => {
 
     await screen.findByRole('button', { name: 'AlphaA' })
     fireEvent.click(screen.getByRole('button', { name: 'AlphaA' }))
-    // Fires answerDialog('A', ...) → POST /api/stages/A/dialog/answer, awaiting
-    // answerAPromise (not yet resolved) inside sendAnswer's still-pending await.
     fireEvent.click(screen.getByRole('button', { name: 'Send answer →' }))
 
-    // The user switches the panel to stage B BEFORE A's POST resolves.
     rerenderChannel(<DialogChannel stage={stageB} />)
     await screen.findByRole('button', { name: 'BetaB' })
 
-    // Now A's stale answer POST resolves — its reload must see that the panel has moved on to stage B and
-    // no-op instead of applying A's data onto B's panel.
+    // A's stale reload must no-op instead of writing into B's panel.
     await act(async () => {
       resolveAnswerA({ ok: true } as Response)
       await Promise.resolve()
@@ -1475,7 +1432,7 @@ describe('DialogChannel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Alpha' }))
     fireEvent.click(screen.getByRole('button', { name: 'Send answer →' }))
 
-    // The agent moves on to q2 while the POST for q1 is still in flight.
+    // The agent moves on to q2 while the POST for q1 is in flight.
     dialog = [{ ...q1, answer: 'Alpha' }, q2]
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000)
@@ -1492,8 +1449,7 @@ describe('DialogChannel', () => {
     expect(container.querySelector('.btn-send.ok')).toBeNull()
   })
 
-  // Finding #8: the SEND button must disable while a submit is in flight so a
-  // second click can't fire a duplicate POST (which the server 409s).
+  // A second click would POST a duplicate, which the server 409s.
   test('SEND disables while a submit is in flight — no double-submit', async () => {
     let resolvePost!: (r: Response) => void
     const postPromise = new Promise<Response>((r) => {
@@ -1516,9 +1472,9 @@ describe('DialogChannel', () => {
       fireEvent.click(send())
     })
 
-    expect(send().disabled).toBe(true) // in-flight → disabled
+    expect(send().disabled).toBe(true)
     await act(async () => {
-      fireEvent.click(send()) // second click on the disabled button is a no-op
+      fireEvent.click(send())
     })
     const postCalls = spy.mock.calls.filter((c) => String(c[0]).includes('/dialog/answer'))
     expect(postCalls).toHaveLength(1)
@@ -1551,8 +1507,6 @@ describe('DialogChannel', () => {
     expect(screen.getByRole('button', { name: 'Send feedback (1)' })).not.toBeDisabled()
   })
 
-  // Finding #8: a failed mutating action must surface an error (not vanish as an
-  // unhandled promise rejection) and re-enable the button for a retry.
   test('a failed answer submit shows an error and re-enables SEND', async () => {
     const pending = { id: 'q1', phase: 'planning', question: 'Pick', answer: null, options: ['Alpha'], allow_custom: true }
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
@@ -1574,8 +1528,7 @@ describe('DialogChannel', () => {
     expect(container.querySelector('.btn-send.ok')).toBeNull()
   })
 
-  // Task 7: answerDialog теперь бросает типизированный FlowApiError — панель резинхронизируется ТОЛЬКО для
-  // code==='answer_out_of_order', любая другая ошибка сохраняет черновик пользователя.
+  // Только answer_out_of_order резинхронизирует панель; прочие ошибки сохраняют черновик.
   test('answer_out_of_order rejection triggers reload() and discards the stale selection', async () => {
     const pending: RawDialogEntry = {
       id: 'q1',
@@ -1585,8 +1538,7 @@ describe('DialogChannel', () => {
       options: ['Alpha'],
       allow_custom: true,
     }
-    // Reload after 409 changes phase while retaining options, proving stale selection resets on the new
-    // question key.
+    // The phase changes but options stay, to prove the selection resets on the new key.
     const pendingAfterReload: RawDialogEntry = { ...pending, phase: 'p2' }
     let getCallCount = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
@@ -1603,8 +1555,6 @@ describe('DialogChannel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send answer →' }))
 
     await waitFor(() => expect(container.querySelector('.dialog-error')).not.toBeNull())
-    // reload() re-fetched /dialog and reset selectedOption — the stale "Alpha"
-    // selection from before the rejection is gone.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Alpha' })).not.toHaveClass('selected'))
   })
 
@@ -1627,12 +1577,11 @@ describe('DialogChannel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send answer →' }))
 
     await waitFor(() => expect(container.querySelector('.dialog-error')).not.toBeNull())
-    // reload() was NOT called — it would have cleared customText to ''.
+    // reload() would have cleared customText.
     expect(textarea.value).toBe('my draft answer')
   })
 
-  // Composite (phase,id) key: the SAME id in a DIFFERENT phase is a different
-  // question — the draft must reset, unlike the old id-only comparison.
+  // The same id in a different phase is a different question.
   test('pending switching planning/q1 → implementation/q1 (same id, different phase) clears the draft', async () => {
     vi.useFakeTimers()
     const planningPending = { id: 'q1', phase: 'planning', question: 'Pick', answer: null, options: ['Alpha'], allow_custom: true }
@@ -1659,7 +1608,6 @@ describe('DialogChannel', () => {
     fireEvent.change(textarea, { target: { value: 'still about planning q1' } })
     expect(textarea.value).toBe('still about planning q1')
 
-    // Next poll (2s) picks up implementation/q1 — same raw id, different phase.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000)
     })
@@ -1857,7 +1805,6 @@ describe('DialogChannel', () => {
     })
   })
 
-  // Task 6: переход из ленты передаёт scrollTarget — канал должен доскроллить до конкретного Q&A.
   describe('scrollTarget', () => {
     test('delayed-fetch: scroll fires only after the matching qa-<phase>-<id> anchor renders', async () => {
       const scrollSpy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
@@ -1871,18 +1818,16 @@ describe('DialogChannel', () => {
         <DialogChannel stage={makeStage({ status: 'done' })} scrollTarget={{ stageId: 's1', phase: 'planning', id: 'q1' }} />,
       )
 
-      // /dialog ещё не ответил — ни истории, ни якоря в DOM.
       expect(container.querySelector(`#qa-planning-q1`)).toBeNull()
       expect(scrollSpy).not.toHaveBeenCalled()
 
-      // /dialog отвечает с задержкой (следующий тик) отвеченным вопросом q1.
       await act(async () => {
         resolveFetch(jsonResponse([{ id: 'q1', phase: 'planning', question: 'Q', answer: 'A' }]))
         await Promise.resolve()
         await Promise.resolve()
       })
 
-      // Якорь появился, и ИМЕННО тогда сработал скролл (не раньше).
+      // Скролл должен сработать не раньше появления якоря.
       expect(container.querySelector('#qa-planning-q1')).not.toBeNull()
       expect(scrollSpy).toHaveBeenCalledTimes(1)
     })
@@ -1905,8 +1850,7 @@ describe('DialogChannel', () => {
       })
       expect(scrollSpy).not.toHaveBeenCalled()
 
-      // Следующий опрос (2с) снова не находит анкор missing — не должно ни
-      // упасть, ни начать спамить scrollIntoView.
+      // Отсутствующий якорь не должен спамить scrollIntoView.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000)
       })
@@ -1926,8 +1870,7 @@ describe('DialogChannel', () => {
       await waitFor(() => expect(scrollSpy).toHaveBeenCalled())
     })
 
-    // F4: id уникален только В ПРЕДЕЛАХ фазы — совпадение по одному id не
-    // должно уводить к pending-вопросу ДРУГОЙ фазы.
+    // id уникален только в пределах фазы.
     test('F4: a pending question in a different phase does not steal a same-id targeted scroll', async () => {
       const scrollSpy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
       const entries = [
@@ -1941,17 +1884,12 @@ describe('DialogChannel', () => {
       )
 
       await waitFor(() => expect(container.querySelector('#qa-planning-q1')).not.toBeNull())
-      // Отфильтровываем шум от use-auto-grow-textarea — нас интересует только вызов ИЗ прицельного
-      // эффекта.
       await waitFor(() => expect(centeredScrollCalls(scrollSpy)).toHaveLength(1))
 
-      // Скроллили именно к отвеченному planning/q1, а не к #dialog-pending
-      // (implementation/q1, тот же id — другая фаза).
       expect(centeredScrollCalls(scrollSpy)[0]?.id).toBe('qa-planning-q1')
     })
 
-    // F5: клик по старому отвеченному Q&A, пока ждёт ответа НОВЫЙ вопрос — автопрыжок в конец (эффект на
-    // pending?.id) не должен перебивать прицельный скролл к старому ответу.
+    // Автопрыжок в конец не должен перебивать прицельный скролл к старому ответу.
     test('F5: targeting an older answered Q&A while a newer question is pending does not get overridden by the pending auto-jump', async () => {
       const scrollSpy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
       const entries = [
@@ -1967,18 +1905,14 @@ describe('DialogChannel', () => {
       await waitFor(() => expect(container.querySelector('#qa-planning-q1')).not.toBeNull())
       await waitFor(() => expect(container.querySelector('#dialog-pending')).not.toBeNull())
 
-      // Targeted scroll wins: exactly one targeted (block:'start') scroll, on
-      // the OLD qa anchor — the pending auto-jump (mockJumpToBottom) never fired.
       await waitFor(() => expect(centeredScrollCalls(scrollSpy)).toHaveLength(1))
       expect(centeredScrollCalls(scrollSpy)[0]?.id).toBe('qa-planning-q1')
       expect(mockJumpToBottom).not.toHaveBeenCalled()
-      // stick-to-bottom released for a HISTORY target, so the MutationObserver
-      // doesn't re-pin to the bottom and undo the targeted scroll.
+      // Released for a history target, or the MutationObserver would undo the scroll.
       expect(mockRelease).toHaveBeenCalled()
     })
 
-    // F6a: цель, предназначенная ДРУГОЙ стадии, не должна применяться к этой —
-    // без stageId-гейта случайное совпадение phase/id увело бы скролл не туда.
+    // Без stageId-гейта совпадение phase/id увело бы скролл не туда.
     test('F6: a scrollTarget for a different stageId is ignored (no scroll)', async () => {
       const scrollSpy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
       const entries = [{ id: 'q1', phase: 'planning', question: 'Q', answer: 'A' }]
@@ -1989,7 +1923,7 @@ describe('DialogChannel', () => {
       )
 
       await waitFor(() => expect(container.querySelector('#qa-planning-q1')).not.toBeNull())
-      // Даём эффектам ещё один цикл на случай ошибочного срабатывания.
+      // Ещё один цикл на случай ошибочного срабатывания.
       await act(async () => {
         await Promise.resolve()
         await Promise.resolve()
@@ -1997,8 +1931,7 @@ describe('DialogChannel', () => {
       expect(scrollSpy).not.toHaveBeenCalled()
     })
 
-    // F6b: после успешного применения цели родитель должен получить сигнал — без него он никогда не
-    // сбросит scrollToDialogTarget, и она переживёт своё назначение.
+    // Без сигнала родитель не сбросит scrollToDialogTarget.
     test('F6: onTargetConsumed fires exactly once after a successful scroll', async () => {
       vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
       const entries = [{ id: 'q1', phase: 'planning', question: 'Q', answer: 'A' }]
@@ -2017,7 +1950,7 @@ describe('DialogChannel', () => {
       await waitFor(() => expect(onTargetConsumed).toHaveBeenCalledTimes(1))
     })
 
-    // Advance mocked rAF after targeted scrolling to prove a pending auto-jump cannot undo it.
+    // A pending auto-jump must not undo the targeted scroll.
     test('R1: clearing the target after a successful scroll does not schedule a delayed jump back to the pending question', async () => {
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame', 'cancelAnimationFrame'],
@@ -2031,7 +1964,6 @@ describe('DialogChannel', () => {
 
       renderDialogChannel(<DialogChannel stage={makeStage()} scrollTarget={{ stageId: 's1', phase: 'planning', id: 'q1' }} />)
 
-      // Let the initial /dialog fetch resolve and the targeted-scroll effect fire.
       await act(async () => {
         await Promise.resolve()
         await Promise.resolve()
@@ -2040,8 +1972,7 @@ describe('DialogChannel', () => {
       expect(centeredScrollCalls(scrollSpy)[0]?.id).toBe('qa-planning-q1')
       expect(mockJumpToBottom).not.toHaveBeenCalled()
 
-      // Flush the requestAnimationFrame the retainedTarget clear may have
-      // scheduled — the undo-jump bug fires one frame later, not immediately.
+      // The undo-jump bug fires one frame later.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(100)
       })
@@ -2050,7 +1981,6 @@ describe('DialogChannel', () => {
       expect(centeredScrollCalls(scrollSpy)).toHaveLength(1)
     })
 
-    // A missing anchor must time out, release its target, and restore pending-question auto-scroll.
     test('R2: a same-stage target whose anchor never appears is released after the give-up window, restoring normal auto-jump', async () => {
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame', 'cancelAnimationFrame'],
@@ -2076,21 +2006,18 @@ describe('DialogChannel', () => {
       })
       expect(onTargetConsumed).not.toHaveBeenCalled()
 
-      // Past the give-up window (~4s): the target is released even though its
-      // anchor never rendered.
+      // Past the give-up window (~4s).
       await act(async () => {
         await vi.advanceTimersByTimeAsync(4001)
       })
       expect(onTargetConsumed).toHaveBeenCalledTimes(1)
 
-      // A subsequent pending question now auto-jumps again — normal behaviour
-      // is restored, not permanently suppressed.
       withPending = true
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000) // next /dialog poll picks up the pending question
+        await vi.advanceTimersByTimeAsync(2000)
       })
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(100) // flush the scheduled requestAnimationFrame
+        await vi.advanceTimersByTimeAsync(100)
       })
       expect(mockJumpToBottom).toHaveBeenCalled()
     })

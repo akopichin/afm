@@ -1,20 +1,18 @@
 import type { DeclaredAssistant, Stage } from '../../types/stage'
 import { helperTriggerLabel } from '../../lib/helper-trigger'
 
-// До 4 помощников — все на дуге; больше — по 3 на страницу и четвёртый слот «+N».
+// До 4 на дуге; больше: по 3 на страницу и слот «+N».
 const MAX_ARC_SLOTS = 4
 const PAGE_SIZE = 3
 
-// Хаб показывается, пока стадия ни разу не стартовала. Нет timing (старый сервер) — факт старта неизвестен.
+// Пока стадия ни разу не стартовала; без timing (старый сервер) факт старта неизвестен.
 export function isOrbitVisible(stage: Stage, collaborationEnabled: boolean): boolean {
   return collaborationEnabled && stage.timing?.started === false && (stage.declaredAssistants?.length ?? 0) > 0
 }
 
 export type OrbitPage = {
   helpers: DeclaredAssistant[]
-  // Индекс первого помощника страницы в общем списке.
   start: number
-  // Сколько помощников не поместилось на странице; > 0 — на дуге есть слот «+N».
   remaining: number
 }
 
@@ -28,7 +26,7 @@ export function orbitPages(list: DeclaredAssistant[]): OrbitPage[] {
   return pages
 }
 
-// Углы слотов в градусах от направления «влево от хаба»; отрицательные — выше.
+// Градусы от направления «влево от хаба», отрицательные выше.
 const ARC_ANGLES: Record<number, number[]> = {
   1: [0],
   2: [-22, 22],
@@ -37,13 +35,12 @@ const ARC_ANGLES: Record<number, number[]> = {
 }
 
 export const ORBIT_RADIUS = { fine: 52, coarse: 70 }
-// Половина стороны области нажатия хаба (24px padding box + inset ::after): 28 и 44px.
+// Половина стороны области нажатия хаба (с inset ::after).
 export const ORBIT_HUB_HIT_HALF = { fine: 14, coarse: 22 }
 export const ORBIT_SATELLITE_SIZE = { fine: 30, coarse: 44 }
 
 export type OrbitPoint = { x: number; y: number }
 
-// Смещение центров слотов относительно центра хаба (x < 0 — левее).
 export function orbitSlotOffsets(slotCount: number, coarse: boolean): OrbitPoint[] {
   const radius = coarse ? ORBIT_RADIUS.coarse : ORBIT_RADIUS.fine
   return (ARC_ANGLES[slotCount] ?? []).map((deg) => {
@@ -64,8 +61,7 @@ function baseInitials(source: string): string {
   return two.toLocaleUpperCase()
 }
 
-// helperInitials — две буквы из имени (иначе из profile ID); при совпадении с уже занятыми берёт другие
-// буквы имени, затем цифру.
+// Две буквы из имени или profile ID; при совпадении другие буквы, затем цифра.
 export function helperInitials(name: string, profile: string, taken: ReadonlySet<string>): string {
   const initials = baseInitials(name) || baseInitials(profile) || '?'
   if (!taken.has(initials)) return initials
@@ -81,7 +77,6 @@ export function helperInitials(name: string, profile: string, taken: ReadonlySet
   return initials
 }
 
-// orbitInitials — инициалы всего списка в порядке объявления, без дублей.
 export function orbitInitials(list: DeclaredAssistant[]): string[] {
   const taken = new Set<string>()
   return list.map((helper) => {
@@ -91,7 +86,6 @@ export function orbitInitials(list: DeclaredAssistant[]): string[] {
   })
 }
 
-// Tooltip и описание: «Имя · Trigger», для loop — «· every 5m», для required — суффикс «· Required».
 export function orbitTooltip(helper: DeclaredAssistant): string {
   const parts = [helper.name, helperTriggerLabel(helper.trigger, helper.loopEvery)]
   if (helper.mode === 'required') parts.push('Required')
@@ -108,7 +102,7 @@ function rangeText(page: OrbitPage, separator: string): string {
   return from === to ? `${from}` : `${from}${separator}${to}`
 }
 
-// Текст слота «+N» — число помощников, скрытых на текущей странице; диапазон следующей страницы — в accessible label.
+// Число скрытых на этой странице; диапазон следующей в accessible label.
 export function orbitMoreText(page: OrbitPage): string {
   return `+${page.remaining}`
 }

@@ -10,23 +10,21 @@ import (
 	"time"
 )
 
-// Variables rather than constants so unit tests can shorten them; they are not public settings.
+// Variables so that tests can shorten them.
 var (
 	pollInterval = 200 * time.Millisecond
-	// connectOutageWindow bounds how long a Connect handle, which cannot see the process, tolerates an unreachable API.
+	// How long a Connect handle, which cannot see the process, tolerates an unreachable API.
 	connectOutageWindow = 30 * time.Second
 )
 
-// resultPoll holds what WaitResult has learned about the run between polls.
 type resultPoll struct {
 	run   *Run
 	runID string
 	ready bool
 }
 
-// WaitResult returns the final status (finished, failed or interrupted) of this run's workflow, not of the
-// process. A failed stage under a running workflow is not final; another run yields *RunChangedError, and an
-// API lost before a final status wraps ErrResultUnavailable (plus the exit error for an owned process).
+// WaitResult returns the final status of the workflow, not of the process; a failed stage alone is not final.
+// Another run yields *RunChangedError, an API lost before a final status wraps ErrResultUnavailable.
 func (r *Run) WaitResult(ctx context.Context) (RunStatus, error) {
 	poll := &resultPoll{run: r}
 	var outageSince time.Time
@@ -64,8 +62,7 @@ func (r *Run) WaitResult(ctx context.Context) (RunStatus, error) {
 	}
 }
 
-// step reads the run once. Waiting for ready first means a final status left by an earlier process on the
-// same directory is never mistaken for this run's result.
+// Waits for ready first: an earlier process on the same directory may have left a final status.
 func (p *resultPoll) step(ctx context.Context) (RunStatus, bool, error) {
 	if !p.ready {
 		info, found, err := p.run.fetchRuntime(ctx)
@@ -102,15 +99,13 @@ func isTerminalRunState(state string) bool {
 	return state == RunStateFinished || state == RunStateFailed || state == RunStateInterrupted
 }
 
-// isNetworkError separates a broken connection, at dial time or mid-body (retried), from a reachable API that
-// answered badly (returned).
+// A broken connection is retried, a bad answer of a reachable API is returned.
 func isNetworkError(err error) bool {
 	var urlErr *url.Error
 	var netErr net.Error
 	return errors.As(err, &urlErr) || errors.As(err, &netErr) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-// processGone reports ErrResultUnavailable once the afm process behind this handle is known to be dead.
 func (r *Run) processGone() error {
 	if r.cmd != nil {
 		select {

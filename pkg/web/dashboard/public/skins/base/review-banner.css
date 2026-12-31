@@ -1,5 +1,4 @@
-/* pkg/web/dashboard/public/skins/base/review-banner.css Полноширинный баннер flow-wide review-паузы —
-   между шапкой и основным контентом. */
+/* Баннер flow-wide review-паузы */
 
 .review-banner {
   position: sticky;

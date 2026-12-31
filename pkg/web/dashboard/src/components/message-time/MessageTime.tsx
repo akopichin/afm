@@ -3,9 +3,8 @@ import { formatHostTime, useMessageTimeZone } from '../../lib/message-time-zone'
 
 export type MessageTimeProps = {
   timestamp: string | number
-  // Already bucketed by the caller (for example, formatEventGap returns "7s").
+  // Already bucketed by the caller, e.g. "7s".
   gap: string
-  // Set only for a standalone label outside an interactive row.
   focusable?: boolean
   // A zero-second gap can also follow another event in the same second.
   firstEvent?: boolean

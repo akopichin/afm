@@ -67,7 +67,6 @@ func TestWorktreeBase_UsesRootDirWhenSet(t *testing.T) {
 		t.Errorf("worktreeBase: got %q, want %q", got, want)
 	}
 
-	// Absolute root_dir passes through, ignoring afmRoot entirely.
 	fAbs := &flow.Flow{RootDir: "/elsewhere"}
 	got, err = engine.WorktreeBase("/a", fAbs)
 	if err != nil {
@@ -78,8 +77,7 @@ func TestWorktreeBase_UsesRootDirWhenSet(t *testing.T) {
 	}
 }
 
-// TestWorktreeBase_FallsBackToAfmRoot proves the deliberate difference from absoluteAgentRoot: an empty
-// root_dir anchors to afm-root (the parent of .afm/, per AGENTS.md), never to the process CWD.
+// Unlike absoluteAgentRoot: empty root_dir anchors to afm-root, never the process CWD.
 func TestWorktreeBase_FallsBackToAfmRoot(t *testing.T) {
 	tmp := chdirTemp(t)
 
@@ -98,7 +96,7 @@ func TestWorktreeBase_FallsBackToAfmRoot(t *testing.T) {
 }
 
 func TestResolveWorktree_DisabledReturnsEmpty(t *testing.T) {
-	t.Setenv("AFM_IN_DOCKER", "") // ensure host-mode behavior regardless of the ambient test environment
+	t.Setenv("AFM_IN_DOCKER", "") // host mode regardless of the ambient test environment
 	afmRoot := t.TempDir()
 	f := &flow.Flow{Name: "myflow"}
 	cfg := config.Config{} // worktrees off by default
@@ -120,7 +118,7 @@ func TestResolveWorktree_DisabledReturnsEmpty(t *testing.T) {
 }
 
 func TestResolveWorktree_ClearWithoutWorktreesIsAnError(t *testing.T) {
-	t.Setenv("AFM_IN_DOCKER", "") // ensure host-mode behavior regardless of the ambient test environment
+	t.Setenv("AFM_IN_DOCKER", "") // host mode regardless of the ambient test environment
 	afmRoot := t.TempDir()
 	f := &flow.Flow{Name: "myflow"}
 	cfg := config.Config{} // worktrees off by default
@@ -141,9 +139,7 @@ func TestResolveWorktree_BothClearFlagsIsAnError(t *testing.T) {
 	}
 }
 
-// TestClearModeFromFlags_Mapping pins the clear/force → ClearMode mapping: a
-// swapped case here would make --worktree-clear-force silently non-destructive,
-// or --worktree-clear silently delete the user's branch.
+// A swapped case would silently not delete, or silently delete the user's branch.
 func TestClearModeFromFlags_Mapping(t *testing.T) {
 	cases := []struct {
 		name              string
@@ -167,16 +163,13 @@ func TestClearModeFromFlags_Mapping(t *testing.T) {
 	}
 }
 
-// TestResolveWorktree_InContainerReadsTransportEnv confirms the in-container branch never touches the
-// filesystem — not even the lock file. The host already holds the flow's lock for the container's whole
-// lifetime (docker.ReExec blocks on `docker run` as a child process, not a process-image replacement), so
-// the container acquiring it too would deadlock against the host's own hold.
+// The host holds the flow lock: the container taking it too would deadlock, so not even the lock file is touched.
 func TestResolveWorktree_InContainerReadsTransportEnv(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "1")
 	t.Setenv(docker.WorktreeEnvVar, "/w")
-	chdirTemp(t) // isolates flowLocksDir() (keyed off runsDir(), not afmRoot) into a temp dir
+	chdirTemp(t) // isolates flowLocksDir(), keyed off runsDir(), in a temp dir
 
-	// A non-existent afmRoot proves resolveWorktree never touches the project filesystem in-container.
+	// A non-existent afmRoot proves the project filesystem is not touched.
 	afmRoot := filepath.Join(t.TempDir(), "does-not-exist")
 	f := &flow.Flow{Name: "myflow"}
 	cfg := config.Config{}
@@ -200,8 +193,7 @@ func TestResolveWorktree_InContainerReadsTransportEnv(t *testing.T) {
 	}
 }
 
-// TestResolveWorktree_CustomNameCreatesNamedWorktree proves --worktree=<name> names the branch/directory
-// after the flag, not the flow — the flow keeps its own name (f.Name) for lifecycle payloads/memory/etc.
+// The flow keeps its own f.Name.
 func TestResolveWorktree_CustomNameCreatesNamedWorktree(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "")
 	chdirTemp(t)
@@ -231,9 +223,7 @@ func TestResolveWorktree_CustomNameCreatesNamedWorktree(t *testing.T) {
 	}
 }
 
-// TestResolveWorktree_LocksByWorktreeNameNotFlowName proves the flow lock key tracks the worktree's
-// effective name (the --worktree override), not f.Name — two flags on the same flow that pick different
-// names must not contend with each other, and the same name must still serialize.
+// Different --worktree names must not contend; the same name must still serialize.
 func TestResolveWorktree_LocksByWorktreeNameNotFlowName(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "")
 	chdirTemp(t)
@@ -290,8 +280,6 @@ func TestRunCmd_HasWorktreeFlag(t *testing.T) {
 	}
 }
 
-// initGitRepoWithCommit creates a fresh git repo with one commit, so `git worktree add -b` has a HEAD to
-// branch from. Skips the test if git is not on PATH.
 func initGitRepoWithCommit(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -304,12 +292,10 @@ func initGitRepoWithCommit(t *testing.T) string {
 }
 
 func TestResolveWorktree_RefusesOutsideProjectDirUnderDocker(t *testing.T) {
-	// Host-mode behavior regardless of the ambient test environment (which may itself be a container, or
-	// carry a leftover AFM_IN_DOCKER=1) — this test is specifically about cfg.Docker.Enabled, not about
-	// afm's own containment detection.
+	// About cfg.Docker.Enabled, not containment detection: the tests may run in a container.
 	t.Setenv("AFM_IN_DOCKER", "")
 	t.Cleanup(config.SwapContainerMarkerPresent(func() bool { return false }))
-	chdirTemp(t) // isolates flowLocksDir() (keyed off runsDir()) into a temp dir
+	chdirTemp(t) // isolates flowLocksDir(), keyed off runsDir(), in a temp dir
 
 	afmRoot := initGitRepoWithCommit(t)
 	outside := initGitRepoWithCommit(t)
@@ -341,12 +327,7 @@ func TestResolveWorktree_RefusesOutsideProjectDirUnderDocker(t *testing.T) {
 	}
 }
 
-// TestResolveWorktree_RefusesClearWhileFlowLockHeld guards against --worktree-clear(-force) tearing down
-// the worktree of a flow that something else currently holds the lock for (any live `afm run`, or a
-// concurrent clear): a second invocation must refuse, not race the first one's agents. The lock is keyed
-// by flow name, not any run directory, so this holds regardless of what resolveRun has done with run
-// directories (see TestResolveWorktree_RefusesClearWhileNewRunStarts for the scenario that specifically
-// motivated that design).
+// A clear must refuse rather than race the lock holder's agents.
 func TestResolveWorktree_RefusesClearWhileFlowLockHeld(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "")
 	chdirTemp(t)
@@ -373,7 +354,6 @@ func TestResolveWorktree_RefusesClearWhileFlowLockHeld(t *testing.T) {
 		t.Errorf("resolveWorktree: .worktrees was created despite the lock being held (stat err: %v)", statErr)
 	}
 
-	// Once the lock is released, the same clear mode must proceed normally.
 	if err := held.Close(); err != nil {
 		t.Fatalf("held.Close: %v", err)
 	}
@@ -386,11 +366,7 @@ func TestResolveWorktree_RefusesClearWhileFlowLockHeld(t *testing.T) {
 	}
 }
 
-// TestResolveWorktree_RefusesClearWhileNewRunStarts is the scenario that motivated keying the lock by
-// flow name rather than by a snapshot of run directories: a NEW run (resolveWorktree with ClearNone)
-// starts and is given a lock it's expected to hold for its whole lifetime. While that run is still
-// "live" (simulated by not yet closing the returned lock), a clear for the same flow must be refused —
-// even though no run directory was ever involved in the check at all.
+// A live run's lock refuses a clear although no run directory is involved.
 func TestResolveWorktree_RefusesClearWhileNewRunStarts(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "")
 	chdirTemp(t)
@@ -400,8 +376,6 @@ func TestResolveWorktree_RefusesClearWhileNewRunStarts(t *testing.T) {
 	f := &flow.Flow{Name: "myflow", RootDir: afmRoot, Worktrees: &tr}
 	cfg := config.Config{}
 
-	// Simulates a plain `afm run myflow.yaml` starting: resolveWorktree returns a lock the caller must
-	// hold for the run's lifetime.
 	runPath, runLock, err := resolveWorktree(context.Background(), afmRoot, f, cfg, worktree.ClearNone, "")
 	if err != nil {
 		t.Fatalf("resolveWorktree (normal run start): %v", err)
@@ -411,7 +385,6 @@ func TestResolveWorktree_RefusesClearWhileNewRunStarts(t *testing.T) {
 	}
 	defer runLock.Close() //nolint:errcheck
 
-	// The "run" is still live (its lock is still held) when a clear is attempted for the same flow.
 	_, _, err = resolveWorktree(context.Background(), afmRoot, f, cfg, worktree.ClearWorktree, "")
 	if err == nil {
 		t.Fatal("resolveWorktree(ClearWorktree): expected an error while the new run is still active, got nil")
@@ -419,12 +392,10 @@ func TestResolveWorktree_RefusesClearWhileNewRunStarts(t *testing.T) {
 	if !strings.Contains(err.Error(), "myflow") {
 		t.Errorf("resolveWorktree(ClearWorktree) error should name the flow, got: %v", err)
 	}
-	// The worktree the "run" created must survive untouched.
 	if _, statErr := os.Stat(runPath); statErr != nil {
 		t.Errorf("resolveWorktree(ClearWorktree): worktree %s was affected despite the active run: %v", runPath, statErr)
 	}
 
-	// Once the run finishes (releases its lock), the same clear must proceed normally.
 	if err := runLock.Close(); err != nil {
 		t.Fatalf("runLock.Close: %v", err)
 	}
@@ -433,11 +404,7 @@ func TestResolveWorktree_RefusesClearWhileNewRunStarts(t *testing.T) {
 	}
 }
 
-// TestResolveWorktree_ClearHoldsLockForSubsequentRun guards the companion defect: a clear flag is never
-// a standalone operation ("Both additionally force a fresh run"), so the SAME invocation that clears the
-// worktree immediately starts using it for a real run. The returned lock must therefore be held for that
-// run's lifetime too — not just through Ensure's clear — or a second, unrelated clear could race the run
-// that the first clear itself kicked off.
+// The lock of a clearing invocation must cover its own run too, or a second clear could race it.
 func TestResolveWorktree_ClearHoldsLockForSubsequentRun(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "")
 	chdirTemp(t)
@@ -447,8 +414,6 @@ func TestResolveWorktree_ClearHoldsLockForSubsequentRun(t *testing.T) {
 	f := &flow.Flow{Name: "myflow", RootDir: afmRoot, Worktrees: &tr}
 	cfg := config.Config{}
 
-	// Simulates `afm run myflow.yaml --worktree-clear`: the clear succeeds, and resolveWorktree must
-	// return a lock for the run that RunE starts right after, not nil.
 	clearedPath, clearLock, err := resolveWorktree(context.Background(), afmRoot, f, cfg, worktree.ClearWorktree, "")
 	if err != nil {
 		t.Fatalf("resolveWorktree(ClearWorktree): %v", err)
@@ -458,8 +423,6 @@ func TestResolveWorktree_ClearHoldsLockForSubsequentRun(t *testing.T) {
 	}
 	defer clearLock.Close() //nolint:errcheck
 
-	// A second, unrelated clear attempt (e.g. a user running --worktree-clear in another terminal) must
-	// be refused while the first clear's own subsequent run is still "live".
 	_, _, err = resolveWorktree(context.Background(), afmRoot, f, cfg, worktree.ClearWorktree, "")
 	if err == nil {
 		t.Fatal("resolveWorktree(ClearWorktree) #2: expected an error while the first clear's run is still active, got nil")

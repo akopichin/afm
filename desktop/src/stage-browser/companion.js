@@ -3,12 +3,10 @@ import { readFileSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { lineFramer, pipeFramer } from './wire.js';
 
-// Version of the broker handshake. The Desktop broker refuses a companion that speaks another one.
+// The broker refuses a companion with another version.
 export const PROTOCOL = 1;
 
-// AFM starts the "Chrome" executable with its CDP pipe on fd 3 (requests) and fd 4 (replies) and a private
-// profile directory named <epoch>__<stage>. This process is that executable: it forwards the pipe to the
-// Desktop broker, which backs the stage with a page inside the app.
+// AFM's "Chrome": CDP pipe on fd 3 (requests) and 4 (replies), profile dir <epoch>__<stage>.
 export function parseLaunch(argv) {
   const option = name => argv.find(arg => arg.startsWith(name + '='))?.slice(name.length + 1);
   const profile = option('--user-data-dir');
@@ -22,7 +20,6 @@ export function readBroker(file) {
   return info;
 }
 
-// Bridges the pipe to the broker until either side ends. Resolves with the process exit code.
 export function bridge({ launch, broker, input, output, cwd = process.cwd(), pid = process.ppid }) {
   return new Promise(resolve => {
     const socket = net.connect(broker.socket);

@@ -12,27 +12,22 @@ import (
 	"strings"
 )
 
-// listPageSize caps the number of entries returned by one List call. A
-// directory with more entries than this is paginated via NextCursor.
+// Larger directories are paginated via NextCursor.
 const listPageSize = 500
 
-// maxDirEntries caps entries read before sorting; oversized directories report Page.Truncated. Mutable for
-// tests.
+// Cap before sorting; beyond it Page.Truncated. Mutable for tests.
 var maxDirEntries = 50000
 
-// dirReadBatch is how many entries a single f.ReadDir call reads while
-// scanning up to maxDirEntries, so that call itself stays bounded too.
+// Keeps each ReadDir call bounded too.
 const dirReadBatch = 4096
 
-// Entry.Kind values.
 const (
 	kindDirectory = "directory"
 	kindFile      = "file"
 	kindSymlink   = "symlink"
 )
 
-// List returns a lazily-paginated, sorted listing of relPath inside rootID: directories first, then files
-// and symlinks together, both groups sorted case-insensitively.
+// Directories first, then files and symlinks together, both case-insensitive.
 func (fs *fsImpl) List(ctx context.Context, rootID, relPath, cursor string) (Page, error) {
 	if err := ctx.Err(); err != nil {
 		return Page{}, err
@@ -79,8 +74,7 @@ func (fs *fsImpl) List(ctx context.Context, rootID, relPath, cursor string) (Pag
 	return page, nil
 }
 
-// readDirBounded reads up to max entries from f in bounded batches of dirReadBatch, instead of a single
-// f.ReadDir that reads the entire directory regardless of size.
+// In batches, not one f.ReadDir of the whole directory.
 func readDirBounded(ctx context.Context, f *os.File, limit int) (entries []os.DirEntry, truncated bool, err error) {
 	for len(entries) < limit {
 		if cerr := ctx.Err(); cerr != nil {
@@ -99,16 +93,14 @@ func readDirBounded(ctx context.Context, f *os.File, limit int) (entries []os.Di
 			return entries, false, derr
 		}
 	}
-	// The cap was reached exactly when the directory also ended — probe one
-	// more entry so an exact-boundary directory isn't flagged truncated.
+	// An exact-boundary directory must not be flagged truncated.
 	if _, derr := f.ReadDir(1); derr == nil {
 		return entries, true, nil
 	}
 	return entries, false, nil
 }
 
-// buildEntries converts directory entries into Entry values, skipping the
-// hidden service subtrees `.git`/`.afm`.
+// .git/.afm are skipped.
 func buildEntries(dirRelPath string, dirents []os.DirEntry) []Entry {
 	entries := make([]Entry, 0, len(dirents))
 	for _, d := range dirents {
@@ -132,11 +124,9 @@ func buildEntry(dirRelPath string, d os.DirEntry, name string) Entry {
 		kind = kindSymlink
 		regular = false
 	case t&os.ModeType != 0:
-		// Anything else non-zero here is a special file — FIFO, socket, device, char device.
+		//
 		regular = false
 	default:
-		// A regular file: kind and regular already hold their zero-value
-		// defaults set above.
 	}
 
 	e := Entry{
@@ -146,8 +136,7 @@ func buildEntry(dirRelPath string, d os.DirEntry, name string) Entry {
 		Selectable: regular,
 	}
 	if regular {
-		// A concurrent removal between readdir and stat is not fatal — the
-		// entry is still listed, just without a known size.
+		// A concurrent removal is not fatal: the entry is listed without a size.
 		if info, err := d.Info(); err == nil {
 			e.Size = info.Size()
 		}
@@ -156,8 +145,6 @@ func buildEntry(dirRelPath string, d os.DirEntry, name string) Entry {
 	return e
 }
 
-// sortEntries orders directories before files/symlinks, then case-insensitively by name within each group,
-// with the original name as a stable tie-break.
 func sortEntries(entries []Entry) {
 	slices.SortFunc(entries, func(a, b Entry) int {
 		if ad, bd := a.Kind == kindDirectory, b.Kind == kindDirectory; ad != bd {
@@ -173,7 +160,6 @@ func sortEntries(entries []Entry) {
 	})
 }
 
-// applyCursor drops entries up to and including the one named after, giving resume-after semantics.
 func applyCursor(entries []Entry, after string) []Entry {
 	if after == "" {
 		return entries
@@ -186,17 +172,13 @@ func applyCursor(entries []Entry, after string) []Entry {
 	return entries
 }
 
-// cursorSep separates the rootID/relPath/name fields of an opaque cursor.
 const cursorSep = "\x00"
 
-// encodeCursor binds a resume position to the exact root+relPath it was produced from, so a cursor
-// accidentally reused against a different listing is cheaply detectable in decodeCursor.
+// Binds the position to root+relPath so reuse against another listing is detected.
 func encodeCursor(rootID, relPath, name string) string {
 	return rootID + cursorSep + relPath + cursorSep + name
 }
 
-// decodeCursor validates that cursor was produced for this exact rootID+relPath and returns the
-// resume-after name.
 func decodeCursor(cursor, rootID, relPath string) (string, error) {
 	parts := strings.SplitN(cursor, cursorSep, 3)
 	if len(parts) != 3 || parts[0] != rootID || parts[1] != relPath {

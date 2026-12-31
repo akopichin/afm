@@ -21,8 +21,7 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// runAfmBetween is runAfm with other starts let in at the first moment this one has read its flow (or its pipeline) and
-// has not chosen a run yet.
+// others run once this start has read its flow or pipeline and not yet chosen a run.
 func (pf *pipelineFixture) runAfmBetween(others func(), args ...string) (stderr string, err error) {
 	pf.t.Helper()
 	letIn := func() {
@@ -49,7 +48,6 @@ func (pf *pipelineFixture) runAfmBetween(others func(), args ...string) (stderr 
 	return stderr, err
 }
 
-// holdRun holds the only run as another afm does until release.
 func (pf *pipelineFixture) holdRun() (release func()) {
 	pf.t.Helper()
 	lock, err := implstate.TryLockRun(filepath.Join(pf.root, ".afm", "runs", pf.runDirs()[0]))
@@ -59,12 +57,11 @@ func (pf *pipelineFixture) holdRun() (release func()) {
 	return func() { _ = lock.Close() }
 }
 
-// The packs of a flow are read for one run. When another start changes which run that is before this one chooses, the
-// flow is read again: a new run gets the packs there are now, and the other run's record stays its own.
+// Packs are read for one run: if another start changes which run that is before the choice, read again.
 func TestTheRunChosenIsTheOneThePacksAreReadFor(t *testing.T) {
 	for name, tc := range map[string]struct {
 		withoutPacks bool // the first run began before the flow took a library
-		isHeldFirst  bool // held while the flow is read and free after it; otherwise the other way round
+		isHeldFirst  bool // held while the flow is read and free after; otherwise the reverse
 		isFinished   bool // the other start runs to the end instead of holding the run
 		want         []string
 	}{
@@ -121,16 +118,14 @@ func TestTheRunChosenIsTheOneThePacksAreReadFor(t *testing.T) {
 	}
 }
 
-// A run another start began and left since the flow was read goes on with what it started with, not with the packs read
-// here: with the packs it recorded, or with none.
 func TestARunBegunMeanwhileKeepsItsPacks(t *testing.T) {
 	const library = "templates_from:\n  - use: ./stages\n"
 	const own = "templates:\n  step: {description: Own, script: echo own >> %s}\n"
 	const packed = "  - {id: packed, use: ./stages/step}\n"
 	for name, tc := range map[string]struct {
-		templates string // of the flow this start reads
-		begun     string // those of the flow the other run began with
-		stages    string // added to both
+		templates string
+		begun     string
+		stages    string
 		want      []string
 	}{
 		"a library on other packs":        {templates: library, begun: library, want: []string{"recorded"}},
@@ -176,8 +171,6 @@ func TestARunBegunMeanwhileKeepsItsPacks(t *testing.T) {
 	}
 }
 
-// runBeforeTheLibrary leaves a run to continue that began without templates, then adds a library to its flow and a plan
-// that takes a stage from it.
 func (pf *pipelineFixture) runBeforeTheLibrary() (flowPath string) {
 	pf.t.Helper()
 	pf.openGate()
@@ -191,8 +184,7 @@ func (pf *pipelineFixture) runBeforeTheLibrary() (flowPath string) {
 	return flowPath
 }
 
-// A run that began without templates gets none of a library the flow has taken since. When another start holds that run
-// before this one opens it, a new run is prepared from the flow itself, library included.
+// When another start holds that run first, a new run is prepared from the flow, library included.
 func TestTheStartThatLosesARunWithoutTemplatesTakesTheLibrary(t *testing.T) {
 	pf := newPipelineFixture(t)
 	flowPath := pf.runBeforeTheLibrary()
@@ -204,7 +196,7 @@ func TestTheStartThatLosesARunWithoutTemplatesTakesTheLibrary(t *testing.T) {
 	pf.wantStepRuns(1, "library")
 }
 
-// The container of such a start creates nothing: the flow it was handed lacks the library a new run would take.
+// The flow handed to the container lacks the library a new run would take.
 func TestDockerRunRefusesToStartWithoutTheRunItsLibraryIsLeftOutFor(t *testing.T) {
 	h := newDockerHarness(t)
 	h.configureDocker("")
@@ -217,8 +209,7 @@ func TestDockerRunRefusesToStartWithoutTheRunItsLibraryIsLeftOutFor(t *testing.T
 	}
 }
 
-// A run with templates that another start leaves behind is continued by a flow without any only once the start is
-// prepared for them: their hooks are the run's.
+// The run's hooks are the ones to prepare.
 func TestARunWithTemplatesBegunMeanwhileKeepsItsHooks(t *testing.T) {
 	const plain = "name: library\nstages:\n  - {id: choose, script: 'true'}\n"
 	t.Run("natively", func(t *testing.T) {
@@ -253,8 +244,7 @@ func TestARunWithTemplatesBegunMeanwhileKeepsItsHooks(t *testing.T) {
 	})
 }
 
-// runNotBegun leaves the run of a start of the library flow that stopped before it saved the run's definitions: whoever
-// continues it brings its own.
+// Stopped before saving the run's definitions: whoever continues it brings its own.
 func (pf *pipelineFixture) runNotBegun() (runDir string) {
 	pf.t.Helper()
 	pf.openGate()
@@ -263,12 +253,11 @@ func (pf *pipelineFixture) runNotBegun() (runDir string) {
 	return runDir
 }
 
-// The host prepares the container to continue a run that has saved no templates yet. Once another start has saved its own
-// there, the container refuses the run, even with the same templates: hooks get their secrets by position.
+// Even with the same templates the container refuses: hooks get their secrets by position.
 func TestDockerRunRefusesARunThatSavedItsTemplatesMeanwhile(t *testing.T) {
 	const script = "script: 'true'"
 	for name, tc := range map[string]struct {
-		other string // the variable the hook of the other start takes its secret from; empty for no other start
+		other string // variable the other start's hook takes its secret from; empty for no other start
 	}{"nobody took it": {}, "other templates": {other: "EDITED_TOKEN"}, "the same templates": {other: bakeHookVar}} {
 		t.Run(name, func(t *testing.T) {
 			h := newDockerHarness(t)
@@ -308,8 +297,7 @@ func TestDockerRunRefusesARunThatSavedItsTemplatesMeanwhile(t *testing.T) {
 	}
 }
 
-// The stage packs of a start go into a run only with the templates of that start: a run that has saved the same templates,
-// written in the flow itself, since this start read it goes on without packs.
+// Packs go into a run only with that start's templates, even if the other saved identical ones.
 func TestARunThatSavedTheSameTemplatesMeanwhileGetsNoPacks(t *testing.T) {
 	pf := newPipelineFixture(t)
 	runDir := pf.runNotBegun()
@@ -340,8 +328,7 @@ func TestARunThatSavedTheSameTemplatesMeanwhileGetsNoPacks(t *testing.T) {
 	}
 }
 
-// Another start may record its packs and stop before it saves the run's definitions. This start then saves none either:
-// its own would not fit that record. The next one continues the run on the recorded packs.
+// This start saves no definitions either: its own would not fit the recorded packs.
 func TestARunThatRecordedItsPacksMeanwhileGetsNoOtherDefinitions(t *testing.T) {
 	pf := newPipelineFixture(t)
 	runDir := pf.runNotBegun()
@@ -377,7 +364,6 @@ func TestARunThatRecordedItsPacksMeanwhileGetsNoOtherDefinitions(t *testing.T) {
 	pf.wantStepRuns(1, "recorded")
 }
 
-// A flow that cannot be read stops the start with the reason, and nothing is created.
 func TestAFlowThatCannotBeReadStopsTheStart(t *testing.T) {
 	pf := newPipelineFixture(t)
 	folder := filepath.Join(pf.root, "folder.yaml")
@@ -392,14 +378,13 @@ func TestAFlowThatCannotBeReadStopsTheStart(t *testing.T) {
 	}
 }
 
-// A flow with a pack and no templates starts beside a held run as well, on the pack there is now, whether the run is held
-// from the start or taken before this start opens it.
+// Whether the run is held from the start or taken before this start opens it.
 func TestAFlowWithAPackStartsBesideAHeldRun(t *testing.T) {
 	for name, isTakenLate := range map[string]bool{"held": false, "taken before it is opened": true} {
 		t.Run(name, func(t *testing.T) {
 			h := newDockerHarness(t)
 			h.releaseAgents()
-			// Its verify leaves the run one to continue; the gate of the pack is open from the start.
+			// Verify leaves the run one to continue; the pack's gate is open from the start.
 			unfinished := "  - {id: write, agents: [auto], command: " + harnessCommand + ", verify: {max_failures: 0, steps: [{run: test -f " + h.root + "/none}]}}\n"
 			pack := filepath.Join(h.root, "packed")
 			h.openGate()
@@ -427,8 +412,7 @@ func TestAFlowWithAPackStartsBesideAHeldRun(t *testing.T) {
 	}
 }
 
-// A pipeline is prepared for the run it continues too: once another start holds that run, nothing is created on its
-// package, which a new run would not take.
+// Once another start holds that run, a new one must not take its package.
 func TestPipelineCreatesNoRunOnThePackageOfARunItLost(t *testing.T) {
 	pf := newPipelineFixture(t)
 	t.Setenv(bakeHookVar, bakeHookSecret)
@@ -447,8 +431,7 @@ func TestPipelineCreatesNoRunOnThePackageOfARunItLost(t *testing.T) {
 	}
 }
 
-// A second preparation works with what the process already has: a flow from a pipe, which cannot be read twice, the
-// identity a host knows this process by and the port it listens on.
+// Reused: a flow from a pipe (cannot be read twice), the instance identity and the port.
 func TestAStartPreparedAgainKeepsItsFlowAndIdentity(t *testing.T) {
 	const script = "script: 'true'"
 	pf := newPipelineFixture(t)
@@ -478,7 +461,6 @@ func TestAStartPreparedAgainKeepsItsFlowAndIdentity(t *testing.T) {
 		if seen = append(seen, process{opts.instanceID, opts.listener}); len(seen) == 1 {
 			t.Cleanup(hold())
 		}
-		// Without a dashboard the cycle ends with the run.
 		cfg.Server.Port, opts.listener = new(int), nil
 		return executeFlow(ctx, f, cfg, hooks, opts)
 	}
@@ -500,11 +482,10 @@ func TestAStartPreparedAgainKeepsItsFlowAndIdentity(t *testing.T) {
 	}
 }
 
-// The container runs the flow the host has read: hooks get their secrets by position, so an edit made before the
-// container starts must reach neither the templates nor the stages beside them.
+// Hooks get secrets by position, so an edit before the container starts must not reach it.
 func TestDockerRunTakesTheFlowTheHostPrepared(t *testing.T) {
 	const stage = "agents: [auto]\n    command: " + harnessCommand
-	otherHook := func(text string) string { // moves the secrets of the hooks after it
+	otherHook := func(text string) string {
 		hook := "\n    hooks:\n      - {id: first, events: [stage_finished], command: 'true', env: {TOKEN: \"env:EDITED_TOKEN\"}}\n    script: test"
 		return strings.Replace(text, "\n    script: test", hook, 1)
 	}
@@ -550,8 +531,7 @@ func TestDockerRunTakesTheFlowTheHostPrepared(t *testing.T) {
 	}
 }
 
-// Without templates the container may still continue a run held when the host looked: it is prepared for that run as well
-// as for a new one beside it.
+// Without templates the container may still continue a run held when the host looked.
 func TestDockerRunWithoutTemplatesIsPreparedForAHeldRunToo(t *testing.T) {
 	for name, tc := range map[string]struct {
 		isReleased bool

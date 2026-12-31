@@ -10,15 +10,10 @@ import (
 	"github.com/akopichin/afm/internal/runfile"
 )
 
-// maxAssistantRawBytes caps the raw answer file we'll read into memory — same discipline as
-// maxVerifyReportBytes.
-const maxAssistantRawBytes = 1 << 20 // 1 MiB
+const maxAssistantRawBytes = 1 << 20
 
-// handleAssistantRawResult serves the raw text a helper task's final turn produced — addressed OPAQUELY by
-// task id, under os.OpenRoot(s.runDir) so no symlink or ".." component can escape the run directory. Mirrors
-// handleVerifyReport's shape, with one deliberate deviation: Cache-Control is "no-store", not a positive
-// max-age — result.json.raw is rewritten (or cleared) on every turn of the SAME task id, so any cached copy
-// could show an answer the file no longer holds.
+// os.OpenRoot keeps symlinks and ".." inside the run dir.
+// no-store: result.json.raw is rewritten on every turn of the same task id.
 func (s *Server) handleAssistantRawResult(w http.ResponseWriter, r *http.Request, taskID string) {
 	if s.assistantsReader == nil {
 		http.NotFound(w, r)

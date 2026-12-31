@@ -4,16 +4,14 @@ import type { ComposerMode, ReplyContext } from './composer-draft'
 type ReplyContextChipProps = {
   context: ReplyContext
   mode: ComposerMode
-  // closed — the conversation of the message answered was closed while the input was being written.
   closed: boolean
-  // canUseRestart — Restart with note is available, so a closed conversation can still go out as a restart note.
+  // A closed conversation can still go out as a restart note.
   canUseRestart: boolean
   onRemove: () => void
   onUseRestart: () => void
 }
 
-// ReplyContextChip — what the one input answers. A thought is quoted on send in both modes; a conversation
-// reply is Chat's only, so Restart shows it as not sent and keeps it for the way back to Chat.
+// A thought is quoted in both modes; a conversation reply is Chat's only, so Restart keeps it unsent.
 export function ReplyContextChip({ context, mode, closed, canUseRestart, onRemove, onUseRestart }: ReplyContextChipProps): ReactElement {
   return (
     <div className="feed-reply-context" role="group" aria-label="Reply context">

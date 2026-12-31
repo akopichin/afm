@@ -33,7 +33,7 @@ $CODEX_HOME/skills (default ~/.codex/skills).`,
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "all skills up to date")
 			}
 			if err != nil {
-				// Ошибка — не неверный вызов: печатаем её без справки по команде, которую добавил бы runMain.
+				// Это не неверный вызов: печатаем ошибку без справки, которую добавил бы runMain.
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Error:", err)
 				return &host.ExitError{Code: 1, Silent: true}
 			}
@@ -59,9 +59,7 @@ func printSkillsReport(w io.Writer, report skills.Report) {
 	}
 }
 
-// syncSkillsForRun обновляет скиллы afm перед раном. Только на хосте: в контейнере store смонтирован
-// с хоста и принадлежит хостовой версии afm. Проблемы не прерывают ран: печатается не больше одной
-// строки-сводки предупреждений и строка ошибки.
+// Только на хосте: в контейнере store смонтирован с хоста. Проблемы не прерывают ран.
 func syncSkillsForRun(home string, w io.Writer) {
 	if config.InContainer() {
 		return

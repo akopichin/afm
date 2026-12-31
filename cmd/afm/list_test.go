@@ -19,7 +19,6 @@ func TestListShowsFlows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// non-flow file must be ignored
 	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("not a flow"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +43,6 @@ func TestListShowsFlows(t *testing.T) {
 	}
 }
 
-// TestListNoFlowsFound verifies the friendly message when .afm/flows/ is
-// empty or missing (no error, just a hint to run `afm init`).
 func TestListNoFlowsFound(t *testing.T) {
 	chdirTemp(t)
 

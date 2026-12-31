@@ -166,7 +166,7 @@ stages:
 	}
 }
 
-// ---- T2: Flow.validate() rules ----
+// ---- Flow.validate() rules ----
 
 func TestStageAssistants_ScriptStageRejected(t *testing.T) {
 	yamlDoc := `
@@ -440,7 +440,7 @@ func TestStageAssistants_LoopAcceptsFullDurationSyntax(t *testing.T) {
 }
 
 func TestStageAssistants_LoopRejected(t *testing.T) {
-	bigPrompt := strings.Repeat("я", 7936) // 15872 bytes
+	bigPrompt := strings.Repeat("я", 7936)
 	cases := []struct {
 		name    string
 		doc     string
@@ -490,8 +490,7 @@ func TestStageAssistants_LoopPromptLimitIsBytesAfterTrim(t *testing.T) {
 	}
 }
 
-// Every configuration error of a helper with a loop, found by decoding or by validation, names the stage
-// and profile and never echoes the prompt — with the profile written before or after the bad field.
+// errors never echo the prompt, wherever the profile is written
 func TestStageAssistants_LoopHelperErrorsNameStageAndProfile(t *testing.T) {
 	const marker = "SECRET-PROMPT-MARKER"
 	loop := "loop: {every: 5m, prompt: " + marker + "}"

@@ -1,5 +1,4 @@
-/* pkg/web/dashboard/public/skins/goga/index.css — Goga skin Тёмная tech-тема по мотивам qarium.ru/goga:
-   system sans-serif, плоские панели, без неоновой декорации novacorps. */
+/* Тёмная tech-тема по мотивам qarium.ru/goga, без неонового декора novacorps. */
 
 @import url("../base/tokens.css");
 @import url("../base/reset.css");
@@ -25,19 +24,18 @@
 @import url("../base/comments.css");
 
 :root[data-theme="dark"] {
-  /* base surfaces — идентичны текущему style-goga.css:14-30 */
+  /* base surfaces */
   --bg:        #0A0E1A;
   --bg-elev:   #121830;
   --panel-bg:  var(--bg-elev);
   --surface-agent-message: #1B2944;
   --surface-user-message:  #213B68;
 
-  /* text */
   --ink:       #FFFFFF;
   --ink-hi:    #FFFFFF;
   --ink-dim:   #A0AEC0;
 
-  /* accents: teal primary, blue secondary */
+  /* accents */
   --mint:      #20D4BF;
   --mint-soft: rgba(255, 255, 255, 0.08);
   --grid:      rgba(255, 255, 255, 0.03);
@@ -45,57 +43,49 @@
   --violet:    #3882F6;
   --coral:     #FF6B5A;
 
-  /* cost-ui increment2: true violet for the token-mix bar's cache-write segment — goga's own --violet is
-     aliased to blue, so it can't serve as a hue distinct from --accent-primary. */
+  /* goga's --violet is aliased to blue, so cache-write needs a true violet. */
   --cost-cachewrite: #c084fc;
 
-  /* Dedicated cost tokens provide contrast on cost surfaces. */
   --cost-rail:        #A0AEC0;
   --cost-rail-strong: #FFFFFF;
   --cost-warning:     #3882F6;
 
-  /* dialog accents — goga их не переопределял и сегодня, сохраняем дословные значения novacorps (текущее
-     поведение — унаследованные через старый @import — не меняется) */
+  /* dialog accents */
   --qa-answer:              #9fe0d8;
   --dialog-option-text:     #d4baff;
   --btn-cancel-dialog-text: #ff8a7a;
 
-  /* overlay scrim (модалки, agent-note-modal.css) — RGB-триплет, чёрная затемняющая вуаль,
-     одинаковая во всех темах/скинах (не тонируется под палитру, как --bg) */
+  /* Scrim чёрный во всех темах и скинах, под палитру не тонируется. */
   --overlay-scrim-rgb: 0, 0, 0;
-  /* Tint triplets equal the tones above: rgba(var(--*-rgb), a) washes follow the palette (palette-contrast.test.ts). */
+  /* Tint triplets equal the tones above (palette-contrast.test.ts). */
   --accent-primary-rgb: 56, 130, 246;
   --attention-rgb:      56, 130, 246;
   --success-rgb:        32, 212, 191;
   --danger-rgb:         255, 107, 90;
-  /* Form borders, disabled text and the focus ring keep 3:1 on canvas and raised surfaces. */
   --text-disabled:  #64748b;
   --control-border: #64748b;
   --focus-ring:     #3882f6;
 
-  /* legacy aliases */
   --text:     var(--ink);
   --text-dim: var(--ink-dim);
-  /* Stage time bar: work, waiting and paused must differ in hue — --accent-primary and --attention share one colour in most skins. */
+  /* Time bar: work, waiting and paused must differ in hue. */
   --cost-time-work:    #3882f6;
   --cost-time-waiting: #f2b84b;
   --cost-time-paused:  #a0aec0;
 }
 
 :root[data-theme="light"] {
-  /* base surfaces */
   --bg:        #F7F9FC;
   --bg-elev:   #FFFFFF;
   --panel-bg:  var(--bg-elev);
   --surface-agent-message: #E8EDF7;
   --surface-user-message:  #E2EAFF;
 
-  /* text */
   --ink:       #0F172A;
   --ink-hi:    #000000;
   --ink-dim:   #566478;
 
-  /* accents: teal primary, blue secondary — сдвинуты темнее для контраста на белом */
+  /* accents, темнее для контраста на белом */
   --mint:      #0b7d73;
   --mint-soft: rgba(15, 23, 42, 0.06);
   --grid:      rgba(15, 23, 42, 0.03);
@@ -103,33 +93,27 @@
   --violet:    #2563EB;
   --coral:     #d0123b;
 
-  /* cost-ui increment2 (task-12): darkened for AA on white. */
+  /* Darkened for AA on white. */
   --cost-cachewrite: #9333ea;
 
-  /* Cost tokens for the light theme. */
   --cost-rail:        #64748B;
   --cost-rail-strong: #0F172A;
   --cost-warning:     #2563EB;
 
-  /* dialog accents — переподобраны под светлый фон */
+  /* dialog accents */
   --qa-answer:              #0e6d65;
   --dialog-option-text:     #2157cf;
   --btn-cancel-dialog-text: #b91c1c;
 
-  /* overlay scrim (модалки, agent-note-modal.css) — та же
-     чёрная вуаль, что и в тёмной теме (сознательно не меняется на светлой) */
   --overlay-scrim-rgb: 0, 0, 0;
-  /* Tint triplets equal the tones above: rgba(var(--*-rgb), a) washes follow the palette (palette-contrast.test.ts). */
   --accent-primary-rgb: 37, 99, 235;
   --attention-rgb:      37, 99, 235;
   --success-rgb:        11, 125, 115;
   --danger-rgb:         208, 18, 59;
-  /* Form borders, disabled text and the focus ring keep 3:1 on canvas and raised surfaces. */
   --text-disabled:  #8491a4;
   --control-border: #8491a4;
   --focus-ring:     #2563eb;
 
-  /* legacy aliases */
   --text:     var(--ink);
   --text-dim: var(--ink-dim);
   --cost-time-work:    #2563eb;
@@ -137,11 +121,9 @@
   --cost-time-paused:  #566478;
 }
 
-/* === goga-специфика поверх base === Base-партиалы импортированы выше — эти правила автоматически
-   побеждают одноимённые правила base, без .theme-goga-скоупинга старой архитектуры. */
+/* goga поверх base */
 
-/* Логотип-слово: goga показывает двухцветный wordmark «Goga» — «Go» цветом --mint, «ga» цветом --ink,
-   системным sans-serif. (Редизайн: класс .gh-wordmark пришёл на смену #header h1.) */
+/* Двухцветный wordmark «Goga». */
 .gh-wordmark {
   font-size: 0;
   letter-spacing: 0;
@@ -163,8 +145,7 @@
   color: var(--ink);
 }
 
-/* Логотип: заменяем SVG-марку на quarium-картинку. (Редизайн: класс .gh-mark
-   пришёл на смену .logo.) */
+/* Марка заменена на картинку qarium. */
 .gh-mark > svg { display: none; }
 .gh-mark {
   width: 26px;
@@ -181,31 +162,29 @@
   }
 }
 
-/* Чистый фон goga: без novacorps-клетки (background-image на #main). */
+/* Без клетки novacorps на #main. */
 #main {
   background-image: none;
   background: var(--bg-elev);
 }
 
-/* Хедер и футер — тот же --bg-elev что и панели (в novacorps они темнее через --bg). */
+/* Тот же --bg-elev, что у панелей. */
 #header,
 #footer {
   background: var(--bg-elev);
 }
 
-/* Текст PROGRESS/STARTED/ELAPSED — mint, как «QA» в хедере. */
 #progress-text,
 #started-at,
 #elapsed {
   color: var(--success-text);
 }
 
-/* === Перекраска хардкодных novacorps low-alpha заливок под goga-палитру. Nova Corps: rgba(111,212,204,X)
-   = mint, rgba(229,212,66,X) = amber. */
+/* Перекраска хардкодных заливок novacorps (mint и amber) под goga */
 
 ::selection { background: rgba(56, 130, 246, 0.35); }
 
-/* base/layout.css: footer progress bar, jump-latest, icon-btn */
+/* base/layout.css */
 .progress-bar { background: rgba(var(--success-rgb), 0.12); }
 .progress-fill { background: linear-gradient(90deg, rgba(56, 130, 246, 0.15), var(--amber)); }
 .icon-btn { border-color: rgba(32, 212, 191, 0.4); }
@@ -237,11 +216,10 @@
 .feed-entry { border-bottom-color: rgba(32, 212, 191, 0.05); }
 .feed-entry:hover { background: rgba(var(--success-rgb), 0.05); --text-muted: var(--text-secondary); }
 
-/* === Classic density ===
-   goga keeps the look of the dashboard before the October redesign: compact monospace text, the 60px header and
-   the old sizes and spacing, over today's components. Values come from the base partials of that time for every
-   selector that still exists; selectors added since then are scaled by the same ratio (0.93). Other skins keep
-   the base sizes. */
+/*
+ * Classic density: goga keeps the pre-redesign sizes (compact monospace, 60px header).
+ * Selectors added since are scaled by 0.93.
+ */
 /* base/assistants.css */
 .assistant-mention-menu { padding: 4px; gap: 2px; }
 .assistant-mention-option { padding: 6px 8px; gap: 8px; }
@@ -613,5 +591,5 @@ html, body { font-size: 11px; font-family: "JetBrains Mono", "SF Mono", Menlo, C
 .usage-method summary { font-size: 10px; }
 .usage-method > div { font-size: 11px; }
 
-/* Header text keeps its natural line height at the classic sizes. */
+/* Keeps the natural line height at the classic sizes. */
 .gh-wordmark, .gh-flow-name, .gh-flow-desc { line-height: normal; }

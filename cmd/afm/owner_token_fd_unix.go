@@ -9,9 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// adoptOwnerTokenFD accepts fd only if it is an open pipe and takes it over: close-on-exec at once, and an
-// *os.File so the number stays reserved. A number nobody inherited (afm's own files would reuse it) or a regular
-// file is refused before a byte is written.
+// Accepts only an inherited open pipe: afm's own files would reuse a free number, and a regular file is refused.
 func adoptOwnerTokenFD(fd int) (*os.File, error) {
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {

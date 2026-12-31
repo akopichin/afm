@@ -22,13 +22,12 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// Artifact kinds. A client never names a path: it passes an opaque ID that resolves only to one of these.
+// A client never names a path: it passes an opaque ID that resolves only to one of these.
 const (
 	kindPlan    = "plan"
 	kindSummary = "summary"
 	kindImage   = "image"
-	// kindDeclared is a "./" artifact a stage declares in flow.yaml; the name is the declared name, resolved
-	// against the current registry on every read.
+	// A "./" artifact declared in flow.yaml, resolved against the current registry on every read.
 	kindDeclared = "declared"
 
 	planFile  = "plan.md"
@@ -38,7 +37,7 @@ const (
 const (
 	defaultTextPage = 32 << 10
 	maxTextPage     = 64 << 10
-	// maxTextFile bounds what is read to redact and page; a larger file is not a plan or summary a model can use.
+	// A larger file is not a plan or summary a model can use.
 	maxTextFile     = 4 << 20
 	maxInline       = 1 << 20
 	maxStageImages  = 20
@@ -46,7 +45,7 @@ const (
 	artifactsSubdir = "artifacts"
 )
 
-// safeName is one path component of an image artifact, the same charset the dashboard route accepts.
+// Same charset as the dashboard route.
 var safeName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 const (
@@ -55,7 +54,6 @@ const (
 	codeNotText     = "not_text"
 )
 
-// artifactRef names one readable artifact.
 type artifactRef struct {
 	ID      string `json:"artifact_id"`
 	Kind    string `json:"kind"`
@@ -64,11 +62,9 @@ type artifactRef struct {
 	URI     string `json:"uri"`
 }
 
-// artifactSpec is the decoded form of an artifact ID.
 type artifactSpec struct {
 	kind, stageID, name string
-	// rel is set for a declared artifact once resolved against the registry.
-	rel string
+	rel                 string
 }
 
 func (s *Service) refFor(spec artifactSpec) artifactRef {
@@ -77,7 +73,6 @@ func (s *Service) refFor(spec artifactSpec) artifactRef {
 	return artifactRef{ID: id, Kind: spec.kind, StageID: spec.stageID, Name: spec.name, URI: artifactURI(s.runID, id)}
 }
 
-// parseArtifactID accepts only IDs that decode to an allowed kind with a valid stage and name.
 func parseArtifactID(id string) (artifactSpec, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(id)
 	parts := strings.Split(string(raw), "\x00")
@@ -111,7 +106,6 @@ func unavailable(reason string) *ToolError {
 	return &ToolError{Code: codeUnavailable, Kind: "not_found", Message: reason}
 }
 
-// relPath is the artifact's path under the run directory.
 func (a artifactSpec) relPath() string {
 	if a.rel != "" {
 		return a.rel
@@ -122,8 +116,7 @@ func (a artifactSpec) relPath() string {
 	return path.Join(a.stageID, a.name)
 }
 
-// declaredRelPath resolves a declared artifact to its path under the run directory. Only "./" paths inside the
-// stage directory qualify; project and absolute paths are not run artifacts, and logs stay unreadable.
+// Only "./" paths inside the stage directory qualify; logs stay unreadable.
 func declaredRelPath(stageID, declaredPath string) (string, bool) {
 	rest, ok := strings.CutPrefix(declaredPath, "./")
 	if !ok || strings.Contains(rest, "\\") {
@@ -139,12 +132,10 @@ func declaredRelPath(stageID, declaredPath string) (string, bool) {
 	return path.Join(stageID, clean), true
 }
 
-// reservedSuffixes name the run's internal files, which MCP never serves even when a stage declares them: logs,
-// journals, sessions and dialog files.
+// Internal run files are never served, even when a stage declares them.
 var reservedSuffixes = []string{".jsonl", ".log", ".session.json", ".question.json", ".answer.json"}
 
-// reservedName reports whether one path component is an internal file or a copy derived from one, such as the
-// dialog recovery files "<question>.raw", "<question>.<sha>.raw" and "<question>.<sha>.recovery.json".
+// Also their derived copies, such as dialog recovery files "<question>.raw" and "<question>.<sha>.recovery.json".
 func reservedName(part string) bool {
 	part = strings.ToLower(part)
 	if part == "session.json" || strings.HasPrefix(part, "session.json.") {
@@ -158,12 +149,10 @@ func reservedName(part string) bool {
 	return false
 }
 
-// reservedPath reports whether any component of rel is reserved.
 func reservedPath(rel string) bool {
 	return slices.ContainsFunc(strings.Split(rel, "/"), reservedName)
 }
 
-// declaredPath finds the path a stage currently declares for name.
 func (s *Service) declaredPath(stageID, name string) (rel, declared string, ok bool) {
 	if s.cfg.Stages == nil {
 		return "", "", false
@@ -179,8 +168,7 @@ func (s *Service) declaredPath(stageID, name string) (rel, declared string, ok b
 	return "", "", false
 }
 
-// stageArtifacts lists what a client can read for one stage: its plan, its summary and its images.
-// declared comes from the caller's configuration snapshot, so one response never mixes registry revisions.
+// declared comes from the caller's snapshot, so one response never mixes registry revisions.
 func (s *Service) stageArtifacts(stageID string, status state.StageStatus, declared []server.DeclaredArtifact) []artifactRef {
 	if s.cfg.RunDir == "" {
 		return nil
@@ -218,7 +206,6 @@ func (s *Service) stageArtifacts(stageID string, status state.StageStatus, decla
 	return refs
 }
 
-// declaredRefs lists the stage's declared artifacts that exist now as regular files.
 func (s *Service) declaredRefs(root *os.Root, stageID string, declared []server.DeclaredArtifact) []artifactRef {
 	var refs []artifactRef
 	for _, a := range declared {
@@ -236,7 +223,6 @@ func (s *Service) declaredRefs(root *os.Root, stageID string, declared []server.
 	return refs
 }
 
-// listable reports whether openArtifact accepts rel now; a read opens it again.
 func listable(root *os.Root, rel string) bool {
 	f, _, err := openArtifact(root, rel)
 	if err != nil {
@@ -254,7 +240,7 @@ func hasImageExt(name string) bool {
 	return false
 }
 
-// readDirBeneath lists the directory rel through runfile.OpenBeneath, sorted by name like fs.ReadDir.
+// Sorted by name like fs.ReadDir.
 func readDirBeneath(root *os.Root, rel string) ([]fs.DirEntry, error) {
 	dir, err := runfile.OpenBeneath(root, rel, true)
 	if err != nil {
@@ -266,7 +252,6 @@ func readDirBeneath(root *os.Root, rel string) ([]fs.DirEntry, error) {
 	return entries, err
 }
 
-// openArtifact opens the regular, non-reserved file rel names through runfile.Open.
 func openArtifact(root *os.Root, rel string) (*os.File, fs.FileInfo, error) {
 	if reservedPath(rel) {
 		return nil, nil, errors.New("reserved file")
@@ -274,7 +259,6 @@ func openArtifact(root *os.Root, rel string) (*os.File, fs.FileInfo, error) {
 	return runfile.Open(root, rel)
 }
 
-// readRunFile reads a whole non-reserved text artifact under limit.
 func readRunFile(root *os.Root, rel string, limit int64) ([]byte, error) {
 	if reservedPath(rel) {
 		return nil, unavailable("the artifact does not exist")
@@ -289,10 +273,8 @@ func readRunFile(root *os.Root, rel string, limit int64) ([]byte, error) {
 	return raw, nil
 }
 
-// artifactContent is one page of a readable artifact.
 type artifactContent struct {
-	Ref artifactRef
-	// Text is set for plan, summary and any text artifact; Image for pictures.
+	Ref        artifactRef
 	Text       string
 	Offset     int
 	NextOffset *int
@@ -304,14 +286,12 @@ type artifactContent struct {
 	ImageSize  int64
 }
 
-// readArtifact resolves id and returns one page (maxBytes, default 32 KiB, at most 64 KiB) of it starting at
-// offset. Text goes through secret redaction before it is paged, so a secret split across pages cannot leak.
+// Redaction runs before paging, so a secret split across pages cannot leak. maxBytes: default 32 KiB, max 64 KiB.
 func (s *Service) readArtifact(ctx context.Context, id string, offset, maxBytes int) (artifactContent, error) {
 	return s.readArtifactLimit(ctx, id, offset, maxBytes, maxInline)
 }
 
-// readArtifactLimit is readArtifact with the largest image it returns as bytes; the tool inlines at most
-// maxInline, the resource read serves any approved image.
+// The tool inlines at most maxInline, the resource read serves any approved image.
 func (s *Service) readArtifactLimit(ctx context.Context, id string, offset, maxBytes int, imageLimit int64) (artifactContent, error) {
 	spec, err := parseArtifactID(id)
 	if err != nil {
@@ -368,10 +348,9 @@ func (s *Service) readArtifactLimit(ctx context.Context, id string, offset, maxB
 	return out, nil
 }
 
-// textBytes returns the artifact's bytes and, for a plan waiting for approval, the engine's revision of them.
 func (s *Service) textBytes(ctx context.Context, spec artifactSpec) (raw []byte, revision string, err error) {
 	if spec.kind == kindPlan && s.cfg.Approval != nil && s.stageStatus(spec.stageID) == state.StatusAwaitingApproval {
-		// Without a confirmed snapshot the plan is still readable, but no revision is offered to approve.
+		// Without a confirmed snapshot the plan is readable, but no revision is offered.
 		if plan, rev, perr := s.reviewedPlan(ctx, spec.stageID); perr == nil {
 			return plan, rev, nil
 		}
@@ -385,8 +364,7 @@ func (s *Service) textBytes(ctx context.Context, spec artifactSpec) (raw []byte,
 	return raw, "", err
 }
 
-// reviewedPlan is the plan a client can approve: the engine's snapshot of this run and stage, offered only when
-// confinedPlan accepts it. approve applies the same checks, so a revision is offered exactly when it is approvable.
+// approve applies the same checks, so a revision is offered exactly when it is approvable.
 func (s *Service) reviewedPlan(ctx context.Context, stageID string) (plan []byte, revision string, err error) {
 	snap, err := s.cfg.Approval.ApprovalSnapshot(ctx, stageID)
 	if err != nil {
@@ -403,9 +381,7 @@ func (s *Service) reviewedPlan(ctx context.Context, stageID string) (plan []byte
 
 var errUnreviewablePlan = &ToolError{Code: control.CodeApprovalUnavailable, Kind: codeConflict, Message: "the plan is not a consistent UTF-8 snapshot"}
 
-// confinedPlan returns the snapshot's plan only when a confined read of plan.md has the same bytes and they are
-// valid UTF-8. The engine reads the file outside our confinement, and serialization would silently alter invalid
-// bytes, so a client could otherwise approve text it never saw.
+// The engine reads outside our confinement and encoding alters invalid UTF-8: a client could approve unseen text.
 func (s *Service) confinedPlan(snap control.ApprovalSnapshot) ([]byte, error) {
 	root, err := s.openRunRoot()
 	if err != nil {
@@ -419,8 +395,6 @@ func (s *Service) confinedPlan(snap control.ApprovalSnapshot) ([]byte, error) {
 	return raw, nil
 }
 
-// readImage returns the picture's bytes when it is at most inlineLimit; larger images up to
-// runfile.MaxImageBytes come back as metadata only.
 func (s *Service) readImage(spec artifactSpec, out artifactContent, inlineLimit int64) (artifactContent, error) {
 	root, err := s.openRunRoot()
 	if err != nil {
@@ -469,14 +443,12 @@ func (s *Service) stageStatus(stageID string) state.StageStatus {
 	return s.cfg.Reader.Snapshot().Stages[stageID].Status
 }
 
-// artifactReadInput is the argument of afm_artifact_read.
 type artifactReadInput struct {
 	ArtifactID string `json:"artifact_id" jsonschema:"opaque id from afm_run_status"`
 	Offset     int    `json:"offset,omitempty" jsonschema:"byte offset of the page; use next_offset of the previous page"`
 	MaxBytes   int    `json:"max_bytes,omitempty" jsonschema:"page size in bytes, default 32768, at most 65536"`
 }
 
-// textPage is the structured body of a text artifact page.
 type textPage struct {
 	ArtifactID string `json:"artifact_id"`
 	Kind       string `json:"kind"`
@@ -485,8 +457,7 @@ type textPage struct {
 	Offset     int    `json:"offset"`
 	NextOffset *int   `json:"next_offset"`
 	Total      int    `json:"total"`
-	// Revision is the engine's approval revision of a plan that is waiting for approval; it is of the original
-	// bytes even when Redacted is true.
+	// Revision is of the original bytes even when Redacted is true.
 	Revision string `json:"revision,omitempty"`
 	Redacted bool   `json:"redacted,omitempty"`
 }
@@ -516,7 +487,6 @@ func (s *Service) registerArtifactTool() {
 	})
 }
 
-// imageResult returns the picture inline when it is small and as a resource link otherwise.
 func imageResult(c artifactContent) *sdkmcp.CallToolResult {
 	if c.Image != nil {
 		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.ImageContent{Data: c.Image, MIMEType: c.ImageType}}}

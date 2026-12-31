@@ -1,7 +1,6 @@
 import type { ReactElement, ReactNode } from 'react'
 
-// The pieces every chat composer (stage feed, Team conversation, assistant) shares: the card around the input,
-// its "To" row and the hint line under it. Styles: chat-composer.css.
+// Shared by every chat composer. Styles: chat-composer.css.
 
 type ComposerCardProps = {
   paused?: boolean
@@ -13,7 +12,7 @@ export function ComposerCard({ paused = false, children }: ComposerCardProps): R
 }
 
 type ComposerRecipientsProps = {
-  // label — the row's lead word ("To", or "Loop" for a loop target).
+  // "To" or "Loop".
   label?: string
   ariaLabel?: string
   className?: string
@@ -29,7 +28,6 @@ export function ComposerRecipients({ label = 'To', ariaLabel = 'Recipients', cla
   )
 }
 
-// ComposerHint — what the message does (note) beside the send shortcut.
 export function ComposerHint({ note }: { note: string }): ReactElement {
   return (
     <div className="chat-composer-hint">

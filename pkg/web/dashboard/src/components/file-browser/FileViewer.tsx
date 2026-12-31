@@ -12,19 +12,16 @@ type FileViewerProps = {
   content: FileContent | null
   loading: boolean
   error: string | null
-  // Без root предпросмотр только для чтения: комментарию нужен корень, чтобы привязаться к файлу.
+  // Без root только чтение: комментарию нужен корень.
   root?: string
-  // Строка, к которой прокрутить после загрузки файла (переход из списка комментариев).
   focus?: { root: string; path: string; line: number } | null
-  // Вызывается после прокрутки к focus: владелец сбрасывает его, чтобы Reload не возвращал вид к строке.
+  // Владелец сбрасывает focus, чтобы Reload не возвращал вид к строке.
   onFocusHandled?: () => void
-  // Открывает диалог отправки одного комментария; opener — кнопка Send, на неё вернётся фокус. Без обработчика
-  // карточки без отправки (предпросмотр вне Files).
+  // opener получит фокус обратно; без onSend карточки без отправки (предпросмотр вне Files).
   onSend?: (key: string, opener: HTMLElement) => void
 }
 
-// Показывает содержимое выбранного файла построчно; комментарии лежат в run-scoped CommentProvider,
-// поэтому переживают смену файла, вкладку DIFF и закрытие Files.
+// Комментарии в run-scoped CommentProvider: переживают смену файла, вкладку DIFF и закрытие Files.
 export function FileViewer({ content, loading, error, root, focus = null, onFocusHandled, onSend }: FileViewerProps): ReactElement {
   const { comments: all, open, edit, saveAndFold, fold, foldFile, discard, reanchor, setRecipient, send } = useComments()
 
@@ -44,24 +41,24 @@ export function FileViewer({ content, loading, error, root, focus = null, onFocu
     return byLine
   }, [all, root, path])
 
-  // Уход из файла (другой файл, DIFF, закрытие Files) сворачивает его формы: при возврате видна карточка Draft.
+  // Уход из файла сворачивает формы: при возврате видна карточка Draft.
   useEffect(() => {
     if (root === undefined || path === undefined) return
     return () => foldFile(root, path)
   }, [root, path, foldFile])
 
   const sourceRef = useRef<HTMLDivElement | null>(null)
-  // content может ещё быть старым файлом, пока грузится новый, поэтому сверяем путь и корень.
+  // content может ещё быть старым файлом, поэтому сверяем путь и корень.
   useLayoutEffect(() => {
     const source = sourceRef.current
     if (source === null || focus === null || content === null || focus.root !== root || focus.path !== content.path) return
-    // Строки уже нет в новой версии файла — комментарий показан карточкой под текстом.
+    // Строки может уже не быть: тогда её комментарий в карточке под текстом.
     const target = source.querySelector(`[data-line="${focus.line}"]`) ?? source.querySelector(`[data-comment-line="${focus.line}"]`)
     target?.scrollIntoView({ block: 'center' })
     onFocusHandled?.()
   }, [focus, content, root, onFocusHandled])
 
-  // После закрытия формы или карточки фокус иначе падает на body; у строки без номера (orphan) — на контейнер.
+  // Иначе фокус падает на body; у orphan-строки берём контейнер.
   function focusLine(line: number): void {
     const source = sourceRef.current
     const button = source?.querySelector<HTMLElement>(`[data-line="${line}"] .file-line-num`)
@@ -73,8 +70,6 @@ export function FileViewer({ content, loading, error, root, focus = null, onFocu
   if (content === null) return <div className="file-viewer-hint">Select a file to preview</div>
   const file = content
 
-  // Клик открывает форму; повторный клик по строке с открытой формой сворачивает её (пустая исчезает).
-  // Открыта только одна форма: другая сворачивается, как по крестику.
   function toggleLine(line: number): void {
     if (root === undefined) return
     const existing = entries.get(line)
@@ -236,7 +231,6 @@ export function FileViewer({ content, loading, error, root, focus = null, onFocu
           </Fragment>
         )
       })}
-      {/* Комментарии к строкам, которых в новой версии файла уже нет, остаются видимыми под текстом. */}
       {orphans.map(([line, entry]) => (
         <Fragment key={`orphan-${line}`}>{renderComment(line, entry)}</Fragment>
       ))}

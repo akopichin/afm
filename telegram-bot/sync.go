@@ -58,8 +58,7 @@ func (s *Service) notifyReceiptChanges(ctx context.Context) error {
 	return allErr
 }
 
-// Deliver retries only request-ID operations. The original run key and request ID
-// remain fixed across outages, and a changed dashboard fingerprint fails the item.
+// Retries keep the original run key and request ID; a changed dashboard fingerprint fails the item.
 func (s *Service) Deliver(ctx context.Context, id string) error {
 	out, ok := s.Store.Snapshot().Outbox[id]
 	if !ok {
@@ -75,9 +74,7 @@ func (s *Service) Deliver(ctx context.Context, id string) error {
 		}
 		return nil
 	}
-	// A committed request can be replayed by request ID even after its target
-	// becomes unreachable or the run finishes. Check eligibility only before
-	// the first attempt; never retarget a replay.
+	// A replay is allowed even after the run finished: check eligibility only before the first attempt.
 	if !out.Attempted && terminal(status) {
 		return s.setOutbound(id, func(o *Outbound) { markOutboundFailed(o, ErrCompletedRun.Error()) })
 	}
@@ -240,8 +237,7 @@ func (s *Service) reconcilePendingActions(ctx context.Context) error {
 			if e != nil {
 				continue
 			}
-			// A reused ID may leave an older answered entry beside a new
-			// unanswered question. Never attribute that old answer to this write.
+			// A reused ID may leave an old answer beside a new question.
 			current, open := currentQuestion(entries)
 			for i := len(entries) - 1; i >= 0; i-- {
 				q := entries[i]
@@ -448,7 +444,7 @@ func (s *Service) processMeshMessage(ctx context.Context, key RunKey, m afmsdk.M
 	return s.Store.Update(func(st *State) error { st.Seen[seenKey] = true; return nil })
 }
 
-// isNews is false for messages a run had before the bot connected to it: they are history, not notifications.
+// Messages a run had before the bot connected are history.
 func (s *Service) isNews(key RunKey, at time.Time) bool {
 	b, _ := s.Store.Run(key)
 	return at.IsZero() || !at.Before(b.ConnectedAt)

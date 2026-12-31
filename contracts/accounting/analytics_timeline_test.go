@@ -18,7 +18,7 @@ func TestAnalyticsTimeline_PlacedAndUnplacedJobs(t *testing.T) {
 	if !slices.Equal(ids, []string{"j1", "j2", "j3", "j4", "j5"}) {
 		t.Fatalf("intervals = %v", ids)
 	}
-	// j7 has no duration, the Assistant job no offset: both are counted, neither is drawn.
+	// j7 has no duration, the Assistant job no offset: counted, not drawn.
 	if tl.Total != 5 || tl.Unplaced != 2 || tl.Truncated || tl.Limit != 2000 {
 		t.Fatalf("timeline = %+v", tl)
 	}
@@ -69,8 +69,7 @@ func TestAnalyticsTimeline_EmptyRunHasEmptyRange(t *testing.T) {
 }
 
 func TestAnalyticsTimeline_JobOverlappingTheNextProcessSegmentIsNotPlaced(t *testing.T) {
-	// First process: a long job and a short one. The run resumed at active time 300000, so a job whose
-	// recorded end passes that point belongs to a clock the later segment replaced.
+	// Resumed at active time 300000: a recorded end past it belongs to a replaced clock.
 	j := newAnJournal(anT0)
 	meta := func(id string) agentjobs.JobMeta {
 		return agentjobs.JobMeta{JobID: id, AgentID: "stage:build", AgentKind: AgentKindStage, StageID: "build", RootStageID: "build", Title: id}
@@ -104,7 +103,7 @@ func TestAnalyticsTimeline_JobOverlappingTheNextProcessSegmentIsNotPlaced(t *tes
 	if tl.Total != 2 || tl.Unplaced != 1 {
 		t.Fatalf("timeline = %+v", tl)
 	}
-	// Agent time still counts the dropped job: the duration is measured, only the placement is lost.
+	// Only the placement is lost.
 	if got := sel.Totals().Time; got.Measured != 3 || got.DurationMS == nil || *got.DurationMS != 760000 {
 		t.Fatalf("time = %+v", got)
 	}

@@ -5,14 +5,14 @@ import { buildFeedTimeline, toFeedItems } from './feed-view-model'
 import { buildVirtualFeedRows, headShift, openSeriesTails } from './feed-virtual-model'
 import { emptyRowState, syncRowState, toggleSeries, type FeedRowState } from './feed-row-state'
 
-// Live events of one millisecond: nothing but their order tells identical calls apart.
+// Same millisecond: only order tells identical calls apart.
 const call = (): AfmEvent => toEvent({ type: 'agent_action', stage_id: 's1', data: { tool: 'Read', detail: 'same' } })
 const status = (seq: number): AfmEvent => toEvent({ type: 'stage_status_changed', stage_id: 's1', data: 'running', seq })
 const calls = (n: number): AfmEvent[] => Array.from({ length: n }, call)
 
 const keysOf = (events: AfmEvent[]): string[] => toFeedItems(events).map((item) => item.key)
 
-// chain is the production order of FeedWorkspace: rows are built from the state before the sync, then it syncs.
+// Production order of FeedWorkspace: build rows, then sync.
 function chain(events: AfmEvent[], state: FeedRowState) {
   const items = toFeedItems(events)
   const timeline = buildFeedTimeline(items, [], 'all')

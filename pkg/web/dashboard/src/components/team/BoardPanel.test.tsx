@@ -4,7 +4,6 @@ import { BoardPanel, type BoardPanelProps } from './BoardPanel'
 import { useMeshBoard } from '../../hooks/use-mesh'
 import { boardTaskCount } from '../../lib/board-tasks'
 
-// BoardWithPoll — BoardPanel with the real board poll its parent (TeamView) owns.
 function BoardWithPoll(props: Omit<BoardPanelProps, 'board'>) {
   const board = useMeshBoard()
   return <BoardPanel board={board} {...props} />
@@ -66,7 +65,7 @@ describe('BoardPanel', () => {
       author_id: 'user', key: 'task/csv-export', version: 1, status: 'Add GET /todos.csv', seq: 1, ts: '2026-10-18T00:00:00Z',
     })
     render(<BoardWithPoll participants={participants} stages={stages} />)
-    await act(async () => {}) // the board has loaded: the form knows the task mode
+    await act(async () => {})
     fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'CSV export' } })
     fireEvent.change(screen.getByLabelText('Details'), { target: { value: 'Add GET /todos.csv' } })
     fireEvent.click(screen.getByRole('button', { name: 'Post task' }))
@@ -228,7 +227,7 @@ describe('BoardPanel', () => {
       author_id: 'user', key: 'task/csv-export', version: 1, status: 'CSV export', seq: 1, ts: '2026-10-18T00:00:00Z',
     })
     render(<BoardWithPoll participants={participants} stages={stages} />)
-    await act(async () => {}) // the board has loaded: the form knows the task mode
+    await act(async () => {})
     fireEvent.click(screen.getByRole('checkbox', { name: 'QA' }))
     fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'CSV export' } })
     fireEvent.click(screen.getByRole('button', { name: 'Post task' }))
@@ -249,7 +248,7 @@ describe('BoardPanel', () => {
     vi.spyOn(meshClient, 'getMeshBoard').mockResolvedValue({ tasks: [], typedTasks: false, entries: [] })
     const publish = vi.spyOn(meshClient, 'publishMeshBoard').mockRejectedValue(new Error('network'))
     render(<BoardWithPoll participants={participants} stages={stages} />)
-    await act(async () => {}) // the board has loaded: the form knows the task mode
+    await act(async () => {})
     fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'CSV export' } })
     fireEvent.click(screen.getByRole('button', { name: 'Post task' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('network'))
@@ -269,7 +268,7 @@ describe('BoardPanel', () => {
     let resolvePublish!: (v: meshClient.MeshBoardEntry) => void
     vi.spyOn(meshClient, 'publishMeshBoard').mockReturnValue(new Promise((res) => (resolvePublish = res)))
     render(<BoardWithPoll participants={participants} stages={stages} />)
-    await act(async () => {}) // the board has loaded: the form knows the task mode
+    await act(async () => {})
     fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'CSV export' } })
     fireEvent.click(screen.getByRole('button', { name: 'Post task' }))
     fireEvent.change(screen.getByLabelText('Details'), { target: { value: 'next: PDF export' } })

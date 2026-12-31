@@ -12,13 +12,13 @@ import (
 
 func TestAskStageDetails_StandardModePlanningAgentDefaults(t *testing.T) {
 	lines := []string{
-		"",                // id -> default "implementation"
-		"",                // name -> default "Implementation"
-		"",                // mode -> default standard
-		"build the thing", // description
-		"",                // plan mode -> default: plan with an agent
-		"",                // phases -> default: implementation only
-		"n",               // advanced? -> no
+		"",
+		"",
+		"",
+		"build the thing",
+		"",
+		"",
+		"n",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	var out bytes.Buffer
@@ -42,14 +42,14 @@ func TestAskStageDetails_StandardModePlanningAgentDefaults(t *testing.T) {
 
 func TestAskStageDetails_PlanFileWithReviewOnlyPhase(t *testing.T) {
 	lines := []string{
-		"",           // id -> default "check"
-		"",           // name -> default "Check"
-		"",           // mode -> default standard
-		"check X",    // description
-		"2",          // plan mode -> "I already have a plan file"
-		"plans/x.md", // plan path
-		"2",          // phases -> review only
-		"",           // advanced? -> default no
+		"",
+		"",
+		"",
+		"check X",
+		"2",
+		"plans/x.md",
+		"2",
+		"",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	var out bytes.Buffer
@@ -67,10 +67,10 @@ func TestAskStageDetails_PlanFileWithReviewOnlyPhase(t *testing.T) {
 
 func TestAskStageDetails_AutoMode(t *testing.T) {
 	lines := []string{
-		"",  // id -> default
-		"",  // name -> default
-		"2", // mode -> auto (2nd menu option)
-		"n", // advanced? -> no
+		"",
+		"",
+		"2",
+		"n",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	var out bytes.Buffer
@@ -88,11 +88,11 @@ func TestAskStageDetails_AutoMode(t *testing.T) {
 
 func TestAskStageDetails_ScriptMode(t *testing.T) {
 	lines := []string{
-		"",           // id -> default
-		"",           // name -> default
-		"3",          // mode -> script (3rd menu option)
-		"echo hello", // shell command
-		"n",          // advanced? -> no
+		"",
+		"",
+		"3",
+		"echo hello",
+		"n",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	var out bytes.Buffer
@@ -109,14 +109,14 @@ func TestAskStageDetails_ScriptMode(t *testing.T) {
 
 func TestAskStageDetails_ForceVerifyAsksRegardlessOfAdvanced(t *testing.T) {
 	lines := []string{
-		"",              // id -> default
-		"",              // name -> default
-		"",              // mode -> default standard
-		"go test suite", // description
-		"",              // plan mode -> default agent
-		"",              // phases -> default implementation
-		"go test ./...", // forced verify command
-		"n",             // advanced? -> no
+		"",
+		"",
+		"",
+		"go test suite",
+		"",
+		"",
+		"go test ./...",
+		"n",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	var out bytes.Buffer
@@ -131,13 +131,13 @@ func TestAskStageDetails_ForceVerifyAsksRegardlessOfAdvanced(t *testing.T) {
 func TestAskStageDetails_AskDepsForCustomArchetype(t *testing.T) {
 	priorStages := []flow.Stage{{ID: "a"}, {ID: "b"}, {ID: "c"}}
 	lines := []string{
-		"",     // name -> default "My Stage" (FixedID set, id not asked)
-		"",     // mode -> default standard
-		"do x", // description
-		"",     // plan mode -> default agent
-		"",     // phases -> default implementation
-		"1,2",  // depends_on -> select "a" and "b" from the checklist, not "c"
-		"n",    // advanced? -> no
+		"",
+		"",
+		"do x",
+		"",
+		"",
+		"1,2",
+		"n",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	var out bytes.Buffer
@@ -154,14 +154,13 @@ func TestAskStageDetails_AskDepsForCustomArchetype(t *testing.T) {
 
 func TestAskStageDetails_AskDepsSkipsQuestionWhenNoPriorStages(t *testing.T) {
 	lines := []string{
-		"",     // name -> default "My Stage" (FixedID set, id not asked)
-		"",     // mode -> default standard
-		"do x", // description
-		"",     // plan mode -> default agent
-		"",     // phases -> default implementation
-		// no depends_on line: with zero prior stages there's nothing to
-		// select, so askDependsOn must not consume a line here
-		"n", // advanced? -> no
+		"",
+		"",
+		"do x",
+		"",
+		"",
+		// no prior stages: askDependsOn must not consume a line
+		"n",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	var out bytes.Buffer
@@ -178,18 +177,18 @@ func TestAskStageDetails_AdvancedBlockArtifactsInputsVerifyInteractiveCommand(t 
 		{ID: "build", Artifacts: []flow.Artifact{{Name: "binary", Path: "bin/app"}}},
 	}
 	lines := []string{
-		"",             // id -> default "check"
-		"",             // name -> default "Check"
-		"",             // mode -> default standard
-		"verify build", // description
-		"",             // plan mode -> default agent
-		"",             // phases -> default implementation
-		"y",            // advanced? -> yes
-		"",             // artifact name -> empty, stop (no artifacts of its own)
-		"build.binary", // inputs -> consume build's artifact
-		"some check",   // verify command
-		"y",            // interactive -> yes
-		"",             // custom command -> empty (skip)
+		"",
+		"",
+		"",
+		"verify build",
+		"",
+		"",
+		"y",
+		"",
+		"build.binary",
+		"some check",
+		"y",
+		"",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	var out bytes.Buffer

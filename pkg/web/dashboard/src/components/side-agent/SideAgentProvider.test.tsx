@@ -26,8 +26,6 @@ function fakeDeps(): SideAgentDeps {
   }
 }
 
-// Потребитель контекста — рендерит кнопку open(), как это делает реальная
-// шапка (GlobalHeader.SideAgentHeaderButton).
 function Consumer(): React.ReactElement {
   const { enabled, open } = useSideAgentContext()
   return (
@@ -37,7 +35,6 @@ function Consumer(): React.ReactElement {
   )
 }
 
-// OpenWithConsumer — потребитель, зовущий openWith('Q') (как FileBrowserProvider's "Send to assistant").
 function OpenWithConsumer(): React.ReactElement {
   const { openWith } = useSideAgentContext()
   return (
@@ -63,7 +60,6 @@ describe('SideAgentProvider (App-level wiring)', () => {
       </SideAgentProvider>,
     )
     expect(screen.getByRole('button', { name: 'side-agent' })).toHaveAttribute('data-enabled', 'false')
-    // enabled=false → модалка не монтируется вовсе.
     expect(document.querySelector('.side-agent-overlay')).toBeNull()
   })
 
@@ -74,7 +70,6 @@ describe('SideAgentProvider (App-level wiring)', () => {
         <Consumer />
       </SideAgentProvider>,
     )
-    // Смонтирована, но скрыта до open.
     expect(screen.queryByRole('dialog')).toBeNull()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'side-agent' })) })
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
@@ -137,10 +132,6 @@ describe('SideAgentProvider (App-level wiring)', () => {
     expect(btn).toHaveAttribute('title', 'Assistant (Cmd/Ctrl+`)')
   })
 
-  // T7.6: the plan's acceptance criterion names the REAL header trigger specifically ("closing
-  // returns to it with focus back on the button") — SideAgentModal.test.tsx already proves the
-  // underlying opener-ref mechanism works for an arbitrary focused element, but nothing exercised
-  // it end-to-end through the actual GlobalHeader button before this test.
   it('opening via the real header button and closing returns focus to that exact button', async () => {
     render(
       <SideAgentProvider runId="r1" enabled deps={fakeDeps()}>
@@ -152,7 +143,7 @@ describe('SideAgentProvider (App-level wiring)', () => {
 
     await act(async () => { fireEvent.click(openBtn) })
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
-    expect(document.activeElement).not.toBe(openBtn) // focus moved into the dialog's composer
+    expect(document.activeElement).not.toBe(openBtn)
 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /hide assistant/i })) })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -160,7 +151,6 @@ describe('SideAgentProvider (App-level wiring)', () => {
   })
 
   describe('sendExactMessage in the context', () => {
-    // ExactConsumer — как провайдер комментариев: шлёт чужой пакет и показывает исход и активность.
     function ExactConsumer({ onResult }: { onResult: (r: string) => void }): React.ReactElement {
       const { sendExactMessage, active } = useSideAgentContext()
       return (
@@ -170,7 +160,7 @@ describe('SideAgentProvider (App-level wiring)', () => {
       )
     }
 
-    // После принятия сервер сообщает running и в истории — иначе догон истории вернул бы idle.
+    // Иначе догон истории вернул бы idle.
     function runningDeps(): SideAgentDeps {
       const deps = fakeDeps()
       deps.getConversation = vi.fn().mockResolvedValue({

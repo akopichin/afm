@@ -8,8 +8,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// displayConfig is the configuration of the read-only CLI commands. They must work without a usable config: a load
-// error is reported and the defaults apply.
+// The read-only CLI commands must work without a usable config: a load error is reported, defaults apply.
 func displayConfig() config.Config {
 	home, _ := os.UserHomeDir() // "" on error → the global layer just isn't found
 	cfg, err := loadProductConfig(filepath.Join(home, config.AfmDir), fmDir())
@@ -19,8 +18,7 @@ func displayConfig() config.Config {
 	return cfg
 }
 
-// accountingDisplay resolves for the read-only CLI commands whether cost/usage display is on (AFM_ACCOUNTING wins)
-// and whether money is shown.
+// AFM_ACCOUNTING wins over the config.
 func accountingDisplay() (enabled, showMoney bool) {
 	cfg := displayConfig()
 	return cfg.Accounting.IsEnabled(), cfg.Accounting.ShowMoneyEnabled()

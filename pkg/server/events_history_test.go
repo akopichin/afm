@@ -14,7 +14,6 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// historyReader serves a fixed journal, or fails to read it.
 type historyReader struct {
 	transitions []state.Transition
 	err         error
@@ -36,8 +35,7 @@ func TestEvents_JournalReadFailureIsAServerError(t *testing.T) {
 	}
 }
 
-// One transition publishes several events with its timestamp, and transitions committed together share one:
-// the replay keeps the journal order among them while agent actions around them are sorted in.
+// Transitions committed together share a timestamp.
 func TestEvents_EqualTimestampsKeepTheJournalOrder(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	var transitions []state.Transition
@@ -46,7 +44,7 @@ func TestEvents_EqualTimestampsKeepTheJournalOrder(t *testing.T) {
 	}
 	srv := newTestServer(t, Config{})
 	srv.store = historyReader{transitions: transitions}
-	// Replayed actions are spaced a second apart up to the log's mtime: half land before the transitions, half after.
+	// Spaced a second apart up to the log's mtime: half land before the transitions, half after.
 	const actions = 200
 	line := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}` + "\n"
 	logPath := filepath.Join(srv.runDir, testStageID, "planning.jsonl")
@@ -85,7 +83,6 @@ func TestEvents_EqualTimestampsKeepTheJournalOrder(t *testing.T) {
 	}
 }
 
-// The engine names the reason of a stage whose retries ran out; the feed turns that transition into retry_exhausted.
 func TestTransitionToFeedEvents_RetriesExhaustedFollowsTheEngineReason(t *testing.T) {
 	failed := func(reason string) state.Transition {
 		return state.Transition{Seq: 3, StageID: testStageID, From: state.StatusRunning, To: state.StatusFailed, Event: "fail", Reason: reason}

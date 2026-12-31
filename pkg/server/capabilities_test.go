@@ -13,7 +13,6 @@ import (
 	"github.com/akopichin/afm/pkg/server/workspace"
 )
 
-// fakeFS is a workspace.FS test double: Roots returns a configurable number of entries.
 type fakeFS struct {
 	roots      int
 	files      map[string]workspace.File
@@ -69,8 +68,6 @@ func (f fakeFS) Close() error {
 	return nil
 }
 
-// newTestServer builds a minimal Server for capability tests, reusing the same store/bus setup as
-// setupTestServer but allowing the caller to override Workspace.
 func newTestServer(t *testing.T, cfg Config) *Server {
 	t.Helper()
 	runDir := t.TempDir()
@@ -109,19 +106,16 @@ func decodeStatus(t *testing.T, srv *Server) statusResponse {
 }
 
 func TestStatus_CapabilityReflectsWorkspace(t *testing.T) {
-	// with a fake FS exposing one root -> true
 	srvOn := newTestServer(t, Config{Workspace: fakeFS{roots: 1}})
 	if !decodeStatus(t, srvOn).Capabilities.FileBrowser {
 		t.Error("expected file_browser=true")
 	}
-	// nil workspace (host mode) -> false
 	srvOff := newTestServer(t, Config{})
 	if decodeStatus(t, srvOff).Capabilities.FileBrowser {
 		t.Error("expected file_browser=false")
 	}
 }
 
-// writableStore and writableBus give tests the concrete store and bus behind the server's read-only views.
 func writableStore(s *Server) *implstate.Store { return s.store.(*implstate.Store) }
 
 func writableBus(s *Server) *implbus.UIBus { return s.uiBus.(*implbus.UIBus) }

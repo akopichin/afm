@@ -1,5 +1,3 @@
-// Тонкая обёртка над highlight.js/lib/core с ЯВНЫМ списком из 7 грамматик —
-// go/typescript/javascript/python/yaml/markdown/bash.
 import hljs from 'highlight.js/lib/core'
 import bash from 'highlight.js/lib/languages/bash'
 import go from 'highlight.js/lib/languages/go'
@@ -21,8 +19,6 @@ export function escapeHtml(source: string): string {
   return source.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-// highlight возвращает HTML-строку: подсвеченную для языка из зарегистрированных семи, иначе — просто
-// экранированный исходник как есть.
 export function highlight(language: string, source: string): string {
   if (language === 'plain' || !hljs.getLanguage(language)) {
     return escapeHtml(source)
@@ -30,14 +26,10 @@ export function highlight(language: string, source: string): string {
   return hljs.highlight(source, { language }).value
 }
 
-// splitHighlightedLines splits an already-highlighted HTML string into one HTML fragment per source line —
-// needed by FileViewer's per-line render.
 export function splitHighlightedLines(html: string, source: string): string[] {
-  // Match the backend's line-count semantics: it counts only REAL lines by trimming exactly one trailing
-  // newline and treats an empty file as 0 lines.
+  // Same line count as the backend: one trailing newline trimmed, an empty file has 0 lines.
   if (source === '') return []
-  // Mirror the backend exactly: trim one trailing newline, and if nothing remains the file has zero real
-  // lines (a source of only "\n" is 0 lines, not one empty line).
+  // A source of only "\n" is 0 lines.
   const trimmed = source.endsWith('\n') ? source.slice(0, -1) : source
   if (trimmed === '') return []
   const rawLines = html.split('\n')

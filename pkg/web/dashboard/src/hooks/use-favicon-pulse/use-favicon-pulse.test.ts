@@ -74,7 +74,7 @@ describe('useFaviconPulse', () => {
     expect(link.href).toBe(original)
 
     await vi.advanceTimersByTimeAsync(2000)
-    expect(link.href).toBe(original) // таймер остановлен, больше не мигает
+    expect(link.href).toBe(original)
   })
 
   it('восстанавливает href и чистит таймер при размонтировании', async () => {
@@ -131,19 +131,15 @@ describe('useFaviconPulse', () => {
     renderHook(() => useFaviconPulse(true))
     expect(mockComposite).toHaveBeenCalledTimes(1) // первая активация onVisibility() при монтировании (hidden=true)
 
-    // Вкладка на мгновение стала видимой: onVisibility -> stop(), но timer
-    // ещё не создан (первый промис всё ещё в полёте) — no-op.
+    // Видима на мгновение: stop() no-op, первый промис ещё в полёте.
     Object.defineProperty(document, 'hidden', { value: false, configurable: true })
     document.dispatchEvent(new Event('visibilitychange'))
 
-    // И снова скрыта до того, как первый промис успел зарезолвиться —
-    // второй вызов onVisibility запускает второй compositeAttentionBadge.
     Object.defineProperty(document, 'hidden', { value: true, configurable: true })
     document.dispatchEvent(new Event('visibilitychange'))
     expect(mockComposite).toHaveBeenCalledTimes(2)
 
-    // Оба промиса завершаются в скрытой вкладке; guard по timer должен предотвратить второй orphaned
-    // interval.
+    // Guard по timer не даёт orphaned interval.
     resolvers.forEach((resolve) => resolve(BADGE_HREF))
     await vi.advanceTimersByTimeAsync(0)
 

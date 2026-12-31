@@ -26,8 +26,6 @@ function summaryOf(tasks: AssistantTask[]): StageAssistantsSummary {
   }
 }
 
-// Минимальный валидный CostSummary для тестов рейла (значения токенов не
-// проверяются — важен только displayCost/coverage).
 function makeCost(overrides: Partial<CostSummary> = {}): CostSummary {
   return {
     displayCost: '$1.23',
@@ -53,8 +51,6 @@ function makeCost(overrides: Partial<CostSummary> = {}): CostSummary {
   }
 }
 
-// showMoney:true у этих фикстур — тесты стоимости в рейле написаны для случая,
-// когда деньги показываются. ACCOUNTING_OK_NO_MONEY отдельно проверяет скрытие.
 const ACCOUNTING_OK: AccountingState = { supported: true, health: 'ok', hasData: true, showMoney: true }
 const ACCOUNTING_OK_NO_MONEY: AccountingState = { supported: true, health: 'ok', hasData: true, showMoney: false }
 const ACCOUNTING_UNAVAILABLE: AccountingState = { supported: true, health: 'unavailable', hasData: true, showMoney: true }
@@ -73,24 +69,17 @@ describe('StagesList', () => {
     ]
     render(<StagesList stages={stages} selectedStageId={null} onSelect={vi.fn()} progressDone={1} progressTotal={2} accounting={{ supported: false }} />)
     expect(document.getElementById('progress-text')).toHaveTextContent('1 of 2 done')
-    // One segment per stage: the done stage is green, the running one amber.
     const segments = Array.from(document.querySelectorAll('.rail-progress-seg'))
     expect(segments.map((seg) => seg.getAttribute('data-state'))).toEqual(['done', 'active'])
     expect(screen.getByRole('img', { name: '1 of 2 stages done' })).toBeInTheDocument()
   })
 
-  // §14.1/TestProgress_AdvisoryDoesNotInflateDenominator: the rail's "N / M stages done" progress is computed
-  // by the CALLER purely from the stages array (App.tsx: stages.filter(done).length / stages.length) — it
-  // never reads useStageAssistants' summaries at all. Attaching any number of advisory (or required) helper
-  // tasks to a stage must not change progressDone/progressTotal's rendered output, because the rail component
-  // itself has no code path from `assistants` to `progress-text`/the progress segments.
   test('TestProgress_AdvisoryDoesNotInflateDenominator', () => {
     const stages: Stage[] = [
       { id: 's1', name: 'A', status: 'done', updatedAt: '', interactive: false, autonomous: false, autoApprove: false, hasDialog: false, showPlan: true, showDialog: false, isScript: false, pausedFrom: '', preNote: '', buttons: [] },
       { id: 's2', name: 'B', status: 'running', updatedAt: '', interactive: false, autonomous: false, autoApprove: false, hasDialog: false, showPlan: true, showDialog: false, isScript: false, pausedFrom: '', preNote: '', buttons: [] },
     ]
-    // A pile of advisory tasks (plus one required one) attached to s2 — none of this is "stage completion"
-    // work and must not leak into the stage-level progress denominator.
+    // Helper tasks must not leak into the stage progress denominator.
     const manyAdvisory = summaryOf([
       makeTask({ id: 'adv-1', mode: 'advisory' }),
       makeTask({ id: 'adv-2', mode: 'advisory' }),
@@ -114,8 +103,6 @@ describe('StagesList', () => {
         assistants={{ s2: manyAdvisory }}
       />,
     )
-    // Same progressDone/progressTotal props in → identical rendered progress out, regardless of how many
-    // helper tasks (of either mode) are attached to a stage.
     expect(document.getElementById('progress-text')).toHaveTextContent('1 of 2 done')
     expect(document.querySelectorAll('.rail-progress-seg')).toHaveLength(2)
   })
@@ -150,15 +137,12 @@ describe('StagesList', () => {
     const onSelect = vi.fn()
     render(<StagesList stages={stages} selectedStageId={null} onSelect={onSelect} accounting={{ supported: false }} />)
 
-    // Строка — настоящая <button> с доступным именем из содержимого (имя+статус).
     const row = screen.getByRole('button', { name: /^s1 / })
     expect(row.tagName).toBe('BUTTON')
 
-    // Клавиатура: фокус ставится, Enter/Space активируют кнопку нативно.
     row.focus()
     expect(document.activeElement).toBe(row)
-    // jsdom не синтезирует click из keydown, поэтому проверяем сам клик (то, что
-    // браузер вызывает по Enter/Space на <button>), плюс что фокус реально лёг.
+    // jsdom не синтезирует click из keydown, поэтому проверяем сам клик и фокус.
     fireEvent.click(row)
     expect(onSelect).toHaveBeenCalledWith('s1')
   })
@@ -188,7 +172,7 @@ describe('StagesList', () => {
     expect(item.querySelector('.dialog-badge')).not.toBeInTheDocument()
   })
 
-  // .stage-item — грид из 3 колонок: все бейджи живут в одном слоте .stage-actions рядом с кнопкой строки.
+  // .stage-item это грид из 3 колонок: все бейджи в одном .stage-actions.
   test('badges share one .stage-actions slot beside the row button (grid does not overflow)', () => {
     const stages: Stage[] = [
       { ...railStage, id: 's1', name: 'Plan', status: 'awaiting_approval', preNote: 'keep it small' },
@@ -249,7 +233,6 @@ describe('StagesList', () => {
 
     render(<StagesList stages={stages} selectedStageId={null} onSelect={vi.fn()} accounting={{ supported: false }} />)
 
-    // Заголовок стадии — всегда её id; при пустом name подсказки нет.
     const title = screen.getByRole('listitem').querySelector('.stage-name')
     expect(title).toHaveTextContent('s1')
     expect(title).not.toHaveAttribute('title')
@@ -287,9 +270,7 @@ describe('StagesList', () => {
       const done: Stage[] = [{ ...running[0]!, status: 'done' }]
       act(() => { rerender(<StagesList stages={done} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} />) })
       expect(container.querySelector('.stage-item.just-done')).not.toBeNull()
-      // промежуточное обновление stages (новый массив, без нового перехода) через 300мс
       act(() => { vi.advanceTimersByTime(300); rerender(<StagesList stages={[{ ...done[0]! }]} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} />) })
-      // к 700мс от перехода класс должен уйти
       act(() => { vi.advanceTimersByTime(500) })
       expect(container.querySelector('.stage-item.just-done')).toBeNull()
     } finally {
@@ -297,7 +278,6 @@ describe('StagesList', () => {
     }
   })
 
-  // --- Стоимость в рейле (railCost precedence, cost-ui increment 2) ---
 
   test('rail cost: running stage with a priced stage.cost shows the display cost, not the ellipsis placeholder', () => {
     const stages: Stage[] = [
@@ -317,8 +297,7 @@ describe('StagesList', () => {
     render(<StagesList stages={stages} selectedStageId={null} onSelect={() => {}} accounting={ACCOUNTING_OK} />)
 
     const rail = screen.getByRole('listitem').querySelector('.stage-cost')
-    // Спиннер — не текст: старого «…» больше нет, но доступное предложение «Estimated cost pending»
-    // остаётся для скринридеров, а сам спиннер скрыт от них, чтобы не озвучивался как отдельный узел.
+    // Спиннер скрыт от скринридеров, остаётся фраза "Estimated cost pending".
     const spinner = rail?.querySelector('.stage-cost-spinner')
     expect(spinner).not.toBeNull()
     expect(spinner).toHaveAttribute('aria-hidden', 'true')
@@ -423,7 +402,6 @@ describe('StagesList', () => {
     expect(screen.getByRole('button', { name: /^a/ })).toHaveAccessibleDescription('Stage time —')
   })
 
-  // --- Version footer (pinned bottom-left of the rail) ---
 
   test('version footer: renders "afm <version>" in a .rail-foot element when version is given', () => {
     render(<StagesList stages={[]} selectedStageId={null} onSelect={vi.fn()} accounting={{ supported: false }} version="v1.1.28" />)
@@ -440,8 +418,7 @@ describe('StagesList', () => {
     expect(document.querySelector('.rail-foot')).toBeNull()
   })
 
-  // NOTE: jsdom does no layout, so this only proves the DOM ordering the pinning relies on. Actual
-  // bottom-pinning + scroll-above behaviour is verified in a live run, not here.
+  // jsdom does no layout: only DOM order is checked, pinning needs a live run.
   test('version footer: sits in the bottom block, the last child of #stages-panel after the scroll wrapper', () => {
     render(<StagesList stages={[]} selectedStageId={null} onSelect={vi.fn()} accounting={{ supported: false }} version="dev" />)
     const panel = document.getElementById('stages-panel')
@@ -534,7 +511,6 @@ describe('StagesList', () => {
       )
       expect(container.querySelector('.verify-badge')).toHaveAttribute('data-phase', 'needs_changes')
 
-      // Стадия по-прежнему просто "running" — verify не подменяет статус.
       expect(screen.getByRole('button', { name: /^a / })).toHaveTextContent('Running')
     })
 
@@ -588,8 +564,6 @@ describe('StagesList', () => {
     })
   })
 
-  // Этап 7, T7.9: the stage row's own status label/dot for awaiting_assistants, plus the attention escalation
-  // that only fires when the stage's required gate actually needs a human decision.
   describe('awaiting_assistants row (T7.9)', () => {
     const stage: Stage = { id: 'a', name: 'QA gate', status: 'awaiting_assistants', updatedAt: '', interactive: false, autonomous: false, autoApprove: false, hasDialog: false, showPlan: true, showDialog: false, isScript: false, pausedFrom: '', preNote: '', buttons: [] }
 
@@ -600,7 +574,7 @@ describe('StagesList', () => {
     })
 
     test('TestNeedsChanges_AppearsAsActionableAttention — blocked renders a visible row badge and attention marker, unblocked does not', () => {
-      const working = stage // awaitingAssistantsBlocked absent/false — a helper is just still running
+      const working = stage
       const { container, rerender } = render(
         <StagesList stages={[working]} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} />,
       )
@@ -648,7 +622,6 @@ describe('StagesList — helper-task child rows (T3.9)', () => {
     const row = container.querySelector('[data-task-id="t1"]')
     expect(row).not.toBeNull()
     expect(row).toHaveClass('assistant-task-item')
-    // No stage ordinal (.dot-num) anywhere inside the task row — it has its own, simpler status dot.
     expect(row?.querySelector('.dot-num')).toBeNull()
     expect(row?.querySelector('.assistant-task-status-dot')).not.toBeNull()
     expect(screen.getByText('Reviewer')).toBeInTheDocument()
@@ -671,7 +644,6 @@ describe('StagesList — helper-task child rows (T3.9)', () => {
     render(
       <StagesList stages={[stage]} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} assistants={{ s1: summary }} />,
     )
-    // Auto-expanded on first sight — collapse it.
     fireEvent.click(screen.getByRole('button', { name: /collapse helper tasks for s1/i }))
 
     expect(screen.queryByText('Reviewer')).not.toBeInTheDocument()
@@ -741,9 +713,7 @@ describe('StagesList — helper-task child rows (T3.9)', () => {
     taskRow.focus()
     expect(document.activeElement).toBe(taskRow)
 
-    // No interactive element nested inside .stage-row or .assistant-task-row (a <button> inside a <button>
-    // is invalid HTML and breaks keyboard activation) — the branch toggle and any per-task expand toggle are
-    // always siblings, never descendants, of the row button.
+    // A <button> inside a <button> is invalid and breaks keyboard activation.
     expect(container.querySelectorAll('.stage-row button')).toHaveLength(0)
     expect(container.querySelectorAll('.assistant-task-row button')).toHaveLength(0)
   })
@@ -821,7 +791,6 @@ describe('StagesList — usage-limit wait (awaiting_quota)', () => {
     expect(row).toHaveAttribute('title', 'Usage limit')
     expect(row.querySelector('.assistant-task-status-sr')).toHaveTextContent('Usage limit')
     expect(container.querySelector('.assistant-task-status-dot')).toHaveAttribute('data-quota', 'true')
-    // обычный queued без quota остаётся «Queued»
     const plain = makeTask({ id: 'h2', title: 'Plain', status: 'queued' })
     const second = render(
       <StagesList stages={[waiting]} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} assistants={{ a: summaryOf([plain]) }} />,

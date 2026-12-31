@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// TestResolveRootDir проверяет приоритет определения базовой директории:
-// флаг --dir важнее переменной AFM_DIR, а та важнее текущей директории.
 func TestResolveRootDir(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -70,8 +68,7 @@ func TestFlowsDir(t *testing.T) {
 	}
 }
 
-// TestRootVersionOutput проверяет, что корневая команда печатает версию по --version.
-// cobra регистрирует --version только если cmd.Version != "".
+// cobra регистрирует --version только при cmd.Version != "".
 func TestRootVersionOutput(t *testing.T) {
 	root := newRootCmd()
 	out := &bytes.Buffer{}
@@ -88,8 +85,6 @@ func TestRootVersionOutput(t *testing.T) {
 	}
 }
 
-// TestResolveDebug проверяет приоритет определения debug-режима:
-// флаг --debug важнее переменной AFM_DEBUG.
 func TestResolveDebug(t *testing.T) {
 	cases := []struct {
 		flag bool
@@ -111,7 +106,7 @@ func TestResolveDebug(t *testing.T) {
 	}
 }
 
-// A run hands paths derived from afm-root to agents whose CWD may be a worktree, so they are absolute.
+// Agents' CWD may be a worktree, so paths derived from afm-root must be absolute.
 func TestAbsRootDir_IsAbsolute(t *testing.T) {
 	prev := rootDir
 	t.Cleanup(func() { rootDir = prev })

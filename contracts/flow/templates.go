@@ -15,7 +15,7 @@ import (
 	"github.com/akopichin/afm/contracts/skills"
 )
 
-// DefaultMaxStages is how many stages one insertion point adds at most when it sets no max_stages.
+// DefaultMaxStages limits an insertion point that sets no max_stages.
 const DefaultMaxStages = 20
 
 const (
@@ -26,20 +26,19 @@ const (
 	keyMaxParallelTotal = "max_parallel_total"
 )
 
-// pointKeys are the only fields of an insertion point.
 var pointKeys = []string{"id", "name", keyDependsOn, keyStagesFrom, keyMaxStages}
 
-// notTemplateKeys are the fields a template cannot set: each stage made from it gets its own id and links.
+// Each stage made from a template gets its own id and links.
 var notTemplateKeys = []string{"id", keyDependsOn, "inputs", "plan", "eager_planning", keyStagesFrom, keyMaxStages}
 
 var errTemplatesNotObject = errors.New("templates must be an object of name: stage")
 
-// IsInsertionPoint reports whether the stage runs nothing itself and only adds the stages of a stage plan file.
+// IsInsertionPoint reports a stage that runs nothing and only adds the stages of a stage plan file.
 func (s *Stage) IsInsertionPoint() bool {
 	return s.StagesFrom != ""
 }
 
-// StagePlanFile returns the stage that writes the insertion point's plan file and the file's path in its directory.
+// StagePlanFile returns the stage that writes the plan file and the file's path in its directory.
 func (s *Stage) StagePlanFile() (stageID, file string) {
 	stageID, file, _ = strings.Cut(s.StagesFrom, "/")
 	return stageID, file
@@ -53,8 +52,7 @@ func (s *Stage) StagePlanLimit() int {
 	return s.MaxStages
 }
 
-// Definitions returns the stages, then the templates by name: whatever a run must have ready before it starts is
-// collected over them. A template's ID is its TemplateID.
+// Definitions returns stages, then templates by name (ID is TemplateID): collect run prerequisites over them.
 func (f *Flow) Definitions() []Stage {
 	defs := slices.Clip(f.Stages)
 	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
@@ -70,11 +68,10 @@ func (f *Flow) TotalLimit() (limit int, isSet bool) {
 	return f.MaxParallelTotal, f.writesTotalLimit || f.MaxParallelTotal != 0
 }
 
-// TemplateID names a template among the stages, in Definitions and in errors: no stage can have such an ID.
+// TemplateID names a template in Definitions and errors: no stage can have such an ID.
 func TemplateID(name string) string { return keyTemplates + "/" + name }
 
-// checkWrittenKeys checks what decoding into Flow loses: an empty or false value looks like an absent key, an unknown key
-// is dropped and a fraction is cut to an integer.
+// Decoding into Flow loses empty or false values, unknown keys and fractions, so they are checked on the YAML.
 func (f *Flow) checkWrittenKeys(doc *yaml.Node) error {
 	var written struct {
 		MaxParallelTotal yaml.Node              `yaml:"max_parallel_total"`
@@ -108,7 +105,6 @@ func (f *Flow) checkWrittenKeys(doc *yaml.Node) error {
 	return nil
 }
 
-// checkStageKeys checks an insertion point, and that no other stage has a key of one.
 func checkStageKeys(fields map[string]yaml.Node) error {
 	from, isPoint := fields[keyStagesFrom]
 	limit, isLimited := fields[keyMaxStages]
@@ -138,8 +134,6 @@ func checkStageKeys(fields map[string]yaml.Node) error {
 	return nil
 }
 
-// checkTemplateKeys checks what only a template must not have, and its null keys as in a stage (rejectNullSkillKeys,
-// rejectNullBudgetKeys). The other rules of a stage run over Definitions.
 func checkTemplateKeys(template *yaml.Node) error {
 	if err := skills.RejectNullKeys(template, keySkills, keySkillsDir); err != nil {
 		return err
@@ -161,8 +155,7 @@ func checkTemplateKeys(template *yaml.Node) error {
 	return nil
 }
 
-// ReadLimit reads the limit written under key as a whole number of 0 or more. Decoding into an int would lose what is
-// wrong with it: a fraction is cut and a null is dropped.
+// ReadLimit reads a whole number of 0 or more; decoding into an int would cut a fraction and drop a null.
 func ReadLimit(key string, value *yaml.Node) (int, error) {
 	n, err := decodeInteger(resolveAlias(value))
 	if err != nil {
@@ -174,7 +167,7 @@ func ReadLimit(key string, value *yaml.Node) (int, error) {
 	return n, nil
 }
 
-// validateInsertionPoints runs after the depends_on check, so every stage a point depends on exists.
+// Runs after the depends_on check, so every stage a point depends on exists.
 func (f *Flow) validateInsertionPoints() error {
 	readBy := map[string]string{} // stages_from in lower case → the point that reads it
 	for _, s := range f.Stages {
@@ -201,7 +194,6 @@ func (f *Flow) isInsertionPoint(stageID string) bool {
 	return slices.ContainsFunc(f.Stages, func(s Stage) bool { return s.ID == stageID && s.IsInsertionPoint() })
 }
 
-// warnUnusedTemplates tells the author that no stage of the flow can use its templates.
 func warnUnusedTemplates(f *Flow, path string) {
 	if len(f.Templates) == 0 || slices.ContainsFunc(f.Stages, func(s Stage) bool { return s.IsInsertionPoint() }) {
 		return

@@ -90,7 +90,7 @@ func TestSpecYAMLAlias(t *testing.T) {
 	}
 }
 
-// Keys count as yaml.v3 decodes them: an alias key is its target, never its anchor name.
+// keys count as yaml.v3 decodes them: an alias key is its target
 func TestSpecYAMLKeyIdentity(t *testing.T) {
 	type doc struct {
 		Budget Spec `yaml:"budget"`

@@ -16,7 +16,7 @@ import (
 	"github.com/akopichin/afm/contracts/internal/budgetparity"
 )
 
-// plannedFlow has one template and one insertion point; %s adds keys to the point.
+// %s adds keys to the insertion point.
 const plannedFlow = `
 name: planned
 max_parallel_total: 4
@@ -70,7 +70,6 @@ func TestParseTemplatesAndInsertionPoint(t *testing.T) {
 	}
 }
 
-// Every document gets the same verdict from the parser and the flow schema.
 func TestTemplatesAndPointsSchemaParity(t *testing.T) {
 	const (
 		templates = "templates:\n  t: {agents: [auto]}\n"
@@ -157,7 +156,6 @@ func TestTemplatesAndPointsSchemaParity(t *testing.T) {
 	}
 }
 
-// assertError checks that err holds want, or is nil when want is empty.
 func assertError(t *testing.T, err error, want string) {
 	t.Helper()
 	if want == "" {
@@ -171,7 +169,7 @@ func assertError(t *testing.T, err error, want string) {
 	}
 }
 
-// What only the links between stages decide is out of the schema's reach.
+// The schema cannot check links between stages.
 func TestValidateLinksOfInsertionPoints(t *testing.T) {
 	const head = "name: f\ntemplates:\n  t: {agents: [auto], hooks: [{id: h, events: all, command: c}]}\nstages:\n  - {id: a, agents: [auto]}\n"
 	const point = "  - {id: p, depends_on: [a], stages_from: a/s.json}\n"
@@ -191,7 +189,7 @@ func TestValidateLinksOfInsertionPoints(t *testing.T) {
 	}
 }
 
-// Every rule of a stage holds for a template too: a stage made from it would break the rule in the middle of a run.
+// A stage made from a bad template would break the rule in the middle of a run.
 func TestValidateTemplateLikeStage(t *testing.T) {
 	cases := []struct{ template, err string }{
 		{"agents: [auto, planning]", `"auto" must be the only agent`},
@@ -213,7 +211,6 @@ func TestValidateTemplateLikeStage(t *testing.T) {
 	}
 }
 
-// Null keys reached through an alias or a merge are refused in templates as in stages.
 func TestValidateTemplateNullKeysThroughAliases(t *testing.T) {
 	const stages = "stages:\n  - {id: a, agents: [auto]}\n"
 	for _, doc := range []string{
@@ -225,7 +222,7 @@ func TestValidateTemplateNullKeysThroughAliases(t *testing.T) {
 	}
 }
 
-// A template gets the defaults a stage gets, so a stage made from it needs no second pass.
+// A stage made from a template needs no second defaults pass.
 func TestParseTemplateDefaults(t *testing.T) {
 	f := parseFlow(t, `
 name: f
@@ -245,14 +242,12 @@ stages:
 	}
 }
 
-// parseStderr parses doc and returns what the parser printed to stderr.
 func parseStderr(t *testing.T, doc string) string {
 	t.Helper()
 	path := writeTemp(t, doc)
 	return stderrOf(t, func() (*flow.Flow, error) { return flow.ParseFile(path) })
 }
 
-// stderrOf returns what parse, which must succeed, printed to stderr.
 func stderrOf(t *testing.T, parse func() (*flow.Flow, error)) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -282,7 +277,7 @@ func TestParseFile_WarnsOnTemplatesWithoutInsertionPoint(t *testing.T) {
 	}
 }
 
-// Bytes already read are parsed like their file, which is not touched: the path only names the flow in warnings.
+// The path only names the flow in warnings; the file is not touched.
 func TestParse_TakesTheBytesOfAFile(t *testing.T) {
 	const unused = "name: f\ntemplates:\n  t: {agents: [auto]}\nstages:\n  - {id: a, agents: [auto]}\n"
 	var got *flow.Flow
@@ -314,7 +309,7 @@ stages:
 	for i, d := range defs {
 		ids[i] = d.ID
 	}
-	// A template may be named as a stage: its id here must stay apart for every map keyed by id.
+	// A template may be named as a stage: their ids must differ in maps keyed by id.
 	if want := []string{"alpha", "p", "templates/alpha", "templates/zeta"}; !slices.Equal(ids, want) {
 		t.Fatalf("ids = %v, want %v", ids, want)
 	}
@@ -330,7 +325,6 @@ stages:
 	}
 }
 
-// A flow with templates that is written back to YAML stays a flow: for the schema and for the parser.
 func TestTemplatesSurviveMarshal(t *testing.T) {
 	want := parseFlow(t, plannedFlow)
 	data, err := yaml.Marshal(want)
@@ -345,7 +339,7 @@ func TestTemplatesSurviveMarshal(t *testing.T) {
 	}
 }
 
-// Without the new fields a flow and its stages serialize as before: runs keep both as JSON.
+// Runs keep flows and stages as JSON.
 func TestNewFieldsAreOmittedWhenUnset(t *testing.T) {
 	for _, v := range []any{flow.Flow{Name: "f"}, flow.Stage{ID: "a"}} {
 		data, err := json.Marshal(v)
@@ -360,7 +354,7 @@ func TestNewFieldsAreOmittedWhenUnset(t *testing.T) {
 	}
 }
 
-// A written 0 is told from an absent key: it lifts the limit of the configuration.
+// A written 0 differs from an absent key: it lifts the configured limit.
 func TestFlow_TotalLimit(t *testing.T) {
 	const stages = "stages: [{id: a, agents: [auto]}]\n"
 	for doc, want := range map[string]struct {
@@ -383,7 +377,7 @@ func TestFlow_TotalLimit(t *testing.T) {
 	}
 }
 
-// The task and the template of a stage made from a template are journaled with the stage; a flow file can write neither.
+// Both are journaled with the stage, but a flow file can write neither.
 func TestStage_PlannedFieldsAreJournaledAndNotFlowFields(t *testing.T) {
 	stage := flow.Stage{ID: "s", Task: "compare prices", Template: "shop"}
 	data, err := json.Marshal(stage)

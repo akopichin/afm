@@ -58,14 +58,13 @@ func TestManager_ChromeDeathRelaunchesOnReconnect(t *testing.T) {
 	(<-deaths).Close() // kill Chrome: its stdout closes → readFromChrome EOF → evict
 	waitEvicted(t, m, "ep1/build")
 
-	dialAuthed(t, m, "ep1", "build") // reconnect
+	dialAuthed(t, m, "ep1", "build")
 	if atomic.LoadInt32(&launches) != 2 {
 		t.Fatalf("Chrome death must relaunch on reconnect, got %d launches", launches)
 	}
 }
 
-// fakeCDPManager wires the Manager's launch seam to an in-process fake Chrome that speaks the CDP pipe
-// protocol: it reads NUL-terminated requests and echoes a result for each id.
+// fake in-process Chrome that echoes a result for each CDP id
 func fakeCDPManager(t *testing.T) *Manager {
 	t.Helper()
 	m := newTestManager(t, nil)
@@ -73,11 +72,11 @@ func fakeCDPManager(t *testing.T) *Manager {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
-		inR, inW, err := os.Pipe() // afm writes inW (toChrome); fake reads inR
+		inR, inW, err := os.Pipe()
 		if err != nil {
 			return nil, err
 		}
-		outR, outW, err := os.Pipe() // fake writes outW; afm reads outR (fromChrome)
+		outR, outW, err := os.Pipe()
 		if err != nil {
 			inR.Close()
 			inW.Close()
@@ -144,7 +143,7 @@ func TestManager_EndToEnd_TwoStagesIndependent(t *testing.T) {
 	wsA := dialAuthed(t, m, "ep1", "build")
 	wsB := dialAuthed(t, m, "ep1", "test")
 
-	// Both reuse local id 1; each must get its own routed reply.
+	// both use local id 1; each must get its own reply
 	for _, ws := range []*websocket.Conn{wsA, wsB} {
 		if err := ws.WriteMessage(websocket.TextMessage, []byte(`{"id":1,"method":"Page.enable"}`)); err != nil {
 			t.Fatal(err)

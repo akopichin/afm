@@ -24,7 +24,6 @@ func TestServerRouteStages(t *testing.T) {
 	}
 }
 
-// Без UI сервер — чистый API: UI-пути дают 404, API отвечает.
 func TestServer_WithoutUIServesNoWebPaths(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	handler := srv.Handler()
@@ -63,7 +62,7 @@ func TestServer_UIHandlerServesRoot(t *testing.T) {
 	}
 }
 
-// A server without the run's redactor would log secrets it cannot see, so it must not start.
+// It would log secrets it cannot see.
 func TestNew_WithoutRedactSecretsPanicsWithAClearMessage(t *testing.T) {
 	defer func() {
 		got := fmt.Sprint(recover())

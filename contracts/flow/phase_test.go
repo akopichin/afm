@@ -19,7 +19,7 @@ func TestIsValidPhase(t *testing.T) {
 }
 
 func TestPhaseValues(t *testing.T) {
-	// Значения фаз — часть контракта имён файлов на диске; зафиксировать.
+	// Значения фаз входят в имена файлов на диске.
 	if PhasePlanning != "planning" || PhaseImplementation != "implementation" ||
 		PhaseReview != "review" || PhaseAutonomous != "autonomous_execution" {
 		t.Fatalf("phase constant values changed: %q %q %q %q",
@@ -35,7 +35,7 @@ func TestPhaseJSONL(t *testing.T) {
 		PhasePlanning:       "planning.jsonl",
 		PhaseImplementation: "implementation.jsonl",
 		PhaseReview:         "review.jsonl",
-		PhaseAutonomous:     "autonomous.jsonl", // НЕ autonomous_execution.jsonl
+		PhaseAutonomous:     "autonomous.jsonl",
 	}
 	for p, want := range cases {
 		if got := PhaseJSONL(p); got != want {
@@ -59,7 +59,7 @@ func TestPhaseLogFile(t *testing.T) {
 		PhasePlanning:       "planning.log",
 		PhaseImplementation: "implementation.log",
 		PhaseReview:         "review.log",
-		PhaseAutonomous:     "autonomous.log", // НЕ autonomous_execution.log
+		PhaseAutonomous:     "autonomous.log",
 	}
 	for p, want := range cases {
 		if got := PhaseLogFile(p); got != want {
@@ -82,7 +82,6 @@ func TestPhaseLogFiles(t *testing.T) {
 	}
 }
 
-// AgentType (YAML-агенты) НЕ должен включать autonomous_execution.
 func TestAgentTypeExcludesAutonomous(t *testing.T) {
 	if AgentType("autonomous_execution") == AgentPlanning ||
 		AgentType("autonomous_execution") == AgentImplementation ||

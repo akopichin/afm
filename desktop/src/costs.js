@@ -1,10 +1,8 @@
 import { localURL } from './host.js';
 
-// Requests in flight at once, for status reads and analytics alike.
 export const FETCH_LIMIT = 6;
 
-// `request` bound to `signal`: nothing starts once it is aborted, and aborting it cancels the request and the reading
-// of its JSON body, which is therefore read here. The link ends with the read: AbortSignal.any on a long-lived signal leaks in Node 22.
+// The body is read here so abort covers it; the link ends with the read: AbortSignal.any leaks in Node 22.
 export function cancellable(request, signal) {
   return async (url, options = {}) => {
     signal.throwIfAborted();
@@ -21,8 +19,7 @@ export function cancellable(request, signal) {
   };
 }
 
-// The JSON body, cut off once `signal` aborts. fetch's own signal no longer reaches a body after fetch's request
-// object is garbage-collected (undici), so the body goes through a pipe that `signal` aborts.
+// fetch's signal stops reaching the body once its request is GC'd (undici), so pipe it through `signal`.
 function readJSON(res, signal) {
   if (!res.body) return res.json();
   return new Response(res.body.pipeThrough(new TransformStream(), { signal })).json();
@@ -34,8 +31,7 @@ const parseTime = value => {
   return Number.isNaN(ms) ? null : ms;
 };
 
-// Time figures keep their server anchors instead of a value at the poll, so an unchanged run is an unchanged
-// payload; the renderer adds `now - since` while an anchor is open (see liveMs) and stops when the data is stale.
+// Server anchors, not values at poll time, keep an unchanged run an unchanged payload (see liveMs).
 const anchored = (accumulated, since) => ({ ms: num(accumulated), since: parseTime(since) });
 
 export function liveMs({ ms, since }, now) {
@@ -43,8 +39,7 @@ export function liveMs({ ms, since }, now) {
   return ms + open.reduce((sum, anchor) => sum + Math.max(0, now - anchor), 0);
 }
 
-// Work done by stages, summed. It can exceed Elapsed (parallel stages) and AFM has no run-level "running"
-// field, so it is a different figure; unknown as soon as one started stage has an incomplete ledger.
+// Can exceed Elapsed (parallel stages); unknown if any started stage has an incomplete ledger.
 function stageWork(stages) {
   let ms = 0;
   const since = [];
@@ -60,7 +55,7 @@ function stageWork(stages) {
   return { ms, since };
 }
 
-// Money exists in an entry only when AFM allows it; Desktop's own switch is applied on the way out.
+// Entries hold money only when AFM allows; Desktop's switch applies on the way out.
 function money(cost) {
   if (!cost) return null;
   return { usd: num(cost.estimated_cost_usd), coverage: cost.coverage ?? 'none', unpriced: num(cost.unpriced), unmetered: num(cost.unmetered) };
@@ -78,7 +73,7 @@ function elapsedSpan(subject, to, seenAt) {
   const closedAt = subject.endedAt ?? subject.entry.endedAt;
   const anchor = openedAt ?? closedAt;
   if (!Number.isFinite(anchor) || anchor < subject.startedAt) return null;
-  // The run's creation stamp precedes the elapsed clock by a small startup delay.
+  // The creation stamp precedes the elapsed clock by a small startup delay.
   const complete = Math.abs(anchor - subject.startedAt - clock.ms) < 1000;
   if (!complete && openedAt === null) return null;
   const start = complete ? anchor - clock.ms : openedAt;
@@ -109,8 +104,7 @@ function tokenSlices(events, from, to, count) {
   return [total, ...totals].map(value => value === null ? null : { value, observed: true, partial: false, gaps: 0 });
 }
 
-// One run's figures from its verified /api/status. run_cost already contains the overhead and every stage, so
-// stage and overhead rows are only for display and never added to it.
+// run_cost already includes overhead and stages, so their rows are display only.
 export function costEntry(run, projectId, status) {
   const price = priceMode(status);
   const accounted = price !== 'unavailable';
@@ -140,7 +134,6 @@ export function costEntry(run, projectId, status) {
   return entry;
 }
 
-// Removes every money field; used when the person hides prices in Desktop.
 function withoutMoney(entry) {
   const { money: _money, ...rest } = entry;
   return { ...rest, price: entry.price === 'unavailable' ? 'unavailable' : 'desktop-hidden',
@@ -156,7 +149,7 @@ async function getJSON(origin, route, request) {
   return res.json();
 }
 
-// Model rows of the run's usage analytics. The server already left out what the run's price mode hides.
+// The server already left out what the run's price mode hides.
 export async function readModels(run, request = fetch) {
   const origin = localURL(run.apiUrl).origin;
   const runtime = await getJSON(origin, '/api/runtime', request);
@@ -170,7 +163,6 @@ export async function readModels(run, request = fetch) {
   });
 }
 
-// Workspace supplies verified live status. Finished reports are loaded only when the archive is requested.
 export class Costs {
   #demand = new AbortController();
 
@@ -183,7 +175,6 @@ export class Costs {
     this.models = new Map();
     this.listeners = new Set();
     this.watched = false;
-    // The Workspace passes on whether its window is visible.
     this.visible = false;
     this.closed = false;
     this.signature = '';
@@ -192,12 +183,11 @@ export class Costs {
 
   onChange(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
 
-  // Costs is read only on Home and on its own screen of a visible, open window; elsewhere the loop adds no requests.
   setWatched(watched) { this.watched = watched === true; this.#updateDemand(); }
 
   setVisible(visible) { this.visible = visible === true; this.#updateDemand(); }
 
-  // Aborted as soon as Costs is no longer wanted: work started under it stops, even if Costs is wanted again at once.
+  // Aborted once Costs is unwanted, even if wanted again at once.
   get demand() { return this.#demand.signal; }
 
   #updateDemand() {
@@ -214,8 +204,7 @@ export class Costs {
     this.#emit();
   }
 
-  // Every run the inventory still lists once, in inventory order (the first project that lists it owns it).
-  // `readable` runs answer HTTP now; the others keep their last figures, stale.
+  // The first project listing a run owns it; non-`readable` runs keep last figures, stale.
   static inventoryOf(snapshotRuns) {
     const seen = new Map();
     for (const { run, projectId } of snapshotRuns) {
@@ -264,15 +253,14 @@ export class Costs {
     return subjects.filter(Boolean);
   }
 
-  // The host cannot be reached: nothing is dropped, every clock stops at its last good read.
+  // Nothing is dropped; clocks stop at the last good read.
   markUnreachable() {
     for (const [key, entry] of this.entries) if (!entry.stale) this.entries.set(key, { ...entry, stale: true });
     this.history?.markOutage([...this.entries.keys()], this.now()).catch(() => {});
     this.#emit();
   }
 
-  // `statuses` maps a run key to its verified status, or null when the read failed. `demand` is the one the
-  // caller's cycle started with; once it is aborted nothing more is read, stored or reported.
+  // `statuses`: run key to status, null if the read failed. Once `demand` aborts nothing is stored.
   async observe(inventory, statuses, demand = this.demand) {
     if (demand.aborted) return;
     const observedAt = this.now();
@@ -289,7 +277,6 @@ export class Costs {
     if (!demand.aborted) this.#emit();
   }
 
-  // Analytics are fetched only while Costs is wanted and when a run's revision changed, a few at a time.
   async #readModels(items, demand) {
     const due = items.filter(({ run }) => {
       const entry = this.entries.get(run.key);
@@ -301,15 +288,12 @@ export class Costs {
         const revision = this.entries.get(run.key).analytics;
         try {
           const rows = await readModels(run, request);
-          // An answer that arrives after Costs stopped is dropped.
           if (!demand.aborted) this.models.set(run.key, { revision, rows });
         } catch { /* A failed analytics read never hides the run itself. */ }
       }));
     }
   }
 
-  // The runs that count at `to`: those Desktop observes now (when `to` is current, or once history had seen them) and
-  // finished ones that were still followed at that moment. Each carries what a row needs without the live view.
   #subjects(to) {
     const current = to >= this.now() - 1000;
     const subjects = [];
@@ -326,8 +310,7 @@ export class Costs {
     return subjects;
   }
 
-  // Growth of every run between `from` and `to`, the same sliced into `buckets` for the chart, and the since-start
-  // figures as of `to`. Money is read only for runs whose prices Desktop may show; a figure with no readings is null.
+  // Money only for runs whose prices may be shown; no readings means null.
   async period(from, to, buckets = 0, options = {}) {
     if (!this.history || !(to > from)) return { available: false, runs: {}, series: null };
     await this.history.load();
@@ -341,7 +324,7 @@ export class Costs {
     const ranges = [...period, ...slices];
     const runs = {};
     for (const subject of subjects) {
-      // A finished run has no live price rule: what is stored was stored while its price was visible.
+      // A finished run has no live price rule: stored money was stored while visible.
       const priced = show && (finished || !subject.entry || subject.entry.price === 'visible');
       const readings = Object.fromEntries(Object.entries(fields).map(([name, field]) => [name,
         name === 'usd' && !priced ? ranges.map(() => null) : this.history.deltas(subject.key, field, name === 'idle' ? period : ranges)]));
@@ -371,13 +354,12 @@ export class Costs {
         run.meta.endedAt = subject.endedAt;
         run.final = subject.entry;
       }
-      // Since-start figures at `to` and when they were really read: the slider position is not an observation time.
+      // `asOf` is when really read: the slider position is not an observation time.
       run.asOf = { elapsed: this.history.valueAt(subject.key, 'elapsedMs', to), idle: this.history.valueAt(subject.key, 'idleMs', to),
         work: this.history.valueAt(subject.key, 'workMs', to), tokens: this.history.valueAt(subject.key, 'tokens', to),
         usd: priced ? this.history.valueAt(subject.key, 'usd', to) : null, ...this.history.observation(subject.key, to) };
       if (!buckets) continue;
-      // The values the slices lead up to come from the same snapshots: a reading newer than the history (one not
-      // stored yet, or a clock still running) would move every earlier point of a cumulative line.
+      // Anchors come from the same snapshots; a newer reading would shift every earlier cumulative point.
       run.anchors = { cost: run.asOf.usd, work: run.asOf.work };
       run.buckets = { cost: show ? readings.usd.slice(1) : null, tokens: readings.tokens.slice(1),
         time: readings.elapsed.slice(1), work: readings.work.slice(1) };
@@ -388,12 +370,10 @@ export class Costs {
     return { available: true, from, to, runs, series };
   }
 
-  // The renderer's payload: only what the current price visibility allows.
   view() {
     const runs = [...this.entries.values()].map(entry => {
       const shown = this.hidePrices ? withoutMoney(entry) : entry;
       const rows = this.models.get(entry.key)?.rows;
-      // A stale run's clocks stop at its last good read.
       return { ...shown, staleSince: entry.stale ? this.seenAt.get(entry.key) : null,
         models: rows ? rows.map(row => (this.hidePrices || entry.price !== 'visible' ? withoutMoneyRow(row) : row)) : null };
     });

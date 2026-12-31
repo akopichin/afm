@@ -5,18 +5,15 @@ import (
 	"strings"
 )
 
-// Language ids the frontend expects. langPlain is the fallback for unknown
-// extensions.
+// Ids the frontend expects.
 const (
 	langGo    = "go"
 	langYAML  = "yaml"
 	langPlain = "plain"
 )
 
-// detectLanguage maps a file name's extension to the syntax-highlighting language id the frontend expects.
-// Unknown extensions fall back to langPlain.
 func detectLanguage(name string) string {
-	// goga CODEMANIFEST files have no extension but hold YAML-structured content.
+	// CODEMANIFEST (goga) has no extension but holds YAML.
 	if strings.EqualFold(filepath.Base(name), "CODEMANIFEST") {
 		return langYAML
 	}

@@ -59,8 +59,7 @@ func TestSideAgentMesh_ClosedThreadReleasesWait(t *testing.T) {
 	}
 }
 
-// A passive result whose side turn was cut off by a restart is closed as undeliverable, and the dashboard
-// adapter must not show it as a failed side answer.
+// The side turn was cut off by a restart, so the result is undeliverable, not a failed side answer.
 func TestSideAgentMesh_PassiveOrphanIsNotProjectedAsFailedAnswer(t *testing.T) {
 	orch, store := newSideMeshOrch(t)
 	mesh := implorchestrator.DomainsOf(orch).Mesh

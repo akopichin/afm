@@ -50,36 +50,32 @@ requirements:
   docker_auto_shim: true
 `
 
-// dockerCall is one captured `docker run` the host made.
 type dockerCall struct {
 	argv []string
 	env  []string
 }
 
-// dockerHarness drives the host side of a Docker run in process, with `docker` replaced by a function that starts the
-// container side as a child process of this test binary, with AFM_IN_DOCKER=1, the arguments and the environment the
-// host handed to docker, and fake agents instead of accounts.
+// `docker` is replaced by a child of this test binary with AFM_IN_DOCKER=1, the host's args and env, fake agents.
 type dockerHarness struct {
 	*pipelineFixture
 	bin      string
 	marker   string
-	argvFile string // one line per fake agent invocation: the client and its arguments
+	argvFile string // one line per fake agent invocation
 	release  string
 	calls    []dockerCall
 	configSH string
-	testArgs []string // os.Args of the test binary, before any host run replaces them
+	testArgs []string // os.Args of the test binary, before host runs replace them
 	afmBin   string   // a real afm binary for the container side; empty runs the test binary
-	goCaches []string // GOMODCACHE and GOCACHE of the user running the tests, for building afm
+	goCaches []string // the user's GOMODCACHE and GOCACHE, for building afm
 
-	// beforeContainer runs after the host's preflight, right before the container side starts.
+	// runs after the host's preflight, right before the container starts
 	beforeContainer func()
-	// interruptAfter sends the container side SIGINT once the agents have written this many marker lines in total;
-	// interruptWhen does so once it reports true. Either may be set.
+	// SIGINT after this many marker lines, or once interruptWhen reports true.
 	interruptAfter int
 	interruptWhen  func() bool
-	// containerEnv adds variables the real image would carry.
+	// variables the real image would carry
 	containerEnv []string
-	// output is everything the container side printed.
+	// everything the container side printed
 	output strings.Builder
 	exits  []int
 }
@@ -92,7 +88,7 @@ func newDockerHarness(t *testing.T) *dockerHarness {
 	return newScriptDockerHarness(t)
 }
 
-// newScriptDockerHarness is the harness for flows of script stages only, which start no agent wrapper.
+// Script stages start no agent wrapper.
 func newScriptDockerHarness(t *testing.T) *dockerHarness {
 	t.Helper()
 	goCaches := goEnvPaths(t) // before the fixture replaces HOME, which the Go caches derive from
@@ -137,7 +133,6 @@ func (h *dockerHarness) configHash() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// write overrides the fixture helper: the harness writes below the afm root, creating directories.
 func (h *dockerHarness) write(rel, body string) string {
 	h.t.Helper()
 	p := filepath.Join(h.root, rel)
@@ -150,7 +145,6 @@ func (h *dockerHarness) write(rel, body string) string {
 	return p
 }
 
-// agentFlow is a script stage followed by one agent stage on the package command; extra is appended to stages.
 func (h *dockerHarness) agentFlow(extra string) string {
 	return fmt.Sprintf(`name: pkgflow
 stages:
@@ -173,7 +167,6 @@ func (h *dockerHarness) agentPackage(flowYAML string) string {
 	})
 }
 
-// codexOptions switches the package command to a Codex recipe.
 func (h *dockerHarness) codexOptions() string {
 	return h.write("options-codex.yaml", "docker:\n  agents:\n    tpkg-writer: {type: codex, model: gpt-6-sol}\n")
 }
@@ -186,7 +179,6 @@ func (h *dockerHarness) markers() []string {
 	return strings.Fields(strings.ReplaceAll(strings.TrimSpace(string(data)), "\n", " "))
 }
 
-// argvLines is what each fake agent invocation received, in order.
 func (h *dockerHarness) argvLines() []string {
 	data, err := os.ReadFile(h.argvFile)
 	if err != nil {
@@ -195,7 +187,7 @@ func (h *dockerHarness) argvLines() []string {
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
-// dockerRun is docker.ReExec's exec seam: record the call, then run the container side.
+// docker.ReExec's exec seam.
 func (h *dockerHarness) dockerRun(_ string, argv, env []string) error {
 	h.calls = append(h.calls, dockerCall{argv: append([]string(nil), argv...), env: append([]string(nil), env...)})
 	image := indexOf(argv, harnessImage)
@@ -205,7 +197,7 @@ func (h *dockerHarness) dockerRun(_ string, argv, env []string) error {
 	if h.beforeContainer != nil {
 		h.beforeContainer()
 	}
-	// startAfmChild re-runs os.Args[0], the test binary; the host run replaced os.Args with the afm command line.
+	// The host run replaced os.Args, and startAfmChild re-runs os.Args[0].
 	hostArgs := os.Args
 	os.Args = h.testArgs
 	var child *afmChild
@@ -239,8 +231,7 @@ func (h *dockerHarness) dockerRun(_ string, argv, env []string) error {
 	return nil
 }
 
-// containerEnvFor is what the container process gets from `docker run`: the -e values, bare names taken from the
-// host's environment, and the variables the image itself provides.
+// The -e values (bare names from the host's env) plus what the image provides.
 func (h *dockerHarness) containerEnvFor(args, hostEnv []string) []string {
 	env := []string{"HOME=" + h.home, "TMPDIR=" + os.TempDir(), "AFM_IN_DOCKER=1", "AFM_WORKTREES=0", "PATH=" + os.Getenv("PATH"),
 		"FAKE_AGENT_MARKER_FILE=" + h.marker, "FAKE_AGENT_ARGV_FILE=" + h.argvFile, "FAKE_AGENT_RELEASE_FILE=" + h.release, "FAKE_AGENT_RELEASE_TIMEOUT=120"}
@@ -277,8 +268,7 @@ func indexOf(list []string, want string) int {
 
 func (h *dockerHarness) lastCall() dockerCall { return h.calls[len(h.calls)-1] }
 
-// artifact stores evidence for the live run in the test's temp artifact dir; only an explicit
-// `go test -artifacts -outputdir DIR` keeps it.
+// Kept only with `go test -artifacts -outputdir DIR`.
 func (h *dockerHarness) artifact(name, content string) {
 	if err := os.WriteFile(filepath.Join(h.t.ArtifactDir(), name), []byte(content), 0o644); err != nil {
 		h.t.Logf("artifacts: %v", err)
@@ -294,7 +284,7 @@ func (h *pipelineFixture) runDirState(runID string) (stages map[string]string, f
 	return stages, string(rs.RunStatus) == "finished"
 }
 
-// Live-run evidence stays in the test's own artifact directory: an inherited variable cannot point it elsewhere.
+// An inherited variable cannot point it elsewhere.
 func TestDockerHarnessArtifact_StaysInTestArtifactDir(t *testing.T) {
 	elsewhere := t.TempDir()
 	t.Setenv("PIPELINE_IT_ARTIFACTS", elsewhere)
@@ -381,8 +371,7 @@ func hasBareSecretFlag(argv []string) bool {
 	return false
 }
 
-// bindingsAfterHostOnly: with docker stubbed out no container writes a binding, so the snapshot is read from the
-// launch record the host wrote... which is gone by now; the snapshot dir is the only snapshot in the cache.
+// Docker is stubbed, so no container writes a binding: read the only snapshot in the cache.
 func (h *dockerHarness) bindingsAfterHostOnly() pipeline.Binding {
 	h.t.Helper()
 	entries, err := os.ReadDir(pipeline.SnapshotsRoot(filepath.Join(h.home, config.AfmDir, "cache", "pipelines")))
@@ -392,8 +381,7 @@ func (h *dockerHarness) bindingsAfterHostOnly() pipeline.Binding {
 	return pipeline.Binding{SnapshotDir: filepath.Join(pipeline.SnapshotsRoot(filepath.Join(h.home, config.AfmDir, "cache", "pipelines")), entries[0].Name())}
 }
 
-// startAndInterrupt runs the package until the first agent of the wanted client starts, then interrupts the container
-// side like Ctrl+C would. It returns the unfinished run's id.
+// Returns the unfinished run's id.
 func (h *dockerHarness) startAndInterrupt(dir string, extraArgs ...string) string {
 	h.t.Helper()
 	h.interruptAfter = 1
@@ -421,8 +409,7 @@ func (h *dockerHarness) releaseAgents() {
 	}
 }
 
-// The key regression: a stage stopped on Claude continues on Codex under the same command name, with earlier results
-// kept and the user's config untouched.
+// A stage stopped on Claude continues on Codex under the same command name, keeping results and user config.
 func testPipelineDockerClientSwitch(t *testing.T) {
 	h := newDockerHarness(t)
 	dir := h.agentPackage(h.agentFlow(""))
@@ -477,8 +464,7 @@ func (h *pipelineFixture) bindingFor(runID string) pipeline.Binding {
 	return b
 }
 
-// Changing only the value of the secret a recipe references is not a client change: the stage continues on the
-// same client with the same recorded identity, and the value never reaches argv.
+// A new secret value is not a client change, and it never reaches argv.
 func testPipelineDockerSecretOnlyChange(t *testing.T) {
 	h := newDockerHarness(t)
 	dir := h.agentPackage(h.agentFlow(""))
@@ -517,8 +503,7 @@ func testPipelineDockerSecretOnlyChange(t *testing.T) {
 	h.artifact("secret_only_change.markers.txt", strings.Join(h.markers(), " "))
 }
 
-// A run locked after the host's preflight is refused by the container before Open. Without the guard the binder still
-// fails the start, but after the engine opened another run, so the test checks for no new run, agent or change.
+// Without the guard the engine opens another run first, so check for no new run, agent or change.
 func testPipelineDockerContainerLock(t *testing.T) {
 	h := newDockerHarness(t)
 	dir := h.agentPackage(h.agentFlow(""))
@@ -554,8 +539,7 @@ func testPipelineDockerContainerLock(t *testing.T) {
 	h.artifact("container_lock.output.txt", container)
 }
 
-// The container side builds flow and config from the snapshot alone: the Git repository vanishes after the host
-// resolved it, and the run still completes; the host's launch record is deleted afterwards.
+// The Git repository vanishes after the host resolved it; the launch record is deleted afterwards.
 func testPipelineDockerContainerNoFetch(t *testing.T) {
 	h := newDockerHarness(t)
 	repo := h.newGitPackageRepo("pkgflow")
@@ -585,9 +569,7 @@ func testPipelineDockerContainerNoFetch(t *testing.T) {
 	h.artifact("container_no_fetch.output.txt", h.output.String())
 }
 
-// The container gets the options through the host's launch record, not by reading --pipeline-options again: the
-// file is rewritten and its prompt removed after the host's preflight, and the run must still use what the host saw,
-// with the relative prompt reference pinned to the host path.
+// The options file is rewritten after preflight: the run must use what the host saw, prompt pinned to host path.
 func testPipelineDockerOptionsFromLaunchRecord(t *testing.T) {
 	h := newDockerHarness(t)
 	dir := h.agentPackage(h.agentFlow(""))
@@ -638,8 +620,7 @@ func testPipelineDockerOptionsFromLaunchRecord(t *testing.T) {
 	h.artifact("container_options_from_launch_record.output.txt", argv+"\n\n"+h.output.String())
 }
 
-// savedSessionIDQuiet is the session id the run's chat stage has saved, or "" when there is none (yet). It never
-// fails the test, so it can serve as a polling condition.
+// Never fails the test, so it can be polled.
 func (h *dockerHarness) savedSessionIDQuiet() string {
 	matches, _ := filepath.Glob(filepath.Join(h.root, ".afm", "runs", "*", "chat", "implementation.session.json"))
 	if len(matches) != 1 {
@@ -658,9 +639,8 @@ func (h *dockerHarness) savedSessionIDQuiet() string {
 	return saved.SessionID
 }
 
-// An interactive stage whose command switches client warns that its saved conversation belongs to the old client.
-// From a turn saved while running, the engine offers the session to either client: the Codex adapter drops it, Claude
-// resumes it even when Codex saved it; Claude to Claude is the control that the fixture reaches session reuse.
+// From a turn saved while running: Codex adapter drops the session, Claude resumes even a Codex one.
+// Claude to Claude is the control that the fixture reaches session reuse.
 func testPipelineDockerInteractiveSwitch(t *testing.T) {
 	cases := []struct {
 		name                       string
@@ -675,8 +655,7 @@ func testPipelineDockerInteractiveSwitch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newDockerHarness(t)
 			dir := h.agentPackage(fmt.Sprintf("name: pkgflow\nstages:\n  - id: chat\n    name: Chat\n    interactive: true\n    command: %s\n", harnessCommand))
-			// An interactive stage only runs its agent with a dashboard (port > 0); the container publishes it.
-			// --debug logs the session the engine hands each turn.
+			// An interactive agent runs only with a dashboard; --debug logs the session handed to each turn.
 			port := fmt.Sprintf("--port=%d", freeLoopbackPort(t))
 			args := func(codex bool) []string {
 				out := []string{"--pipeline", dir, port, "--debug"}
@@ -707,8 +686,7 @@ func testPipelineDockerInteractiveSwitch(t *testing.T) {
 			code, stdout, stderr := h.runAfm(args(tc.secondOption)...)
 			h.interruptWhen = nil
 			h.output.WriteString(stdout + stderr)
-			// The harness stops the switched agent with SIGINT once it has started: 130 is that interrupt, not a
-			// result of the provider accepting or rejecting the session.
+			// 130 is the harness's interrupt, not the provider accepting or rejecting the session.
 			if code != interruptedExitCode {
 				t.Fatalf("second start: code=%d, want the harness interrupt %d:\n%s", code, interruptedExitCode, h.output.String())
 			}
@@ -749,15 +727,12 @@ func testPipelineDockerInteractiveSwitch(t *testing.T) {
 	}
 }
 
-// savedTurn is a run captured while its interactive turn was running: the journal and the session sidecar as they
-// were at that moment.
 type savedTurn struct {
 	runDir, session, debugLog string
 	journal, sidecar          []byte
 }
 
-// saveRunningTurn holds the first agent, captures the run once its session is saved and interrupts the container;
-// the interrupt fails the turn and drops the session, so the test restores the capture afterwards.
+// Interrupting fails the turn and drops the session, so the test restores the capture afterwards.
 func (h *dockerHarness) saveRunningTurn(args []string) savedTurn {
 	h.t.Helper()
 	var saved savedTurn
@@ -783,14 +758,13 @@ func (h *dockerHarness) saveRunningTurn(args []string) savedTurn {
 	if code == 0 {
 		h.t.Fatalf("an interrupted run must not exit 0:\n%s", h.output.String())
 	}
-	// A line the engine was appending at the capture is not part of the saved state.
+	// A line being appended at the capture is not part of the saved state.
 	saved.journal = saved.journal[:bytes.LastIndexByte(saved.journal, '\n')+1]
 	saved.debugLog = filepath.Join(saved.runDir, "debug.log")
 	return saved
 }
 
-// restoreRunningTurn puts the captured journal and session back and drops the derived state cache, so the run
-// replays with its turn still running and its session saved.
+// Also drops the derived state cache, so the run replays with its turn still running.
 func (h *dockerHarness) restoreRunningTurn(saved savedTurn) {
 	h.t.Helper()
 	if err := os.WriteFile(filepath.Join(saved.runDir, "events.jsonl"), saved.journal, 0o600); err != nil {
@@ -833,8 +807,7 @@ collaboration:
     tpkg-helper: {title: Helper, command: tpkg-helper}
 `
 
-// teamClaude is a fake claude that tells the stage agent (model m-writer) from the helper (m-helper): the stage agent
-// messages the team member through the real afm CLI and then waits for the release file.
+// Tells the stage agent (model m-writer) from the helper (m-helper) by model.
 const teamClaude = `#!/usr/bin/env bash
 set -uo pipefail
 cat >/dev/null 2>&1 || true
@@ -850,8 +823,7 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 printf '%s\n' '{"type":"result","subtype":"success"}'
 `
 
-// A helper or team agent created before the switch keeps its recorded recipe: after the package command moves to
-// Codex its next turn fails with executor_changed, exactly as it did before packages existed.
+// Its recorded recipe stays: after the command moves to Codex its next turn fails with executor_changed.
 func testPipelineDockerTeamExecutorChanged(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an afm binary: the agents call `afm agent send`")
@@ -867,7 +839,7 @@ func testPipelineDockerTeamExecutorChanged(t *testing.T) {
 		"flow.yaml": fmt.Sprintf("name: pkgflow\nteam:\n  - {id: helper, profile: tpkg-helper, title: Helper, instruction: wait for messages}\n"+
 			"stages:\n  - id: write\n    name: Write\n    agents: [auto]\n    command: %s\n", harnessCommand),
 	})
-	// The dashboard port makes the team agent live; the stage agent messages it and then waits.
+	// The dashboard port makes the team agent live.
 	port := fmt.Sprintf("--port=%d", freeLoopbackPort(t))
 	h.interruptAfter = 2 // the stage agent and the helper's first turn
 	code, stdout, stderr := h.runAfm("--pipeline", dir, port)
@@ -880,7 +852,7 @@ func testPipelineDockerTeamExecutorChanged(t *testing.T) {
 	}
 
 	h.interruptAfter = 0
-	// The helper may fail before the restarted stage agent writes its marker: stop only after both happened.
+	// The helper may fail before the restarted stage agent writes its marker: wait for both.
 	h.interruptWhen = func() bool { return h.runContains(executorChangedReason) && len(h.markers()) >= 3 }
 	options := h.write("options-helper-codex.yaml", "docker:\n  agents:\n    tpkg-helper: {type: codex, model: gpt-6-sol}\n")
 	code, stdout, stderr = h.runAfm("--pipeline", dir, "--pipeline-options", options, port)
@@ -897,18 +869,15 @@ func testPipelineDockerTeamExecutorChanged(t *testing.T) {
 	h.artifact("team_executor_changed.output.txt", h.output.String())
 }
 
-// executorChangedReason is how the journal words a turn refused because its recipe changed; the test's own temp
-// directory name contains "executor_changed", so the bare code would match paths.
+// The test's temp dir name contains "executor_changed", so the bare code would match paths.
 const executorChangedReason = "executor_changed: the recipe changed after the task was created"
 
-// runContains reports whether any file of the run directory mentions text.
 func (h *dockerHarness) runContains(text string) bool {
 	out, err := exec.Command("grep", "-rl", "--", text, filepath.Join(h.root, ".afm", "runs")).Output()
 	return err == nil && len(out) > 0
 }
 
-// useRealAfm runs the container side with a real afm binary built from this tree instead of the test binary, so the
-// agents' `afm agent ...` calls work.
+// So the agents' `afm agent ...` calls work.
 func (h *dockerHarness) useRealAfm() {
 	h.t.Helper()
 	bin := filepath.Join(h.t.TempDir(), "afm")
@@ -921,7 +890,7 @@ func (h *dockerHarness) useRealAfm() {
 	h.containerEnv = append(h.containerEnv, "PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-// startAfmBinary starts a real afm binary with exactly env as its environment (the container has no other).
+// env is the whole environment: the container has no other.
 func startAfmBinary(t *testing.T, bin, dir string, env []string, args ...string) *afmChild {
 	t.Helper()
 	cmd := exec.Command(bin, args...) //nolint:gosec // the binary this test built

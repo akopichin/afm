@@ -58,7 +58,7 @@ function env(d: ComposerDraft, patch: Partial<SubmissionEnv> = {}): SubmissionEn
   }
 }
 
-// sendFrom — what the composer does on submit: lock, then snapshot the locked draft.
+// What the composer does on submit.
 function sendFrom(d: ComposerDraft, op: 'chat' | 'restart' | 'loop' | 'attach', token: number) {
   const locked = takeLock(d, op, token)
   return { locked, snap: snapshotSend(locked, op, token) }

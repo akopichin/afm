@@ -9,11 +9,7 @@ import {
   type Section,
 } from './markdown'
 
-// Покрытие поведенческого порта markdown-рендера из app.js (renderMarkdownHTML + decorate*).
-// Функции чистые — DOM/fetch не нужен.
 
-// renderPlainMarkdown — нейтральный рендерер для ленты: тот же markdown-it, но БЕЗ plan-специфики
-// (спец-секции, decorateCheckboxes). Именно его использует нарратив агента в FeedWorkspace.
 describe('renderPlainMarkdown', () => {
   test('пустой ввод возвращает пустую строку', () => {
     expect(renderPlainMarkdown('')).toBe('')
@@ -34,10 +30,8 @@ describe('renderPlainMarkdown', () => {
 
   test('НЕ применяет plan-специфику: спецсекции и decorateCheckboxes', () => {
     const html = renderPlainMarkdown('## Assumptions\n- none\n\n- [x] done `[x]` inside')
-    // спец-секция плана не оборачивается
     expect(html).not.toContain('plan-section-wrapper')
     expect(html).toContain('<h2>Assumptions</h2>')
-    // чекбоксы не декорируются (в т.ч. внутри inline code)
     expect(html).not.toContain('cb-done')
     expect(html).not.toContain('cb-open')
   })
@@ -50,8 +44,7 @@ describe('renderPlainMarkdown', () => {
     expect(linkHtml).not.toContain('href="javascript:')
   })
 
-  // Глушение внешних markdown-картинок: канал эксфильтрации `![](https://…/?leak)`
-  // не должен эмитить внешний <img>. Оставляем только alt-текст.
+  // Внешний <img> был бы каналом эксфильтрации.
   test('внешняя markdown-картинка НЕ создаёт <img>, остаётся alt-текст', () => {
     const html = renderPlainMarkdown('![secret alt](http://evil/?leak)')
     expect(html).not.toContain('<img')
@@ -78,8 +71,7 @@ describe('renderPlainMarkdown', () => {
     expect(html).toContain('alt="chart"')
   })
 
-  // Относительные ссылки БЕЗ ведущего "/" (`rel/path`, `./x`, `../x`) — тоже
-  // same-origin, рендерились и раньше: глушим только схему и protocol-relative.
+  // Относительные ссылки тоже same-origin: глушим только схему и protocol-relative.
   test.each([
     ['relative path', '![c](images/chart.png)', 'images/chart.png'],
     ['dot-slash', '![c](./chart.png)', './chart.png'],
@@ -126,7 +118,6 @@ describe('renderMarkdown', () => {
     expect(html).toContain('plan-section-wrapper plan-section-criteria')
     expect(html).toContain('⚠ Assumptions')
     expect(html).toContain('✓ Acceptance Criteria')
-    // обе обёртки должны быть закрыты (</div></div> на каждую)
     expect((html.match(/<\/div><\/div>/g) ?? []).length).toBe(2)
   })
 
@@ -137,13 +128,10 @@ describe('renderMarkdown', () => {
   })
 })
 
-// renderAnchoredSections — anchored-рендер.
 describe('renderAnchoredSections', () => {
-  // Собирает весь html всех блоков всех секций.
   const allHtml = (sections: Section[]): string =>
     sections.flatMap((s) => s.blocks).map((b) => b.html).join('\n')
 
-  // Все data-line-номера в порядке появления (и на под-элементах, и на fence-обёртке).
   const dataLines = (html: string): number[] =>
     [...html.matchAll(/data-line="(\d+)"/g)].map((m) => Number(m[1]))
 
@@ -152,7 +140,6 @@ describe('renderAnchoredSections', () => {
     expect(renderAnchoredSections('   \n  ', { specialSections: false })).toEqual([])
   })
 
-  // ── Структурная целостность markdown ──────────────────────────────────────
 
   test('<ol> продолжает нумерацию (start="2")', () => {
     const html = allHtml(renderAnchoredSections('2. first\n3. second', { specialSections: false }))
@@ -167,7 +154,6 @@ describe('renderAnchoredSections', () => {
     expect(blocks).toHaveLength(1)
     expect(blocks[0]).toMatchObject({ startLine: 1, endLineExclusive: 3 })
     expect(blocks[0]!.html).toContain('<ul>')
-    // Якоря именно на <li>, не на <ul> (списки/таблицы якорят под-элементы).
     expect(blocks[0]!.html).toMatch(/<li data-line="1"/)
     expect(blocks[0]!.html).toMatch(/<li data-line="2"/)
     expect(dataLines(blocks[0]!.html)).toEqual([1, 2])
@@ -175,7 +161,6 @@ describe('renderAnchoredSections', () => {
 
   test('loose-список: 2-й пункт — свой якорь на своей строке', () => {
     const html = allHtml(renderAnchoredSections('- a\n\n- b', { specialSections: false }))
-    // Строка 2 — пустая строка внутри первого пункта.
     expect(dataLines(html)).toEqual([1, 2, 3])
     expect(html).toMatch(/<li data-line="3"/)
   })
@@ -186,7 +171,6 @@ describe('renderAnchoredSections', () => {
     )
     expect(dataLines(html)).toEqual([1, 2, 3])
     expect(html).toContain('nested')
-    // Ровно два <ul> — внешний и один вложенный (без повторного рендера).
     expect((html.match(/<ul>/g) ?? []).length).toBe(2)
   })
 
@@ -197,7 +181,6 @@ describe('renderAnchoredSections', () => {
     expect(blocks).toHaveLength(2)
     expect(blocks[0]!.html).toContain('<ol')
     expect(blocks[1]!.html).toContain('<ul>')
-    // Глобальные номера строк: второй список стартует на строке 4.
     expect(dataLines(blocks[1]!.html)).toEqual([4, 5])
   })
 
@@ -219,9 +202,8 @@ describe('renderAnchoredSections', () => {
     expect(html).toContain('<thead>')
     expect(html).toContain('<tbody>')
     expect(html).not.toContain('<li')
-    expect(html).toMatch(/<tr data-line="1"/) // header row
-    expect(html).toMatch(/<tr data-line="3"/) // data row
-    // Разделитель |---| (строка 2) — тонкая строка в конце thead.
+    expect(html).toMatch(/<tr data-line="1"/)
+    expect(html).toMatch(/<tr data-line="3"/)
     expect(dataLines(html)).toEqual([1, 2, 3])
     expect(html).toMatch(/<tr class="md-table-rule" data-line="2"/)
   })
@@ -236,8 +218,7 @@ describe('renderAnchoredSections', () => {
   test('несколько параграфов в blockquote — каждый свой якорь на своей строке', () => {
     const html = allHtml(renderAnchoredSections('> p1\n>\n> p2', { specialSections: false }))
     expect(html).toContain('<blockquote')
-    // Первая строка — внешний blockquote (коллизия с 1-м абзацем → внешний);
-    // Пустая строка `>` (2) — строка-заглушка внутри цитаты; 2-й абзац на строке 3 — свой якорь.
+    // Коллизия с 1-м абзацем: внешний blockquote; пустая `>` это строка-заглушка.
     expect(dataLines(html)).toEqual([1, 2, 3])
   })
 
@@ -274,11 +255,10 @@ describe('renderAnchoredSections', () => {
     })
     const html = allHtml(sections)
     expect(html).toContain('href="/target"')
-    // Определение ссылки (1) и пустая строка (2) — строки-заглушки, параграф на строке 3.
+    // Определение ссылки и пустая строка это строки-заглушки.
     expect(dataLines(html)).toEqual([1, 2, 3])
   })
 
-  // ── Коллизии (несколько кандидатов на одной строке → самый внешний) ────────
 
   test('коллизия "- # H" → один внешний якорь на <li>', () => {
     const html = allHtml(renderAnchoredSections('- # H', { specialSections: false }))
@@ -307,7 +287,7 @@ describe('renderAnchoredSections', () => {
     )
     expect(dataLines(html)).toEqual([1, 2, 3])
     expect(html).toMatch(/<li data-line="1"/)
-    // Открывающая строка занята <li> — своей строки-маркера у неё нет; закрывающая остаётся строкой.
+    // Открывающую строку занял <li>.
     expect(html).not.toContain('md-fence-line" data-line="1"')
     expect(html).toContain('md-fence-line" data-line="3"')
   })
@@ -320,7 +300,6 @@ describe('renderAnchoredSections', () => {
     expect(dataLines(html)).toEqual([1, 2, 3, 4])
   })
 
-  // ── Чекбоксы (token-aware, с сохранением экранирования) ────────────────────
 
   test('чекбоксы декорируются в тексте', () => {
     const html = allHtml(renderAnchoredSections('- [x] done\n- [ ] todo', { specialSections: false }))
@@ -354,7 +333,6 @@ describe('renderAnchoredSections', () => {
     expect(html).toContain('cb cb-done')
   })
 
-  // ── Спец-секции (режим Plan/Dialog) ────────────────────────────────────────
 
   test('Plan-режим: спец-секция со списком — заголовок вырезан, блоки внутри секции', () => {
     const sections = renderAnchoredSections('## Assumptions\n\n- a\n- b', { specialSections: true })
@@ -362,11 +340,9 @@ describe('renderAnchoredSections', () => {
     expect(sections[0]!.kind).toBe('special')
     expect(sections[0]!.special?.label).toBe('Assumptions')
     const html = allHtml(sections)
-    // Заголовок вырезан, его строка доступна только как строка-заглушка с исходным текстом.
     expect(html).not.toContain('<h2')
     expect(html).toContain('<span class="md-line-src">## Assumptions</span>')
     expect(html).toContain('<ul>')
-    // Глобальные номера строк: список внутри секции стартует на строке 3.
     expect(dataLines(html)).toEqual([1, 2, 3, 4])
   })
 
@@ -380,7 +356,6 @@ describe('renderAnchoredSections', () => {
     expect(sections[0]!.special?.label).toBe('Acceptance Criteria')
     const html = allHtml(sections)
     expect(html).toContain('<table>')
-    // tr на строках 3 (header), 5 (data) и разделитель на 4; 1–2 — заголовок секции и пустая строка.
     expect(dataLines(html)).toEqual([1, 2, 3, 4, 5])
   })
 
@@ -403,11 +378,10 @@ describe('renderAnchoredSections', () => {
     expect(sections).toHaveLength(1)
     expect(sections[0]!.kind).toBe('plain')
     const html = allHtml(sections)
-    expect(html).toContain('Assumptions') // заголовок на месте
+    expect(html).toContain('Assumptions')
     expect(html).toContain('<h2')
   })
 
-  // ── XSS / безопасность ──────────────────────────────────────────────────────
 
   test('XSS: html:false — raw <img> экранируется', () => {
     const html = allHtml(
@@ -548,7 +522,6 @@ describe('renderAnchoredSections: покрытие строк 1..N', () => {
     expect(line5.tagName).toBe('SPAN')
     expect(line5.textContent).toBe('third and a link')
     expect(line5.closest('p')?.getAttribute('data-line')).toBe('3')
-    // **bold** охватывает перенос строки: strong закрывается и открывается заново, ссылка остаётся ссылкой.
     expect(root.querySelectorAll('p strong')).toHaveLength(2)
     expect(root.querySelector('p a')?.getAttribute('href')).toBe('/x')
     expect(root.querySelector('p')?.textContent).toBe('first line of paragraph\nsecond bold\nthird and a link')
@@ -580,7 +553,7 @@ describe('renderAnchoredSections: покрытие строк 1..N', () => {
     expect(root.querySelector('li[data-line="1"] > .md-first-line')).toBeNull()
     expect(root.querySelector('li[data-line="2"] > .md-first-line')?.textContent).toBe('second')
     expect(root.querySelector('li[data-line="2"] > .md-line-blank')?.getAttribute('data-line')).toBe('3')
-    // Значок строки рисует ровно один элемент: у блока с вложенными блоками — только обёртка первой строки.
+    // Значок у блока с вложенными блоками рисует только обёртка первой строки.
     expect(root.querySelectorAll('blockquote > p > .md-first-line')).toHaveLength(1)
   })
 
@@ -638,7 +611,6 @@ describe('renderAnchoredSections: покрытие строк 1..N', () => {
       const root = mount(allHtml(renderAnchoredSections(source, { specialSections: false })))
       const lineCount = source.split('\n').length
       expect(anchoredLines(root)).toEqual(everyLine(lineCount))
-      // Читаемый текст абзаца: ровно один раз и в исходном порядке; номеров строк в тексте нет.
       expect(root.textContent?.replace(/\s+/g, ' ').trim()).toBe(source.replace(/`/g, '').replace(/\n/g, ' '))
     }
   })

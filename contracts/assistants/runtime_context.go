@@ -6,8 +6,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// RuntimeContext — какое окружение получает процесс помощника: isolated (по умолчанию) отдаёт ему только
-// свой секрет и system prompt, wrapper дополнительно оставляет ambient provider auth процесса afm.
+// RuntimeContext: isolated (дефолт) даёт помощнику только свой секрет и system prompt, wrapper добавляет
+// ambient provider auth процесса afm.
 type RuntimeContext string
 
 const (
@@ -15,16 +15,15 @@ const (
 	RuntimeContextWrapper  RuntimeContext = "wrapper"
 )
 
-// yamlStringTag — тег YAML-скаляра-строки: только он может нести значение перечисления.
+// только строковый YAML-скаляр может нести значение перечисления
 const yamlStringTag = "!!str"
 
-// Valid сообщает, что значение — одно из двух известных. Пустая строка невалидна: значение по умолчанию
-// подставляет только ResolveRuntimeContext.
+// Valid: пустая строка невалидна, дефолт подставляет только ResolveRuntimeContext.
 func (r RuntimeContext) Valid() bool {
 	return r == RuntimeContextIsolated || r == RuntimeContextWrapper
 }
 
-// ParseRuntimeContext проверяет значение поля field (полный путь ключа для текста ошибки).
+// ParseRuntimeContext проверяет значение; field это путь ключа для ошибки.
 func ParseRuntimeContext(field, s string) (RuntimeContext, error) {
 	r := RuntimeContext(s)
 	if !r.Valid() {
@@ -33,8 +32,7 @@ func ParseRuntimeContext(field, s string) (RuntimeContext, error) {
 	return r, nil
 }
 
-// ParseRuntimeContextNode проверяет сырой YAML-узел до превращения в указатель: явный null, пустая строка,
-// число, bool и коллекции отвергаются, а не стираются до «не задано». Алиас разворачивается до цели.
+// ParseRuntimeContextNode проверяет сырой узел, чтобы null или не-строка не превратились в «не задано».
 func ParseRuntimeContextNode(field string, n *yaml.Node) (RuntimeContext, error) {
 	if n.Kind == yaml.AliasNode {
 		n = n.Alias
@@ -45,7 +43,7 @@ func ParseRuntimeContextNode(field string, n *yaml.Node) (RuntimeContext, error)
 	return ParseRuntimeContext(field, n.Value)
 }
 
-// ResolveRuntimeContext применяет приоритет профиль → collaboration → isolated.
+// ResolveRuntimeContext: профиль, затем collaboration, затем isolated.
 func ResolveRuntimeContext(profile, collaboration *RuntimeContext) RuntimeContext {
 	switch {
 	case profile != nil:

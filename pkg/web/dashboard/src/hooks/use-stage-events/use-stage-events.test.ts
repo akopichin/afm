@@ -11,8 +11,6 @@ const ev = (stage: string, seq: number): AfmEvent => ({
   seq,
 })
 
-// Отложенный промис — для тестов гонки, где нужно управлять моментом резолва
-// fetch() руками (как resolveFetch в use-event-feed.test.ts, но именованно).
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve: (value: T) => void = () => {}
   const promise = new Promise<T>((res) => {
@@ -28,7 +26,7 @@ describe('useStageEvents', () => {
     )
     const live = [ev('early', 2), ev('noise', 9)]
     const { result } = renderHook(() => useStageEvents('early', live, 'run-a'))
-    await waitFor(() => expect(result.current.length).toBe(2)) // seq1 (history) + seq2 (live), noise excluded
+    await waitFor(() => expect(result.current.length).toBe(2))
     expect(result.current.every((e) => e.stageId === 'early')).toBe(true)
     expect(fetchMock).toHaveBeenCalledWith('/api/events?stage=early')
   })
@@ -41,8 +39,7 @@ describe('useStageEvents', () => {
   })
 
   it('ignores a stale response after the stage changed', async () => {
-    // Первая стадия ('a') резолвится ПОСЛЕ переключения на вторую ('b') — ответ для 'a' должен быть
-    // отброшен (generation-ref), история должна остаться той, что уже пришла для 'b'.
+    // Ответ для 'a' после переключения на 'b' должен быть отброшен.
     const a = deferred<Response>()
     const b = deferred<Response>()
     vi.spyOn(globalThis, 'fetch').mockImplementation((input: RequestInfo | URL) => {
@@ -69,7 +66,6 @@ describe('useStageEvents', () => {
       a.resolve(new Response(JSON.stringify([{ type: 'agent_action', stage_id: 'a', seq: 1, timestamp: '2026-01-01T00:00:00.000Z' }])))
       await a.promise
     })
-    // Стейл-ответ для 'a' не должен был подмешаться — всё ещё только запись 'b'.
     expect(result.current.length).toBe(1)
     expect(result.current[0]?.stageId).toBe('b')
   })
@@ -92,7 +88,7 @@ describe('useStageEvents', () => {
   })
 
   it('shows the live-filtered tail while the fetch is still pending (no blank flash)', () => {
-    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {})) // никогда не резолвится
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}))
     const live = [ev('s1', 1)]
     const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
     expect(result.current.length).toBe(1)
@@ -125,12 +121,10 @@ describe('useStageEvents', () => {
       )
       await pending.promise
     })
-    // gen бампнут при переключении на null — поздний резолв должен быть отброшен.
+    // Поздний резолв после переключения на null отбрасывается.
     expect(result.current).toEqual([])
   })
 
-  // Записываем каждый render, включая кадр до effect: история прежней стадии и чужие события не должны
-  // попасть в новую.
   it('filters out events for a different stage from a mixed fetch response', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
@@ -147,8 +141,7 @@ describe('useStageEvents', () => {
 
   it('caps a single stage feed at 2000 events', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify([])))
-    // Больше кэпа (MAX_STAGE_EVENTS=2000) live-событий ОДНОЙ стадии — лента должна
-    // обрезаться до последних 2000, самые старые отбрасываются.
+    // Больше MAX_STAGE_EVENTS (2000) live-событий одной стадии.
     const live = Array.from({ length: 2200 }, (_, i) => ev('s1', i))
     const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
     await waitFor(() => expect(result.current.length).toBe(2000))
@@ -171,7 +164,7 @@ describe('useStageEvents', () => {
           new Response(JSON.stringify([{ type: 'agent_action', stage_id: 'a', seq: 1, timestamp: '2026-01-01T00:00:00.001Z' }])),
         )
       }
-      if (url === '/api/events?stage=b') return new Promise<Response>(() => {}) // никогда не резолвится в этом тесте
+      if (url === '/api/events?stage=b') return new Promise<Response>(() => {})
       throw new Error(`unexpected fetch url: ${url}`)
     })
 
@@ -186,8 +179,7 @@ describe('useStageEvents', () => {
 
     rerender({ stageId: 'b', globalEvents: [ev('b', 5)] })
 
-    // Ни один зафиксированный рендер (включая самый первый — ДО того, как эффект для 'b' успел хоть что-то
-    // сделать: его фетч зависает навечно) не должен содержать событие стадии 'a'.
+    // Даже первый render, до эффекта для 'b', не должен содержать событий 'a'.
     expect(captured.length).toBeGreaterThan(0)
     for (const snapshot of captured) {
       expect(snapshot.some((e) => e.stageId === 'a')).toBe(false)
@@ -206,7 +198,7 @@ describe('useStageEvents', () => {
 
     served = 'new'
     rerender({ runId: 'run-b', globalEvents: [] })
-    expect(result.current).toEqual([]) // run A's history is not shown for run B while B's loads
+    expect(result.current).toEqual([])
     await waitFor(() => expect(result.current.map((e) => e.type)).toEqual(['approved']))
   })
 
@@ -355,7 +347,7 @@ describe('useStageEvents', () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify([...rawNoSeq(1004, 2964), rawStatus, ...rawNoSeq(2965, 3000)])))
       const live = [...liveNoSeq(1304, 3193), liveStatus, ...liveNoSeq(3194, 3300)]
       const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
-      // The live tail already contains 3300 before history arrives; wait for the merged order.
+      // The live tail already holds 3300 before history arrives.
       await waitFor(() => {
         const order = result.current.map((e) => (e.type === 'stage_status_changed' ? 'S' : nOf(e)))
         const pos = order.indexOf('S')
@@ -388,7 +380,6 @@ describe('useStageEvents', () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify([...rawNoSeq(1004, 2964), rawStatus, ...rawNoSeq(2965, 3000)])))
       const live = [...liveNoSeq(3002, 3193), liveStatus, ...liveNoSeq(3194, 5000)]
       const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
-      // Live-only events are present before history arrives; wait for the merged result.
       await waitFor(() => {
         const order = result.current.map((e) => (e.type === 'stage_status_changed' ? 'S' : nOf(e)))
         expect(order).toEqual([3000, ...Array.from({ length: 5000 - 3002 + 1 }, (_, i) => 3002 + i)])
@@ -405,7 +396,6 @@ describe('useStageEvents', () => {
       )
       const live = [...liveNoSeq(3003, 3193), live_('paused'), live_('running'), ...liveNoSeq(3194, 5000)]
       const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
-      // Live-only events are present before history arrives; wait for the merged result.
       await waitFor(() => {
         const order = result.current.map((e) => (e.type === 'stage_status_changed' ? 'S' : nOf(e)))
         expect(order).toEqual([2999, 3000, ...Array.from({ length: 5000 - 3003 + 1 }, (_, i) => 3003 + i)])

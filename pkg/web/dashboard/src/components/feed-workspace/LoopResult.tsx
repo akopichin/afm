@@ -3,10 +3,9 @@ import type { MeshLoop, MeshParticipant } from '../../api/mesh-client'
 import { formatHostTime, useMessageTimeZone } from '../../lib/message-time-zone'
 import { mentionHandles, senderLabel } from '../../lib/mesh-roster'
 
-// LoopOutcome — what a /loop command answered: the loop it created or stopped, or the run's loops.
 export type LoopOutcome = { kind: 'created' | 'stopped'; loop: MeshLoop } | { kind: 'list'; loops: MeshLoop[] }
 
-// loopTime uses the shared host zone formatter so receipts match Feed timestamps.
+// Host zone formatter, so receipts match Feed timestamps.
 function loopTime(iso: string, timeZone: string, utcOffsetMinutes: number): string {
   const date = new Date(iso)
   if (!Number.isFinite(date.getTime())) return iso
@@ -16,15 +15,13 @@ function loopTime(iso: string, timeZone: string, utcOffsetMinutes: number): stri
 type Names = { handles: Map<string, string> }
 
 const target = (loop: MeshLoop, names: Names): string => `@${names.handles.get(loop.target_id) ?? loop.target_id}`
-// origin — where the loop's messages show: its Feed, or the run conversations for a loop an agent made.
 const origin = (loop: MeshLoop): string =>
   loop.origin_stage !== undefined && loop.origin_stage !== '' ? `Feed: ${loop.origin_stage}` : 'run conversations'
 const bound = (loop: MeshLoop): string | null =>
   loop.until_stage !== undefined && loop.until_stage !== '' ? `ends with ${loop.until_stage}` : null
 const ended = (loop: MeshLoop): string => (loop.end_reason !== undefined && loop.end_reason !== '' ? ` — ${loop.end_reason}` : '')
 
-// LoopOutcomeView — the one-shot result of a /loop command, a status region the composer keeps until the next
-// edit or Escape. Times are in the host's time zone, like the messages of the Feed.
+// Kept until the next edit or Escape.
 export function LoopOutcomeView({ outcome, participants }: { outcome: LoopOutcome; participants: MeshParticipant[] }): ReactElement {
   const { timeZone, utcOffsetMinutes } = useMessageTimeZone()
   const names: Names = { handles: mentionHandles(participants) }
@@ -54,7 +51,7 @@ export function LoopOutcomeView({ outcome, participants }: { outcome: LoopOutcom
 
   const { loop } = outcome
   if (outcome.kind === 'stopped') {
-    // Stopping a loop that is already over is not an error: it says how it ended.
+    // Stopping a finished loop is not an error.
     return (
       <div className="mesh-message-receipt mesh-loop-result" role="status">
         <p>{loop.status === 'active' ? `Loop ${loop.id} is still running` : `Loop ${loop.id} ${loop.status === 'stopped' ? 'stopped' : 'had already ended'}${ended(loop)}`}</p>

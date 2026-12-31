@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { splitImageMarkers, MAX_FEED_IMAGES, type Segment } from './split-image-markers'
 
-// splitImageMarkers — сегментирует текст сообщения агента на md-текст и img-маркеры `[AFM image: <name>]`.
-// Cap MAX_FEED_IMAGES img-сегментов на сообщение.
 
 const imgNames = (segs: Segment[]): string[] =>
   segs.filter((s): s is { type: 'img'; name: string } => s.type === 'img').map((s) => s.name)
@@ -49,8 +47,7 @@ describe('splitImageMarkers', () => {
   })
 
   test('маркер в 4-backtick fence с вложенной ```-строкой → остаётся текстом', () => {
-    // Вложенная ```-строка (len 3 < 4) НЕ закрывает 4-backtick fence, поэтому
-    // маркер после неё всё ещё внутри кода — не должен стать картинкой.
+    // Вложенная ```-строка (len 3 < 4) не закрывает 4-backtick fence.
     const text = '````\n```\n[AFM image: nope.png]\n````'
     const segs = splitImageMarkers(text)
     expect(imgNames(segs)).toEqual([])

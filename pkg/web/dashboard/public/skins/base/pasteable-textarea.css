@@ -1,4 +1,4 @@
-/* PasteableTextarea layout; textarea colors remain owned by each call site's semantic tokens. */
+/* Textarea colors are owned by each call site. */
 
 .pasteable-textarea-wrap {
   display: block;
@@ -19,8 +19,7 @@
   margin-bottom: 6px;
 }
 
-/* attachInline: кнопка Attach живёт в одной строке с textarea. Только новый класс — дефолтная полоса не
-   трогается. */
+/* attachInline: только новый класс, дефолтная полоса не трогается. */
 .pasteable-input-row {
   display: flex;
   align-items: flex-end;
@@ -30,7 +29,6 @@
   flex: 1 1 auto;
 }
 
-/* One attachment = thumbnail + (when failed) a visible reason caption below it. */
 .pasteable-attachment-item {
   display: flex;
   flex-direction: column;
@@ -47,7 +45,7 @@
   overflow: hidden;
   flex-shrink: 0;
 }
-/* Visible failure reason (touch has no title tooltip; screen readers get role=alert). */
+/* Touch has no title tooltip; screen readers get role=alert. */
 .pasteable-attachment-reason {
   max-width: 96px;
   color: var(--danger-text);
@@ -67,7 +65,6 @@
   opacity: 0.5;
 }
 
-/* Failed uploads keep a dimmed chip with a red frame and Retry/Remove actions. */
 .pasteable-attachment.failed {
   border-color: var(--coral);
 }
@@ -96,7 +93,7 @@
   transition: color 0.15s ease;
 }
 .pasteable-attachment-remove { right: 2px; }
-/* Retry sits bottom-center on a failed chip so it doesn't overlap Remove. */
+/* Bottom-center so it doesn't overlap Remove. */
 .pasteable-attachment-retry {
   top: auto;
   bottom: 2px;
@@ -111,8 +108,7 @@
 .pasteable-attachment-remove:hover { color: var(--danger-text); }
 .pasteable-attachment-retry:hover { color: var(--success-text); }
 
-/* «Attach project file» — кнопка пикера файлов проекта. Контурный стиль как у .comment-remove в
-   plan-panel.css, но акцент mint — действие не деструктивное. */
+/* Акцент mint: действие не деструктивное. */
 .pasteable-attach {
   position: relative;
   flex-shrink: 0;
@@ -144,8 +140,7 @@
 }
 .pasteable-attach-btn svg { display: block; }
 
-/* Two-path menu (Choose project file… / Upload image…) opening above the button
-   — the strip sits at the top of the textarea, so the menu drops upward. */
+/* The strip sits above the textarea, so the menu opens upward. */
 .pasteable-attach-menu {
   position: absolute;
   bottom: calc(100% + 6px);

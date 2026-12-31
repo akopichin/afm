@@ -7,7 +7,6 @@ import { DashboardOrigins, allowRequest } from '../src/protocol.js';
 import { shortcutAction } from '../src/shortcuts.js';
 import { runView } from '../src/runs.js';
 
-// A run's own HTTP API: its identity and the stage list its dashboard shows.
 async function fakeRun(t, { runId = 'r1', instanceId = 'i1', stages = [] } = {}) {
   const state = { runId, instanceId, stages, hits: 0, dialogs: {}, dialogHits: 0 };
   const server = http.createServer((req, res) => {

@@ -4,20 +4,16 @@ import { readPagesFrom, startSerialPoll } from '../../lib/serial-poll'
 
 const POLL_INTERVAL_MS = 3000
 const PAGE_LIMIT = 100
-// MAX_STAGE_MESSAGES bounds the conversation history kept for one stage's feed, like the feed's own event cap
-// (use-stage-events): only the newest messages stay; Team still shows every conversation in full.
+// Only the newest stay; Team still shows everything.
 export const MAX_STAGE_MESSAGES = 2000
-// MAX_STAGE_THREADS bounds the threads kept for one stage's feed: the most recently changed stay.
+// The most recently changed stay.
 export const MAX_STAGE_THREADS = 500
 
 export type StageConversation = {
-  // messages — every conversation message the stage's feed shows, in journal order, each once.
   messages: MeshMessage[]
-  // threads — the stage feed's threads, by id. The server sends a thread again only when it is opened or closed
-  // (a status change shows even in a quiet thread); the newest-changed MAX_STAGE_THREADS are kept.
+  // The server resends a thread only when opened or closed.
   threads: Record<string, MeshThread>
-  // arrived — messages that came after the first read of this stage, cumulative: it keeps growing at the cap,
-  // where the list length stops.
+  // Cumulative: keeps growing at the cap.
   arrived: number
 }
 
@@ -25,13 +21,10 @@ type Loaded = StageConversation & { stageId: string | null }
 
 const EMPTY: Loaded = { stageId: null, messages: [], threads: {}, arrived: 0 }
 
-// useStageConversation polls the conversations of stage stageId's feed — GET /api/mesh/stages/{id}/messages,
-// forward from the last seq read, so each tick fetches only what is new. Polls are serial, so pages are
-// applied in order and the cursor never skips or re-reads a page. null — no stage (or no mesh): no requests.
+// Forward from the last seq; serial polls keep the cursor exact. null: no requests.
 export function useStageConversation(stageId: string | null): StageConversation {
   const [loaded, setLoaded] = useState<Loaded>(EMPTY)
-  // Смена стадии сбрасывает прочитанное сразу, в рендере: иначе при возврате на стадию показалось бы устаревшее
-  // содержимое, а курсор нового опроса уже стартовал с 0 (тот же приём, что в useRunEpoch).
+  // Сбрасываем в рендере: иначе при возврате мелькнуло бы старое, а курсор нового опроса уже с 0.
   const [subscribed, setSubscribed] = useState(stageId)
   if (subscribed !== stageId) {
     setSubscribed(stageId)
@@ -70,12 +63,11 @@ export function useStageConversation(stageId: string | null): StageConversation 
     return poll.stop
   }, [stageId])
 
-  // A response for the previous stage is never shown for this one.
+  // A response for the previous stage is never shown.
   return loaded.stageId === stageId ? loaded : EMPTY
 }
 
-// mergeThreads moves each changed thread to the end of the record (insertion order is change order) and keeps
-// the last MAX_STAGE_THREADS.
+// Record insertion order is change order.
 function mergeThreads(known: Record<string, MeshThread>, changed: MeshThread[]): Record<string, MeshThread> {
   const merged = { ...known }
   for (const t of changed) {

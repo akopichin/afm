@@ -1,4 +1,3 @@
-// Сверка якоря файлового комментария с текущим файлом перед отправкой: одна загрузка на файл, статус — по записи.
 
 import { FilesApiError, getContent } from '../../api/files-client'
 import { fileGroupKey, rawSourceLines, sourceDrift } from '../file-browser/draft-comments'
@@ -10,7 +9,7 @@ export function isSendableFileComment(entry: CommentEntry): entry is FileEntry {
   return entry.anchor.kind === 'file' && entry.text.trim() !== ''
 }
 
-// FileFetch — что известно о файле после загрузки; 'unchanged' — 304: все якоря файла совпадают с ETag.
+// 'unchanged' — 304: все якоря файла совпадают с ETag.
 export type FileFetch =
   | { kind: 'unchanged' }
   | { kind: 'content'; etag: string; lines: string[] }
@@ -28,8 +27,7 @@ export function fileKey(entry: FileEntry): string {
   return fileGroupKey(entry.anchor.root, entry.anchor.path)
 }
 
-// fetchSources грузит каждый файл один раз. Условный запрос возможен, только если у всех комментариев файла один
-// ETag: иначе 304 не дал бы содержимого для комментариев со старым ETag.
+// Условный запрос только при общем ETag: иначе 304 не дал бы содержимого для старых комментариев.
 export async function fetchSources(entries: readonly FileEntry[]): Promise<Map<string, FileFetch>> {
   const etagsByFile = new Map<string, { root: string; path: string; etags: Set<string> }>()
   for (const entry of entries) {
@@ -53,7 +51,7 @@ export async function fetchSources(entries: readonly FileEntry[]): Promise<Map<s
   return new Map(results)
 }
 
-// sourceStatus — совпавшая строка подтверждает якорь даже при новом ETag; иначе нужно явное решение пользователя.
+// Совпавшая строка подтверждает якорь даже при новом ETag.
 export function sourceStatus(entry: FileEntry, fetched: FileFetch | undefined): SourceStatus {
   switch (fetched?.kind) {
     case undefined:
@@ -70,7 +68,7 @@ export function sourceStatus(entry: FileEntry, fetched: FileFetch | undefined): 
   }
 }
 
-// confirmationToken — что именно подтвердил пользователь: новое расхождение (другая текущая строка) требует нового решения.
+// Новое расхождение требует нового решения.
 export function confirmationToken(status: SourceStatus): string {
   return status.kind === 'changed' ? `changed:${status.currentText ?? ''}` : status.kind
 }

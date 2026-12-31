@@ -1,4 +1,4 @@
-// Package sideagent defines the values exchanged with the execution engine.
+// Package assistant defines the values exchanged with the execution engine.
 package assistant
 
 import (
@@ -177,7 +177,7 @@ const TurnStateFailed TurnState = "failed"
 const TurnStateInterrupted TurnState = "interrupted"
 const TurnStateStarted TurnState = "started"
 
-// SetData сериализует типизированную нагрузку в Data.
+// SetData сериализует нагрузку в Data.
 func (e *Event) SetData(v any) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -187,7 +187,7 @@ func (e *Event) SetData(v any) error {
 	return nil
 }
 
-// DecodeData разбирает Data в типизированную нагрузку. Пустая Data — no-op.
+// DecodeData разбирает Data; пустая Data не ошибка.
 func (e Event) DecodeData(v any) error {
 	if len(e.Data) == 0 {
 		return nil

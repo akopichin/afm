@@ -1,4 +1,4 @@
-// Package serve is the host side of `afm serve`: one persistent MCP endpoint over the afm runs of this machine.
+// Package serve is the host side of `afm serve`: one persistent MCP endpoint over this machine's afm runs.
 package serve
 
 import (
@@ -15,15 +15,13 @@ import (
 )
 
 const (
-	// DefaultMaxRunning and DefaultMaxStarting apply when serve.yaml does not set the limits.
 	DefaultMaxRunning  = 4
 	DefaultMaxStarting = 2
 )
 
 var idPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
 
-// Config is ~/.afm/serve.yaml. Only listed projects and pipelines can be started, so a start request never
-// becomes an arbitrary command.
+// Only listed projects and pipelines can be started, so a start request never becomes an arbitrary command.
 type Config struct {
 	Projects  []Project  `yaml:"projects,omitempty"`
 	Pipelines []Pipeline `yaml:"pipelines,omitempty"`
@@ -31,31 +29,27 @@ type Config struct {
 	Retention Retention  `yaml:"retention,omitempty"`
 }
 
-// Project is a directory a run may be started in.
 type Project struct {
 	ID   string `yaml:"id"`
 	Path string `yaml:"path"`
 }
 
-// Pipeline is a pipeline package a run may be started from; Options is an optional options file.
 type Pipeline struct {
 	ID      string `yaml:"id"`
 	Source  string `yaml:"source"`
 	Options string `yaml:"options,omitempty"`
 }
 
-// Limits bound concurrent runs.
 type Limits struct {
 	MaxRunning  int `yaml:"max_running"`
 	MaxStarting int `yaml:"max_starting"`
 }
 
-// Retention controls when the host releases a finished run's runtime; zero disables it.
+// Zero disables releasing finished runs.
 type Retention struct {
 	ReleaseAfter time.Duration `yaml:"release_after,omitempty"`
 }
 
-// Project returns the allowlisted project with the given id.
 func (c Config) Project(id string) (Project, bool) {
 	for _, p := range c.Projects {
 		if p.ID == id {
@@ -65,7 +59,6 @@ func (c Config) Project(id string) (Project, bool) {
 	return Project{}, false
 }
 
-// Pipeline returns the allowlisted pipeline with the given id.
 func (c Config) Pipeline(id string) (Pipeline, bool) {
 	for _, p := range c.Pipelines {
 		if p.ID == id {
@@ -75,7 +68,6 @@ func (c Config) Pipeline(id string) (Pipeline, bool) {
 	return Pipeline{}, false
 }
 
-// LoadConfig reads serve.yaml; a missing file is an empty config with default limits.
 func LoadConfig(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -87,7 +79,6 @@ func LoadConfig(path string) (Config, error) {
 	return ParseConfig(data)
 }
 
-// ParseConfig decodes serve.yaml strictly: unknown keys are errors.
 func ParseConfig(data []byte) (Config, error) {
 	// Defaults are set before decoding so an explicit 0 is rejected instead of silently replaced.
 	cfg := Config{Limits: Limits{MaxRunning: DefaultMaxRunning, MaxStarting: DefaultMaxStarting}}

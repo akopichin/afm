@@ -14,7 +14,6 @@ const entry = (key, elapsed, extra = {}) => ({ key, name: key, projectId: 'p', s
   elapsed: { ms: elapsed, since: null }, idle: { ms: 0, since: null }, stageWork: { ms: elapsed / 2, since: [] },
   tokens: elapsed, money: { usd: elapsed / 1000 }, ...extra });
 
-// An entry whose every figure is given exactly.
 const figures = (key, { elapsedMs, idleMs, workMs, tokens, usd }) => entry(key, elapsedMs,
   { idle: { ms: idleMs, since: null }, stageWork: { ms: workMs, since: [] }, tokens, money: { usd } });
 
@@ -35,7 +34,6 @@ const growth = (history, field, from, to) => {
   return { value, gaps };
 };
 
-// A history file written by an earlier Desktop.
 async function legacy(t, run, version = 1) {
   const dir = await home(t);
   await mkdir(path.join(dir, '.afm', 'desktop'), { recursive: true });
@@ -43,7 +41,7 @@ async function legacy(t, run, version = 1) {
   return reload(dir);
 }
 
-// A verified status as AFM sends it; `work` null is a started stage whose ledger is incomplete.
+// `work` null is a started stage with an incomplete ledger.
 const statusAt = (minute, work) => ({ run_id: 'r', run_status: 'running', started_at: new Date(T0).toISOString(),
   elapsed_accumulated_ms: 1000 * (minute + 1), elapsed_since: null, idle_accumulated_ms: 0, idle_since: null,
   accounting: { health: 'ok', has_data: true, show_money: true },
@@ -146,7 +144,6 @@ test('a figure that was unknown for a while counts no growth across it, and keep
     assert.deepEqual(growth(current, 'workMs', T0, T0 + 4 * MIN), { value: 700, gaps: 1 }, 'never 400 - 1000');
     assert.deepEqual(growth(current, 'elapsedMs', T0, T0 + 4 * MIN), { value: 4000, gaps: 0 });
   }
-  // A figure known only from some point on starts there, as any first value does; the snapshot without it is a gap.
   await history.record([entry('j:r', 1000, { stageWork: null })], T0);
   await history.record([entry('j:r', 2000, { stageWork: { ms: 100, since: [] } })], T0 + MIN);
   await history.record([entry('j:r', 3000, { stageWork: { ms: 300, since: [] } })], T0 + 2 * MIN);
@@ -185,7 +182,7 @@ test('a figure AFM cannot report is a gap while it lasts and after it returns, a
     assert.deepEqual(growth(current, 'elapsedMs', T0 + 2 * MIN, T0 + 5 * MIN), { value: 3000, gaps: 0 });
     assert.deepEqual(growth(current, 'tokens', T0 + 2 * MIN, T0 + 5 * MIN), { value: 300, gaps: 0 });
   }
-  // Hiding prices still removes all money; the stretch without Stage work keeps nothing about it.
+  // The stretch without Stage work keeps nothing about money.
   costs.setHidePrices(true);
   await observe(76, 2000);
   assert.doesNotMatch(await readFile(history.file, 'utf8'), /usd/);
@@ -209,7 +206,7 @@ test('a stretch missed for several reasons at once is one gap', async t => {
 test('the sample cap keeps every stretch without a figure that the kept readings show, across a restart', async t => {
   const dir = await home(t);
   const history = new CostsHistory(dir);
-  // Stage work is missing from every other snapshot, so each one is pinned and the cap has to drop the oldest.
+  // Stage work missing from every other snapshot pins each one, so the cap must drop the oldest.
   const count = MAX_SAMPLES + 4;
   const at = i => T0 + i * SAMPLE_MS;
   for (let i = 0; i < count; i++) {
@@ -227,7 +224,7 @@ test('the sample cap keeps every stretch without a figure that the kept readings
 test('more than two hundred outages keep every gap with the readings around it, across a restart', async t => {
   const dir = await home(t);
   const history = new CostsHistory(dir);
-  // Every 3 minutes: a reading after an outage, one more reading a minute later, then the next outage.
+  // Every 3 minutes: a reading after an outage, one a minute later, then the next outage.
   for (let i = 0; i <= 201; i++) {
     const tokens = i * 100000;
     await history.record([entry('i:r', 1000 * (2 * i + 1), { tokens })], T0 + 3 * i * MIN);
@@ -261,7 +258,7 @@ test('more than two hundred long silences each stay a gap, across a restart', as
 test('when the sample cap drops the oldest readings, a period needing them is partial and nothing is invented', async t => {
   const dir = await home(t);
   const history = new CostsHistory(dir);
-  // Every reading follows a silence, so each one is kept by thinning and the cap has to drop the oldest.
+  // Each reading follows a silence, so thinning keeps all and the cap must drop the oldest.
   const step = GAP_MS + 1000;
   const count = MAX_SAMPLES + 3;
   for (let i = 0; i < count; i++) await history.record([entry('i:r', 1000 * (i + 1))], T0 + i * step);
@@ -277,7 +274,7 @@ test('when the sample cap drops the oldest readings, a period needing them is pa
 });
 
 test('a version-1 history that already lost gaps does not turn their growth into observed growth', async t => {
-  // The earlier format kept the latest 200 gaps apart from its readings; the oldest gap was already gone.
+  // The earlier format kept the latest 200 gaps apart from readings; the oldest gap was already gone.
   const samples = [{ t: T0, elapsedMs: 1000, idleMs: 0, workMs: 500, tokens: 1000, usd: 1, pin: true }];
   const gaps = [];
   for (let i = 1; i <= 201; i++) {
@@ -304,7 +301,7 @@ test('a version-1 history that lost the reading before a reset marks that stretc
 });
 
 test('a version-1 history without per-figure resets never counts a drop as negative growth', async t => {
-  // The first version marked only Elapsed resets (`reset`) and silences (`gap`), on the reading after them.
+  // v1 marked only Elapsed resets (`reset`) and silences (`gap`), on the reading after them.
   const reading = (minute, tokens, extra = {}) => ({ t: T0 + minute * MIN, elapsedMs: 1000 * (minute + 1), idleMs: 0, workMs: 0, tokens, usd: 0, ...extra });
   const history = await legacy(t, { name: 'r', projectId: 'p', startedAt: T0,
     samples: [reading(0, 9000), reading(1, 100), reading(2, 600), reading(9, 5000, { gap: true }), reading(10, 5400)] });
@@ -381,7 +378,7 @@ test('what AFM stops showing is removed from that run only', async t => {
   const dir = await home(t);
   const history = new CostsHistory(dir);
   await history.record([entry('a:r', 1000), entry('b:r', 1000)], T0);
-  // The price of a:r goes back once, so its readings carry a reset mark too.
+  // a:r's price goes back once, so its readings carry a reset mark.
   await history.record([entry('a:r', 1500, { money: { usd: 0.1 } }), entry('b:r', 1500)], T0 + MIN);
   await history.record([entry('a:r', 2000, { money: undefined }), entry('b:r', 2000)], T0 + 2 * MIN);
   assert.equal(history.delta('a:r', 'usd', T0 - MIN, T0 + 3 * MIN), null);
@@ -396,7 +393,7 @@ test('no money reaches disk while prices are hidden, and hiding removes what was
   const dir = await home(t);
   const history = new CostsHistory(dir);
   await history.record([entry('i:r', 1000)], T0);
-  // A price reset and a silence leave marks next to the readings; none of them may keep anything about money.
+  // A price reset and a silence leave marks; none may keep anything about money.
   await history.record([entry('i:r', 2000, { money: { usd: 0.1 } })], T0 + MIN);
   await history.record([entry('i:r', 3000)], T0 + 10 * MIN);
   assert.match(await readFile(history.file, 'utf8'), /"usd"/);
@@ -413,7 +410,6 @@ test('the value at a moment is that of the last snapshot at or before it, null w
   const first = new CostsHistory(dir);
   await first.record([figures('i:r', { elapsedMs: 1000, idleMs: 0, workMs: 0, tokens: 0, usd: 0 })], T0);
   await first.record([figures('i:r', { elapsedMs: 2000, idleMs: 0, workMs: 500, tokens: 300, usd: 0.5 })], T0 + MIN);
-  // Stage work becomes unknown in the last snapshot.
   await first.record([entry('i:r', 3000, { stageWork: null, tokens: 400, money: { usd: 0.7 } })], T0 + 2 * MIN);
   for (const history of [first, await reload(dir)]) {
     assert.equal(history.valueAt('i:r', 'tokens', T0 - 1), null, 'before the first snapshot');
@@ -450,7 +446,6 @@ test('followed runs keep and grow their history under churn; a place frees only 
   assert.deepEqual(history.keys().sort(), runs.slice(0, 50).sort(), 'the first 50 followed runs stay; later ones wait for a place');
   for (const key of history.keys()) assert.equal(history.run(key).samples.length, 5, `${key} accumulated every observation`);
   assert.equal(history.run('k60:r'), null);
-  // k0 finishes (leaves the inventory): its place goes to the first run that waits, and the others are untouched.
   const rest = runs.filter(key => key !== 'k0:r');
   await history.record(rest.map(key => entry(key, 6000)), T0 + 6 * MIN);
   assert.equal(history.run('k0:r'), null);
@@ -464,7 +459,7 @@ test('a stale or finished run gives up its place before any followed run, the ol
   const runs = Array.from({ length: 50 }, (_, i) => `k${i}:r`);
   await history.record(runs.map(key => entry(key, 1000)), T0);
   await history.record(runs.map(key => entry(key, 2000, key === 'k7:r' ? { stale: true } : {})), T0 + MIN);
-  // k9 finishes, k7 is still stale: both are unfollowed, k7 has the older last snapshot.
+  // k9 finishes and k7 is still stale; k7 has the older last snapshot.
   await history.record([...runs.filter(key => key !== 'k9:r'), 'new:r'].map(key => entry(key, 3000, key === 'k7:r' ? { stale: true } : {})), T0 + 2 * MIN);
   assert.ok(history.run('new:r'), 'a place was freed');
   assert.equal(history.run('k7:r'), null, 'the stale run with the oldest last snapshot gave up its place');

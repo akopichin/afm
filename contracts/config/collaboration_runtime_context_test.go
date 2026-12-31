@@ -115,8 +115,7 @@ func TestRuntimeContext_InvalidLowerLayerRejectedEvenWhenOverridden(t *testing.T
 	}
 }
 
-// The value yaml.v3 itself decodes into runtime_context is the one checked: tagged key spellings, aliases and
-// merge-key precedence (direct keys over `<<`, earlier merge sources over later ones) all follow the decoder.
+// The checked value is the one yaml.v3 decodes: tags, aliases and merge precedence.
 func TestRuntimeContext_ValidationFollowsYAMLDecoding(t *testing.T) {
 	keys := map[string]string{
 		"plain":      "runtime_context",

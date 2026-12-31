@@ -17,9 +17,7 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// Офлайн approve/retry/revise с --run-id и без него, через runMain: какой запуск меняется, какие байты остаются,
-// что печатается, когда стадия не называет один запуск. Каталог afm — "proj" внутри рабочего каталога теста, его
-// передаёт --dir: команда повтора, потерявшая --dir, не найдёт запусков.
+// afm-каталог "proj" передаётся через --dir: команда повтора, потерявшая --dir, не найдёт запусков.
 
 const (
 	runIDTestDir      = "proj"
@@ -27,7 +25,6 @@ const (
 	runIDFeedback     = "it's wrong"
 )
 
-// runIDCase is one offline command: its flags before the stage, its stdin, and the transition it appends.
 type runIDCase struct {
 	name      string
 	flags     []string
@@ -35,7 +32,7 @@ type runIDCase struct {
 	from      state.StageStatus
 	wantTo    state.StageStatus
 	wantEvent string
-	// wantFlags are the flags the printed repeat command gives between --dir and --run-id, wantNote its last line.
+	// Flags the printed repeat gives between --dir and --run-id; wantNote is its last line.
 	wantFlags string
 	wantNote  string
 }
@@ -64,18 +61,17 @@ func (c runIDCase) title() string {
 	return c.name
 }
 
-// args is the command line of the case for the stage alone, with extra flags before the stage.
 func (c runIDCase) args(extra ...string) []string {
 	args := append([]string{"--dir", runIDTestDir, c.name}, c.flags...)
 	return append(append(args, extra...), offlineStage)
 }
 
-// wantRepeat is the repeat command the case must print for runID, written out independently of the product.
+// Written out independently of the product.
 func (c runIDCase) wantRepeat(runID string) string {
 	return "afm " + c.name + " --dir=" + runIDTestDir + c.wantFlags + " --run-id=" + runID + " " + offlineStage
 }
 
-// wantAmbiguity is what the case prints when the stage alone may mean each of runIDs, newest first.
+// runIDs are newest first.
 func (c runIDCase) wantAmbiguity(runIDs ...string) string {
 	want := `Error: stage "impl" is in more than one run, so afm changed nothing: the runs that hold it have different ` +
 		"run names (the part of a run ID before its start time: the --worktree name of the run, otherwise its flow " +
@@ -86,8 +82,7 @@ func (c runIDCase) wantAmbiguity(runIDs ...string) string {
 	return want + c.wantNote
 }
 
-// wantActive is what the case prints when the run runID is held by another process. By the stage alone the message
-// also prints the command that changes a stopped run instead; named by --run-id the run is the one asked for.
+// Without --run-id (named false) the message also prints the command for a stopped run.
 func (c runIDCase) wantActive(runID string, named bool) string {
 	want := "Error: run " + runID + " is active — " + c.name + " via the dashboard, or stop `afm run` first"
 	if named {
@@ -97,8 +92,6 @@ func (c runIDCase) wantActive(runID string, named bool) string {
 		filepath.Join(runIDTestDir, ".afm", "runs") + "):\n  " + c.wantRepeat(runIDPlaceholder) + "\n" + c.wantNote
 }
 
-// writeRunIDRun writes the run id of the afm directory runIDTestDir: a journal that puts the stage into status,
-// followed by the extra lines, and the stage's plan.
 func writeRunIDRun(t *testing.T, id string, status state.StageStatus, extra ...string) string {
 	t.Helper()
 	dir := filepath.Join(runIDTestDir, ".afm", "runs", id)
@@ -119,7 +112,6 @@ func writeRunIDRun(t *testing.T, id string, status state.StageStatus, extra ...s
 	return dir
 }
 
-// runFiles reads every file of a run: the journal, the lock, the snapshot and the stage files.
 func runFiles(t *testing.T, dir string) map[string][]byte {
 	t.Helper()
 	root, err := os.OpenRoot(dir)
@@ -142,7 +134,6 @@ func runFiles(t *testing.T, dir string) map[string][]byte {
 	return files
 }
 
-// requireRunUntouched fails when anything in the run was written, created or removed.
 func requireRunUntouched(t *testing.T, dir string, before map[string][]byte) {
 	t.Helper()
 	after := runFiles(t, dir)
@@ -163,8 +154,6 @@ func requireRunUntouched(t *testing.T, dir string, before map[string][]byte) {
 	}
 }
 
-// requireOneTransition checks that the command appended exactly its transition to the journal and, for revise,
-// saved the feedback in this run.
 func requireOneTransition(t *testing.T, dir string, before map[string][]byte, c runIDCase) {
 	t.Helper()
 	journal, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
@@ -191,8 +180,7 @@ func requireOneTransition(t *testing.T, dir string, before map[string][]byte, c 
 	}
 }
 
-// runAFM runs the afm command line with stdin and returns its exit code and output. The afm directory it sets with
-// --dir is a global of the package: later tests must not inherit it.
+// --dir sets a package global: later tests must not inherit it.
 func runAFM(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	prevRootDir := rootDir
@@ -212,15 +200,13 @@ func runAFM(t *testing.T, stdin string, args ...string) (code int, stdout, stder
 	return code, stdout, stderr
 }
 
-// runAFMInChild runs the afm command line with stdin in another process: the test binary, which TestMain turns into
-// afm by afmRunTestChildArgsEnv. The child works in the test's directory with the test's environment.
+// TestMain turns the test binary into afm by afmRunTestChildArgsEnv.
 func runAFMInChild(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	raw, err := json.Marshal(args)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// os.Args[0] is the test binary itself, not user input — the standard os/exec "helper process" pattern.
 	cmd := exec.Command(os.Args[0]) //nolint:gosec // G702: os.Args[0] here is the test binary itself
 	cmd.Env = append(os.Environ(), afmRunTestChildArgsEnv+"="+string(raw))
 	cmd.Stdin = strings.NewReader(stdin)
@@ -233,7 +219,7 @@ func runAFMInChild(t *testing.T, stdin string, args ...string) (code int, stdout
 	return cmd.ProcessState.ExitCode(), out.String(), errOut.String()
 }
 
-// shellArgs lets sh parse a printed afm command line and returns the arguments it gives afm.
+// sh parses the printed line, as a user's shell would.
 func shellArgs(t *testing.T, line string) []string {
 	t.Helper()
 	out, err := exec.Command("sh", "-c", `afm() { printf '%s\0' "$@"; }; `+line).Output()
@@ -243,8 +229,6 @@ func shellArgs(t *testing.T, line string) []string {
 	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 }
 
-// Runs of two flows hold the stage. The stage alone changes nothing and prints a ready command for each run; the
-// command for the older run changes that run alone.
 func TestOfflineByStage_SharedStageOfTwoFlowsPrintsACommandPerRun(t *testing.T) {
 	const older, newer = "zeta-20260101-100000-aaaa", "alpha-20260102-100000-bbbb"
 	for _, c := range runIDCases() {
@@ -273,8 +257,7 @@ func TestOfflineByStage_SharedStageOfTwoFlowsPrintsACommandPerRun(t *testing.T) 
 	}
 }
 
-// The afm root comes from a one-off AFM_DIR. The printed command names it with --dir: run without the variable, in
-// a directory whose own runs have the same IDs, it changes the older run of that root and nothing else.
+// Without AFM_DIR, in a directory whose own runs have the same IDs, the command must still hit that root.
 func TestOfflineByStage_RepeatNamesTheRootGivenByAFMDir(t *testing.T) {
 	const older, newer = "zeta-20260101-100000-aaaa", "alpha-20260102-100000-bbbb"
 	for _, c := range runIDCases() {
@@ -282,7 +265,7 @@ func TestOfflineByStage_RepeatNamesTheRootGivenByAFMDir(t *testing.T) {
 			chdirTemp(t)
 			olderDir := writeRunIDRun(t, older, c.from)
 			newerDir := writeRunIDRun(t, newer, c.from)
-			// The current directory, the root without AFM_DIR, holds runs with the same IDs.
+			// The current directory holds runs with the same IDs.
 			if err := os.CopyFS(".afm", os.DirFS(filepath.Join(runIDTestDir, ".afm"))); err != nil {
 				t.Fatal(err)
 			}
@@ -313,16 +296,13 @@ func TestOfflineByStage_RepeatNamesTheRootGivenByAFMDir(t *testing.T) {
 	}
 }
 
-// The stage alone groups runs by run name, the part of the run ID before the start time. Two --worktree names of one
-// flow are two run names. Within one run name only the newest runs that hold the stage are candidates: older runs
-// started in one second do not matter, the newest two started in one second are ambiguous.
+// Candidates are per run name (the ID before the start time): only the newest; same start second is ambiguous.
 func TestOfflineByStage_RunNamesAndStartSeconds(t *testing.T) {
 	c := runIDCases()[0] // the choice of the run is the same for every command
 	for _, tc := range []struct {
 		name string
 		runs []string // the runs that hold the stage
-		// wantChanged is the run the stage alone changes; without it, wantCandidates are the runs the printed
-		// commands name, newest first.
+		// Without wantChanged, wantCandidates are the runs the printed commands name, newest first.
 		wantChanged    string
 		wantCandidates []string
 	}{
@@ -371,7 +351,6 @@ func TestOfflineByStage_RunNamesAndStartSeconds(t *testing.T) {
 	}
 }
 
-// Two runs of one flow hold the stage: the stage alone means the newer one, --run-id changes the older one alone.
 func TestOfflineInRun_ChangesOnlyTheNamedOlderRun(t *testing.T) {
 	const older, newer = "flow-20260101-100000-aaaa", "flow-20260102-100000-bbbb"
 	wantStdout := map[string]string{
@@ -397,9 +376,7 @@ func TestOfflineInRun_ChangesOnlyTheNamedOlderRun(t *testing.T) {
 	}
 }
 
-// Another process holds the run: the test holds it, as afm run would, and the command runs in a child process. Named
-// by --run-id, the run is active and keeps its bytes. A run whose journal this build cannot read is active as well
-// while its lock is held, by the stage alone and by --run-id.
+// The test holds the lock as afm run would. An unreadable journal still counts as active while locked.
 func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 	const run = "flow-20260101-100000-aaaa"
 	for _, c := range runIDCases() {
@@ -442,8 +419,7 @@ func TestOffline_RunHeldByAnotherProcess(t *testing.T) {
 	}
 }
 
-// The newer run of the flow holds a record of an unknown schema. The stage alone does not fall back to the older run
-// and says how to name a run; --run-id changes the older run, and naming the unreadable run writes nothing into it.
+// Unknown schema in the newer run: no fallback to the older one by stage alone.
 func TestOffline_UnknownSchemaInTheNewerRun(t *testing.T) {
 	const older, newer = "flow-20260101-100000-aaaa", "flow-20260102-100000-bbbb"
 	for _, c := range runIDCases() {
@@ -483,7 +459,6 @@ func TestOffline_UnknownSchemaInTheNewerRun(t *testing.T) {
 	}
 }
 
-// An empty --run-id is an invalid run ID, not the stage alone: the only run that holds the stage keeps its bytes.
 func TestOfflineInRun_EmptyRunIDDoesNotFallBackToTheStage(t *testing.T) {
 	for _, c := range runIDCases() {
 		t.Run(c.title(), func(t *testing.T) {
@@ -501,8 +476,7 @@ func TestOfflineInRun_EmptyRunIDDoesNotFallBackToTheStage(t *testing.T) {
 	}
 }
 
-// The named run holds another stage: the command fails and does not try the run that holds the stage. The named run
-// keeps its journal and stage files; opening it to look for the stage may leave its lock file.
+// Opening the named run to look for the stage may leave its lock file.
 func TestOfflineInRun_RunWithoutTheStageKeepsItsJournalAndStageFiles(t *testing.T) {
 	const holder, named = "flow-20260101-100000-aaaa", "other-20260102-100000-bbbb"
 	for _, c := range runIDCases() {
@@ -539,11 +513,9 @@ func TestOfflineInRun_RunWithoutTheStageKeepsItsJournalAndStageFiles(t *testing.
 	}
 }
 
-// A refusal states its reason alone: no usage text follows it. Without --run-id the active-run refusal also says how
-// to change a stopped run.
 func TestOffline_RefusalsPrintNoUsageText(t *testing.T) {
 	const run = "flow-20260101-100000-aaaa"
-	c := runIDCases()[0] // approve
+	c := runIDCases()[0]
 	for name, tc := range map[string]struct {
 		status    state.StageStatus
 		hold      bool
@@ -583,7 +555,7 @@ func TestOffline_RefusalsPrintNoUsageText(t *testing.T) {
 	}
 }
 
-// The printed command takes the run ID in place of <run-id>: an ID with a space stays one argument for the shell.
+// An ID with a space put in place of <run-id> stays one argument.
 func TestOffline_ActiveHintTakesRunIDWithSpace(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {

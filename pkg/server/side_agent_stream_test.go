@@ -13,8 +13,6 @@ import (
 	sideagent "github.com/akopichin/afm/contracts/assistant"
 )
 
-// streamIDs runs the stream handler against a recorder and returns the ordered
-// `id:` values written as SSE events.
 func streamIDs(body string) []uint64 {
 	var out []uint64
 	for _, line := range strings.Split(body, "\n") {
@@ -30,7 +28,7 @@ func streamIDs(body string) []uint64 {
 func TestSideAgentStream_HistoryThenLive(t *testing.T) {
 	ch := make(chan sideagent.Event, 1)
 	ch <- ev(4, sideagent.EventAssistantText, "t1")
-	close(ch) // after the live event, the subscription ends → handler returns
+	close(ch) // the handler returns once the subscription ends
 	fake := &fakeSideAgent{
 		history: []sideagent.Event{
 			ev(1, sideagent.EventTurnAccepted, "t1"),
@@ -58,8 +56,7 @@ func TestSideAgentStream_HistoryThenLive(t *testing.T) {
 }
 
 func TestSideAgentStream_SubscribeBeforeHistory(t *testing.T) {
-	// The no-lost-tail guarantee depends on registering the live subscription
-	// BEFORE snapshotting history.
+	// The live subscription must be registered before the history snapshot, or the tail is lost.
 	ch := make(chan sideagent.Event)
 	close(ch)
 	fake := &fakeSideAgent{subCh: ch}
@@ -80,8 +77,7 @@ func TestSideAgentStream_SubscribeBeforeHistory(t *testing.T) {
 }
 
 func TestSideAgentStream_DedupReplayLiveOverlap(t *testing.T) {
-	// The live channel re-delivers events that are also in history (2,3): the
-	// monotonic seq filter drops them, and 4 is the only new one.
+	// Events 2 and 3 come both from history and live; the seq filter must drop the repeats.
 	ch := make(chan sideagent.Event, 3)
 	ch <- ev(2, sideagent.EventTurnStarted, "t1")
 	ch <- ev(3, sideagent.EventAssistantText, "t1")
@@ -113,7 +109,7 @@ func TestSideAgentStream_DedupReplayLiveOverlap(t *testing.T) {
 
 func TestSideAgentStream_ReconnectLastEventID(t *testing.T) {
 	ch := make(chan sideagent.Event)
-	close(ch) // no live events — reconnect just re-reads the missed tail
+	close(ch) // reconnect just re-reads the missed tail
 	fake := &fakeSideAgent{
 		history: []sideagent.Event{
 			ev(1, sideagent.EventTurnAccepted, "t1"),
@@ -127,7 +123,7 @@ func TestSideAgentStream_ReconnectLastEventID(t *testing.T) {
 	srv := newTestServer(t, Config{SideAgent: fake})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/side-agent/stream", nil)
-	req.Header.Set("Last-Event-ID", "3") // reconnect: already has up to seq 3
+	req.Header.Set("Last-Event-ID", "3")
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
 
@@ -139,8 +135,7 @@ func TestSideAgentStream_ReconnectLastEventID(t *testing.T) {
 }
 
 func TestSideAgentStream_OverflowDropsConnection(t *testing.T) {
-	// A closed channel models the manager dropping a slow subscriber; the
-	// handler returns gracefully (client reconnects and re-reads history).
+	// A closed channel models the manager dropping a slow subscriber.
 	ch := make(chan sideagent.Event)
 	close(ch)
 	fake := &fakeSideAgent{
@@ -167,12 +162,11 @@ func TestSideAgentStream_OverflowDropsConnection(t *testing.T) {
 }
 
 func TestSideAgentStream_Heartbeat(t *testing.T) {
-	// Shorten the heartbeat for the test, restore afterwards.
 	orig := sideAgentHeartbeatPeriod
 	sideAgentHeartbeatPeriod = 15 * time.Millisecond
 	t.Cleanup(func() { sideAgentHeartbeatPeriod = orig })
 
-	fake := &fakeSideAgent{subCh: make(chan sideagent.Event)} // never sends, never closes
+	fake := &fakeSideAgent{subCh: make(chan sideagent.Event)}
 	srv := newTestServer(t, Config{SideAgent: fake})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
@@ -192,16 +186,14 @@ func TestSideAgentStream_Heartbeat(t *testing.T) {
 	sc := bufio.NewScanner(resp.Body)
 	for sc.Scan() {
 		if strings.HasPrefix(sc.Text(), ": heartbeat") {
-			return // saw a heartbeat comment line
+			return
 		}
 	}
 	t.Fatal("no heartbeat comment observed on an idle stream")
 }
 
 func TestSideAgentStream_ShutdownReturns(t *testing.T) {
-	// A long-lived stream must not hold Shutdown open forever: closing the
-	// server-level done signal unblocks the handler.
-	fake := &fakeSideAgent{subCh: make(chan sideagent.Event)} // never sends/closes
+	fake := &fakeSideAgent{subCh: make(chan sideagent.Event)}
 	srv := newTestServer(t, Config{SideAgent: fake})
 
 	handlerDone := make(chan struct{})
@@ -212,7 +204,7 @@ func TestSideAgentStream_ShutdownReturns(t *testing.T) {
 		close(handlerDone)
 	}()
 
-	// Give the handler a moment to enter its live loop, then shut down.
+	// Let the handler enter its live loop first.
 	time.Sleep(20 * time.Millisecond)
 	if err := srv.Shutdown(context.Background()); err != nil {
 		t.Fatalf("Shutdown: %v", err)

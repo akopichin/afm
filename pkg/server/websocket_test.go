@@ -22,7 +22,7 @@ func TestWebSocket_ReceivesEvents(t *testing.T) {
 	}
 	defer conn.Close()
 
-	// Give the subscription a moment to register, then publish.
+	// Let the subscription register first.
 	time.Sleep(50 * time.Millisecond)
 	writableBus(srv).Publish(bus.Event{
 		Type:    bus.EventStageStatusChanged,

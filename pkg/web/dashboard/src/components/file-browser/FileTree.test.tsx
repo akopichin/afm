@@ -53,7 +53,6 @@ describe('FileTree', () => {
     fireEvent.click(screen.getByRole('button', { name: /load more/i }))
 
     expect(await screen.findByText('b.go')).toBeInTheDocument()
-    // a.go is still there — pagination appends, it doesn't replace
     expect(screen.getByText('a.go')).toBeInTheDocument()
   })
 
@@ -141,15 +140,13 @@ describe('FileTree', () => {
       <FileTree root="A" onOpenFile={onOpenFile} onToggleSelect={vi.fn()} isSelected={() => false} activePath={null} />,
     )
 
-    // Переключаем root ДО того, как ответ для A успел прилететь — запрос для A
-    // всё ещё летит, пока рендерится уже B.
+    // Root меняется, пока запрос A ещё летит.
     rerender(<FileTree root="B" onOpenFile={onOpenFile} onToggleSelect={vi.fn()} isSelected={() => false} activePath={null} />)
 
-    // B отвечает первым.
     resolveB(jsonResponse({ entries: [{ name: 'b.py', path: 'b.py', kind: 'file', selectable: true }], next_cursor: '' }))
     expect(await screen.findByText('b.py')).toBeInTheDocument()
 
-    // A — устаревший root — отвечает ПОЗЖЕ. Его ответ не должен применяться.
+    // Устаревший ответ A не должен примениться.
     resolveA(jsonResponse({ entries: [{ name: 'a.go', path: 'a.go', kind: 'file', selectable: true }], next_cursor: '' }))
     await act(async () => {
       await Promise.resolve()
@@ -159,7 +156,6 @@ describe('FileTree', () => {
     expect(screen.queryByText('a.go')).not.toBeInTheDocument()
     expect(screen.getByText('b.py')).toBeInTheDocument()
 
-    // Открытие всё ещё соответствует актуальному (B) дереву, а не примешанным путям A.
     fireEvent.click(screen.getByText('b.py'))
     expect(onOpenFile).toHaveBeenCalledWith(expect.objectContaining({ path: 'b.py' }))
   })
@@ -185,7 +181,6 @@ describe('FileTree', () => {
     fireEvent.click(screen.getByRole('button', { name: /load more/i }))
 
     const retryButton = await screen.findByRole('button', { name: /retry/i })
-    // Уже загруженные записи никуда не делись после ошибки пагинации.
     expect(screen.getByText('a.go')).toBeInTheDocument()
 
     fireEvent.click(retryButton)

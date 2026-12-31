@@ -7,11 +7,9 @@ import { FeedGroupView, FeedItemRow, ReportToggle, STAGE_AGENT_ROLE, ToolCallLin
 import { MessageTime } from '../message-time/MessageTime'
 import { MeshAvatar } from '../team/MeshAvatar'
 
-// Строка виртуального списка ленты: оформление группы (шапка автора, отступы) собирается по метаданным строки, а
-// не берётся из обёртки группы.
+// Оформление группы собирается по метаданным строки: обёртки группы в виртуальном списке нет.
 
-// RowEnv — всё, что строкам нужно от ленты. Объект пересоздаётся только когда что-то из него изменилось, чтобы
-// строки, равные по содержимому, не перерисовывались.
+// Пересоздаётся только при изменениях, чтобы равные строки не перерисовывались.
 export type RowEnv = {
   imagePolicy: 'stage' | 'none'
   onOpenDialog?: (stageId: string, phase: string, id: string) => void
@@ -23,15 +21,15 @@ export type RowEnv = {
   actions: FeedRowActions
   imageRetries: ImageRetries
   reports: ReportCache
-  // countScope — стадия и фильтр, которым принадлежит счётчик серии.
+  // Стадия и фильтр, которым принадлежит счётчик серии.
   countScope: string
-  // onToggleRow — читатель раскрыл или закрыл строку (серию, отчёт, Raw): лента снимает follow и держит якорь.
+  // Лента снимает follow и держит якорь.
   onToggleRow: (rowKey: string, open: boolean) => void
 }
 
 type RowFrameProps = { row: VirtualFeedRow; isFirst: boolean; children: ReactNode }
 
-// RowFrame — элемент строки с ключом данных; отступы между строками — его padding, а не gap скроллера.
+// Отступы между строками — padding, а не gap скроллера.
 export function RowFrame({ row, isFirst, children }: RowFrameProps): ReactElement {
   const classes = ['feed-vrow', `feed-vrow--${row.kind}`, row.start ? 'feed-vrow--start' : '', row.end ? 'feed-vrow--end' : '', isFirst ? 'feed-vrow--first' : '', row.actor === 'system' ? 'feed-vrow--flow' : '', row.kind === 'conversation' ? 'feed-conversation' : '']
   return (
@@ -41,7 +39,6 @@ export function RowFrame({ row, isFirst, children }: RowFrameProps): ReactElemen
   )
 }
 
-// groupFirstItem — первое событие группы, время которого стоит в шапке автора.
 function groupFirstItem(row: Exclude<VirtualFeedRow, { kind: 'conversation' }>): FeedItem | undefined {
   switch (row.kind) {
     case 'event':
@@ -54,7 +51,6 @@ function groupFirstItem(row: Exclude<VirtualFeedRow, { kind: 'conversation' }>):
   }
 }
 
-// AuthoredShell — строки агента стадии: квадратный аватар слева, шапка автора только у первой строки группы.
 function AuthoredShell({ row, children }: { row: VirtualFeedRow; children: ReactNode }): ReactElement {
   if (row.actor === 'system') {
     return (
@@ -85,7 +81,6 @@ type FeedRowViewProps = {
   row: Exclude<VirtualFeedRow, { kind: 'conversation' }>
   env: RowEnv
   isFirst: boolean
-  // enteringKey — ключ свежей строки, если она в этой строке списка и должна сыграть анимацию появления.
   enteringKey: string | null
 }
 
@@ -178,8 +173,7 @@ function FeedRowViewImpl({ row, env, isFirst, enteringKey }: FeedRowViewProps): 
   )
 }
 
-// sameRow — items пересобираются на каждое событие, поэтому строка сравнивается по содержимому: перерисовывается
-// только изменившаяся.
+// items пересобираются на каждое событие, поэтому сравнение по содержимому.
 function sameRow(a: FeedRowViewProps['row'], b: FeedRowViewProps['row']): boolean {
   if (a.kind !== b.kind || a.key !== b.key || a.start !== b.start || a.end !== b.end || a.stageId !== b.stageId || a.actor !== b.actor) return false
   switch (a.kind) {

@@ -19,7 +19,6 @@ import (
 
 const testStagesFrom = "plan/stages.json"
 
-// insertionServer serves the one stage of newTestServer as an insertion point.
 func insertionServer(t *testing.T, cfg Config) (*Server, *implstate.Store) {
 	t.Helper()
 	cfg.Stages = StaticStageConfigs{testStageID: {Name: "Tasks", StagesFrom: testStagesFrom}}
@@ -43,7 +42,7 @@ func onlyStage(t *testing.T, srv *Server) StageView {
 	return stages[0]
 }
 
-// A client tells a point by stages_from and leaves it out while it is hidden; the point itself stays in the answer.
+// A hidden point is left out of stages_from but stays in the answer.
 func TestStatusHidesAnInsertionPointUnlessItStands(t *testing.T) {
 	srv, store := insertionServer(t, Config{})
 	if point := onlyStage(t, srv); point.StagesFrom != testStagesFrom || !point.Hidden || point.Name != "Tasks" {
@@ -55,7 +54,7 @@ func TestStatusHidesAnInsertionPointUnlessItStands(t *testing.T) {
 	}
 }
 
-// Its panel is for Retry and Continue: a point writes no plan to read.
+// A point writes no plan to read.
 func TestBuildStageViewsShowsThePlanPanelOnlyOfAStandingPoint(t *testing.T) {
 	for status, want := range map[state.StageStatus]bool{
 		state.StatusRunning: false, state.StatusDone: false, state.StatusFailed: true, state.StatusPaused: true,
@@ -68,7 +67,7 @@ func TestBuildStageViewsShowsThePlanPanelOnlyOfAStandingPoint(t *testing.T) {
 	}
 }
 
-// The reason of a failed point is in no feed: the answer carries it, for the last failure only and without secrets.
+// The reason is in no feed: only the answer carries it, without secrets.
 func TestStatusSaysWhyAnInsertionPointFailed(t *testing.T) {
 	srv, store := insertionServer(t, Config{RedactSecrets: func(text string) string {
 		return strings.ReplaceAll(text, "hunter2", "***")
@@ -89,7 +88,7 @@ func TestStatusSaysWhyAnInsertionPointFailed(t *testing.T) {
 	}
 }
 
-// earlierSnapshot is the store of a request whose snapshot was taken before the journal went on.
+// Its snapshot predates later journal entries.
 type earlierSnapshot struct {
 	RunStateReader
 	taken state.RunState
@@ -97,7 +96,7 @@ type earlierSnapshot struct {
 
 func (s earlierSnapshot) Snapshot() state.RunState { return s.taken }
 
-// The reason belongs to the failure the answer shows, not to the one of the next attempt.
+// The reason belongs to the failure shown, not to the next attempt's.
 func TestStatusGivesTheReasonOfTheFailureItShows(t *testing.T) {
 	srv, store := insertionServer(t, Config{})
 	move(t, store, state.StatusPending, state.StatusFailed, "fail", "the first mistake")
@@ -121,7 +120,6 @@ func TestStatusOfAnOrdinaryStageHasNoInsertionFields(t *testing.T) {
 	}
 }
 
-// The added stages stand where the point stands, before the stages that wait for them.
 func TestBuildStageViewsPutsAddedStagesAtTheirPoint(t *testing.T) {
 	pending := state.StageState{Status: state.StatusPending}
 	rs := state.RunState{
@@ -151,7 +149,6 @@ func TestBuildStageViewsPutsAddedStagesAtTheirPoint(t *testing.T) {
 	}
 }
 
-// A hidden point is not offered as a filter of the usage.
 func TestUsageCatalogLeavesOutAHiddenInsertionPoint(t *testing.T) {
 	src := newUsageSource()
 	src.edit(func(in *accounting.AnalyticsInput) {
@@ -175,7 +172,7 @@ func TestUsageCatalogLeavesOutAHiddenInsertionPoint(t *testing.T) {
 	}
 }
 
-// The engine lists a scope for every stage; the scope of a hidden point spends nothing and has no row.
+// The engine lists a scope for every stage, but a hidden point spends nothing.
 func TestBudgetListLeavesOutAHiddenInsertionPoint(t *testing.T) {
 	scope := budget.StageScope(testStageID)
 	srv, store := insertionServer(t, Config{Budgets: &fakeBudgets{view: budget.View{Scope: scope, Kind: budget.ViewStage}}})
@@ -198,7 +195,6 @@ func TestBudgetListLeavesOutAHiddenInsertionPoint(t *testing.T) {
 	}
 }
 
-// The list of colleagues names a point only while the point is on the screen.
 func TestMeshParticipantsLeaveOutAHiddenInsertionPoint(t *testing.T) {
 	fake := newFakeMeshActions()
 	fake.participants = []agentcomm.Participant{
@@ -227,7 +223,6 @@ func TestMeshParticipantsLeaveOutAHiddenInsertionPoint(t *testing.T) {
 	}
 }
 
-// The dialog shows a hidden point as the stages it still has to add; once they are added, they are dependencies too.
 func TestGraphPreviewSaysWhatAHiddenInsertionPointStandsFor(t *testing.T) {
 	for status, want := range map[state.StageStatus]map[string]string{
 		state.StatusPending: {testStageID: testStagesFrom},

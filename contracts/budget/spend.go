@@ -4,8 +4,7 @@ import "math"
 
 const nanoPerUSD = 1e9
 
-// Spend is the accumulated usage of one scope. Money is integer nano-USD so sums do not depend on order.
-// Counters say how many records could not contribute to a figure, so "unknown" is never silently zero.
+// Spend is a scope's usage in integer nano-USD (order-independent); counters keep "unknown" from reading as zero.
 type Spend struct {
 	Tokens       uint64 `json:"tokens"`
 	MoneyNanoUSD int64  `json:"money_nano_usd"`
@@ -15,7 +14,7 @@ type Spend struct {
 	NotExplicit  int    `json:"not_explicit,omitempty"`
 }
 
-// Add returns the sum of two spends; money saturates so an overflow still reads as "limit reached".
+// Add saturates money, so overflow still reads as limit reached.
 func (s Spend) Add(o Spend) Spend {
 	return Spend{
 		Tokens:       addSaturatedUint(s.Tokens, o.Tokens),
@@ -27,16 +26,16 @@ func (s Spend) Add(o Spend) Spend {
 	}
 }
 
-// MoneyUSD converts the nano-USD sum for display.
+// MoneyUSD is for display.
 func (s Spend) MoneyUSD() float64 { return float64(s.MoneyNanoUSD) / nanoPerUSD }
 
-// TokensExact reports that no record lacked token counts.
+// TokensExact: no record lacked token counts.
 func (s Spend) TokensExact() bool { return s.Unmetered == 0 }
 
-// MoneyExact reports that every record was metered, priced and priced from explicit rates.
+// MoneyExact: all records metered and priced from explicit rates.
 func (s Spend) MoneyExact() bool { return s.Unmetered == 0 && s.Unpriced == 0 && s.NotExplicit == 0 }
 
-// MoneyNanoUSD converts USD to integer nano-USD; negative and non-finite input counts as zero.
+// MoneyNanoUSD treats negative and non-finite input as zero.
 func MoneyNanoUSD(usd float64) int64 {
 	if math.IsNaN(usd) || usd <= 0 {
 		return 0
@@ -66,13 +65,13 @@ const (
 	MetricMoney  Metric = "money"
 )
 
-// Evaluation is the per-metric level against a limit; a metric without a limit has LevelNone.
+// Evaluation: a metric without a limit has LevelNone.
 type Evaluation struct {
 	Tokens Level `json:"tokens,omitempty"`
 	Money  Level `json:"money,omitempty"`
 }
 
-// Worst returns the highest level across metrics.
+// Worst is the highest level.
 func (e Evaluation) Worst() Level {
 	if e.Tokens == LevelReached || e.Money == LevelReached {
 		return LevelReached
@@ -86,7 +85,7 @@ func (e Evaluation) Worst() Level {
 	return LevelNone
 }
 
-// Evaluate compares spend with a limit: reached at spent >= limit, warning from 80% (spent >= limit - limit/5).
+// Evaluate: reached at spent >= limit, warning from 80%.
 func Evaluate(limit Spec, spent Spend) Evaluation {
 	var e Evaluation
 	if limit.Tokens > 0 {

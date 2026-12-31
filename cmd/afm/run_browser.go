@@ -16,17 +16,15 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// browserPreflightFn resolves host prerequisites (seam for tests).
+// Seam for tests.
 var browserPreflightFn = func(cfg config.Config, mode browser.BrowserMode) (config.BrowserStatus, error) {
 	return cfg.BrowserPreflight(mode)
 }
 
-// imageProbeTimeout bounds the protocol probe, which may first pull the image: a stalled daemon must not hang
-// afm before the run exists.
+// The probe may first pull the image; a stalled daemon must not hang afm.
 var imageProbeTimeout = 5 * time.Minute
 
-// dockerProtocolProbe runs `docker <argv>` capturing combined output + exit code
-// (seam for tests). argv already starts with "run" (no leading "docker").
+// Seam for tests; argv starts with "run", without "docker".
 var dockerProtocolProbe = func(ctx context.Context, argv []string) (string, int) {
 	cmd := exec.CommandContext(ctx, "docker", argv...)
 	out, err := cmd.CombinedOutput()
@@ -41,12 +39,10 @@ var dockerProtocolProbe = func(ctx context.Context, argv []string) (string, int)
 	return string(out), code
 }
 
-// chromeExecutableEnv is an opt-in override of the Chrome executable. AFM Desktop sets it for the host it starts,
-// so a stage browser opens inside the app; unset, nothing changes.
+// AFM Desktop sets it so a stage browser opens inside the app.
 const chromeExecutableEnv = "AFM_CHROME_EXECUTABLE"
 
-// startBrowser builds and owns the managed browser Manager for a run. It generates its own random epoch
-// (never a run id).
+// The epoch is random, never a run id.
 func startBrowser(ctx context.Context, cfg config.Config, mode browser.BrowserMode) (*browser.Descriptor, func(), error) {
 	noop := func() {}
 	if path := os.Getenv(chromeExecutableEnv); path != "" {
@@ -54,18 +50,18 @@ func startBrowser(ctx context.Context, cfg config.Config, mode browser.BrowserMo
 	}
 	st, err := browserPreflightFn(cfg, mode)
 	if err != nil {
-		return nil, noop, err // EnableOn hard failure
+		return nil, noop, err
 	}
 	if !st.Available {
-		return nil, noop, nil // off or auto-degraded
+		return nil, noop, nil
 	}
 
 	enable := cfg.Browser.EffectiveEnable()
 
-	// Docker: the pinned image's transport must match the host before we commit.
+	// The image's transport must match the host.
 	if mode == browser.BrowserModeDocker {
 		if perr := checkImageProtocol(ctx, cfg); perr != nil {
-			// A probe the stop request ended says nothing about the image.
+			// A probe ended by a stop request says nothing about the image.
 			if enable == config.EnableOn || ctx.Err() != nil {
 				return nil, noop, perr
 			}
@@ -102,8 +98,7 @@ func startBrowser(ctx context.Context, cfg config.Config, mode browser.BrowserMo
 	return desc, func() { _ = mgr.Close() }, nil
 }
 
-// degradeOrError returns err when the capability is explicitly on, else nil (auto
-// degrade — a CLI/API-only flow must not fail because Chrome could not start).
+// With auto, a flow must not fail because Chrome could not start.
 func degradeOrError(enable config.EnableState, err error) error {
 	if enable == config.EnableOn {
 		return err
@@ -112,8 +107,6 @@ func degradeOrError(enable config.EnableState, err error) error {
 	return nil
 }
 
-// browserEndpointAndAppURL produces the WS endpoint host and the tested-app URL. Native: loopback endpoint
-// and the app served on the host port directly.
 func browserEndpointAndAppURL(cfg config.Config, mode browser.BrowserMode, mgr *browser.Manager) (string, string, error) {
 	_, port, err := net.SplitHostPort(mgr.Addr())
 	if err != nil {
@@ -129,8 +122,6 @@ func browserEndpointAndAppURL(cfg config.Config, mode browser.BrowserMode, mgr *
 	return "127.0.0.1:" + port, fmt.Sprintf("http://127.0.0.1:%d", cfg.Browser.GetAppPort()), nil
 }
 
-// checkImageProtocol probes the pinned image's transport protocol and compares it
-// to the host's compiled-in version.
 func checkImageProtocol(ctx context.Context, cfg config.Config) error {
 	v, err := probeImageBrowserProtocol(ctx, cfg.Docker.GetImage())
 	if err != nil {
@@ -142,10 +133,9 @@ func checkImageProtocol(ctx context.Context, cfg config.Config) error {
 	return nil
 }
 
-// probeImageBrowserProtocol runs `docker run --rm <image> browser protocol-version` — ARGS ONLY, no
-// leading "afm": the image ENTRYPOINT already exec's /usr/local/bin/afm "$@".
+// No leading "afm": the image ENTRYPOINT already execs it.
 func probeImageBrowserProtocol(ctx context.Context, image string) (int, error) {
-	// The output is captured, so nothing else shows that the first run after an image change is pulling it.
+	// Output is captured, so nothing else shows that the image is being pulled.
 	fmt.Fprintf(os.Stderr, "afm: checking the browser transport of image %s (a new image is pulled first)...\n", image)
 	ctx, cancel := context.WithTimeout(ctx, imageProbeTimeout)
 	defer cancel()
@@ -163,8 +153,7 @@ func probeImageBrowserProtocol(ctx context.Context, image string) (int, error) {
 	return v, nil
 }
 
-// pickFreeLoopbackPort returns a currently-free loopback TCP port. The TOCTOU
-// window to the real bind is tiny; a late bind failure is a clear startup error.
+// The TOCTOU window to the real bind is tiny; a late bind failure is a clear startup error.
 func pickFreeLoopbackPort() (int, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -174,8 +163,7 @@ func pickFreeLoopbackPort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
-// descriptorFromEnv rebuilds the runtime descriptor from the AFM_BROWSER_* env the host forwarded into the
-// container.
+// From the AFM_BROWSER_* env the host forwarded into the container.
 func descriptorFromEnv() *browser.Descriptor {
 	endpoint := os.Getenv("AFM_BROWSER_ENDPOINT")
 	token := os.Getenv("AFM_BROWSER_TRANSPORT_TOKEN")
@@ -193,7 +181,7 @@ func descriptorFromEnv() *browser.Descriptor {
 	}
 }
 
-// portFromURL extracts the TCP port from an http URL (0 if absent/unparseable).
+// 0 if absent or unparseable.
 func portFromURL(raw string) int {
 	u, err := url.Parse(raw)
 	if err != nil {

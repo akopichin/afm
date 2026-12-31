@@ -1,7 +1,6 @@
 package afmsdk
 
-// Core-mode scenarios against the real afm binary: no mock HTTP and no LLM, only the fake agents of
-// testdata/core. Each test owns its processes and stops them through Shutdown or a cleanup.
+// Core-mode scenarios against the real afm binary with the fake agents of testdata/core.
 
 import (
 	"context"
@@ -21,7 +20,6 @@ import (
 
 const coreTestdata = "testdata/core"
 
-// coreFixture is a workDir with a flow from testdata/core and the environment its fake agents read.
 type coreFixture struct {
 	t          *testing.T
 	bin        string
@@ -32,8 +30,7 @@ type coreFixture struct {
 	client     *Client
 }
 
-// newCoreFixture writes flows/<flowFile> with its placeholders replaced by absolute agent paths and subst.
-// The flow lives outside workDir; HOME and the process environment are isolated from the developer's.
+// The flow lives outside workDir; HOME and the environment are isolated from the developer's.
 func newCoreFixture(t *testing.T, flowFile string, subst map[string]string) *coreFixture {
 	t.Helper()
 	bin, err := filepath.Abs(resolveAfmBinary(t))
@@ -97,7 +94,6 @@ func writeCoreFile(t *testing.T, path, body string) {
 	}
 }
 
-// gateImplementation holds the fake implementation agents until release is called for their stage.
 func (fx *coreFixture) gateImplementation() {
 	fx.t.Setenv("AFM_IT_RELEASE_DIR", fx.releaseDir)
 }
@@ -107,7 +103,7 @@ func (fx *coreFixture) release(stage string) {
 	writeCoreFile(fx.t, filepath.Join(fx.releaseDir, stage), "")
 }
 
-// agentRuns counts the `<stage>:<phase>` lines the fake agents have written so far.
+// Counts the `<stage>:<phase>` lines written by the fake agents.
 func (fx *coreFixture) agentRuns(line string) int {
 	raw, err := os.ReadFile(fx.runsLog)
 	if err != nil {
@@ -122,7 +118,6 @@ func (fx *coreFixture) agentRuns(line string) int {
 	return n
 }
 
-// start launches the flow with fx.client and stops the process at the end of the test.
 func (fx *coreFixture) start(ctx context.Context) *Run {
 	fx.t.Helper()
 	run, err := fx.client.Start(ctx, fx.flowPath, fx.workDir)
@@ -170,7 +165,6 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// lastRunLevelEvent returns the newest run-level event of the run's journal, which only the test reads.
 func lastRunLevelEvent(t *testing.T, runDir string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(runDir, "events.jsonl"))
@@ -212,7 +206,6 @@ func processAliveForTest(run *Run) bool {
 	}
 }
 
-// exitCode returns the exit code an owned afm ended with, or fails when it did not end by an exit status.
 func exitCode(t *testing.T, err error) int {
 	t.Helper()
 	var exitErr *exec.ExitError
@@ -222,7 +215,6 @@ func exitCode(t *testing.T, err error) int {
 	return exitErr.ExitCode()
 }
 
-// requireResult waits for the workflow outcome and requires it to be state with a matching end time.
 func requireResult(ctx context.Context, t *testing.T, run *Run, state string) RunStatus {
 	t.Helper()
 	result, err := run.WaitResult(ctx)
@@ -249,7 +241,6 @@ func getStatusCode(ctx context.Context, t *testing.T, url string) int {
 	return resp.StatusCode
 }
 
-// S1/S6: without Mode (or with ModeDashboard) afm starts as before, with the Web UI and no --mode flag.
 func TestIntegration_CoreDashboardKeepsUI(t *testing.T) {
 	for _, mode := range []Mode{"", ModeDashboard} {
 		t.Run(fmt.Sprintf("mode=%q", mode), func(t *testing.T) {
@@ -275,7 +266,6 @@ func TestIntegration_CoreDashboardKeepsUI(t *testing.T) {
 	}
 }
 
-// S7: core serves the API only, reports itself ready with the run it executes, and passes --mode core.
 func TestIntegration_CoreStartServesAPIOnly(t *testing.T) {
 	fx := newCoreFixture(t, "manual.yaml", nil)
 	ctx := coreTestContext(t)
@@ -303,7 +293,7 @@ func TestIntegration_CoreStartServesAPIOnly(t *testing.T) {
 	}
 }
 
-// S11 and S21: a flow that ends at once leaves the API up with the final run, and Shutdown does not rewrite it.
+// Shutdown must not rewrite the final run.
 func TestIntegration_CoreInstantFlowResultAndShutdown(t *testing.T) {
 	fx := newCoreFixture(t, "script.yaml", nil)
 	ctx := coreTestContext(t)
@@ -335,7 +325,7 @@ func TestIntegration_CoreInstantFlowResultAndShutdown(t *testing.T) {
 	}
 }
 
-// S12: a flow outside workDir, with root_dir set, still gives the agent the project cwd and an absolute stage dir.
+// A flow outside workDir with root_dir still gives the agent the project cwd and an absolute stage dir.
 func TestIntegration_CorePathsFlowOutsideWorkDir(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "project")
 	if err := os.MkdirAll(root, 0o755); err != nil { //nolint:gosec // test fixture directory
@@ -374,7 +364,6 @@ func readCoreTestdataFile(t *testing.T, path string) string {
 	return string(raw)
 }
 
-// dialogQuestions returns the question entries of a stage dialog, without the agent's text entries.
 func dialogQuestions(ctx context.Context, run *Run, stageID string) ([]DialogEntry, error) {
 	entries, err := run.Dialog(ctx, stageID)
 	var questions []DialogEntry
@@ -386,7 +375,6 @@ func dialogQuestions(ctx context.Context, run *Run, stageID string) ([]DialogEnt
 	return questions, err
 }
 
-// S14: the question is asked once, nothing approves the plan but the client, and verify runs once before done.
 func TestIntegration_CoreQuestionApproveVerify(t *testing.T) {
 	fx := newCoreFixture(t, "question.yaml", nil)
 	verifyLog := filepath.Join(t.TempDir(), "verify.log")
@@ -435,7 +423,6 @@ func TestIntegration_CoreQuestionApproveVerify(t *testing.T) {
 	}
 }
 
-// S15: Pause/Continue, Revise and a repeated command behave as for any HTTP client; Retry is in the S18 test.
 func TestIntegration_CoreStageControls(t *testing.T) {
 	t.Run("pause and continue", func(t *testing.T) {
 		fx := newCoreFixture(t, "auto.yaml", nil)
@@ -489,7 +476,7 @@ func TestIntegration_CoreStageControls(t *testing.T) {
 	})
 }
 
-// S18: a failed stage is retryable, so WaitResult keeps waiting through it and returns only after Retry succeeds.
+// A failed stage is retryable, so WaitResult keeps waiting through it.
 func TestIntegration_CoreWaitResultThroughRetry(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "gate")
 	fx := newCoreFixture(t, "script-gate.yaml", map[string]string{"__GATE__": gate})
@@ -526,8 +513,7 @@ func TestIntegration_CoreWaitResultThroughRetry(t *testing.T) {
 	}
 }
 
-// S19: with --exit-on-fail the process leaves on the first failure; the result is failed, or unavailable with
-// exit code 1, and never a made-up success.
+// The result is failed, or unavailable with exit code 1, but never a made-up success.
 func TestIntegration_CoreExitOnFail(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "never-created")
 	fx := newCoreFixture(t, "script-gate.yaml", map[string]string{"__GATE__": gate})
@@ -554,7 +540,6 @@ func TestIntegration_CoreExitOnFail(t *testing.T) {
 	}
 }
 
-// S18 and S22: SIGINT while an agent works records an interrupted run (exit 130); the result is never finished.
 func TestIntegration_CoreShutdownDuringAgent(t *testing.T) {
 	fx := newCoreFixture(t, "auto.yaml", nil)
 	fx.gateImplementation()
@@ -602,7 +587,6 @@ func TestIntegration_CoreShutdownDuringAgent(t *testing.T) {
 	}
 }
 
-// S20: cancelling WaitResult stops only the waiting; core keeps running and the stage does not change.
 func TestIntegration_CoreCancelledWaitResultLeavesCore(t *testing.T) {
 	fx := newCoreFixture(t, "auto.yaml", nil)
 	fx.gateImplementation()
@@ -627,7 +611,6 @@ func TestIntegration_CoreCancelledWaitResultLeavesCore(t *testing.T) {
 	requireResult(ctx, t, run, RunStateFinished)
 }
 
-// S24: a Connect handle reads the result but owns nothing; the process and its directory stay untouched.
 func TestIntegration_CoreConnectHandleOwnsNothing(t *testing.T) {
 	fx := newCoreFixture(t, "script.yaml", nil)
 	ctx := coreTestContext(t)
@@ -659,7 +642,6 @@ func TestIntegration_CoreConnectHandleOwnsNothing(t *testing.T) {
 	}
 }
 
-// S25: MaxConcurrent=1 keeps the slot until the first core exits; a cancelled waiting Start changes nothing.
 func TestIntegration_CoreMaxConcurrentHoldsSlotUntilShutdown(t *testing.T) {
 	first := newCoreFixture(t, "script.yaml", nil)
 	client, err := New(Config{Binary: first.bin, Mode: ModeCore, MaxConcurrent: 1})
@@ -682,7 +664,7 @@ func TestIntegration_CoreMaxConcurrentHoldsSlotUntilShutdown(t *testing.T) {
 		run, err := client.Start(startCtx, second.flowPath, second.workDir)
 		startDone <- startOutcome{run: run, err: err}
 	}()
-	// Runs on any exit, including Fatal: stop the waiting Start and close whatever it returned.
+	// Runs on any exit, including Fatal.
 	var outcome *startOutcome
 	t.Cleanup(func() {
 		cancelStart()
@@ -724,7 +706,6 @@ func TestIntegration_CoreMaxConcurrentHoldsSlotUntilShutdown(t *testing.T) {
 	}
 }
 
-// S26: two clients with separate work directories run side by side with their own ids, ports and shutdown.
 func TestIntegration_CoreIndependentClients(t *testing.T) {
 	ctx := coreTestContext(t)
 	fx1 := newCoreFixture(t, "manual.yaml", nil)
@@ -770,8 +751,7 @@ func TestIntegration_CoreIndependentClients(t *testing.T) {
 	}
 }
 
-// S17: after a restart over the same workDir the run id and the open question are the same, the question is not
-// asked again, and WaitResult does not hand out the interrupted outcome the previous process left behind.
+// WaitResult must not return the interrupted outcome the previous process left behind.
 func TestIntegration_CoreRestartKeepsRunAndQuestion(t *testing.T) {
 	fx := newCoreFixture(t, "question.yaml", nil)
 	t.Setenv("AFM_IT_VERIFY_LOG", filepath.Join(t.TempDir(), "verify.log"))
@@ -814,7 +794,6 @@ func TestIntegration_CoreRestartKeepsRunAndQuestion(t *testing.T) {
 	}
 }
 
-// S16: AttachAndSend and Send are idempotent for a repeated request_id, and the helper's answer reaches the Inbox.
 func TestIntegration_CoreHelperMessagingIsIdempotent(t *testing.T) {
 	fx := newCoreFixture(t, "auto.yaml", nil)
 	fx.gateImplementation()
@@ -891,7 +870,6 @@ collaboration:
 	requireResult(ctx, t, run, RunStateFinished)
 }
 
-// S13: with repeat, WaitResult answers for the cycle it started on or reports the change; the next cycle runs on.
 func TestIntegration_CoreRepeatCycles(t *testing.T) {
 	fx := newCoreFixture(t, "repeat.yaml", nil)
 	ctx := coreTestContext(t)
@@ -926,7 +904,6 @@ func TestIntegration_CoreRepeatCycles(t *testing.T) {
 	}
 }
 
-// S13: without core, repeat is unchanged: afm runs both cycles and exits by itself.
 func TestIntegration_CoreRepeatKeepsDashboardBehavior(t *testing.T) {
 	fx := newCoreFixture(t, "repeat.yaml", nil)
 	var err error
@@ -943,8 +920,7 @@ func TestIntegration_CoreRepeatKeepsDashboardBehavior(t *testing.T) {
 	}
 }
 
-// Budgets through the SDK against the real afm: a held stage keeps core alive, a saved limit that still holds
-// returns the partial result, and a raised limit with resume continues the same run.
+// A held stage keeps core alive.
 func TestIntegration_CoreBudgetHoldUpdateResume(t *testing.T) {
 	fx := newCoreFixture(t, "budget.yaml", nil)
 	// 85 tokens warn, 30 more pass the limit of 100, the third turn completes the stage.
@@ -1014,7 +990,6 @@ func TestIntegration_CoreBudgetHoldUpdateResume(t *testing.T) {
 	}
 }
 
-// Conditional approval: a plan revised after the snapshot makes the old revision stale, the new one applies.
 func TestIntegration_CoreConditionalApproval(t *testing.T) {
 	fx := newCoreFixture(t, "manual.yaml", nil)
 	ctx := coreTestContext(t)
@@ -1061,7 +1036,6 @@ func TestIntegration_CoreConditionalApproval(t *testing.T) {
 	}
 }
 
-// StartOptions.Task reaches the agent's prompt on top of the flow prompt, and /api/runtime names the process.
 func TestIntegration_CoreStartWithTask(t *testing.T) {
 	fx := newCoreFixture(t, "prompt.yaml", nil)
 	promptLog := filepath.Join(t.TempDir(), "prompts.log")

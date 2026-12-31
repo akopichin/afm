@@ -8,7 +8,7 @@ import (
 	"github.com/akopichin/afm/contracts/budget"
 )
 
-// budgetAdjustInput sets the absolute limit of one scope, so repeating the call is harmless.
+// Sets an absolute limit, so repeating the call is harmless.
 type budgetAdjustInput struct {
 	RunID            string  `json:"run_id" jsonschema:"the run_id from afm_run_status"`
 	Scope            string  `json:"scope" jsonschema:"scope of the held budget, from its pending action"`
@@ -19,7 +19,6 @@ type budgetAdjustInput struct {
 	Unlimited        bool    `json:"unlimited,omitempty" jsonschema:"remove the scope's own limit instead of setting one"`
 }
 
-// budgetResumeInput continues a held scope without changing its limit.
 type budgetResumeInput struct {
 	RunID            string `json:"run_id" jsonschema:"the run_id from afm_run_status"`
 	Scope            string `json:"scope"`

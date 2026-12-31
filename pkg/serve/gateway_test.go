@@ -29,13 +29,13 @@ import (
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
-// fakeChild is an afm process as the host sees it: /api/runtime, and the real stage-1 MCP service on /mcp.
+// /api/runtime and the real stage-1 MCP service on /mcp.
 type fakeChild struct {
 	t        *testing.T
 	srv      *httptest.Server
 	instance string
 	runsDir  string
-	// idle ends an MCP session that no POST reached for so long; zero keeps the service's default.
+	// Zero keeps the service's default.
 	idle time.Duration
 
 	mu     sync.Mutex
@@ -43,7 +43,7 @@ type fakeChild struct {
 	runID  string
 	prev   []string
 	status state.RunStatus
-	// dropTool names a tool whose call is applied and then answered with a broken connection, once.
+	// Applied, then answered with a broken connection, once.
 	dropTool string
 	counts   map[string]int
 	lastAt   map[string]time.Time // when a request of each JSON-RPC method last arrived
@@ -51,16 +51,14 @@ type fakeChild struct {
 	gates    map[string]*callGate
 }
 
-// callGate holds the next request of one JSON-RPC method inside the run until released; with fail the request is
-// then answered by a broken connection instead, with refuse by an error response of the run.
+// fail answers with a broken connection, refuse with an error response of the run.
 type callGate struct {
 	entered, release chan struct{}
-	// abandoned closes when the caller gave up the held call: its request ended before the release.
+	// Closes when the caller gave up before the release.
 	abandoned    chan struct{}
 	fail, refuse bool
 }
 
-// gate holds the next call of method; the returned gate reports when it arrived.
 func (c *fakeChild) gate(method string, fail bool) *callGate {
 	g := &callGate{entered: make(chan struct{}), release: make(chan struct{}), abandoned: make(chan struct{}), fail: fail}
 	c.mu.Lock()
@@ -77,7 +75,6 @@ func newFakeChild(t *testing.T, instance, runID string) *fakeChild {
 	return newIdleFakeChild(t, instance, runID, 0)
 }
 
-// newIdleFakeChild is a fakeChild whose MCP sessions end after idle without a POST.
 func newIdleFakeChild(t *testing.T, instance, runID string, idle time.Duration) *fakeChild {
 	t.Helper()
 	c := &fakeChild{t: t, instance: instance, runID: runID, status: state.RunStatusRunning, runsDir: t.TempDir(), counts: map[string]int{}, lastAt: map[string]time.Time{}, idle: idle}
@@ -135,7 +132,7 @@ func (c *fakeChild) newService(runID string) *mcpserver.Service {
 	return svc
 }
 
-// nextCycle moves the process on to another run: the old service closes its sessions, as a repeat cycle does.
+// Like a repeat cycle, the old service closes its sessions.
 func (c *fakeChild) nextCycle(runID string) {
 	c.mu.Lock()
 	old := c.svc
@@ -156,7 +153,6 @@ func (c *fakeChild) lastCall(method string) time.Time {
 	return c.lastAt[method]
 }
 
-// rpcCall is the part of a JSON-RPC request the fake run counts.
 type rpcCall struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
@@ -217,7 +213,7 @@ func (c *fakeChild) serveMCP(w http.ResponseWriter, r *http.Request) {
 	svc.ServeHTTP(w, r)
 }
 
-// publish writes the child's registry record; launchID makes it the process of a host launch.
+// launchID makes it the process of a host launch.
 func (c *fakeChild) publish(regDir, launchID string) runregistry.Record {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -252,8 +248,7 @@ func newHostFixture(t *testing.T, groups HostGroups) *hostFixture {
 	return newIdleHostFixture(t, groups, 0)
 }
 
-// newIdleHostFixture ends the host's client sessions after idle without a POST and keeps them, and the host's own
-// sessions to the runs, alive five times as often; zero keeps the defaults.
+// Keep-alives run five times per idle period; zero keeps the defaults.
 func newIdleHostFixture(t *testing.T, groups HostGroups, idle time.Duration) *hostFixture {
 	t.Helper()
 	host, _ := acquire(t)
@@ -280,7 +275,6 @@ func newIdleHostFixture(t *testing.T, groups HostGroups, idle time.Duration) *ho
 
 func (f *hostFixture) connect() *sdkmcp.ClientSession { return f.connectNotifying(f.updates) }
 
-// connectNotifying opens a host client whose resource updates arrive on updates.
 func (f *hostFixture) connectNotifying(updates chan string) *sdkmcp.ClientSession {
 	f.t.Helper()
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-client", Version: "1"}, &sdkmcp.ClientOptions{
@@ -293,7 +287,6 @@ func (f *hostFixture) connectNotifying(updates chan string) *sdkmcp.ClientSessio
 	return cs
 }
 
-// managed makes the child a launch of this host: it answers under the instance id the host gives that launch.
 func (f *hostFixture) managed(c *fakeChild, requestID string) {
 	f.t.Helper()
 	r, _, err := f.host.CreateReceipt(requestID, baseParams, LaunchIdentity{}, time.Now())
@@ -416,7 +409,7 @@ func TestForwardingReadsAnOwnedRunThroughItsOwnEndpoint(t *testing.T) {
 	if isErr || status["run_id"] != "run-1" || status["run_status"] != "running" {
 		t.Fatalf("status = %v (error %v)", status, isErr)
 	}
-	// afm_events_read takes no run_id on the run's endpoint: the host must not pass it on.
+	// afm_events_read takes no run_id on the run's endpoint.
 	events, isErr := f.call("afm_events_read", map[string]any{"run_id": "run-1"})
 	if isErr {
 		t.Fatalf("events = %v", events)
@@ -491,7 +484,7 @@ func TestStaleRunIDGetsRunChangedNotTheNextRunsData(t *testing.T) {
 	}
 }
 
-// The registry record can lag a repeat: the session's own status decides which run it answers for.
+// The registry record can lag a repeat: the session's own status decides.
 func TestSessionVerificationCatchesARecordThatLags(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -504,8 +497,7 @@ func TestSessionVerificationCatchesARecordThatLags(t *testing.T) {
 	}
 }
 
-// A run whose MCP initialize hangs holds up only the callers of that run: a first session to another run connects at
-// once, and another caller of the stuck run gives up with its own context.
+// A hung initialize holds up only that run's callers.
 func TestHungConnectHoldsUpOnlyItsOwnRun(t *testing.T) {
 	stuck := newFakeChild(t, testInstance, "run-1")
 	initialize := stuck.gate("initialize", false)
@@ -560,7 +552,6 @@ func TestControlIsAppliedOnceWhenTheConnectionBreaks(t *testing.T) {
 	if n := child.count("tool:afm_stage_pause"); n != 1 {
 		t.Errorf("the pause was sent %d times, want once", n)
 	}
-	// The next call reconnects and verifies the run again.
 	if _, isErr := f.call("afm_run_status", map[string]any{"run_id": "run-1"}); isErr {
 		t.Error("the host did not recover after the broken connection")
 	}
@@ -666,7 +657,6 @@ func TestSubscriptionsAreRelayedOncePerResource(t *testing.T) {
 		t.Errorf("the run was unsubscribed while a client still listens (%d)", n)
 	}
 
-	// A live change of the run reaches the client that is still subscribed, and only that one.
 	child.setStatus(state.RunStatusFinished)
 	select {
 	case got := <-secondUpdates:
@@ -690,7 +680,6 @@ func TestSubscriptionsAreRelayedOncePerResource(t *testing.T) {
 	}
 }
 
-// A host client that disconnects without unsubscribing must not keep the run subscribed.
 func TestDisconnectedHostClientReleasesItsSubscriptions(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -768,8 +757,7 @@ func TestRunsListShowsOwnershipLivenessAndActions(t *testing.T) {
 	}
 }
 
-// An orphaned Docker run is listed with its status but without cancel or release: its host-side afm, the only
-// process the host can signal, is gone. A call names the container as what to stop instead.
+// The host-side afm, the only process it can signal, is gone: the container is what to stop.
 func TestOrphanedContainerOffersNoStop(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -856,7 +844,7 @@ func TestAttachedRunCannotBeCancelled(t *testing.T) {
 }
 
 func TestReportReadsAFinishedRunFromItsFiles(t *testing.T) {
-	// The engine reads a run by its ID, so the run is named like the engine names one.
+	// The engine reads a run by its ID.
 	const runID = "flow-20261101-100000-aaaa"
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, runID)
@@ -871,7 +859,6 @@ func TestReportReadsAFinishedRunFromItsFiles(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The process is gone: no record, no endpoint.
 	if err := runregistry.Remove(f.regDir, testInstance); err != nil {
 		t.Fatal(err)
 	}
@@ -886,15 +873,14 @@ func TestReportReadsAFinishedRunFromItsFiles(t *testing.T) {
 	if run["id"] != runID || len(stages) != 1 {
 		t.Errorf("report run = %v, stages = %v", run, stages)
 	}
-	// Only runs the host knows can be reported, and only from the directory its own records name.
+	// Only known runs can be reported, and only from the directory their records name.
 	body, isErr = f.call(toolReport, map[string]any{"run_id": "../../etc"})
 	if !isErr {
 		t.Errorf("a path-like run_id must be refused: %v", body)
 	}
 }
 
-// A run_id that cannot name a run directory, empty included, is refused before anything is probed: an empty one
-// would ask every process the host knows, even with an instance_id.
+// An empty run_id would ask every process the host knows.
 func TestReportRefusesARunIDThatNamesNoRunBeforeAnyProbe(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -915,12 +901,11 @@ func TestReportRefusesARunIDThatNamesNoRunBeforeAnyProbe(t *testing.T) {
 	}
 }
 
-// The status of a launch whose process ended comes from what the host saved then, not from a replay of the journal,
-// which a later process may also have changed. A launch without a saved outcome still reads its files.
+// A later process may have changed the journal, so the saved outcome wins; without one the files are read.
 func TestRunsListTakesTheEndedStatusFromTheReceipt(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	runsDir := t.TempDir()
-	// The journals disagree with the saved outcomes or are missing: only the launch without an outcome reads its own.
+	// Only the launch without an outcome reads its journal.
 	for _, run := range []string{"run-f", "run-x", "run-l", "run-r"} {
 		if err := os.MkdirAll(filepath.Join(runsDir, run), 0o755); err != nil {
 			t.Fatal(err)
@@ -1024,8 +1009,7 @@ func TestStartThroughTheGatewayCreatesOneLaunch(t *testing.T) {
 	})
 }
 
-// A client that gives up on its request after the host accepted it must not take the work with it. The host is
-// held right after the receipt is written, so the cancellation reaches a request that is still in flight.
+// Held after the receipt is written, so the cancellation reaches an in-flight request.
 func TestCancelledStartRequestDoesNotKillTheChild(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	project := t.TempDir()
@@ -1043,9 +1027,7 @@ func TestCancelledStartRequestDoesNotKillTheChild(t *testing.T) {
 		<-release
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	// Registered last, so it runs first, on every exit path: the held request is let go and the gateway close
-	// waits for the start it is still handling (and refuses a later one), so its child exists and has a reaper
-	// before the children are enumerated.
+	// Registered last so it runs first: the gateway close waits for the held start, so its child has a reaper.
 	t.Cleanup(func() {
 		cancel()
 		releaseHost()
@@ -1101,7 +1083,6 @@ func waitReceiptState(t *testing.T, h *Host, launchID, want string) Receipt {
 	return last
 }
 
-// Closing the gateway must not wait for a forwarded wait that is parked on a run until its own timeout.
 func TestGatewayCloseDoesNotWaitForParkedForwardedWaits(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -1131,8 +1112,7 @@ func TestGatewayCloseDoesNotWaitForParkedForwardedWaits(t *testing.T) {
 	<-waiting
 }
 
-// A new session is accepted only for the instance the caller resolved: another process may resume the same run
-// on the same port.
+// Another process may resume the same run on the same port.
 func TestSessionIsRefusedForAnotherInstanceOfTheSameRun(t *testing.T) {
 	child := newFakeChild(t, otherInstance, "run-1")
 	sessions := &Sessions{}
@@ -1154,15 +1134,14 @@ func TestSessionIsRefusedForAnotherInstanceOfTheSameRun(t *testing.T) {
 	}
 }
 
-// afm_runs_list asks the runs for their status side by side and keeps the order of the listing: runs that hang
-// cost one status timeout together, not one each.
+// Hung runs cost one status timeout together.
 func TestRunsListAsksTheRunsSideBySide(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	var gates []*callGate
 	for _, run := range []string{"run-1", "run-2", "run-3"} {
 		child := newFakeChild(t, testInstance, run)
 		f.managed(child, "req-"+run)
-		// The host's first call to a run is the status that verifies its session.
+		// The first call to a run is the status that verifies its session.
 		gates = append(gates, child.gate("tools/call", false))
 	}
 	views, err := f.inv.List(context.Background())
@@ -1192,7 +1171,7 @@ func TestRunsListAsksTheRunsSideBySide(t *testing.T) {
 		}
 	}
 	defer release()
-	// Inside the status timeout: asked one after another, the second run would hear nothing before the first gave up.
+	// Asked one after another, the second run would hear nothing in this time.
 	guard := time.After(statusTimeout * 2 / 3)
 	for i, g := range gates {
 		select {

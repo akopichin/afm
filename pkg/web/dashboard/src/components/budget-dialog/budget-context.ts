@@ -2,15 +2,14 @@ import { createContext, useContext } from 'react'
 import { NO_SCOPE_NAMES, scopeLabel, type BudgetScopeNames } from '../../lib/budget-format'
 import type { BudgetView, BudgetViewKind } from '../../types/budget'
 
-// BudgetUi — всё, что поверхностям бюджета нужно от App: данные списка, подписи областей и вход в окно.
-// Контекст по умолчанию — «бюджетов нет»: компоненты вне App (и тесты) ничего не рисуют.
+// Контекст по умолчанию «бюджетов нет»: вне App компоненты ничего не рисуют.
 export type BudgetUi = {
   enabled: boolean
   views: ReadonlyMap<string, BudgetView>
   names: BudgetScopeNames
-  // stageOf — стадия помощника по области задачи: для группировки в списке Budgets.
+  // Область задачи → стадия помощника.
   stageOf: ReadonlyMap<string, string>
-  // openDialog открывает окно области; opener получает фокус при закрытии, если он ещё в документе.
+  // opener получает фокус при закрытии, если ещё в документе.
   openDialog: (scope: string, opener: HTMLElement | null) => void
 }
 

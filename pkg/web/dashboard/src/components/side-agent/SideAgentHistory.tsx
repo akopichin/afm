@@ -7,12 +7,9 @@ import type { SideAgentEvent } from '../../types/side-agent'
 
 export type SideAgentHistoryProps = {
   events: SideAgentEvent[]
-  // Пустой разговор/капабилити есть, но ещё ничего не отправлено.
   emptyHint?: string
 }
 
-// SideAgentHistory — прокручиваемая история беседы. stick-to-bottom + Jump to latest — как в
-// FeedWorkspace.
 export function SideAgentHistory({ events, emptyHint }: SideAgentHistoryProps): ReactElement {
   const feed = useStickToBottom<HTMLDivElement>()
   const groups = useMemo(() => sideAgentFeedGroups(events), [events])

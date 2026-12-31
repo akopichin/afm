@@ -17,8 +17,7 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// Ростер дашборда называет бокового агента Assistant, а его исполнителя — отдельным полем, и в новом ране, и в
-// ране, сохранённом до переименования (display_name там — команда). Повторный старт не переписывает сохранённую регистрацию.
+// В старом ране display_name: команда; повторный старт не переписывает сохранённую регистрацию.
 func TestStartSideAgent_RosterNamesAssistantAndItsExecutor(t *testing.T) {
 	cases := []struct {
 		name, savedName, command, wantCommandName string

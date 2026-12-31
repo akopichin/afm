@@ -1,5 +1,4 @@
-// Package secrets содержит нейтральные хелперы резолва секретов: раскрытие "~" в путях, разбор файлов вида
-// KEY=VALUE и резолв ссылок "env:VAR" | "file:PATH".
+// Package secrets раскрывает "~", разбирает файлы KEY=VALUE и резолвит "env:VAR" | "file:PATH".
 package secrets
 
 import (
@@ -9,19 +8,18 @@ import (
 	"strings"
 )
 
-// ExpandHome раскрывает ведущую "~" в абсолютный путь относительно home. "~" → home, "~/foo" →
-// home+"/foo"; прочее (включая "~user/foo") возвращается как есть.
+// ExpandHome раскрывает ведущие "~" и "~/"; "~user/foo" остаётся как есть.
 func ExpandHome(p, home string) string {
 	if p == "~" {
 		return home
 	}
 	if strings.HasPrefix(p, "~/") {
-		return home + p[1:] // p[1:] == "/…"
+		return home + p[1:]
 	}
 	return p
 }
 
-// LoadSecrets парсит один или несколько файлов вида KEY=VALUE в map. Отсутствующие файлы игнорируются.
+// LoadSecrets парсит файлы KEY=VALUE; отсутствующие игнорируются.
 func LoadSecrets(paths []string) (map[string]string, error) {
 	home, _ := os.UserHomeDir()
 	out := map[string]string{}
@@ -51,14 +49,12 @@ func LoadSecrets(paths []string) (map[string]string, error) {
 	return out, nil
 }
 
-// LoadLayers — тонкая обёртка над LoadSecrets: собирает map секретов из
-// заданных путей (позже в списке — выше приоритет).
+// LoadLayers: LoadSecrets по путям: позже в списке, выше приоритет.
 func LoadLayers(paths ...string) (map[string]string, error) {
 	return LoadSecrets(paths)
 }
 
-// ResolveRef резолвит ссылку вида "env:VAR" | "file:PATH" относительно загруженного map секретов или
-// чтением файла.
+// ResolveRef резолвит "env:VAR" по map секретов или "file:PATH" чтением файла.
 func ResolveRef(ref string, loaded map[string]string) (string, error) {
 	switch {
 	case strings.HasPrefix(ref, "env:"):

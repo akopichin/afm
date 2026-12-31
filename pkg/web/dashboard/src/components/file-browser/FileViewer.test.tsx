@@ -29,7 +29,7 @@ function ui({ show = true, ...props }: ViewerProps): React.ReactElement {
   )
 }
 
-// renderViewer держит CommentProvider смонтированным между rerender, как App держит его над Files.
+// CommentProvider живёт между rerender, как в App.
 function renderViewer(props: ViewerProps) {
   const view = render(ui(props))
   return { ...view, update: (next: ViewerProps) => view.rerender(ui(next)) }
@@ -135,7 +135,6 @@ describe('FileViewer', () => {
       expect(container.querySelector('.line-comment-quote-src')?.textContent).toBe('line two')
       expect(screen.queryByText('Draft')).toBeNull()
       expect(screen.getByTestId('file-line-2').className).toContain('has-comment')
-      // Кнопки карточки лежат вне строки файла.
       expect(within(screen.getByTestId('file-line-2')).queryByRole('button', { name: /edit/i })).toBeNull()
     })
 

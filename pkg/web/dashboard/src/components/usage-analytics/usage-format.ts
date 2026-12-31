@@ -2,7 +2,7 @@ import { formatStageDuration } from '../../lib/stage-timing'
 import { formatTokensCompact } from '../../lib/format-tokens'
 import type { UsageCoverageStatus, UsageMetric, UsageMetrics, UsageTokenCounts } from '../../types/usage-analytics'
 
-// null — «неизвестно» и показывается тире; настоящий ноль остаётся нулём.
+// null это «неизвестно» (тире); настоящий ноль остаётся нулём.
 const UNKNOWN = '—'
 
 export function formatCount(value: number | null): string {
@@ -19,7 +19,7 @@ export function formatMoney(usd: number | null): string {
   return `$${usd.toFixed(2)}`
 }
 
-// Старт job — смещение на активной шкале рана, а не часы стены.
+// Смещение на активной шкале рана, а не часы стены.
 export function formatOffset(ms: number | null): string {
   return ms === null ? UNKNOWN : `+${formatStageDuration(ms / 1000)}`
 }
@@ -29,8 +29,7 @@ export function formatShare(value: number | null, total: number | null): string 
   return `${Math.round((value / total) * 100)}%`
 }
 
-// Метка оси времени: единица зависит от длины всей шкалы, чтобы соседние метки различались (у короткого рана
-// «0m» на всех). Округление, а не floor: последняя метка показывает конец диапазона.
+// Единица по длине всей шкалы, чтобы метки различались; округление, а не floor: последняя это конец диапазона.
 export function formatTickMs(ms: number, spanMs: number): string {
   if (spanMs < 2 * 60_000) return `${Math.round(ms / 1000)}s`
   if (spanMs < 10 * 60_000) {
@@ -52,13 +51,11 @@ export function metricValue(metrics: UsageMetrics, metric: UsageMetric): number 
   return metrics.money?.estimatedCostUsd ?? null
 }
 
-// Значение для сравнения: только время тикает, у running-строки оно растёт на время после as_of.
 export function tickedMetricValue(metrics: UsageMetrics, metric: UsageMetric, sinceAsOfMs: number): number | null {
   if (metric !== 'agent_time') return metricValue(metrics, metric)
   return tickedDuration(metrics.agentTime.durationMs, metrics.activeJobs > 0, metrics.activeJobs * sinceAsOfMs)
 }
 
-// Длительность running-job на asOf плюс время, прошедшее после ответа; у законченного job и у неизвестной она не тикает.
 export function tickedDuration(durationMs: number | null, running: boolean, sinceAsOfMs: number): number | null {
   return durationMs !== null && running ? durationMs + sinceAsOfMs : durationMs
 }
@@ -91,7 +88,7 @@ const REASONS: Record<string, string> = {
 
 const MONEY_REASON = /price|cost|money/
 
-// Код причины с сервера — человеческая фраза; неизвестный код читается как есть. Ценовые причины скрыты вместе с деньгами.
+// Неизвестный код показывается как есть; ценовые причины скрыты вместе с деньгами.
 export function reasonText(code: string, showMoney: boolean): string | null {
   if (!showMoney && MONEY_REASON.test(code)) return null
   return REASONS[code] ?? code.replaceAll('_', ' ')

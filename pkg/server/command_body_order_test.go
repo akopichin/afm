@@ -16,7 +16,7 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// Нечитаемое тело не должно скрывать ошибку стадии: сначала её существование, статус и тип, потом тело.
+// Нечитаемое тело не должно скрывать ошибку стадии: сначала существование, статус и тип, потом тело.
 func TestStageCommandBrokenBodyReportsStageErrorFirst(t *testing.T) {
 	const (
 		reviseStatuses = "stage is pending, not running, awaiting_approval, awaiting_assistants or awaiting_pre_completion"
@@ -54,8 +54,7 @@ func TestStageCommandBrokenBodyReportsStageErrorFirst(t *testing.T) {
 	}
 }
 
-// transitionOnRead переводит стадию при первом чтении тела: ответ должен отражать статус на момент
-// проверки, а не тот, что стал после чтения.
+// Ответ должен отражать статус на момент проверки, а не после чтения тела.
 type transitionOnRead struct {
 	move func()
 	once sync.Once
@@ -96,7 +95,7 @@ func TestStageCommandChecksStageBeforeReadingBody(t *testing.T) {
 
 const contentTypeJSON = "application/json"
 
-// contractOpts задаёт стадию; нулевое значение — стадия в pending с успешными фейковыми действиями.
+// Нулевое значение: стадия в pending с успешными фейками.
 type contractOpts struct {
 	status state.StageStatus
 	stage  StageConfig
@@ -107,8 +106,7 @@ type contractEnv struct {
 	store *implstate.Store
 }
 
-// newContractEnv собирает настоящий маршрутизатор и логику команд с реальными Store, runDir и UIBus; фейкам
-// оставлены только нижние действия стадии.
+// Маршрутизатор, Store, runDir и UIBus настоящие; фейки только для нижних действий стадии.
 func newContractEnv(t *testing.T, o contractOpts) *contractEnv {
 	t.Helper()
 	runDir := t.TempDir()
@@ -142,7 +140,6 @@ func newContractEnv(t *testing.T, o contractOpts) *contractEnv {
 	return &contractEnv{srv: srv, store: store}
 }
 
-// post отправляет POST через настоящий маршрутизатор и возвращает ответ.
 func (e *contractEnv) post(t *testing.T, path, contentType, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
@@ -167,14 +164,12 @@ func wantResponse(t *testing.T, w *httptest.ResponseRecorder, code int, contentT
 	}
 }
 
-// codeBody is the JSON body of every refusal: {"error": code, "message": msg}.
 func codeBody(code, msg string) string {
 	raw, _ := json.Marshal(map[string]string{"error": code, "message": msg})
 	return string(raw) + "\n"
 }
 
-// errorBody is codeBody of a refusal without a dedicated code: the handler's own refusals have one, an engine
-// error without a code is named by its kind.
+// An engine error without a dedicated code is named by its kind.
 func errorBody(status int, msg string) string {
 	switch {
 	case msg == "invalid stage id":

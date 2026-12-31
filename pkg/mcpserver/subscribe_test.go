@@ -53,7 +53,7 @@ func TestSubscribeStatusSendsCoalescedUpdate(t *testing.T) {
 	if got := nextUpdate(t, ch); got != statusURI("run-1") {
 		t.Fatalf("update for %q", got)
 	}
-	// The burst produced one notification: a round trip later nothing else is queued.
+	// After a round trip nothing else is queued.
 	if _, err := session.ListTools(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestSubscribeStatusSendsCoalescedUpdate(t *testing.T) {
 	}
 }
 
-// gatedBus holds the notifier inside Subscribe, so its baseline lands only after the test lets it.
+// Holds the notifier inside Subscribe to delay its baseline.
 type gatedBus struct {
 	*fakeBus
 	entered chan struct{}
@@ -75,7 +75,7 @@ func (g *gatedBus) Subscribe(n int) (uint64, <-chan bus.Event) {
 	return g.fakeBus.Subscribe(n)
 }
 
-// The acknowledgement of a subscribe means the baseline exists: a change right after it must be reported.
+// The subscribe ack means the baseline exists.
 func TestSubscribeChangeRightAfterAckIsNotified(t *testing.T) {
 	gated := &gatedBus{entered: make(chan struct{}), gate: make(chan struct{})}
 	h := newHarness(t, "", func(c *Config) {

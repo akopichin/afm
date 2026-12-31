@@ -11,8 +11,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-// A loop the flow declares wrongly stops the pass before any stage starts, with the text the engine's Open gives,
-// and the prompt (user text) stays out of it. A flow built in code skips the validation of flow.yaml.
+// The prompt (user text) stays out of the error. A flow built in code skips flow.yaml validation.
 func TestExecuteFlow_UnreadableLoopIntervalStopsBeforeTheRunStarts(t *testing.T) {
 	const marker = "PROMPT-MARKER-5d1e"
 	fx := newExitOnFailFixture(t)

@@ -30,7 +30,7 @@ func TestWebSocket_SendsHeartbeat(t *testing.T) {
 			t.Fatalf("read: %v", err)
 		}
 		if strings.Contains(string(msg), `"type":"heartbeat"`) {
-			return // success
+			return
 		}
 	}
 	t.Fatal("heartbeat not received within timeout")
@@ -48,18 +48,16 @@ func TestWebSocket_ClosesSilentClient(t *testing.T) {
 	}
 	defer conn.Close()
 
-	// Намеренно не читаем > pongWait → сервер не получает pong → рвёт соединение. (gorilla отвечает на ping
-	// только из read-цикла приложения, поэтому пока мы спим, pong на сервер не уходит.)
+	// Не читаем дольше pongWait: gorilla отвечает на ping только из read-цикла, pong не уходит.
 	time.Sleep(500 * time.Millisecond)
 
 	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatalf("set deadline: %v", err)
 	}
-	// Пока мы спали, сервер успел наваливать heartbeat-текстовых фреймов в буфер;
-	// вычитываем их, пока не наткнёмся на закрытие соединения.
+	// В буфере накопились heartbeat-фреймы, вычитываем их до закрытия.
 	for i := 0; i < 1000; i++ {
 		if _, _, err := conn.ReadMessage(); err != nil {
-			return // success: сервер закрыл «молчаливого» клиента
+			return // сервер закрыл «молчаливого» клиента
 		}
 	}
 	t.Fatal("expected server to close silent client, but read kept succeeding")

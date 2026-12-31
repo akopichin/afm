@@ -238,7 +238,7 @@ func (s *Store) Run(key RunKey) (RunBinding, bool) {
 	return r, ok
 }
 
-// View reads the state without copying it; fn must neither change nor keep it.
+// fn must neither change nor keep the state.
 func (s *Store) View(fn func(*State)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -256,7 +256,7 @@ const (
 	forgetCallbackAfter = 30 * 24 * time.Hour
 )
 
-// Prune forgets runs not seen for a week and everything kept for them, except runs with an unsettled request.
+// Forgets runs not seen for a week, except those with an unsettled request.
 func (s *Store) Prune(now time.Time) error {
 	return s.Update(func(st *State) error {
 		gone := map[RunKey]bool{}
@@ -317,8 +317,7 @@ func (s *Store) Update(fn func(*State) error) error {
 	}
 	renamed, err := s.save(next)
 	if err == nil || renamed {
-		// After rename, disk may contain next even if directory fsync fails.
-		// Keep memory aligned with the visible file and report the error.
+		// After rename the disk may hold next even if the directory fsync fails.
 		s.state = next
 	}
 	return err

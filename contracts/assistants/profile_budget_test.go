@@ -38,7 +38,6 @@ func TestProfileBudget_RoundTrips(t *testing.T) {
 	}
 }
 
-// Профиль и задача без бюджета сериализуются байт-в-байт как до появления поля (снято с базовой ревизии).
 func TestProfileAndTaskJSONAreByteIdentical(t *testing.T) {
 	profile := `{"ID":"p","Title":"T","Command":"claude","Instructions":"","Capabilities":{"Delegate":false,"Browser":false},"ReadonlyEnforcement":""}`
 	task := `{"ID":"t1","RunID":"","Scope":"","RootStageID":"","ParentTaskID":null,"Depth":0,"PolicyRev":"","MaxDepthAtCreate":0,"ProfileID":"","ProfileSnapshot":{"ID":"p","Title":"","Command":"","Instructions":"","Capabilities":{"Delegate":false,"Browser":false},"ReadonlyEnforcement":""},"Execution":null,"Title":"","Instruction":"","Mode":"","Trigger":"","Skills":null,"SkillsDir":"","Status":"","StatusReason":"","RootGeneration":0,"ParentGeneration":0,"TaskGeneration":0,"CreatedBy":"","CreatedAt":"0001-01-01T00:00:00Z","StartedAt":"0001-01-01T00:00:00Z","FinishedAt":"0001-01-01T00:00:00Z"}`

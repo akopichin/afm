@@ -2,11 +2,9 @@ import type { ReactElement } from 'react'
 import type { UsageMetrics } from '../../types/usage-analytics'
 import { formatCount, formatDurationMs, formatMoney, formatShare, tickedDuration } from './usage-format'
 
-// Ячейки метрик одной группы jobs: строки Breakdown и итоги используют одни и те же подписи неполноты.
 
 type CellProps = { metrics: UsageMetrics; label: string }
 
-// TimeCell: неизвестная длительность — тире и подпись, частично известная — подпись Partial time.
 export function TimeCell({ metrics, label, sinceAsOfMs }: CellProps & { sinceAsOfMs: number }): ReactElement {
   const { agentTime } = metrics
   const duration = tickedDuration(agentTime.durationMs, metrics.activeJobs > 0, metrics.activeJobs * sinceAsOfMs)
@@ -35,7 +33,7 @@ export function TokensCell({ metrics, label }: CellProps): ReactElement {
   )
 }
 
-// MoneyCell: доля от итога показывается, только когда итог известен; Assistant вне итога доли не имеет.
+// Доля только при известном итоге; Assistant вне итога.
 export function MoneyCell({ metrics, label, total }: CellProps & { total: number | null }): ReactElement {
   const money = metrics.money
   const cost = money?.estimatedCostUsd ?? null

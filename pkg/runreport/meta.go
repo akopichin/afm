@@ -6,9 +6,8 @@ import (
 	"github.com/akopichin/afm/contracts/accounting"
 )
 
-// buildFacts aggregates the sources into the facts the dashboard would show for a finished run. The
-// Assistant's records join the run's the way contracts/accounting/analytics_cache.go Analytics.Facts joins
-// them: records are appended, the header and health stay the run's.
+// As Analytics.Facts in contracts/accounting/analytics_cache.go: Assistant records are appended,
+// header and health stay the run's.
 func buildFacts(src *Sources) *accounting.Facts {
 	jobs := src.Jobs.Snapshot
 	jobs.Records = append(slices.Clone(jobs.Records), src.Assistant.Journal.Snapshot.Records...)

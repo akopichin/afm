@@ -1,7 +1,6 @@
 package flow
 
-// Phase — имя фазы выполнения стадии в рантайме. Единый источник правды для всех пакетов
-// (orchestrator/server/mcp/prompts).
+// Phase: фаза выполнения стадии в рантайме, общая для всех пакетов.
 type Phase string
 
 const (
@@ -16,7 +15,7 @@ func Phases() []Phase {
 	return []Phase{PhasePlanning, PhaseImplementation, PhaseReview, PhaseAutonomous}
 }
 
-// IsValidPhase сообщает, является ли s допустимым именем фазы.
+// IsValidPhase проверяет имя фазы.
 func IsValidPhase(s string) bool {
 	switch Phase(s) {
 	case PhasePlanning, PhaseImplementation, PhaseReview, PhaseAutonomous:
@@ -26,8 +25,7 @@ func IsValidPhase(s string) bool {
 	}
 }
 
-// PhaseJSONL возвращает имя основного stream-json лога фазы. autonomous-трек
-// логируется в autonomous.jsonl (а не autonomous_execution.jsonl).
+// PhaseJSONL: основной stream-json лог фазы; для autonomous это autonomous.jsonl, а не autonomous_execution.jsonl.
 func PhaseJSONL(p Phase) string {
 	if p == PhaseAutonomous {
 		return "autonomous.jsonl"
@@ -35,8 +33,7 @@ func PhaseJSONL(p Phase) string {
 	return string(p) + ".jsonl"
 }
 
-// PhaseStreamLogs возвращает все stream-json логи фазы в хронологическом
-// порядке (для отображения истории в UI дашборда).
+// PhaseStreamLogs: все stream-json логи фазы в хронологическом порядке.
 func PhaseStreamLogs(p Phase) []string {
 	switch p {
 	case PhasePlanning:
@@ -52,8 +49,7 @@ func PhaseStreamLogs(p Phase) []string {
 	}
 }
 
-// PhaseLogFile returns the phase's canonical human-readable log file name. autonomous logs to
-// autonomous.log (not autonomous_execution.log), mirroring PhaseJSONL's naming.
+// PhaseLogFile returns the phase's canonical log file name; autonomous logs to autonomous.log.
 func PhaseLogFile(p Phase) string {
 	if p == PhaseAutonomous {
 		return "autonomous.log"
@@ -61,8 +57,7 @@ func PhaseLogFile(p Phase) string {
 	return string(p) + ".log"
 }
 
-// PhaseLogFiles returns all human-readable log files a phase may produce, in chronological/reading order:
-// the canonical file first, then any retry/revise variants.
+// PhaseLogFiles returns every log file of a phase in reading order: the canonical one, then retry/revise variants.
 func PhaseLogFiles(p Phase) []string {
 	switch p {
 	case PhasePlanning:

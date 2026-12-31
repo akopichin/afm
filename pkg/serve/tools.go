@@ -58,7 +58,6 @@ type reportInput struct {
 	StageID    string `json:"stage_id,omitempty" jsonschema:"limit the report to one stage"`
 }
 
-// launchEntry is a launch as clients see it; the receipt's internals stay on disk.
 type launchEntry struct {
 	LaunchID   string `json:"launch_id"`
 	State      string `json:"state"`
@@ -72,7 +71,6 @@ func launchOf(r Receipt) launchEntry {
 	return launchEntry{LaunchID: r.LaunchID, State: r.State, RunID: r.RunID, InstanceID: r.InstanceID, ExitCode: r.ExitCode, Error: r.Error}
 }
 
-// runEntry is one row of afm_runs_list.
 type runEntry struct {
 	Outcome           string       `json:"outcome,omitempty"`
 	CancelRequested   bool         `json:"cancel_requested,omitempty"`
@@ -138,7 +136,7 @@ func (g *Gateway) registerHostTools() {
 			if !g.cfg.Groups.Runs {
 				return notAllowed(toolRunStart), nil, nil
 			}
-			// The launcher takes no request context: a cancelled call must not kill accepted work.
+			// Without a request context: a cancelled call must not kill accepted work.
 			receipt, err := g.cfg.Launcher.Start(StartRequest(in))
 			if err != nil {
 				return failure(err), nil, nil
@@ -182,7 +180,6 @@ func (g *Gateway) control(ctx context.Context, tool, runID string, act func(cont
 	return ok(res), nil, nil
 }
 
-// entry describes one run, asking its own endpoint for the status when it is owned and alive.
 func (g *Gateway) entry(ctx context.Context, v RunView) runEntry {
 	e := runEntry{
 		RunID: v.RunID, InstanceID: v.InstanceID, Ownership: v.Ownership, Liveness: v.Liveness, Mode: v.Mode,
@@ -231,8 +228,7 @@ func (g *Gateway) entry(ctx context.Context, v RunView) runEntry {
 	return e
 }
 
-// endedStatus is the status of a run whose process does not answer: the one saved when its launch ended, so the
-// journal is not replayed on every listing, else what its files say.
+// The status saved when the launch ended, so the journal is not replayed on every listing.
 func endedStatus(v RunView) string {
 	if v.Launch != nil {
 		if status, saved := v.Launch.endedRunStatus(v.RunID); saved {
@@ -242,7 +238,7 @@ func endedStatus(v RunView) string {
 	return finalStatus(v)
 }
 
-// finalStatus reads the status a run ended with from its files; empty when they cannot be read.
+// Empty when the run's files cannot be read.
 func finalStatus(v RunView) string {
 	dir := runDirOf(v, v.RunID)
 	if dir == "" {
@@ -255,7 +251,7 @@ func finalStatus(v RunView) string {
 	return string(rs.RunStatus)
 }
 
-// runDirOf is where runID's files are, from the host's own records only; empty when unknown or unsafe.
+// From the host's own records only; empty when unknown or unsafe.
 func runDirOf(v RunView, runID string) string {
 	if v.RunsDir == "" || !filepath.IsAbs(v.RunsDir) || !namePattern.MatchString(runID) {
 		return ""
@@ -276,7 +272,7 @@ func (g *Gateway) report(ctx context.Context, in reportInput) (*runreport.Report
 	if dir == "" {
 		return nil, fmt.Errorf("the files of run %s are not known to this host", in.RunID)
 	}
-	// The host holds no run configuration, so titles are masked with the project's secrets.env and the environment.
+	// The host has no run configuration: titles are masked with the project's secrets.env and the environment.
 	src, err := runreport.Load(dir, runreport.LoadOptions{Now: time.Now, AfmRoot: v.Project.Root})
 	if err != nil {
 		return nil, err
@@ -284,7 +280,7 @@ func (g *Gateway) report(ctx context.Context, in reportInput) (*runreport.Report
 	return runreport.Build(src, runreport.Options{Mode: usageview.ModeNoMoney, StageID: in.StageID})
 }
 
-// registerForwardedTools offers the tools of a single run's endpoint for every run, selected by run_id.
+// Forwarded tools pick the run by run_id.
 func (g *Gateway) registerForwardedTools() {
 	for _, spec := range mcpserver.Catalog() {
 		if !spec.Offered(g.cfg.Groups.Child) {
@@ -296,8 +292,6 @@ func (g *Gateway) registerForwardedTools() {
 	}
 }
 
-// withRunID returns the schema of a tool with run_id as a required argument; tools that already take it are
-// left alone.
 func withRunID(schema *jsonschema.Schema) *jsonschema.Schema {
 	if _, has := schema.Properties["run_id"]; has {
 		return schema
@@ -311,8 +305,7 @@ func withRunID(schema *jsonschema.Schema) *jsonschema.Schema {
 	return &out
 }
 
-// forwarder sends one call to the run named by its run_id. The group is checked on every call, and a call that
-// fails in transit is never repeated unless it only reads.
+// The group is checked on every call; a call that fails in transit is repeated only if it just reads.
 func (g *Gateway) forwarder(spec mcpserver.ToolSpec) sdkmcp.ToolHandler {
 	readOnly := spec.Annotations != nil && spec.Annotations.ReadOnlyHint
 	return func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {

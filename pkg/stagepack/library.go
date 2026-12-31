@@ -26,31 +26,26 @@ const (
 	keyPath          = "path"
 )
 
-// LibraryRecord is a folder of packs named in templates_from, as a start of the flow found it.
 type LibraryRecord struct {
-	// Use is the source as the flow wrote it, as YAML.
+	// As written, in YAML.
 	Use    string          `json:"use"`
 	Source pipeline.Source `json:"source"`
 	Commit string          `json:"commit,omitempty"`
-	// Packs are the names of all packs of the folder, those the flow did not pick included.
+	// All packs of the folder, those not picked included.
 	Packs []string `json:"packs"`
-	// unread are the folders among Packs that could not be looked into: a pack in one is not left out silently, loading
-	// it fails.
+	// Folders among Packs that could not be read; loading such a pack fails instead of leaving it out.
 	unread []string
 }
 
-// libraryUse is an entry of templates_from.
 type libraryUse struct {
 	Use  yaml.Node `yaml:"use"`
 	Pick yaml.Node `yaml:"pick,omitempty"`
 }
 
-// errUnreachable marks a library whose folder or ref cannot be found now, unlike one that is there and is wrong.
+// Unlike a library that is there and is wrong.
 var errUnreachable = errors.New("cannot be reached")
 
-// expandLibraries declares every pack the libraries of templates_from give as a template with use, and takes
-// templates_from out of the flow. It returns the libraries and, by flow.TemplateID, the entry a template comes from;
-// after an error the flow is as it was.
+// Takes templates_from out of the flow; origins map flow.TemplateID to its entry. After an error the flow is unchanged.
 func expandLibraries(doc *yaml.Node, flowDir string, read libraryReader) ([]LibraryRecord, map[string]string, error) {
 	f, _ := decodeFlow(doc)
 	entries := f.libraries()
@@ -105,7 +100,7 @@ func expandLibraries(doc *yaml.Node, flowDir string, read libraryReader) ([]Libr
 	return libraries, from, nil
 }
 
-// libraries is the value of templates_from, nil for a flow that takes nothing from a library.
+// nil for a flow that takes nothing from a library.
 func (f writtenFlow) libraries() *yaml.Node {
 	from := resolveAlias(&f.TemplatesFrom)
 	if from.IsZero() || from.Kind == yaml.SequenceNode && len(from.Content) == 0 {
@@ -114,7 +109,7 @@ func (f writtenFlow) libraries() *yaml.Node {
 	return from
 }
 
-// readLibraryUse reads the entry m of templates_from at key path at; pick is nil for an entry that takes every pack.
+// nil pick takes every pack.
 func readLibraryUse(at string, m *yaml.Node) (use *yaml.Node, pick []string, err error) {
 	if m.Kind != yaml.MappingNode {
 		return nil, nil, fmt.Errorf("%s: must be a mapping {use: <folder or Git source>, pick: [<pack>, ...]}", at)
@@ -141,7 +136,7 @@ func readLibraryUse(at string, m *yaml.Node) (use *yaml.Node, pick []string, err
 	return use, pick, nil
 }
 
-// writtenTwice finds a repeated key, of which valueOf reads only the first.
+// valueOf reads only the first of a repeated key.
 func writtenTwice(m *yaml.Node, key string) bool {
 	times := 0
 	for j := 0; j < len(m.Content); j += 2 {
@@ -152,7 +147,7 @@ func writtenTwice(m *yaml.Node, key string) bool {
 	return times > 1
 }
 
-// packNames are the texts of the list, nil for an empty list or for one with anything else in it.
+// nil for an empty list or one with a non-text item.
 func packNames(list *yaml.Node) []string {
 	if list.Kind != yaml.SequenceNode {
 		return nil
@@ -168,7 +163,6 @@ func packNames(list *yaml.Node) []string {
 	return names
 }
 
-// picked are the packs to take: all of them without pick.
 func (l LibraryRecord) picked(pick []string) ([]string, error) {
 	if len(l.Packs) == 0 {
 		return nil, fmt.Errorf("library %s holds no stage pack: no folder right under it has a %s; a single pack is declared in templates with use", describeSource(l.Source), ManifestFile)
@@ -184,7 +178,6 @@ func (l LibraryRecord) picked(pick []string) ([]string, error) {
 	return pick, nil
 }
 
-// packOfLibrary is the template a flow would write itself for the pack name of the library at use.
 func packOfLibrary(use *yaml.Node, name string) *yaml.Node {
 	source := withAliasesExpanded(use)
 	if source.Kind == yaml.MappingNode {
@@ -203,7 +196,7 @@ func textNode(text string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: strTag, Value: text}
 }
 
-// templatesMapping is the mapping of the flow's templates, put into the flow when it declares none.
+// Added to the flow when it declares none.
 func templatesMapping(root *yaml.Node, f writtenFlow) (*yaml.Node, error) {
 	written := valueOf(root, keyTemplates)
 	switch {
@@ -218,7 +211,6 @@ func templatesMapping(root *yaml.Node, f writtenFlow) (*yaml.Node, error) {
 	}
 }
 
-// setKey gives key of the mapping m the value, in place of the one it has.
 func setKey(m *yaml.Node, key string, value *yaml.Node) {
 	for j := 0; j+1 < len(m.Content); j += 2 {
 		if m.Content[j].Value == key {
@@ -238,8 +230,7 @@ func removeKey(m *yaml.Node, key string) {
 	}
 }
 
-// readLibrary lists the packs in the folder a library use names: a Git ref is resolved by commits, so the packs read
-// after it come from the same commit.
+// A Git ref is resolved by commits, so the packs read after come from the same commit.
 func readLibrary(ctx context.Context, use *yaml.Node, src pipeline.Source, cacheRoot string, commits refCommits) (LibraryRecord, error) {
 	text, err := siteText(use)
 	if err != nil {
@@ -270,7 +261,7 @@ func readLibrary(ctx context.Context, use *yaml.Node, src pipeline.Source, cache
 	return lib, nil
 }
 
-// libraryOf is the record of the library the flow names with use now, false for one the start did not take.
+// false for a library the start did not take.
 func libraryOf(libraries []LibraryRecord, use *yaml.Node) (LibraryRecord, bool) {
 	i := slices.IndexFunc(libraries, func(l LibraryRecord) bool {
 		var recorded yaml.Node
@@ -282,7 +273,7 @@ func libraryOf(libraries []LibraryRecord, use *yaml.Node) (LibraryRecord, bool) 
 	return libraries[i], true
 }
 
-// refCommits are the commits the refs of repositories named when they were first resolved, by source without a path.
+// Keyed by source without a path.
 type refCommits map[pipeline.Source]refCommit
 
 type refCommit struct {
@@ -295,7 +286,7 @@ func repositoryOf(src pipeline.Source) pipeline.Source {
 	return src
 }
 
-// resolve is the commit src's ref names, asked from the repository once.
+// The repository is asked once.
 func (c refCommits) resolve(ctx context.Context, src pipeline.Source, cacheRoot string) (string, error) {
 	repo := repositoryOf(src)
 	commit, seen := c[repo]

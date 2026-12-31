@@ -14,12 +14,11 @@ const (
 	commandNamesKey       = "command_names"
 	unknownCommandNameKey = "unknown_command_name"
 
-	// DefaultUnknownCommandName is the dashboard fallback label prefix when no unknown_command_name is set.
+	// DefaultUnknownCommandName is the fallback label prefix.
 	DefaultUnknownCommandName = "Unknown"
 )
 
-// builtinCommandNames maps the base names (without a directory or .sh) of known agent shims to readable
-// names. A provider is never guessed from a fragment of an unknown file name.
+// Known shim base names; a provider is never guessed from part of an unknown name.
 var builtinCommandNames = map[string]string{
 	"claude":                 "Claude Code",
 	"codex-as-claude":        "Codex",
@@ -28,8 +27,7 @@ var builtinCommandNames = map[string]string{
 	"openai-agent-as-claude": "OpenAI Agent",
 }
 
-// ResolveCommandName returns the display name of an agent command: an exact override, then a built-in name,
-// then the file's base name. It never touches the file system, so host, container and tests agree.
+// ResolveCommandName: override, built-in, then base name. No file system access, so host and container agree.
 func ResolveCommandName(overrides map[string]string, command string) string {
 	if command == "" {
 		return ""
@@ -44,7 +42,7 @@ func ResolveCommandName(overrides map[string]string, command string) string {
 	return base
 }
 
-// EffectiveUnknownCommandName returns the fallback label prefix for commands the server did not name.
+// EffectiveUnknownCommandName returns the prefix for unnamed commands.
 func (c Config) EffectiveUnknownCommandName() string {
 	if c.UnknownCommandName == "" {
 		return DefaultUnknownCommandName
@@ -52,8 +50,7 @@ func (c Config) EffectiveUnknownCommandName() string {
 	return c.UnknownCommandName
 }
 
-// validateCommandNaming checks the raw YAML because yaml.v3 would silently turn `123` or `true` into a
-// string. Entries come from the decoder itself, so merge keys and aliases are validated as decoded.
+// yaml.v3 would silently stringify 123 or true, so raw YAML is checked, with merge keys and aliases as decoded.
 func validateCommandNaming(root *yaml.Node, layer string) error {
 	if root == nil || root.Kind != yaml.MappingNode {
 		return nil
@@ -73,7 +70,7 @@ func validateCommandNaming(root *yaml.Node, layer string) error {
 	return nil
 }
 
-// validateCommandNames rejects blank keys and non-string or blank values. Keys are compared exactly.
+// rejects blank keys and non-string or blank values
 func validateCommandNames(node *yaml.Node, layer string) error {
 	node = resolveAlias(node)
 	if node.Kind != yaml.MappingNode {
@@ -98,8 +95,7 @@ func validateCommandNames(node *yaml.Node, layer string) error {
 	return nil
 }
 
-// decodeEntries applies the decoder's own merge-key and alias rules, so validation sees the effective
-// keys and value nodes that a later Decode into Config will use.
+// applies the decoder's merge-key and alias rules
 func decodeEntries(node *yaml.Node) (map[string]yaml.Node, error) {
 	var entries map[string]yaml.Node
 	if err := node.Decode(&entries); err != nil {
@@ -108,8 +104,7 @@ func decodeEntries(node *yaml.Node) (map[string]yaml.Node, error) {
 	return entries, nil
 }
 
-// hasNullKey finds keys YAML reads as null (`~`, `null`, an empty explicit key), including those pulled in
-// through `<<`. yaml.v3 drops them while decoding, so the user's entry would vanish without an error.
+// yaml.v3 drops null keys while decoding, so the entry would vanish silently.
 func hasNullKey(node *yaml.Node) bool {
 	node = resolveAlias(node)
 	switch node.Kind {

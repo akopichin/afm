@@ -23,7 +23,6 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// fakeReader fails the test when the run is read after the service was closed.
 type fakeReader struct {
 	t      *testing.T
 	closed atomic.Bool
@@ -74,7 +73,6 @@ func postRequest(url, session, body string) (*http.Response, error) {
 
 const initializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
 
-// openSession initializes a session and returns its id.
 func openSession(t *testing.T, url string) string {
 	t.Helper()
 	resp := post(t, url, "", initializeBody)
@@ -220,8 +218,7 @@ func TestNewRequiresReaderAndRun(t *testing.T) {
 	}
 }
 
-// A creation gives its slot back only when its handler returns, and a network client has the answer before that: the
-// next creation would count the slot and the session it became.
+// The client has the answer before the handler frees its slot, so the next creation would count it twice.
 func TestSessionCeiling(t *testing.T) {
 	svc, _ := newTestService(t)
 	initialize := func() int {
@@ -264,7 +261,6 @@ func TestToolErrorUsesRESTClassifier(t *testing.T) {
 	}
 }
 
-// An engine failure without a code is named by its kind, the code REST gives it; a closed engine is mcp_closed.
 func TestToolErrorNamesACodelessFailureByItsKind(t *testing.T) {
 	for kind, want := range map[engine.Kind]string{
 		engine.KindInvalid:  codeInvalid,
@@ -280,7 +276,6 @@ func TestToolErrorNamesACodelessFailureByItsKind(t *testing.T) {
 	}
 }
 
-// gateCreations makes every session creation pause until release is closed and reports each arrival.
 func gateCreations(svc *Service) (arrived chan struct{}, release chan struct{}) {
 	arrived, release = make(chan struct{}, 64), make(chan struct{})
 	svc.onNewSession = func() {
@@ -304,7 +299,7 @@ func TestConcurrentSessionCreationsRespectCeiling(t *testing.T) {
 			statuses <- resp.StatusCode
 		}()
 	}
-	// Exactly one request is refused while the other sixteen hold their reservation inside the SDK.
+	// One is refused while the other sixteen hold their reservation inside the SDK.
 	select {
 	case got := <-statuses:
 		if got != http.StatusServiceUnavailable {
@@ -328,7 +323,6 @@ func TestConcurrentSessionCreationsRespectCeiling(t *testing.T) {
 	}
 }
 
-// initializeRequest is a session-creating POST for calling ServeHTTP without a network.
 func initializeRequest() *http.Request {
 	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(initializeBody))
 	req.Header.Set("Content-Type", "application/json")
@@ -336,8 +330,7 @@ func initializeRequest() *http.Request {
 	return req
 }
 
-// Close must not sweep sessions while an admitted creation is still inside the SDK. In the bubble, synctest.Wait
-// returns only once Close has gone as far as it can without the creation, so a sweep that does not wait is seen.
+// synctest.Wait returns only once Close cannot go further, so a sweep that does not wait is seen.
 func TestCloseDrainsAdmittedSessionCreation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc, _ := newTestService(t)
@@ -402,7 +395,7 @@ func TestIdleSessionExpiresAndFreesCapacity(t *testing.T) {
 	openSession(t, ts.URL)
 }
 
-// closeGuard bounds a Close that is expected to return promptly; reaching it is the failure, not the evidence.
+// Reaching it is the failure.
 const closeGuard = 10 * time.Second
 
 func closeWithin(t *testing.T, svc *Service) {
@@ -414,7 +407,6 @@ func closeWithin(t *testing.T, svc *Service) {
 	}
 }
 
-// handlerReturned fails the test when the handler is still running after Close returned.
 func handlerReturned(t *testing.T, returned <-chan struct{}) {
 	t.Helper()
 	select {
@@ -424,7 +416,7 @@ func handlerReturned(t *testing.T, returned <-chan struct{}) {
 	}
 }
 
-// readSignal reports the first Read of a request body, the point where the handler waits on the client.
+// The first Read is where the handler waits on the client.
 type readSignal struct {
 	io.ReadCloser
 	once    sync.Once
@@ -436,8 +428,6 @@ func (b *readSignal) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
-// A client that sent its headers but not the whole body holds the handler in a network read; Close must end that
-// read, for a new session and inside an existing one.
 func TestCloseInterruptsUnfinishedRequestBody(t *testing.T) {
 	for _, existing := range []bool{false, true} {
 		t.Run(fmt.Sprint("existing session ", existing), func(t *testing.T) {
@@ -486,7 +476,7 @@ func TestCloseInterruptsUnfinishedRequestBody(t *testing.T) {
 	}
 }
 
-// stalledWriter is a client that stopped reading its answer: Write blocks until a write deadline is set.
+// Write blocks until a write deadline is set.
 type stalledWriter struct {
 	header   http.Header
 	writing  chan struct{}
@@ -558,7 +548,6 @@ func TestCloseConcurrentCallsAllReturn(t *testing.T) {
 	}
 }
 
-// A creation the SDK rejects gives its reservation back, so the only slot is free for the next client.
 func TestInvalidInitializationReleasesItsReservation(t *testing.T) {
 	svc, err := New(Config{RunID: "run-1", Reader: &fakeReader{t: t}, MaxSessions: 1})
 	if err != nil {

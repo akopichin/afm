@@ -83,7 +83,6 @@ describe('BoardTaskCard', () => {
   })
 })
 
-// block — the declarations of the first rule whose selector starts with `selector`.
 function block(css: string, selector: string): string {
   const start = css.indexOf(selector)
   if (start < 0) return ''
@@ -120,7 +119,7 @@ describe('board status colors', () => {
   })
 })
 
-// A long participant name (an unbreakable alias) must never push the filter or a card wider than a narrow screen.
+// An unbreakable alias must not push past a narrow screen.
 describe('long participant names', () => {
   test('the assignee filter can shrink to the width it is given', () => {
     const rule = block(meshCss, '.board-view-assignee {')

@@ -50,7 +50,6 @@ func TestPipelinesInspectJSON(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.inspectPackage()
 	options := pf.write("o.yaml", "docker:\n  agents:\n    tpkg-writer: {type: codex, model: gpt-6-sol}\n")
-	// From another working directory, with a relative path.
 	t.Chdir(filepath.Dir(dir))
 	code, stdout, stderr := pf.inspect("tpkg", "--pipeline-options", options, "--json")
 	if code != 0 {
@@ -83,7 +82,7 @@ func TestPipelinesInspectJSON(t *testing.T) {
 	if report.Warnings == nil {
 		t.Fatal("warnings must be a JSON array, not null")
 	}
-	// Inspect writes nothing about the project: no config, no runs, no bindings.
+	// Inspect writes no config, runs or bindings.
 	if _, err := os.Stat(filepath.Join(pf.root, ".afm")); err == nil {
 		t.Fatal("inspect must not create .afm in the project")
 	}
@@ -103,8 +102,7 @@ func TestPipelinesInspectTextShowsRolesAndMissing(t *testing.T) {
 	}
 }
 
-// An options profile with only a title replaces the package profile and names no command: inspect says the helper's
-// executor is inherited where it starts, in JSON and text, instead of naming one fixed command.
+// A title-only options profile replaces the package one, so the helper's executor is inherited where it starts.
 func TestPipelinesInspectReportsInheritedHelperExecutor(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.inspectPackage()

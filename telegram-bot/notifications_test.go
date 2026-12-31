@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// refuseUser makes Telegram answer 403 for one user, as it does after they block the bot.
 func refuseUser(t *testing.T, s *Service, blocked int64) *[]string {
 	t.Helper()
 	var delivered []string

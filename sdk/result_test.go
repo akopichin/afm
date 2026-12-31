@@ -29,7 +29,7 @@ func statusJSON(runID, state string, ended bool, stageStatus string) string {
 	return fmt.Sprintf(`{"flow_name":"demo","run_id":%q,"started_at":"2026-11-07T09:00:00Z","run_status":%q%s,"stages":[{"id":"s","status":%q}]}`, runID, state, endedAt, stageStatus)
 }
 
-// scriptedRun serves the next /api/status body per request, repeating the last one; /api/runtime is absent (legacy afm).
+// Serves the next body per request and repeats the last one; /api/runtime is absent, as in a legacy afm.
 func scriptedRun(t *testing.T, statusBodies []string) *Run {
 	t.Helper()
 	var st atomic.Int32
@@ -102,7 +102,7 @@ func TestWaitResult_IgnoresStaleResultUntilReady(t *testing.T) {
 			ready := runtimePolls.Add(1) > 2
 			_, _ = fmt.Fprintf(w, `{"protocol_version":1,"mode":"core","run_id":"new","ready":%t}`, ready)
 		case "/api/status":
-			// Until the new process is ready the journal still holds the previous process's final status.
+			// Until the new process is ready the journal holds the previous one's final status.
 			if runtimePolls.Load() <= 2 {
 				_, _ = fmt.Fprint(w, statusJSON("old", RunStateFinished, true, "done"))
 				return
@@ -205,7 +205,6 @@ func TestWaitResult_AttachedProcessDied(t *testing.T) {
 	}
 }
 
-// stepServer answers each /api/status request with the next step; the last step repeats.
 func stepServer(t *testing.T, steps ...func(w http.ResponseWriter)) *Run {
 	t.Helper()
 	var calls atomic.Int32
@@ -225,7 +224,6 @@ func serveStatus(body string) func(http.ResponseWriter) {
 	return func(w http.ResponseWriter) { _, _ = fmt.Fprint(w, body) }
 }
 
-// dropMidBody promises more bytes than it sends and closes the connection.
 func dropMidBody(w http.ResponseWriter) {
 	conn, buf, err := w.(http.Hijacker).Hijack()
 	if err != nil {

@@ -10,8 +10,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// openAt opens the single component name inside dir. FILE_OPEN_REPARSE_POINT opens a symlink or junction itself, and
-// openAt refuses it; a Windows file system has no FIFO to block on.
+// A reparse point (symlink or junction) is opened itself and refused; Windows has no FIFO to block on.
 func openAt(dir *os.File, name string, wantDir bool) (*os.File, error) {
 	objectName, err := windows.NewNTUnicodeString(name)
 	if err != nil {

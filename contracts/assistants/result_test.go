@@ -10,8 +10,6 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// TestAssistantResult_RequiresKindDiscriminator — "kind" absent must be rejected, not silently guessed from
-// shape (structural overlap between result/delegate is possible — only kind disambiguates).
 func TestAssistantResult_RequiresKindDiscriminator(t *testing.T) {
 	_, err := assistants.DecodeResult([]byte(`{"schema_version":1,"verdict":"pass","summary":"ok"}`))
 	if err == nil {
@@ -35,8 +33,6 @@ func TestAssistantResult_VerdictFindingsConsistency(t *testing.T) {
 	}
 }
 
-// TestAssistantResult_SizeCapCheckedOnFullInput proves the cap is enforced on the RAW input BEFORE any
-// parsing — a huge document must be rejected even though it never reaches json.Unmarshal.
 func TestAssistantResult_SizeCapCheckedOnFullInput(t *testing.T) {
 	huge := strings.Repeat("a", assistants.MaxResultBytes+1)
 	_, err := assistants.DecodeResult([]byte(huge))
@@ -48,8 +44,6 @@ func TestAssistantResult_SizeCapCheckedOnFullInput(t *testing.T) {
 	}
 }
 
-// TestAssistantResult_DetectsDuplicateKeysAtAnyDepth — jsonstrict.DecodeNoDuplicates wired through
-// DecodeResult, same as verify's.
 func TestAssistantResult_DetectsDuplicateKeysAtAnyDepth(t *testing.T) {
 	raw := `{"schema_version":1,"kind":"result","verdict":"needs_changes","summary":"ok","findings":[` +
 		`{"id":"f1","id":"f2","severity":"blocker","detail":"d"}]}`
@@ -59,8 +53,6 @@ func TestAssistantResult_DetectsDuplicateKeysAtAnyDepth(t *testing.T) {
 	}
 }
 
-// TestAssistantResult_RepairsBareNewline mirrors verify's narrow raw-newline repair, now shared via
-// pkg/jsonstrict.
 func TestAssistantResult_RepairsBareNewline(t *testing.T) {
 	raw := "{\"schema_version\":1,\"kind\":\"result\",\"verdict\":\"needs_changes\",\"summary\":\"ok\"," +
 		"\"findings\":[{\"id\":\"f1\",\"severity\":\"blocker\",\"detail\":\"line1\nline2\"}]}"
@@ -99,9 +91,6 @@ func mustUnmarshalJSON(t *testing.T, raw string) any {
 	return v
 }
 
-// TestResultSchema_AcceptsValidFixtures проверяет, что все "result"/"delegate"
-// фикстуры из T0.3 (общая тестовая опора для всех последующих этапов) валидны
-// относительно schema/assistant-result.schema.json.
 func TestResultSchema_AcceptsValidFixtures(t *testing.T) {
 	sch := compileAssistantResultSchema(t)
 
@@ -121,8 +110,6 @@ func TestResultSchema_AcceptsValidFixtures(t *testing.T) {
 	}
 }
 
-// TestResultSchema_RejectsUnknownFields проверяет additionalProperties:false —
-// опечатка/самовольное поле модели не должна молча проглатываться.
 func TestResultSchema_RejectsUnknownFields(t *testing.T) {
 	sch := compileAssistantResultSchema(t)
 
@@ -138,8 +125,6 @@ func TestResultSchema_RejectsUnknownFields(t *testing.T) {
 	}
 }
 
-// TestResultSchema_RejectsVerdictFindingsMismatch — verdict:"pass" с находкой
-// severity:"blocker" внутренне противоречив и должен быть отвергнут.
 func TestResultSchema_RejectsVerdictFindingsMismatch(t *testing.T) {
 	sch := compileAssistantResultSchema(t)
 
@@ -157,9 +142,6 @@ func TestResultSchema_RejectsVerdictFindingsMismatch(t *testing.T) {
 	}
 }
 
-// TestDecodeEnvelope_AcceptsFixtures проверяет Go-side декодер (result.go)
-// тем же набором фикстур, которым проверена схема выше — оба описывают один
-// контракт и не должны разойтись.
 func TestDecodeEnvelope_AcceptsFixtures(t *testing.T) {
 	cases := map[string]assistants.Kind{
 		assistantstest.FixtureValidResult:        assistants.KindResult,
@@ -185,8 +167,6 @@ func TestDecodeEnvelope_AcceptsFixtures(t *testing.T) {
 	}
 }
 
-// TestDecodeEnvelope_RejectsMalformed проверяет, что декодер отвергает ровно
-// то, что отвергает схема: неизвестные поля и verdict/findings-рассогласование.
 func TestDecodeEnvelope_RejectsMalformed(t *testing.T) {
 	cases := map[string]string{
 		"invalidJSON":                 assistantstest.FixtureInvalidJSON,
@@ -207,9 +187,7 @@ func TestDecodeEnvelope_RejectsMalformed(t *testing.T) {
 	}
 }
 
-// TestAssistantResult_RejectsModelSuppliedRepaired pins the Global Constraint that Repaired is a server
-// stamp and never a wire field: a model claiming "repaired":true for itself must be rejected exactly like
-// any other unknown field.
+// Repaired is a server stamp: a model may not claim it.
 func TestAssistantResult_RejectsModelSuppliedRepaired(t *testing.T) {
 	raw := `{"schema_version":1,"kind":"result","verdict":"pass","summary":"ok","repaired":true}`
 	if _, err := assistants.DecodeResult([]byte(raw)); err == nil {

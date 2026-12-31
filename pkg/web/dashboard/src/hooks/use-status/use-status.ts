@@ -5,7 +5,6 @@ import { parseDeclaredAssistants, parseStageTiming } from '../../types/stage'
 import type { AccountingState, CostSummary, CoverageIssue } from '../../types/cost'
 import { parseUsageAnalyticsStatus, type UsageAnalyticsStatus } from '../../types/usage-analytics'
 
-// Периодический опрос состояния флоу.
 const POLL_INTERVAL_MS = 3000
 const STATUS_STALE_MS = 2 * POLL_INTERVAL_MS
 
@@ -17,55 +16,38 @@ export type FlowStatus = {
   endedAt: string | null
   elapsedAccumulatedMs: number | null
   elapsedSince: string | null
-  // Описание флоу — опциональное поле GET /api/status для подзаголовка в шапке.
   description?: string
-  // version — версия afm, отдаваемая GET /api/status: 'dev' для локальных/dev-сборок, 'vX.Y.Z' для
-  // релизов.
+  // 'dev' у локальных сборок, 'vX.Y.Z' у релизов.
   version: string
-  // idle/backoff — накопленное на бэкенде время плюс необязательный анкер ТЕКУЩЕГО открытого
-  // периода/эпизодов, см. useIdleMs/useBackoffMs.
+  // Накопленное бэкендом плюс анкер открытого периода (useIdleMs/useBackoffMs).
   idleAccumulatedMs: number
   idleSince: string | null
   backoffAccumulatedMs: number
   backoffOpenSince: string[]
-  // capabilities — фичефлаги бэкенда для текущего запуска: включён ли файловый браузер проекта, подключён
-  // ли «боковой» агент, и включена ли collaboration (помощники/сабагенты стадии).
   capabilities: { fileBrowser: boolean; sideAgent: boolean; collaboration: boolean; addStage: boolean; budgets: boolean; budgetExport: boolean; conditionalApproval: boolean }
-  // graphRevision — текущая ревизия рантайм-реестра стадий (Этап 9); add-stage диалог использует её как
-  // стартовую optimistic-concurrency метку. 0, когда add_stage выключен/не сообщён.
+  // Стартовая optimistic-concurrency метка для add-stage; 0, когда add_stage выключен.
   graphRevision: number
-  // runId — id рана (им же назван разговор бокового агента). Боковой агент использует его как поколение
-  // (смена run_id инвалидирует прежний разговор), Team — как ключ курсоров непрочитанного.
+  // Боковой агент использует его как поколение, Team как ключ курсоров непрочитанного.
   runId: string
-  // flowPauseState: none — работа, paused — сбор notes для flowPausedStages, resuming — возобновление;
-  // неизвестное значение даёт none.
+  // paused: сбор notes для flowPausedStages; неизвестное значение даёт none.
   flowPauseState: 'none' | 'paused' | 'resuming'
   flowPausedStages: string[]
-  // collaborationMode: team — Team/Board/People видны, assistants — только Feed-общение. Отсутствующее или
-  // неизвестное значение (старый бэкенд) даёт team.
+  // assistants: только общение в Feed. Неизвестное или отсутствующее даёт team.
   collaborationMode: 'team' | 'assistants'
-  // hideAttachHelpers — настройка скрывает кнопки ручного прикрепления helper. Отсутствующее или не boolean
-  // значение (старый бэкенд) даёт false.
+  // Скрывает кнопки прикрепления helper; по умолчанию false.
   hideAttachHelpers: boolean
-  // runCost/runOverheadCost — сводки по затратам флоу (omitempty, если
-  // бэкенд не отдаёт информацию о стоимости).
   runCost?: CostSummary
   runOverheadCost?: CostSummary
-  // coverageIssues — проблемы с покрытием прайс-листа (пустой массив, если
-  // нет проблем или бэкенд не отдаёт).
+  // Пустой, если проблем нет или бэкенд не отдаёт.
   coverageIssues: CoverageIssue[]
-  // accounting — состояние учёта затрат: поддержано или нет на бэкенде.
-  // Отсутствие поля трактуется как {supported: false} (старый бэкенд).
+  // Отсутствие поля это {supported: false} (старый бэкенд).
   accounting: AccountingState
-  // usageAnalytics — ревизия и режим деталей «Models & agents»; null, если эндпоинт не подключён (capability
-  // usage_analytics) или сервер старый: детали тогда недоступны и не запрашиваются.
+  // null: нет capability usage_analytics или старый сервер, детали не запрашиваются.
   usageAnalytics: UsageAnalyticsStatus | null
-  // timeZone/utcOffsetMinutes — часовой пояс хоста afm (IANA-имя может быть пустым, offset — подписанные
-  // минуты от UTC). Оба отсутствуют у старого бэкенда: timeZone '' и utcOffsetMinutes null сигналят
-  // MessageTimeZoneProvider взять browser-local fallback.
+  // Зона хоста: offset в минутах от UTC. '' и null у старого бэкенда: browser-local fallback.
   timeZone: string
   utcOffsetMinutes: number | null
-  // unknownCommandName — prefix of the `<prefix>-N` label for a command the server sent no name for.
+  // Prefix of the `<prefix>-N` label for an unnamed command.
   unknownCommandName: string
 }
 
@@ -97,18 +79,15 @@ const EMPTY_STATUS: FlowStatus = {
   unknownCommandName: 'Unknown',
 }
 
-// Сырой ответ GET /api/status приводится к FlowStatus в normalizeStatus: stages — уже упорядоченный массив
-// StageView (см. pkg/server/stageview.go), маппинг 1:1 через toStage.
 
-// statusTick растёт на каждый успешный ответ: по нему зависимые опросы (бюджеты) идут в такт статусу.
+// По нему зависимые опросы идут в такт статусу.
 export function useStatus(): FlowStatus & { refresh: () => void; statusAvailable: boolean; statusTick: number } {
   const [status, setStatus] = useState<FlowStatus>(EMPTY_STATUS)
   const [statusTick, setStatusTick] = useState(0)
   const [statusAvailable, setStatusAvailable] = useState(false)
   const lastStatusSuccessAt = useRef<number | null>(null)
   const cancelledRef = useRef(false)
-  // Поллинг и WS-триггерный refresh issue независимые fetch — несколько запросов могут быть в полёте
-  // одновременно, а сетевые ответы приходят не обязательно в порядке отправки.
+  // Поллинг и WS-refresh дают параллельные запросы, ответы могут прийти не по порядку.
   const latestRequestId = useRef(0)
 
   const load = useCallback(async () => {
@@ -127,7 +106,6 @@ export function useStatus(): FlowStatus & { refresh: () => void; statusAvailable
       return
     }
 
-    // Единственная точка приведения типа для внешнего JSON.
     let data: unknown
     try {
       data = await response.json()
@@ -167,14 +145,12 @@ export function useStatus(): FlowStatus & { refresh: () => void; statusAvailable
     }
   }, [load])
 
-  // Фоновая/свёрнутая вкладка троттлит setInterval сильнее, чем доставку WS-сообщений — поэтому долгий
-  // флоу может завершиться, пока опрос выше не тикнул ни разу.
+  // Фоновая вкладка троттлит setInterval сильнее WS: флоу мог бы завершиться без единого тика.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') void load()
     }
-    // focus не нуждается в проверке visibilityState — сам факт фокуса окна
-    // уже означает, что вкладка активна.
+    // Фокус окна уже значит, что вкладка активна.
     const onFocus = () => void load()
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', onFocus)
@@ -330,8 +306,7 @@ function toStage(raw: unknown): Stage | null {
   }
 }
 
-// toVerifyView validates the API's verify fields and falls back for missing, unknown, or wrongly typed
-// values.
+// Missing, unknown or wrongly typed values fall back.
 const VERIFY_PHASES = new Set(['running', 'pass', 'accepted_stalemate', 'needs_changes', 'inconclusive', 'error'])
 
 function toVerifyView(raw: unknown): StageVerify | undefined {
@@ -358,7 +333,6 @@ function isStageStatus(value: unknown): value is StageStatus {
 }
 
 function toCostSummary(raw: Record<string, unknown>): CostSummary | null {
-  // Проверяем обязательные поля для распознавания валидного CostView
   if (typeof raw.display_cost !== 'string' || typeof raw.coverage !== 'string') {
     return null
   }
@@ -445,14 +419,11 @@ function toCoverageIssue(raw: unknown): CoverageIssue | null {
 }
 
 function toAccountingState(raw: Record<string, unknown>): AccountingState {
-  // Если health присутствует и valid, это новый бэкенд
   if (typeof raw.health === 'string' && (raw.health === 'ok' || raw.health === 'unavailable')) {
     const hasData = raw.has_data === true
-    // show_money отсутствует у старого бэкенда → трактуем как false (деньги
-    // спрятаны по умолчанию, показываем только токены).
+    // Без show_money (старый бэкенд) деньги спрятаны.
     const showMoney = raw.show_money === true
     return { supported: true, health: raw.health, hasData, showMoney }
   }
-  // Иначе — старый бэкенд без информации о затратах
   return { supported: false }
 }

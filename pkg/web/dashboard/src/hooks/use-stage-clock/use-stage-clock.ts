@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react'
 
 const TICK_INTERVAL_MS = 1000
 
-// useStageClock отдаёт текущее время для живых интервалов стадий. Пока active=false таймера нет и значение
-// застывает; при возврате оно сразу обновляется, а не ждёт первого тика.
+// active=false: таймера нет, значение застывает; при возврате обновляется сразу.
 export function useStageClock(active: boolean): number {
   const [nowMs, setNowMs] = useState(() => Date.now())
 

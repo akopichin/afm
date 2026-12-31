@@ -23,21 +23,18 @@ import (
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
-// `afm serve` on real processes: the built afm as the host, host-started and hand-started `afm run` children
-// with the fake agents of testdata/core-mode, and a go-sdk MCP client. HOME is a temp dir everywhere, so the
-// real ~/.afm is never touched.
+// Real processes: built afm as the host, `afm run` children with fake agents, MCP client; HOME is a temp dir.
 
 const (
 	serveData     = "testdata/serve"
 	serveFlow     = "prompt.yaml"
 	serveFlowLoop = "prompt-repeat.yaml"
-	// serveStopWait bounds how long cleanup lets a process exit before killing it.
 	serveStopWait = 15 * time.Second
 )
 
 var serveEndpointLine = regexp.MustCompile(`MCP endpoint (http://\S+)`)
 
-// serveProc is an afm process started by the test: the host or a hand-started run.
+// The host or a hand-started run.
 type serveProc struct {
 	cmd  *exec.Cmd
 	out  *childOutput
@@ -62,7 +59,6 @@ func startServeProc(t *testing.T, dir string, env []string, bin string, args ...
 	return p
 }
 
-// stop interrupts the process and kills it when it does not exit in time.
 func (p *serveProc) stop(t *testing.T) {
 	t.Helper()
 	select {
@@ -90,7 +86,6 @@ func (p *serveProc) exitCode(t *testing.T) int {
 	return p.cmd.ProcessState.ExitCode()
 }
 
-// endpoint waits for the host to print where its MCP listens.
 func (p *serveProc) endpoint(t *testing.T) string {
 	t.Helper()
 	var url string
@@ -110,7 +105,7 @@ func (p *serveProc) endpoint(t *testing.T) string {
 	return url
 }
 
-// pidAlive reports whether pid is a live process; a zombie nobody reaped counts as gone.
+// An unreaped zombie counts as gone.
 func pidAlive(pid int) bool {
 	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
 	stat := strings.TrimSpace(string(out))
@@ -155,7 +150,7 @@ func newServeFixture(t *testing.T, bin string) *serveFixture {
 	}
 	cfgText := strings.NewReplacer("__ALPHA__", fx.alpha, "__BETA__", fx.beta).Replace(string(cfg))
 	writeFile(t, fx.cfgPath, cfgText)
-	// Agents hold their implementation until the test releases the stage; AFM_IT_PROMPT_LOG records prompts.
+	// Agents hold their implementation until released; AFM_IT_PROMPT_LOG records prompts.
 	fx.env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + fx.home,
@@ -171,7 +166,7 @@ func newServeFixture(t *testing.T, bin string) *serveFixture {
 	return fx
 }
 
-// stopRuns interrupts every run left in the process registry, then kills those that ignore it.
+// Kills those that ignore the interrupt.
 func (fx *serveFixture) stopRuns() {
 	records, err := runregistry.List(runregistry.Dir(fx.home))
 	if err != nil {
@@ -207,7 +202,6 @@ func (fx *serveFixture) startHost() (*serveProc, *sdkmcp.ClientSession) {
 	return host, session
 }
 
-// startManual starts `afm run` by hand in a project, as a user would.
 func (fx *serveFixture) startManual(project string) *serveProc {
 	fx.t.Helper()
 	port, err := pickFreeLoopbackPort()
@@ -218,7 +212,6 @@ func (fx *serveFixture) startManual(project string) *serveProc {
 	return startServeProc(fx.t, project, fx.env, fx.bin, "run", flow, "--dir", project, "--mode", "core", "--port", strconv.Itoa(port))
 }
 
-// releaseAgents lets the fake agents of the stage finish.
 func (fx *serveFixture) releaseAgents() { writeFile(fx.t, filepath.Join(fx.releaseDir, "build"), "") }
 
 func (fx *serveFixture) prompts() []string { return promptsIn(fx.promptLog) }
@@ -231,7 +224,6 @@ type serveLaunch struct {
 	Error      string `json:"error"`
 }
 
-// serveReport is the part of afm_run_report that tells how the workflow ended.
 type serveReport struct {
 	Run    serveReportRun     `json:"run"`
 	Stages []serveReportStage `json:"stages"`
@@ -285,7 +277,7 @@ func callServe(t *testing.T, s *sdkmcp.ClientSession, name string, args map[stri
 	return res
 }
 
-// mustCall calls a tool that must succeed and decodes its structured result into out (nil: ignore it).
+// out nil ignores the result.
 func mustCall(t *testing.T, s *sdkmcp.ClientSession, name string, args map[string]any, out any) {
 	t.Helper()
 	res := callServe(t, s, name, args)
@@ -297,7 +289,6 @@ func mustCall(t *testing.T, s *sdkmcp.ClientSession, name string, args map[strin
 	}
 }
 
-// refusalOf calls a tool that must be refused and returns the failure.
 func refusalOf(t *testing.T, s *sdkmcp.ClientSession, name string, args map[string]any) serveFailure {
 	t.Helper()
 	res := callServe(t, s, name, args)
@@ -318,7 +309,6 @@ func listRuns(t *testing.T, s *sdkmcp.ClientSession) []serveRow {
 	return out.Runs
 }
 
-// waitRow waits for the first row accepted by match.
 func waitRow(t *testing.T, s *sdkmcp.ClientSession, what string, match func(serveRow) bool) serveRow {
 	t.Helper()
 	var found serveRow
@@ -338,8 +328,7 @@ func launchRow(launchID string) func(serveRow) bool {
 	return func(r serveRow) bool { return r.Launch != nil && r.Launch.LaunchID == launchID }
 }
 
-// launchExited matches a launch whose process is gone; its registry record went with it, so the row comes from
-// the receipt alone.
+// The registry record went with the process, so the row comes from the receipt alone.
 func launchExited(launchID string) func(serveRow) bool {
 	return func(r serveRow) bool { return launchRow(launchID)(r) && r.Launch.State == "exited" }
 }
@@ -348,7 +337,6 @@ func startArgs(requestID, project, flow, mode, task string) map[string]any {
 	return map[string]any{"request_id": requestID, "project": project, "flow": flow, "mode": mode, "task": task}
 }
 
-// startReady starts a run through the host and waits until its launch is ready and the run is known.
 func startReady(t *testing.T, s *sdkmcp.ClientSession, args map[string]any) (serveLaunch, serveRow) {
 	t.Helper()
 	var launch serveLaunch
@@ -392,7 +380,7 @@ func buildServeBinary(t *testing.T) string {
 	return bin
 }
 
-// TestServe runs every scenario against one built binary; each scenario has its own HOME, projects and host.
+// Each scenario has its own HOME, projects and host.
 func TestServe(t *testing.T) {
 	bin := buildServeBinary(t)
 	scenarios := []struct {
@@ -417,7 +405,7 @@ func serveManualRun(t *testing.T, fx *serveFixture) {
 	manual := fx.startManual(fx.alpha)
 	_, session := fx.startHost()
 
-	// Its endpoint proves its identity, so the listing alone shows it attached; no afm_run_attach is needed.
+	// No afm_run_attach needed: the endpoint proves its identity.
 	attached := waitRow(t, session, "the manual run to be listed as attached", func(r serveRow) bool {
 		return r.Ownership == "attached" && r.Liveness == "active" && r.RunID != "" && r.InstanceID != "" && r.APIURL != ""
 	})
@@ -446,7 +434,7 @@ func serveStartTask(t *testing.T, fx *serveFixture) {
 	args := startArgs("req-task", "alpha", serveFlow, "core", "serve task text")
 	first, row := startReady(t, session, args)
 
-	// Readiness of the runtime says nothing about the agent: wait until it logged its whole prompt.
+	// Runtime readiness says nothing about the agent.
 	waitFor(t, "the agent to receive its prompt", func() bool { return fx.agentStarted(row.RunID) })
 	prompts := fx.prompts()
 	if len(prompts) != 1 || !strings.Contains(prompts[0], "serve task text") || !strings.Contains(prompts[0], "flow instructions") {
@@ -497,8 +485,7 @@ func serveHostKilled(t *testing.T, fx *serveFixture) {
 	host, session := fx.startHost()
 	args := startArgs("req-survive", "alpha", serveFlow, "core", "survive the host")
 	launch, before := startReady(t, session, args)
-	// The prompt is counted after the restart: it must be there before, so a missing one is not taken for a
-	// launch the restart did not repeat.
+	// The prompt must be there before the restart, so a missing one is not taken for a launch not repeated.
 	waitFor(t, "the agent to receive its prompt", func() bool { return fx.agentStarted(before.RunID) })
 
 	if err := host.cmd.Process.Kill(); err != nil {
@@ -557,7 +544,7 @@ func serveShutdownLeavesRun(t *testing.T, fx *serveFixture) {
 func serveCancelRelease(t *testing.T, fx *serveFixture) {
 	_, session := fx.startHost()
 
-	// Cancel: the agent is held, so the workflow is active.
+	// The agent is held, so the workflow is active.
 	heldLaunch, held := startReady(t, session, startArgs("req-cancel", "alpha", serveFlow, "core", ""))
 	if !held.can("cancel") {
 		t.Fatalf("active run actions = %v, want cancel", held.Actions)
@@ -565,7 +552,7 @@ func serveCancelRelease(t *testing.T, fx *serveFixture) {
 	var stopped struct {
 		State string `json:"state"`
 	}
-	// The agent has read its whole prompt, so the cancel meets the stage in a known phase.
+	// So the cancel meets the stage in a known phase.
 	waitFor(t, "the held agent to receive its prompt", func() bool { return fx.agentStarted(held.RunID) })
 	mustCall(t, session, "afm_run_cancel", map[string]any{"run_id": held.RunID}, &stopped)
 	if stopped.State != "stopped" && stopped.State != "killed" {
@@ -578,7 +565,7 @@ func serveCancelRelease(t *testing.T, fx *serveFixture) {
 	}
 	requireReportStatus(t, session, held.RunID, "", "interrupted", "running")
 
-	// Release: the workflow finishes, the core runtime holds its API until released.
+	// The core runtime holds its API until released.
 	fx.releaseAgents()
 	doneLaunch, done := startReady(t, session, startArgs("req-release", "beta", serveFlow, "core", ""))
 	finished := waitRow(t, session, "the finished run to be releasable", func(r serveRow) bool { return r.RunID == done.RunID && r.can("release") })
@@ -594,7 +581,6 @@ func serveCancelRelease(t *testing.T, fx *serveFixture) {
 	requireReportStatus(t, session, done.RunID, done.InstanceID, "finished", "done")
 }
 
-// agentStarted reports whether the agent of runID logged its complete prompt.
 func (fx *serveFixture) agentStarted(runID string) bool {
 	return slices.ContainsFunc(fx.prompts(), func(record string) bool {
 		header, _, _ := strings.Cut(record, "\n")
@@ -602,8 +588,7 @@ func (fx *serveFixture) agentStarted(runID string) bool {
 	})
 }
 
-// requireCleanExit fails when an exited launch carries an error, a stop the user asked for is not a failure, or
-// the row lost the status the workflow ended with.
+// A stop the user asked for is not a failure.
 func requireCleanExit(t *testing.T, row serveRow, runStatus string) {
 	t.Helper()
 	if row.Launch.State != "exited" || row.Launch.Error != "" {
@@ -614,8 +599,6 @@ func requireCleanExit(t *testing.T, row serveRow, runStatus string) {
 	}
 }
 
-// requireReportStatus reads the report from the run's files and checks how the workflow and its only stage,
-// build, ended.
 func requireReportStatus(t *testing.T, s *sdkmcp.ClientSession, runID, instanceID, want, buildStatus string) {
 	t.Helper()
 	var report serveReport

@@ -21,16 +21,14 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// newMeshAdapterTestActions is the dashboard's mesh adapter over a real (not running) orchestrator with
-// collaboration on and one run-agent role, "reviewer".
+// The orchestrator is real but not running.
 func newMeshAdapterTestActions(t *testing.T, stageIDs ...string) (meshActions, *implstate.Store) {
 	t.Helper()
 	a, store, _ := newMeshAdapterTestRun(t, stageIDs...)
 	return a, store
 }
 
-// newMeshAdapterTestRun is newMeshAdapterTestActions that also returns the orchestrator: the adapter holds the
-// run's Mesh group, not the orchestrator itself.
+// The adapter holds the run's Mesh group, not the orchestrator.
 func newMeshAdapterTestRun(t *testing.T, stageIDs ...string) (meshActions, *implstate.Store, *implorchestrator.Orchestrator) {
 	t.Helper()
 	binDir := writeFakeCodexHelper(t, "pass", "ok")
@@ -61,9 +59,6 @@ func newMeshAdapterTestRun(t *testing.T, stageIDs ...string) (meshActions, *impl
 	return meshActions{engine.MeshOf(orch)}, store, orch
 }
 
-// The human's send without a thread names its recipients by alias: one message to all of them in a
-// conversation opened in the same operation from the feed it was written in; a retry under the same request
-// id is the same message.
 func TestMeshActions_SendToSetByAlias(t *testing.T) {
 	a, store := newMeshAdapterTestActions(t, "impl", "docs")
 	req := server.MeshUserSendRequest{
@@ -151,8 +146,7 @@ func TestMeshActions_UpdateThreadTitleHTTP_IdempotentAfterLaterEdit(t *testing.T
 	}
 }
 
-// A just-added run agent comes back with its roster entry — its alias included — so the dashboard can show
-// it as @alias before the next roster poll (it used to show as @run:t-… for a few seconds).
+// Its alias comes with it, so the dashboard shows @alias before the next roster poll.
 func TestMeshActions_AttachAndSendReturnsTheParticipant(t *testing.T) {
 	a, _ := newMeshAdapterTestActions(t, "impl")
 	res, err := a.AttachAndSend(context.Background(), "req-add", server.MeshAttachAndSendRequest{
@@ -167,8 +161,7 @@ func TestMeshActions_AttachAndSendReturnsTheParticipant(t *testing.T) {
 	}
 }
 
-// The stage conversation log and the stage feed's mesh messages carry the same journal seq for a post, so the
-// dashboard orders the two readers by it, not by timestamps.
+// The dashboard orders the two readers by this seq, not by timestamps.
 func TestDiscussionAdapter_MessagesCarryTheJournalSeq(t *testing.T) {
 	a, _, orch := newMeshAdapterTestRun(t, "impl")
 	d := collaborationDiscussion{engine.CollaborationOf(orch), implorchestrator.DomainsOf(orch).Board.StageDiscussion}

@@ -58,7 +58,7 @@ func TestApproveExpected_RunChangedCode(t *testing.T) {
 	}
 }
 
-// The body carries exactly the fields the server accepts (it rejects unknown ones) and the stage is escaped in the path.
+// The server rejects unknown fields.
 func TestApproveExpected_RequestShape(t *testing.T) {
 	var gotPath, gotMethod string
 	var gotBody map[string]any
@@ -97,8 +97,7 @@ func TestApprovalError_NonCodeFailuresStayHTTPErrors(t *testing.T) {
 	}
 }
 
-// The golden file lists the JSON shapes of the engine's approval contract; the SDK mirror must neither
-// drop nor invent a field, so a contract change fails here instead of silently losing data.
+// The golden file is the engine's contract: a field missing in the SDK would silently lose data.
 func TestApprovalTypes_MatchContractGolden(t *testing.T) {
 	raw, err := os.ReadFile("testdata/approval-contract.json")
 	if err != nil {

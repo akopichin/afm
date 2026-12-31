@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// compareOptional orders two optional values so that a missing one is last in both directions.
+// A missing value is last in both directions.
 func compareOptional[T int64 | uint64 | float64](a, b *T, desc bool) int {
 	switch {
 	case a == nil && b == nil:
@@ -62,7 +62,7 @@ func compareJobs(a, c JobItem, sortBy SortKey, desc bool) int {
 		d = compareText(a.Title, c.Title, desc)
 	case SortModel:
 		d = compareModelNames(a.Model, c.Model, desc)
-	default: // SortStarted
+	default:
 		d = a.StartedAt.Compare(c.StartedAt)
 		if desc {
 			d = -d
@@ -74,7 +74,7 @@ func compareJobs(a, c JobItem, sortBy SortKey, desc bool) int {
 	return compareStartThenID(a.StartedAt, a.ID, c.StartedAt, c.ID)
 }
 
-// compareModelNames puts jobs without a model last in both directions.
+// Jobs without a model are last in both directions.
 func compareModelNames(a, c *ModelRef, desc bool) int {
 	switch {
 	case a == nil && c == nil:
@@ -99,7 +99,7 @@ func compareRows(a, c Row, sortBy SortKey, desc bool) int {
 		d = compareOptional(a.Time.DurationMS, c.Time.DurationMS, desc)
 	case SortJobs:
 		d = compareInts(a.Jobs, c.Jobs, desc)
-	default: // SortName and the job-only keys
+	default:
 		d = compareText(a.Label, c.Label, desc)
 	}
 	if d != 0 {

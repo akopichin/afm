@@ -4,10 +4,9 @@ import meshCss from '../../skins/base/mesh.css?raw'
 import feedWorkspaceCss from '../../skins/base/feed-workspace.css?raw'
 import { declared, media, rules, valueOf } from './css-blocks'
 
-// Feed focus contract: the .dashboard-body--feed-focus class hides the run header, tabs, Stages, People and Run
-// conversations with CSS only (the nodes stay mounted), and the stage bar gains Focus / waiting-item buttons.
+// .dashboard-body--feed-focus hides chrome with CSS only: the nodes stay mounted.
 
-// The left/right padding of a `padding` shorthand, in px; both sides must match.
+// Both sides must match.
 function inlinePx(padding: string): number {
   const parts = padding.split(/\s+/)
   const right = parts[1] ?? parts[0] ?? ''
@@ -113,7 +112,7 @@ describe('feed focus contract — Focus and waiting-item buttons', () => {
 })
 
 describe('feed focus contract — insets and layout guards', () => {
-  // The scroller carries no padding (the virtual list measures rows): the inset sits on the rows.
+  // The virtual list measures rows, so the inset sits on the rows.
   const FEED_PARTS = ['.feed-vrow', '.feed-filter-row', '.feed-composer']
   const insetOf = (css: string, selector: string): number =>
     inlinePx(declared(css, selector, 'padding') ?? declared(css, selector, 'padding-inline') ?? '')

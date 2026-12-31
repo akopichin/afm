@@ -1,5 +1,4 @@
-// Package budget holds the neutral budget vocabulary shared by the flow/config parsers, the engine and
-// the API: limits, scope IDs, overrides, spend aggregation and view DTOs. It imports only stdlib and yaml.v3.
+// Package budget is the shared budget vocabulary of parsers, engine and API. It imports only stdlib and yaml.v3.
 package budget
 
 import (
@@ -13,14 +12,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Budget field names shared by the YAML and JSON decoders; money is "money" in YAML and "money_usd" in JSON.
+// money is "money" in YAML and "money_usd" in JSON
 const (
 	keyTokens     = "tokens"
 	keyStopPolicy = "stop_policy"
 	keyMoneyUSD   = "money_usd"
 )
 
-// Resolved YAML scalar tags.
 const (
 	yamlStr   = "!!str"
 	yamlInt   = "!!int"
@@ -28,13 +26,13 @@ const (
 )
 
 const (
-	// MaxTokens keeps limits exactly representable in JSON/TS numbers (2^53-1).
+	// MaxTokens stays exact in JSON/TS numbers (2^53-1).
 	MaxTokens uint64 = 1<<53 - 1
-	// MaxMoneyUSD keeps nano-USD arithmetic inside int64.
+	// MaxMoneyUSD keeps nano-USD inside int64.
 	MaxMoneyUSD = 1e9
 )
 
-// Policy is what happens when a limit is reached.
+// Policy is what happens at a limit.
 type Policy string
 
 const (
@@ -43,20 +41,19 @@ const (
 	PolicyInfo   Policy = "info"
 )
 
-// Valid reports whether p is one of the three policies; the empty value is not valid here (see Spec.Normalize).
+// Valid is false for the empty value.
 func (p Policy) Valid() bool {
 	return p == PolicyHard || p == PolicyMedium || p == PolicyInfo
 }
 
-// Spec is one budget limit. A zero metric means "not set". It is comparable, so the engine can detect a
-// changed base with ==; parsing normalizes an omitted StopPolicy to hard.
+// Spec is one limit; zero means unset. Comparable, so == detects a changed base; omitted StopPolicy is hard.
 type Spec struct {
 	Tokens     uint64
 	MoneyUSD   float64
 	StopPolicy Policy
 }
 
-// Normalize returns s with the default policy (hard) filled in.
+// Normalize fills the default policy (hard).
 func (s Spec) Normalize() Spec {
 	if s.StopPolicy == "" {
 		s.StopPolicy = PolicyHard
@@ -64,7 +61,7 @@ func (s Spec) Normalize() Spec {
 	return s
 }
 
-// Validate rejects an empty spec, out-of-range or non-finite metrics and an unknown policy.
+// Validate rejects an empty spec, bad metrics and an unknown policy.
 func (s Spec) Validate() error {
 	if s.Tokens == 0 && s.MoneyUSD == 0 {
 		return errors.New("budget needs tokens or money")
@@ -81,7 +78,7 @@ func (s Spec) Validate() error {
 	return fmt.Errorf("budget.stop_policy: unknown policy %q (want hard, medium or info)", s.StopPolicy)
 }
 
-// ParseTokens parses "500k", "1.5m": a decimal with a k (up to 3 fraction digits) or m (up to 6) suffix.
+// ParseTokens parses "500k" or "1.5m" (up to 3 and 6 fraction digits).
 func ParseTokens(s string) (uint64, error) {
 	if len(s) < 2 {
 		return 0, fmt.Errorf("tokens %q: want a number with a k or m suffix, e.g. 500k", s)
@@ -122,7 +119,7 @@ func ParseTokens(s string) (uint64, error) {
 	return n, nil
 }
 
-// ParseMoney parses "10$" or "0.50$": a positive decimal USD amount with a $ suffix.
+// ParseMoney parses a positive USD amount with a $ suffix, like "0.50$".
 func ParseMoney(s string) (float64, error) {
 	body, ok := strings.CutSuffix(s, "$")
 	if !ok {
@@ -166,7 +163,7 @@ func pow10(n int) uint64 {
 	return p
 }
 
-// UnmarshalYAML accepts only a mapping with tokens/money/stop_policy; unknown, duplicate and null keys fail.
+// UnmarshalYAML accepts only tokens/money/stop_policy; unknown, duplicate and null keys fail.
 func (s *Spec) UnmarshalYAML(value *yaml.Node) error {
 	node := resolveAlias(value)
 	if node.Kind != yaml.MappingNode {
@@ -275,7 +272,7 @@ type specYAML struct {
 	StopPolicy Policy  `yaml:"stop_policy"`
 }
 
-// MarshalYAML writes the canonical form: integer tokens, numeric money and an explicit policy.
+// MarshalYAML writes integer tokens, numeric money and an explicit policy.
 func (s Spec) MarshalYAML() (any, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
@@ -290,7 +287,7 @@ type specJSON struct {
 	StopPolicy Policy  `json:"stop_policy"`
 }
 
-// MarshalJSON writes {"tokens":N,"money_usd":X,"stop_policy":"hard"}; unset metrics are omitted.
+// MarshalJSON omits unset metrics.
 func (s Spec) MarshalJSON() ([]byte, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
@@ -299,8 +296,7 @@ func (s Spec) MarshalJSON() ([]byte, error) {
 	return json.Marshal(specJSON(n))
 }
 
-// UnmarshalJSON checks every supplied key itself, so an explicit zero or empty value is an error
-// instead of looking like an omitted one. Keys must be exact; unknown, repeated and null keys fail.
+// UnmarshalJSON rejects explicit zero or empty values and inexact, unknown, repeated or null keys.
 func (s *Spec) UnmarshalJSON(data []byte) error {
 	obj, err := decodeObject(data, keyTokens, keyMoneyUSD, keyStopPolicy)
 	if err != nil {

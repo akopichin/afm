@@ -4,7 +4,7 @@ import { followReducer, isNearBottom } from './follow-policy'
 const USERS = ['up', 'down', null] as const
 
 describe('followReducer', () => {
-  // The invariant: geometry alone is no intent. Whatever the list did on its own, follow stays as the reader left it.
+  // Geometry alone is no intent.
   it('a scroll without user input never changes follow, near the bottom or far from it', () => {
     for (const following of [true, false]) {
       for (const nearBottom of [true, false]) {

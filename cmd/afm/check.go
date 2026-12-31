@@ -64,10 +64,8 @@ func newCheckCmd() *cobra.Command {
 				return fmt.Errorf("load state: %w", err)
 			}
 
-			// Read-only: a run with no usage.jsonl at all must never fail `check` — Load returns an empty ledger,
-			// nil error for that case. Collection into usage.jsonl is unaffected.
+			// A run without usage.jsonl must never fail `check`: Load returns an empty ledger and nil error.
 			display, showMoney := accountingDisplay()
-			// showCost — показывать ли колонку EST. COST.
 			showMoney = display && showMoney
 			var (
 				led        *accounting.Ledger
@@ -174,8 +172,7 @@ func newCheckCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "cost unavailable (cannot read usage ledger): %v\n", loadErr)
 				return &host.ExitError{Code: 3, Silent: true}
 			case !hasUsage:
-				// Distinguish "accounting display off" (say nothing — the data may well exist on disk) from "display
-				// on but this run recorded no usage" (the informative note).
+				// Display off: say nothing, the data may exist on disk.
 				if display {
 					fmt.Println("No usage data")
 				}
@@ -196,7 +193,6 @@ func newCheckCmd() *cobra.Command {
 	}
 }
 
-// humanizeTokens renders a token count compactly for the fixed-width table, e.g. 84900 -> "84.9k".
 func humanizeTokens(n uint64) string {
 	if n < 1000 {
 		return fmt.Sprintf("%d", n)
@@ -204,8 +200,7 @@ func humanizeTokens(n uint64) string {
 	return fmt.Sprintf("%.1fk", float64(n)/1000)
 }
 
-// formatCache renders the cache read/write split, e.g. "R 47.6k / W 18.6k". "—" when the stage recorded no
-// cache activity at all, rather than a noisy "R 0 / W 0" for every non-caching stage.
+// "—" instead of a noisy "R 0 / W 0" for non-caching stages.
 func formatCache(t accounting.Tokens) string {
 	read, write := t.CacheRead, t.CacheWriteTotal()
 	if read == 0 && write == 0 {
@@ -214,8 +209,7 @@ func formatCache(t accounting.Tokens) string {
 	return fmt.Sprintf("R %s / W %s", humanizeTokens(read), humanizeTokens(write))
 }
 
-// coverageNote reports partial pricing coverage so a reader knows the TOTAL may understate the real cost.
-// Empty when every metered record in the run was priced.
+// Warns that TOTAL may understate the real cost.
 func coverageNote(led *accounting.Ledger) string {
 	var unmetered, unpriced int
 	for _, issue := range led.CoverageIssues() {
@@ -225,7 +219,6 @@ func coverageNote(led *accounting.Ledger) string {
 		case accounting.IssueKindUnpriced:
 			unpriced += issue.Count
 		default:
-			// CoverageIssue only ever carries these two kinds.
 		}
 	}
 	var parts []string
@@ -238,11 +231,7 @@ func coverageNote(led *accounting.Ledger) string {
 	return strings.Join(parts, ", ")
 }
 
-// blockingTaskNote reports which required helper task is currently blocking stageID's completion barrier
-// (state.AssistantsState.RequiredBlocker), formatted for the LAST ACTION column — so `afm check` names the
-// actual blocker instead of just the bare `awaiting_assistants` status word. Empty if the barrier is
-// satisfied or stageID has no required branch (should not happen for a stage genuinely in this status, but
-// RequiredBlocker's own ok=false is a legitimate "race between status and this read" per its doc comment).
+// "" is also legitimate when the status changed between the two reads (RequiredBlocker ok=false).
 func blockingTaskNote(rs state.RunState, stageID string) string {
 	blocker, ok := rs.Assistants.RequiredBlocker(stageID)
 	if !ok {
@@ -255,19 +244,16 @@ func blockingTaskNote(rs state.RunState, stageID string) string {
 	return fmt.Sprintf("blocked by required task %s (%s, profile %s): %s", blocker.ID, blocker.Status, blocker.ProfileID, title)
 }
 
-// preCompletionNote names the review round in LAST ACTION: the agent's last log line says nothing about a review
-// that other helpers are running.
+// The agent's last log line says nothing about a review run by other helpers.
 func preCompletionNote(round *state.PreCompletionRound) string {
 	return fmt.Sprintf("pre-completion %s: %s, %d corrections", round.ID, round.Decision, round.CorrectionCount)
 }
 
-// lastLogBlockBytes is the size of a block read backwards from the end of a log.
 const lastLogBlockBytes = 64 << 10
 
-// lastLogActionRunes is the width of LAST ACTION before the ellipsis.
 const lastLogActionRunes = 60
 
-// lastLogAction is the last line of the latest log of the stage: the later phase wins.
+// The later phase wins.
 func lastLogAction(stageDir string) string {
 	var names []string
 	for _, p := range flow.Phases() {
@@ -281,8 +267,7 @@ func lastLogAction(stageDir string) string {
 	return ""
 }
 
-// lastLineOf returns the beginning of the last non-blank line of the file: enough bytes for lastLogActionRunes
-// runes plus one more, so the caller sees whether the line was cut. A file without such a line gives "".
+// Reads one rune more than lastLogActionRunes, so the caller sees the cut.
 func lastLineOf(path string) string {
 	f, err := os.Open(path)
 	if err != nil {
@@ -299,8 +284,7 @@ func lastLineOf(path string) string {
 	return strings.TrimRight(line, "\r")
 }
 
-// lastLineStart is the offset where the last non-blank line of f begins. It reads blocks from the end, so memory
-// stays bounded however long the line is.
+// Reads blocks from the end, so memory stays bounded however long the line is.
 func lastLineStart(f *os.File) (int64, bool) {
 	info, err := f.Stat()
 	if err != nil {
@@ -325,7 +309,6 @@ func lastLineStart(f *os.File) (int64, bool) {
 	return 0, seenText
 }
 
-// truncateRunes cuts s to n runes and marks the cut with an ellipsis.
 func truncateRunes(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s

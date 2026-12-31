@@ -11,7 +11,6 @@ import (
 	"testing"
 )
 
-// promptLog is where the fake agent of prompt.yaml records every prompt it was given.
 func (fx *modeFixture) usePromptLog() string {
 	fx.t.Helper()
 	path := filepath.Join(fx.root, "prompts.log")
@@ -39,7 +38,7 @@ func TestRunTask_ReachesAgentAndRunDir(t *testing.T) {
 	}
 }
 
-// A run interrupted before it finished resumes with its task even though the second start has no --task.
+// The second start has no --task.
 func TestRunTask_ResumeKeepsTask(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "prompt.yaml", "")
 	log := fx.usePromptLog()
@@ -62,7 +61,6 @@ func TestRunTask_ResumeKeepsTask(t *testing.T) {
 	}
 }
 
-// Every repeat cycle gets the task, and each new run directory records it.
 func TestRunTask_RepeatCarriesTask(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "prompt-repeat.yaml", "")
 	log := fx.usePromptLog()
@@ -82,8 +80,7 @@ func TestRunTask_RepeatCarriesTask(t *testing.T) {
 	}
 }
 
-// Файл задачи, в который никто не пишет (FIFO), ждёт писателя уже при открытии; сигнал остановки заканчивает это
-// ожидание так же, как ожидание stdin.
+// FIFO без писателя блокируется уже при открытии.
 func TestLoadTask_StopRequestEndsTheWaitForAFIFO(t *testing.T) {
 	fifo := filepath.Join(t.TempDir(), "task.fifo")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
@@ -93,15 +90,14 @@ func TestLoadTask_StopRequestEndsTheWaitForAFIFO(t *testing.T) {
 	requireStopEndsTaskWait(t, "@"+fifo, nil)
 }
 
-// releaseFIFOReader lets the read the stopped wait abandoned finish: a non-blocking writer opens only while a reader
-// holds the FIFO, even one still in open(2), so the reader got its end of input once the writer fails again.
+// A non-blocking writer opens only while a reader holds the FIFO, so its failure means the reader got EOF.
 func releaseFIFOReader(t *testing.T, fifo string) {
 	t.Helper()
 	released := false
 	waitFor(t, "the abandoned reader of the FIFO to finish", func() bool {
 		w, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 		if errors.Is(err, syscall.ENXIO) {
-			return released // no reader: not in open(2) yet, or gone after its release
+			return released // no reader: not in open(2) yet, or already released
 		}
 		if err != nil {
 			t.Fatal(err)

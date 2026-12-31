@@ -1,15 +1,13 @@
 import type { AccountingState, Attribution, CoverageIssue } from '../../types/cost'
 
-// Вынесено из RunMetrics.tsx: и тайл Est.
 const MAX_COVERAGE_GROUPS_SHOWN = 3
 
-// visibleCoverageIssues — без денег пробелы цены (unpriced) не показываются: они объясняют только стоимость.
+// Без денег unpriced не показываются: они объясняют только стоимость.
 export function visibleCoverageIssues(issues: CoverageIssue[], showMoney: boolean): CoverageIssue[] {
   return showMoney ? issues : issues.filter((issue) => issue.kind !== 'unpriced')
 }
 
-// summarizeCoverageGroups ограничивает число групп; остаток суммирует как число скрытых групп и их
-// invocations.
+// Остаток суммируется как число скрытых групп и их invocations.
 export function summarizeCoverageGroups(issues: CoverageIssue[]): string {
   const shown = issues.slice(0, MAX_COVERAGE_GROUPS_SHOWN).map(describeCoverageIssue)
   const rest = issues.slice(MAX_COVERAGE_GROUPS_SHOWN)
@@ -18,8 +16,6 @@ export function summarizeCoverageGroups(issues: CoverageIssue[]): string {
   return `${shown.join('; ')}; and ${rest.length} more groups (${invocations} invocations)`
 }
 
-// attributionLabel — owner of a coverage gap: a stage id, run overhead, or unknown when neither is
-// resolvable.
 function attributionLabel(attribution: Attribution): string {
   switch (attribution.kind) {
     case 'stage':
@@ -39,8 +35,6 @@ function describeCoverageIssue(issue: CoverageIssue): string {
   return `${label} — ${attrLabel}/${issue.phase} — ${model}${reasonSuffix} (×${issue.count})`
 }
 
-// costReason — составляет пояснение маркера по ДВУМ независимым осям: недоступность accounting-хранилища и
-// пробелы покрытия.
 export function costReason(coverageIssues: CoverageIssue[], accounting: AccountingState): string {
   const parts: string[] = []
   if (accounting.supported && accounting.health === 'unavailable') {

@@ -7,8 +7,7 @@ import (
 	"strings"
 )
 
-// ProcessStart returns an opaque marker of when pid started: the same PID with another marker is another
-// process.
+// The same PID with another marker is another process.
 func ProcessStart(pid int) (string, error) {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
@@ -20,7 +19,7 @@ func ProcessStart(pid int) (string, error) {
 	if end < 0 {
 		return "", fmt.Errorf("runregistry: malformed /proc/%d/stat", pid)
 	}
-	// Fields after the name start at field 3 (state); starttime is field 22.
+	// Fields after the name start at field 3; starttime is field 22.
 	fields := strings.Fields(stat[end+1:])
 	const starttimeIndex = 22 - 3
 	if len(fields) <= starttimeIndex {

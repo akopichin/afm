@@ -180,13 +180,11 @@ func TestConcurrentAppend(t *testing.T) {
 func TestFindUnansweredQuestions(t *testing.T) {
 	dir := t.TempDir()
 
-	// Empty directory → empty result.
 	got, err := mcp.FindUnansweredQuestions(dir)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("empty dir: want [], got %v, err %v", got, err)
 	}
 
-	// Single unanswered question.
 	q1 := filepath.Join(dir, "planning.q1.question.json")
 	if err := os.WriteFile(q1, []byte(`{"id":"q1","question":"proceed?","options":["yes","no"],"allow_custom":true}`), 0644); err != nil {
 		t.Fatal(err)
@@ -205,7 +203,6 @@ func TestFindUnansweredQuestions(t *testing.T) {
 		t.Fatalf("allow_custom or options mismatch: %+v", got[0])
 	}
 
-	// Second question from a different phase.
 	q2 := filepath.Join(dir, "implementation.q1.question.json")
 	if err := os.WriteFile(q2, []byte(`{"id":"q1","question":"how?"}`), 0644); err != nil {
 		t.Fatal(err)
@@ -218,7 +215,6 @@ func TestFindUnansweredQuestions(t *testing.T) {
 		t.Fatalf("want 2 unanswered, got %d", len(got))
 	}
 
-	// Answer planning.q1 → should disappear from results.
 	a1 := filepath.Join(dir, "planning.q1.answer.json")
 	if err := os.WriteFile(a1, []byte(`{"id":"q1","answer":"yes"}`), 0644); err != nil {
 		t.Fatal(err)
@@ -231,7 +227,6 @@ func TestFindUnansweredQuestions(t *testing.T) {
 		t.Fatalf("want 1 unanswered (implementation), got %v", got)
 	}
 
-	// Malformed, unrepairable JSON → surfaced with Malformed=true, not dropped silently.
 	bad := filepath.Join(dir, "review.q1.question.json")
 	if err := os.WriteFile(bad, []byte(`not json`), 0644); err != nil {
 		t.Fatal(err)
@@ -244,7 +239,6 @@ func TestFindUnansweredQuestions(t *testing.T) {
 		t.Fatalf("malformed JSON must still surface (Malformed=true); want 2, got %d: %+v", len(got), got)
 	}
 
-	// allow_custom defaults to true when omitted.
 	if !got[0].AllowCustom {
 		t.Error("allow_custom should default to true when not present in JSON")
 	}
@@ -273,8 +267,6 @@ func TestFindUnansweredQuestions_RepairsUnescapedQuote(t *testing.T) {
 		t.Fatalf("unexpected entry: %+v", got[0])
 	}
 
-	// The fix is persisted back to disk — a second read parses cleanly
-	// without needing the repair path again.
 	fixed, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +304,6 @@ func TestFindUnansweredQuestions_MissingKeyQuote_Repaired(t *testing.T) {
 		t.Fatalf("options mismatch: got %v, want %v", got[0].Options, want)
 	}
 
-	// The fix is persisted back to disk.
 	fixed, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -350,8 +341,7 @@ func TestFindUnansweredQuestions_UnrepairableJSON_MarkedMalformed(t *testing.T) 
 		t.Fatalf("must keep the id from the filename, got %q", got[0].ID)
 	}
 
-	// The file on disk must be left completely untouched — no stub, no overwrite of any kind, since afm
-	// cannot tell a torn read from a genuine mistake at this layer.
+	// afm cannot tell a torn read from a real mistake here, so the file must stay untouched.
 	unchanged, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -428,7 +418,6 @@ func TestReadDialog_AnswerBeforeQuestion(t *testing.T) {
 }
 
 func TestFindUnansweredQuestions_SamePhaseAndFallback(t *testing.T) {
-	// Two unanswered questions in the SAME phase are both returned.
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "planning.q1.question.json"),
 		[]byte(`{"id":"q1","question":"first?"}`), 0644); err != nil {
@@ -446,7 +435,6 @@ func TestFindUnansweredQuestions_SamePhaseAndFallback(t *testing.T) {
 		t.Fatalf("want 2 unanswered in same phase, got %d: %+v", len(got), got)
 	}
 
-	// allow_custom:false is honored (not forced to the default true).
 	dir2 := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir2, "planning.q1.question.json"),
 		[]byte(`{"id":"q1","question":"which?","allow_custom":false}`), 0644); err != nil {
@@ -460,7 +448,6 @@ func TestFindUnansweredQuestions_SamePhaseAndFallback(t *testing.T) {
 		t.Fatalf("allow_custom=false not honored: %+v", got)
 	}
 
-	// Empty JSON "id" → falls back to the id parsed from the filename.
 	dir3 := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir3, "planning.qX.question.json"),
 		[]byte(`{"id":"","question":"no id in json?"}`), 0644); err != nil {
@@ -555,8 +542,6 @@ func TestDialogPath(t *testing.T) {
 		t.Fatalf("DialogPath(%q, %q) = %q, want %q", "/s", "planning", got, want)
 	}
 
-	// Round-trip: the path DialogPath builds must be exactly what WriteAnswer writes to and ReadDialog reads
-	// from.
 	dir := t.TempDir()
 	if err := mcp.WriteAnswer(dir, "implementation", testQ1, answerYes, true, false); err != nil {
 		t.Fatal(err)
@@ -572,7 +557,7 @@ func TestDialogPath(t *testing.T) {
 
 func TestWriteAnswer_DialogAppendFailureStillWritesAnswerFile(t *testing.T) {
 	dir := t.TempDir()
-	// Make the dialog.jsonl path a directory so AppendAnswer fails internally.
+	// A directory at the dialog.jsonl path makes AppendAnswer fail.
 	if err := os.MkdirAll(filepath.Join(dir, "planning.dialog.jsonl"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -608,14 +593,12 @@ func TestReadDialog_ReusedIDReopens(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "planning.dialog.jsonl")
 
-	// First incarnation: asked and answered.
 	if err := mcp.AppendQuestion(path, mcp.Question{ID: testQ2, Question: "first?", Options: []string{answerYes, "no"}, AllowCustom: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := mcp.AppendAnswer(path, mcp.Answer{ID: testQ2, Answer: answerYes, FromOptions: true}); err != nil {
 		t.Fatal(err)
 	}
-	// Second incarnation of the SAME id: a new, distinct question.
 	if err := mcp.AppendQuestion(path, mcp.Question{ID: testQ2, Question: "second?", AllowCustom: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -634,12 +617,10 @@ func TestReadDialog_ReusedIDReopens(t *testing.T) {
 	if e.Answer != nil {
 		t.Errorf("entry must read as unanswered after the reused question re-opened it, got answer=%q", *e.Answer)
 	}
-	// Options/flags from the stale first incarnation must not linger.
 	if len(e.Options) != 0 || e.FromOptions {
 		t.Errorf("stale first-incarnation fields lingered: %+v", e)
 	}
 
-	// Answering the new incarnation collapses cleanly to the new Q + new A.
 	if err := mcp.AppendAnswer(path, mcp.Answer{ID: testQ2, Answer: "no"}); err != nil {
 		t.Fatal(err)
 	}
@@ -654,7 +635,6 @@ func TestReadDialog_ReusedIDReopens(t *testing.T) {
 
 func TestFindUnansweredQuestions_FilenameIDAuthoritative(t *testing.T) {
 	dir := t.TempDir()
-	// Filename id is "foo", JSON body id is "bar".
 	if err := os.WriteFile(filepath.Join(dir, "planning.foo.question.json"),
 		[]byte(`{"id":"bar","question":"mismatch?"}`), 0644); err != nil {
 		t.Fatal(err)
@@ -671,8 +651,7 @@ func TestFindUnansweredQuestions_FilenameIDAuthoritative(t *testing.T) {
 		t.Errorf("want filename id %q to win over JSON body id %q, got %q", "foo", "bar", got[0].ID)
 	}
 
-	// An answer at the FILENAME path (what the agent polls) marks it answered;
-	// an answer at the JSON-body-id path must NOT.
+	// Only the filename path counts as answered, not the JSON body id's.
 	if err := os.WriteFile(filepath.Join(dir, "planning.bar.answer.json"), []byte(`{"id":"bar","answer":"x"}`), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -702,10 +681,9 @@ func TestAskOrderLess(t *testing.T) {
 	}{
 		{"q2", "q10", true}, {"q10", "q2", false}, {"q1", "q2", true},
 		{"q1", "foo", true}, {"foo", "q1", false}, {"aaa", "bbb", true},
-		// Only exact q<N> is numeric; foo2/bar10/qX fall back to lexical.
 		{"foo2", "foo10", false}, // lexical: "foo10" < "foo2"
-		{"q1", "foo2", true},     // numeric q1 before non-numeric foo2
-		{"qX", "q1", false},      // qX not numeric → q1 (numeric) sorts first
+		{"q1", "foo2", true},
+		{"qX", "q1", false},
 	}
 	for _, c := range cases {
 		if got := mcp.AskOrderLess(c.a, c.b); got != c.want {
@@ -730,7 +708,7 @@ func TestSelectCurrentQuestion(t *testing.T) {
 }
 
 func TestSelectCurrentQuestion_PrefersLaterLifecyclePhase(t *testing.T) {
-	// Prefer active implementation.q1 over stale planning.q1; phase order must win over lexical order.
+	// Phase order must win over lexical order.
 	qs := []mcp.QuestionFile{
 		{Phase: "planning", ID: "q1"},
 		{Phase: "implementation", ID: "q1"},
@@ -739,7 +717,6 @@ func TestSelectCurrentQuestion_PrefersLaterLifecyclePhase(t *testing.T) {
 	if !ok || cur.Phase != "implementation" {
 		t.Fatalf("expected implementation/q1 (later phase) current, got ok=%v phase=%q", ok, cur.Phase)
 	}
-	// Even when the stale earlier-phase id is numerically larger.
 	qs = []mcp.QuestionFile{
 		{Phase: "implementation", ID: "q8"},
 		{Phase: "review", ID: "q1"},
@@ -749,8 +726,7 @@ func TestSelectCurrentQuestion_PrefersLaterLifecyclePhase(t *testing.T) {
 		t.Fatalf("expected review/q1 (later phase) current, got ok=%v phase=%q", ok, cur.Phase)
 	}
 
-	// Conflicting case: the active later phase wins even when its id is numerically larger than the stale
-	// earlier phase's — this FAILS under the old ID-primary comparator.
+	// The later phase wins even when its id is numerically larger.
 	for _, order := range [][]mcp.QuestionFile{
 		{{Phase: "planning", ID: "q1"}, {Phase: "implementation", ID: "q8"}},
 		{{Phase: "implementation", ID: "q8"}, {Phase: "planning", ID: "q1"}},
@@ -774,7 +750,6 @@ func TestCurrentQuestion_ReadsDirAndSelects(t *testing.T) {
 	if err != nil || !ok || cur.ID != "q1" {
 		t.Fatalf("expected q1 current, got ok=%v id=%q err=%v", ok, cur.ID, err)
 	}
-	// Answer q1 → q2 becomes current.
 	if err := os.WriteFile(filepath.Join(dir, "autonomous_execution.q1.answer.json"),
 		[]byte(`{"id":"q1","answer":"A","from_options":true}`), 0644); err != nil {
 		t.Fatal(err)

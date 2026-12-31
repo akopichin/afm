@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// /mcp is mounted by default in both modes with every permission group.
 func TestRunMCPMountsByDefault(t *testing.T) {
 	for _, mode := range bothModes {
 		t.Run(mode, func(t *testing.T) {
@@ -48,7 +47,7 @@ func TestRunMCPAcceptsNamedGroups(t *testing.T) {
 	mcpToolNames(t, fx.base()+"/mcp")
 }
 
-// With --mcp-off the route answers JSON, not the SPA fallback.
+// Not the SPA fallback.
 func TestRunMCPOff(t *testing.T) {
 	for _, mode := range bothModes {
 		t.Run(mode, func(t *testing.T) {

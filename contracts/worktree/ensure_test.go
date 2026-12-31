@@ -11,8 +11,6 @@ import (
 	"github.com/akopichin/afm/contracts/internal/testenv"
 )
 
-// newRepo creates a fresh git repository in a temp dir with one commit and
-// returns its absolute path.
 func newRepo(t *testing.T) string {
 	t.Helper()
 	requireGit(t)
@@ -57,8 +55,6 @@ func readExclude(t *testing.T, base string) string {
 	return string(data)
 }
 
-// --- Happy paths ---
-
 func TestEnsure_CreatesWorktreeAndBranch(t *testing.T) {
 	base := newRepo(t)
 	p, err := PlanFor(base, "myflow")
@@ -98,9 +94,7 @@ func TestEnsure_CreatesWorktreeAndBranch(t *testing.T) {
 	}
 }
 
-// Проект открыт через симлинк: git хранит worktree по реальному пути, а Plan строится от пути через
-// симлинк. Повторный Ensure обязан узнать свой worktree, а не отказать «branch already checked out».
-// Явный симлинк воспроизводит то же, что /var -> /private/var на macOS, и на Linux CI.
+// git хранит worktree по реальному пути; симлинк воспроизводит /var на macOS и на Linux CI.
 func TestEnsure_ReusesWorktreeThroughSymlinkedBase(t *testing.T) {
 	repo := newRepo(t)
 	link := filepath.Join(t.TempDir(), "project-link")
@@ -178,8 +172,6 @@ func TestEnsure_ReusesWithUncommittedChanges(t *testing.T) {
 		t.Fatalf("dirty file content changed: %q", data)
 	}
 }
-
-// --- Refusals ---
 
 func TestEnsure_BranchCheckedOutElsewhere(t *testing.T) {
 	base := newRepo(t)
@@ -305,8 +297,6 @@ func TestEnsure_DetachedWorktreeAtPath(t *testing.T) {
 		t.Fatal("Ensure: expected error, got nil")
 	}
 }
-
-// --- Clear modes ---
 
 func TestEnsure_ClearWorktree_KeepsCommits(t *testing.T) {
 	base := newRepo(t)
@@ -509,9 +499,7 @@ func TestEnsure_ClearReattachesOrphanBranch(t *testing.T) {
 			t.Fatalf("PlanFor: %v", err)
 		}
 
-		// Create the branch with its own commit via a throwaway worktree, then
-		// remove the worktree registration (but keep the branch) so the state
-		// matches test 7's "branch exists, no worktree" case.
+		// Leaves "branch exists, no worktree".
 		tmpWt := filepath.Join(base, "tmp-wt")
 		testenv.Git(t, base, "worktree", "add", tmpWt, "-b", "myflow")
 		marker := filepath.Join(tmpWt, "orphan.txt")
@@ -596,10 +584,6 @@ func TestEnsure_ExcludeFailureIsNotFatal(t *testing.T) {
 	}
 }
 
-// TestEnsure_CreateFailsWhenDirIsUnwritable exercises the os.MkdirAll(p.Dir, ...)
-// failure branch of the fresh-create path (step 6's default case) — a path
-// not covered by any other test, since every other scenario either already has
-// .worktrees/ present or runs on a writable filesystem.
 func TestEnsure_CreateFailsWhenDirIsUnwritable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root: permission bits do not block writes")
@@ -610,8 +594,7 @@ func TestEnsure_CreateFailsWhenDirIsUnwritable(t *testing.T) {
 		t.Fatalf("PlanFor: %v", err)
 	}
 
-	// A regular file where .worktrees/ would need to be a directory makes
-	// MkdirAll fail with ENOTDIR, without needing root-only permission tricks.
+	// A regular file makes MkdirAll fail without root-only permission tricks.
 	if err := os.WriteFile(p.Dir, []byte("not a directory"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
@@ -621,9 +604,6 @@ func TestEnsure_CreateFailsWhenDirIsUnwritable(t *testing.T) {
 	}
 }
 
-// TestEnsure_RespectsContextCancellation mirrors gitcmd's own cancellation
-// test: Ensure must not block forever, and must return an error, when its
-// context is already cancelled before the first git call.
 func TestEnsure_RespectsContextCancellation(t *testing.T) {
 	base := newRepo(t)
 	p, err := PlanFor(base, "myflow")
@@ -647,9 +627,7 @@ func TestEnsure_RespectsContextCancellation(t *testing.T) {
 	}
 }
 
-// TestEnsure_ClearWorktreeRemovesLockedWorktree regression-tests removeWorktree's use of --force twice:
-// git refuses `worktree remove --force` (a single --force) on a worktree that `git worktree lock` has
-// marked locked — ClearWorktree must still be able to tear it down.
+// git refuses a single --force on a locked worktree.
 func TestEnsure_ClearWorktreeRemovesLockedWorktree(t *testing.T) {
 	base := newRepo(t)
 	p, err := PlanFor(base, "myflow")

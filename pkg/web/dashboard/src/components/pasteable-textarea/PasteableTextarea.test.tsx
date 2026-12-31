@@ -113,7 +113,6 @@ describe('PasteableTextarea', () => {
 
     fireEvent.paste(screen.getByRole('textbox'), { clipboardData: { items: [makeImageItem()] } })
 
-    // Причина видна текстом (не только в title), и попадает в имя кнопки Retry.
     await waitFor(() => expect(screen.getByText('Image too large (max 10 MB)')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /retry upload \(image too large/i })).toBeInTheDocument()
   })
@@ -180,11 +179,9 @@ describe('PasteableTextarea', () => {
     fireEvent.click(attach)
     fireEvent.click(screen.getByRole('menuitem', { name: /choose project file/i }))
 
-    // Модалка пикера открыта.
     expect(await screen.findByRole('dialog', { name: /browse project files/i })).toBeInTheDocument()
 
-    // Закрываем — фокус должен вернуться на стабильную кнопку Attach, а НЕ
-    // потеряться (пункт меню «Choose project file…» уже размонтирован).
+    // Пункт меню уже размонтирован: фокус должен вернуться на Attach.
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(document.activeElement).toBe(attach)
@@ -192,11 +189,9 @@ describe('PasteableTextarea', () => {
 
   it('Attach → Upload image… uploads the chosen file via the same path and inserts a Screenshot reference (#6)', async () => {
     installFileBrowserApi()
-    // Загрузка изображения идёт через тот же fetch, что и вставка из буфера.
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
       if (url.includes('/attachments')) return jsonResponse({ path: '/afm/run/s1/attachments/up-1.png' })
-      // файловый браузер (roots/tree/...) — пусть отвечает пусто/дефолтно
       return jsonResponse([])
     })
     const onChange = vi.fn()
@@ -209,8 +204,6 @@ describe('PasteableTextarea', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Attach' }))
-    // «Upload image…» кликает по скрытому <input type=file>; эмулируем выбор
-    // файла, задав files и стрельнув change.
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement
     const img = new File([new Uint8Array([1, 2, 3])], 'shot.png', { type: 'image/png' })
     fireEvent.click(screen.getByRole('menuitem', { name: /upload image/i }))
@@ -233,7 +226,6 @@ describe('PasteableTextarea', () => {
       </CommentProvider>,
     )
 
-    // Скрепка есть, но проект-пикер (и вызовы /api/files) отсутствуют — только загрузка.
     fireEvent.click(screen.getByRole('button', { name: 'Attach' }))
     expect(screen.getByRole('menuitem', { name: /upload image/i })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /choose project file/i })).toBeNull()
@@ -273,8 +265,7 @@ describe('PasteableTextarea', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'afm' }))
     fireEvent.click(await screen.findByRole('checkbox', { name: /a\.go/ }))
 
-    // The user navigated away from this comment while the picker modal was still open — the target
-    // textarea unmounts, but the provider stays mounted.
+    // The target textarea unmounts while the picker is open; the provider stays.
     rerender(<Harness show={false} />)
 
     const insertButton = await screen.findByRole('button', { name: /insert references/i })
@@ -299,7 +290,6 @@ describe('PasteableTextarea', () => {
     const row = attach.closest('.pasteable-input-row')
     expect(row).not.toBeNull()
     expect(row).toContainElement(textarea)
-    // Кнопка переехала во входную строку — её больше нет на верхней полосе.
     expect(attach.closest('.pasteable-attachments')).toBeNull()
   })
 
@@ -330,7 +320,6 @@ describe('PasteableTextarea', () => {
     fireEvent.paste(screen.getByRole('textbox'), { clipboardData: { items: [makeImageItem()] } })
 
     const preview = await screen.findByAltText('Pasted screenshot')
-    // Превью — на верхней полосе (только превью), кнопка Attach — во входной строке.
     expect(preview.closest('.pasteable-attachments')).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Attach' }).closest('.pasteable-input-row')).not.toBeNull()
   })
@@ -346,7 +335,6 @@ describe('PasteableTextarea', () => {
       </CommentProvider>,
     )
 
-    // Скрытый <input type=file> существует ровно один раз (не дублируется).
     expect(container.querySelectorAll('input[type="file"]')).toHaveLength(1)
 
     const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
@@ -392,8 +380,6 @@ describe('PasteableTextarea', () => {
     )
   })
 
-  // Keep last: this jsdom/tinyspy version does not fully restore scrollHeight's getter, breaking later
-  // textarea renders.
   it('forwards the rows prop to the textarea', () => {
     render(<PasteableTextarea stageId="s1" value="" onChange={vi.fn()} rows={1} />)
     expect(screen.getByRole('textbox')).toHaveAttribute('rows', '1')
@@ -417,8 +403,7 @@ describe('PasteableTextarea', () => {
     expect(onBlur).toHaveBeenCalledTimes(1)
   })
 
-  // ВНИМАНИЕ: этот тест ДОЛЖЕН оставаться последним в файле — его scrollHeight
-  // getter-спай после mockRestore ломает последующие рендеры (рекурсия геттера).
+  // Должен оставаться последним в файле: после mockRestore спай scrollHeight ломает следующие рендеры.
   it('grows the textarea to fit its content, same as a plain textarea would', () => {
     const scrollHeightSpy = vi
       .spyOn(window.HTMLTextAreaElement.prototype, 'scrollHeight', 'get')

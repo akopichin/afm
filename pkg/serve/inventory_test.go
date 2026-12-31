@@ -35,11 +35,8 @@ func publish(t *testing.T, dir string, mutate func(*runregistry.Record)) runregi
 	return rec
 }
 
-// launchInstance is the instance id the host gives the launch accepted for requestID at now0, when the tests accept
-// their launches.
 func launchInstance(requestID string) string { return instanceIDFor(LaunchID(requestID), now0) }
 
-// ofLaunch makes a record the process of the host launch accepted for requestID at now0.
 func ofLaunch(requestID string) func(*runregistry.Record) {
 	return func(r *runregistry.Record) {
 		r.LaunchID = LaunchID(requestID)
@@ -57,7 +54,6 @@ func TestInventoryOwnership(t *testing.T) {
 	rec := publish(t, regDir, ofLaunch("req"))
 	w.runtimes = answering(rec)
 
-	// Without a receipt a record that claims a launch is only discovered.
 	views, err := inv.List(context.Background())
 	if err != nil || len(views) != 1 || views[0].Ownership != OwnershipDiscovered {
 		t.Fatalf("views = %+v, err = %v", views, err)
@@ -116,8 +112,7 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-// A manual run whose endpoint proves its identity is listed as attached and forwarded to, without an explicit
-// attach; the host still never signals it and keeps nothing durable for it. Unverified records stay discovered.
+// Forwarded to without an explicit attach; never signalled, nothing durable kept. Unverified stay discovered.
 func TestVerifiedManualRunIsAttached(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{100: "m1"}}
 	inv, h, regDir := newInventory(t, w)
@@ -167,7 +162,6 @@ func TestAttach(t *testing.T) {
 	if got.InstanceID != testInstance || got.RunID != "run-1" || got.RunsDir != "/work/.afm/runs" || got.Endpoint != rec.APIURL {
 		t.Errorf("attached = %+v", got)
 	}
-	// Attaching again replaces the entry instead of adding a second one.
 	if _, err := inv.Attach(ctx, rec.APIURL); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +190,7 @@ func TestAttachRefusals(t *testing.T) {
 	}
 }
 
-// An afm that predates instance_id is keyed by endpoint and run: a new run on the same port is not that run.
+// An afm that predates instance_id is keyed by endpoint and run.
 func TestAttachedWithoutInstanceID(t *testing.T) {
 	w := &fakeWorld{runtimes: map[string]Runtime{"http://127.0.0.1:9005": {ProtocolVersion: 1, RunID: "old-1"}}}
 	inv, _, _ := newInventory(t, w)
@@ -214,8 +208,6 @@ func TestAttachedWithoutInstanceID(t *testing.T) {
 	}
 }
 
-// A verified attached instance that repeats serves a new run id: the listing follows it and the earlier id
-// still reports run_changed instead of not_found.
 func TestAttachedFollowsTheRepeatedRun(t *testing.T) {
 	endpoint := "http://127.0.0.1:9007"
 	w := &fakeWorld{runtimes: map[string]Runtime{endpoint: {ProtocolVersion: 1, RunID: "run-1", InstanceID: "inst-a"}}}
@@ -234,7 +226,6 @@ func TestAttachedFollowsTheRepeatedRun(t *testing.T) {
 	if _, err := inv.Resolve(ctx, "run-1"); !errors.As(err, &changed) || changed.CurrentRunID != "run-2" {
 		t.Errorf("Resolve(run-1) = %v, want run_changed to run-2", err)
 	}
-	// The history is durable: a third cycle keeps both earlier ids.
 	w.runtimes[endpoint] = Runtime{ProtocolVersion: 1, RunID: "run-3", InstanceID: "inst-a"}
 	if v, err = inv.Resolve(ctx, "run-3"); err != nil || !slices.Equal(v.PreviousRunIDs, []string{"run-1", "run-2"}) {
 		t.Errorf("after the third cycle: %+v, %v", v, err)
@@ -244,7 +235,6 @@ func TestAttachedFollowsTheRepeatedRun(t *testing.T) {
 	}
 }
 
-// After the process exits and its registry record is gone, the receipt still resolves the earlier cycles.
 func TestFindResolvesEarlierCyclesFromTheReceiptAfterExit(t *testing.T) {
 	w := &fakeWorld{}
 	inv, h, _ := newInventory(t, w)
@@ -290,7 +280,6 @@ func TestReportFindSelectsTheExactInstance(t *testing.T) {
 	}
 }
 
-// An active run the host neither launched nor attached still needs an explicit attach.
 func TestResolveActiveDiscoveredNeedsAttach(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{100: "m1"}}
 	inv, _, regDir := newInventory(t, w)
@@ -301,12 +290,10 @@ func TestResolveActiveDiscoveredNeedsAttach(t *testing.T) {
 	}
 }
 
-// A process that died without removing its record, and the process that resumed its run directory, both name the
-// run: the live one is resolved whichever record comes first, and the dead record is removed while listing.
 func TestResolvePrefersTheLiveProcessOfARun(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{200: "m2"}}
 	inv, _, regDir := newInventory(t, w)
-	// Records are listed by file name, so the dead one (pid 100, gone) comes first.
+	// Records are listed by file name, so the dead one (pid 100) comes first.
 	publish(t, regDir, nil)
 	live := publish(t, regDir, func(r *runregistry.Record) {
 		r.InstanceID, r.PID, r.ProcessStart, r.APIURL = otherInstance, 200, "m2", "http://127.0.0.1:9002"
@@ -323,8 +310,6 @@ func TestResolvePrefersTheLiveProcessOfARun(t *testing.T) {
 	}
 }
 
-// Resolving a run probes only the processes that may serve it: one that does not answer delays only the calls
-// about its own runs.
 func TestResolveProbesOnlyTheProcessesOfTheRun(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{100: "m1", 200: "m2"}}
 	inv, _, regDir := newInventory(t, w)
@@ -348,8 +333,7 @@ func TestResolveProbesOnlyTheProcessesOfTheRun(t *testing.T) {
 	}
 }
 
-// A call given up while its probe is in flight proves nothing about the process: the record of an orphaned
-// container that still runs stays, and the next call sees the container again.
+// A call given up mid-probe proves nothing about the process.
 func TestGivenUpCallKeepsTheRecordOfARunningContainer(t *testing.T) {
 	w := &fakeWorld{}
 	inv, _, regDir := newInventory(t, w)
@@ -380,8 +364,6 @@ func TestGivenUpCallKeepsTheRecordOfARunningContainer(t *testing.T) {
 	}
 }
 
-// Listing asks the processes and attached endpoints side by side, never more than maxParallelProbes at once, and
-// keeps the order of the records and of attached.json: N hung runs cost one probe timeout, not N.
 func TestListProbesSideBySideWithinABound(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{}}
 	inv, h, regDir := newInventory(t, w)
@@ -391,7 +373,7 @@ func TestListProbesSideBySideWithinABound(t *testing.T) {
 		runID := fmt.Sprintf("run-%d", i)
 		pid := 100 + i
 		w.markers[pid] = "m"
-		// Instance ids are the file names of the records, so the registry lists them in this order.
+		// Instance ids are the record file names, so this is the listing order.
 		publish(t, regDir, func(r *runregistry.Record) {
 			r.InstanceID = fmt.Sprintf("%032d", i)
 			r.PID, r.ProcessStart, r.RunID = pid, "m", runID
@@ -415,7 +397,7 @@ func TestListProbesSideBySideWithinABound(t *testing.T) {
 		inFlight, most int
 	)
 	full := make(chan struct{})
-	// Once: after the first probes leave, the later ones may fill every slot again.
+	// Once: after the first probes leave, later ones may fill every slot again.
 	fill := sync.OnceFunc(func() { close(full) })
 	inv.Discovery.Probe = func(context.Context, string) (Runtime, error) {
 		mu.Lock()
@@ -452,8 +434,6 @@ func TestListProbesSideBySideWithinABound(t *testing.T) {
 	}
 }
 
-// A report reads only saved files, so finding its run probes only the processes that may serve it: not an attached
-// endpoint without a record whose saved runs do not name it, and with an instance_id no other process.
 func TestReportFindProbesOnlyTheProcessesOfTheRun(t *testing.T) {
 	const strangerInstance = "00000000000000000000000000000003"
 	w := &fakeWorld{markers: map[int]string{100: "m1", 200: "m2"}}
@@ -500,8 +480,7 @@ func TestReportFindProbesOnlyTheProcessesOfTheRun(t *testing.T) {
 	}
 }
 
-// A Docker run whose container still answered when its host-side afm exited is not forgotten, however long ago that
-// was: like admission, the cleanup sees it holding its slot.
+// Like admission, the cleanup sees the running container holding its slot.
 func TestPruneKeepsADockerRunWhoseContainerOutlivedItsProcess(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{100: "m1"}}
 	inv, h, regDir := newInventory(t, w)
@@ -527,8 +506,6 @@ func TestPruneKeepsADockerRunWhoseContainerOutlivedItsProcess(t *testing.T) {
 	}
 }
 
-// A probe that Close cut short proves nothing: a Docker run whose host-side process is gone keeps its slot, receipt
-// and log, whether the watcher or the reaper of that process was probing its container.
 func TestProbeCutShortByCloseEndsNoDockerRun(t *testing.T) {
 	looks := map[string]func(*Launcher, string){
 		"watcher": func(l *Launcher, id string) { l.watch(id) },
@@ -536,7 +513,7 @@ func TestProbeCutShortByCloseEndsNoDockerRun(t *testing.T) {
 	}
 	for name, look := range looks {
 		t.Run(name, func(t *testing.T) {
-			// No process markers: the host-side process is gone, only the container may run.
+			// No process markers: the host process is gone, only the container may run.
 			inv, h, regDir := newInventory(t, &fakeWorld{})
 			id := endLaunch(t, h, "req", now0, func(r *Receipt) { r.State, r.PID, r.ProcessStart = StateReady, 100, "m1" })
 			publish(t, regDir, func(r *runregistry.Record) { ofLaunch("req")(r); r.Docker = true })
@@ -569,7 +546,6 @@ func TestProbeCutShortByCloseEndsNoDockerRun(t *testing.T) {
 	}
 }
 
-// exitedLongAgo records a launch of requestID that ended long before now0 and the record its process, pid 100, left.
 func exitedLongAgo(t *testing.T, h *Host, regDir, requestID string) (Receipt, runregistry.Record) {
 	t.Helper()
 	id := endLaunch(t, h, requestID, now0.Add(-30*24*time.Hour), func(r *Receipt) {
@@ -587,8 +563,7 @@ func exitedLongAgo(t *testing.T, h *Host, regDir, requestID string) (Receipt, ru
 	return r, rec
 }
 
-// forget removes the launch's record and prunes the launch, as another listing and the retention ticker do; again,
-// when set, then reuses its request_id for a new launch, whose receipt is returned.
+// With again, a new launch reuses the request_id.
 func forget(t *testing.T, h *Host, regDir string, r Receipt, again bool) Receipt {
 	t.Helper()
 	if err := runregistry.Remove(regDir, r.InstanceID); err != nil {
@@ -607,8 +582,7 @@ func forget(t *testing.T, h *Host, regDir string, r Receipt, again bool) Receipt
 	return fresh
 }
 
-// A listing rechecks the record of a launch that ended long ago while the host forgets that launch and a new launch
-// takes its request_id: the new launch's process is another instance, so its record survives the recheck.
+// The new launch is another instance, so its record survives the recheck.
 func TestRecheckOfAForgottenLaunchLeavesTheNewLaunchsRecord(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{200: "m2"}} // the old process, pid 100, is gone
 	inv, h, regDir := newInventory(t, w)
@@ -616,7 +590,7 @@ func TestRecheckOfAForgottenLaunchLeavesTheNewLaunchsRecord(t *testing.T) {
 	var probes atomic.Int32
 	entered, release := make(chan struct{}), make(chan struct{})
 	inv.Discovery.Probe = func(_ context.Context, endpoint string) (Runtime, error) {
-		// The listing's look, then the recheck before the record goes: the recheck is held.
+		// The second probe is the recheck before removal.
 		if endpoint == oldRec.APIURL && probes.Add(1) == 2 {
 			close(entered)
 			<-release
@@ -652,8 +626,7 @@ func TestRecheckOfAForgottenLaunchLeavesTheNewLaunchsRecord(t *testing.T) {
 	}
 }
 
-// What a probe saw of a launch the host forgot while it waited, or whose request_id a new launch took, is of a
-// process the host no longer owns: the listing still succeeds and the new launch's receipt is left alone.
+// The probe saw a process the host no longer owns.
 func TestProbeOfAForgottenLaunchChangesNoReceipt(t *testing.T) {
 	for _, again := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reused=%v", again), func(t *testing.T) {
@@ -700,7 +673,6 @@ func TestProbeOfAForgottenLaunchChangesNoReceipt(t *testing.T) {
 	}
 }
 
-// Saving what a recheck observed skips a launch forgotten, or replaced by a new launch, since its receipt was read.
 func TestKeepObservedSkipsAForgottenLaunch(t *testing.T) {
 	for _, again := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reused=%v", again), func(t *testing.T) {

@@ -1,5 +1,4 @@
-// Package lifecyclehooks реализует observer-only lifecycle-хуки AFM: команды, получающие JSON-payload
-// события в stdin. Ошибка хука никогда не меняет FSM.
+// Package lifecyclehooks реализует observer-only хуки: команды получают JSON события в stdin и не меняют FSM.
 package lifecyclehooks
 
 import (
@@ -11,21 +10,19 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// EventType — публичное имя lifecycle-события. Стабильный контракт: сырые
-// имена FSM (Ev*) и события шины наружу не отдаются.
+// EventType: публичное имя события, стабильный контракт: имена FSM и шины наружу не отдаются.
 type EventType string
 
-// События флоу.
 const (
 	EventFlowStarted     EventType = "flow_started"
 	EventFlowResumed     EventType = "flow_resumed"
-	EventFlowRepeated    EventType = "flow_repeated" // начало цикла repeat со второго, вместо flow_started
+	EventFlowRepeated    EventType = "flow_repeated" // со второго цикла repeat, вместо flow_started
 	EventFlowFinished    EventType = "flow_finished"
 	EventFlowFailed      EventType = "flow_failed"
 	EventFlowInterrupted EventType = "flow_interrupted"
 )
 
-// События стадии (FSM-производные, кроме question_* на авто-ответах).
+// События стадии.
 const (
 	EventStagePlanningStarted  EventType = "stage_planning_started"
 	EventStagePlanReady        EventType = "stage_plan_ready"
@@ -40,14 +37,11 @@ const (
 	EventStageResumed          EventType = "stage_resumed"
 	EventStageFinished         EventType = "stage_finished"
 	EventStageFailed           EventType = "stage_failed"
-	// EventStageAwaitingQuota — агент упёрся в usage-limit провайдера, стадия ждёт сброса (durable park);
-	// reason содержит момент пробуждения с явной UTC. EventStageQuotaReset — ожидание закончилось, стадия
-	// возвращается к работе.
+	// Стадия ждёт сброса usage-limit провайдера; reason содержит момент пробуждения с UTC.
 	EventStageAwaitingQuota EventType = "stage_awaiting_quota"
 	EventStageQuotaReset    EventType = "stage_quota_reset"
 )
 
-// События script-стадии и script_before/script_after (не-FSM границы).
 const (
 	EventStageScriptStarted        EventType = "stage_script_started"
 	EventStageScriptFinished       EventType = "stage_script_finished"
@@ -65,10 +59,10 @@ var flowEvents = map[EventType]bool{
 	EventFlowFailed: true, EventFlowInterrupted: true,
 }
 
-// IsFlowEvent сообщает, относится ли событие к флоу (недопустимо в stage hook).
+// IsFlowEvent: событие флоу, в stage-хуке недопустимо.
 func IsFlowEvent(ev EventType) bool { return flowEvents[ev] }
 
-// AllEvents возвращает весь публичный каталог (для `events: all` и валидации).
+// AllEvents возвращает весь публичный каталог событий.
 func AllEvents() []EventType {
 	return []EventType{
 		EventFlowStarted, EventFlowResumed, EventFlowRepeated, EventFlowFinished, EventFlowFailed, EventFlowInterrupted,
@@ -84,14 +78,13 @@ func AllEvents() []EventType {
 	}
 }
 
-// EventSelector: скаляр `all` или список имён событий (scalar-or-list, та же
-// идиома, что flow.Input scalar-or-object).
+// EventSelector: `all` или список имён событий.
 type EventSelector struct {
 	All    bool
 	Events []EventType
 }
 
-// UnmarshalYAML декодирует `events: all` либо `events: [a, b]`.
+// UnmarshalYAML принимает `events: all` или список.
 func (s *EventSelector) UnmarshalYAML(value *yaml.Node) error {
 	switch value.Kind {
 	case yaml.ScalarNode:
@@ -112,40 +105,36 @@ func (s *EventSelector) UnmarshalYAML(value *yaml.Node) error {
 	}
 }
 
-// SecretRef — ссылка на источник секрета для env-переменной хука: либо "env:NAME", либо "file:PATH".
+// SecretRef: "env:NAME" или "file:PATH".
 type SecretRef string
 
-// Hook — декларация lifecycle-хука (одинаковая для config/flow/stage слоёв).
+// Hook: декларация хука, общая для слоёв config/flow/stage.
 type Hook struct {
 	ID         string        `yaml:"id"`
 	Events     EventSelector `yaml:"events"`
 	SkipEvents []EventType   `yaml:"skip_events,omitempty"`
 	Command    string        `yaml:"command"`
-	Timeout    time.Duration `yaml:"timeout,omitempty"` // 0 → DefaultHookTimeout в runner
+	Timeout    time.Duration `yaml:"timeout,omitempty"` // 0 → DefaultHookTimeout
 	Retries    int           `yaml:"retries,omitempty"` // 0 → одна попытка
-	// Env сопоставляет переменные хука ссылкам на секреты; наличие источника проверяется при резолве.
-	Env map[string]SecretRef `yaml:"env,omitempty"`
-	// InheritEnv — наследовать окружение afm-процесса целиком.
-	InheritEnv bool `yaml:"inherit_env,omitempty"`
-	// ResolvedEnv — резолвнутые значения Env (targetVar→value), проставляются при сборке dispatcher
-	// (cmd/afm/run.go), только в памяти. Не сериализуется, не пишется в payload/логи.
+	// Env: переменная хука → ссылка на секрет; источник проверяется при резолве.
+	Env        map[string]SecretRef `yaml:"env,omitempty"`
+	InheritEnv bool                 `yaml:"inherit_env,omitempty"`
+	// ResolvedEnv: значения секретов только в памяти: не в payload и не в логи.
 	ResolvedEnv map[string]string `yaml:"-"`
 }
 
-// RegisteredHook — хук, вписанный в итоговый список: StageID "" = все стадии, ID шаблона = все стадии из него.
+// RegisteredHook: StageID "" = все стадии, ID шаблона = все стадии из него.
 type RegisteredHook struct {
 	Hook    Hook
 	StageID string
 }
 
-// Event — событие, передаваемое в Emit. Seq > 0 только у FSM-производных
-// (durable seq перехода) — из него строится стабильный event_id.
+// Event: событие для Emit; Seq > 0 только у FSM-производных, из него строится event_id.
 type Event struct {
 	Type      EventType
 	StageID   string
 	StageName string
-	// Template — flow.TemplateID шаблона, из которого создана стадия: по нему стадия получает хуки шаблона.
-	// В payload не попадает.
+	// По Template стадия получает хуки шаблона; в payload не попадает.
 	Template string
 	From     string
 	To       string
@@ -153,28 +142,25 @@ type Event struct {
 	Reason   string
 	Seq      uint64
 	Time     time.Time
-	// Key — необязательный дискриминатор для не-FSM stage-событий, которые внутри одной активации стадии
-	// могут повториться с разной семантикой.
+	// Key различает не-FSM события, повторяющиеся в одной активации стадии.
 	Key string
-	// Analytics — снимок стадии для stage_finished/stage_failed, собранный до Emit; Emit копирует его,
-	// поэтому поздние изменения у эмиттера в payload не попадают.
+	// Emit копирует Analytics, поздние изменения эмиттера в payload не попадают.
 	Analytics *StageAnalytics
 }
 
-// AnalyticsVersion — версия блока data.analytics, независимая от schema_version конверта.
+// AnalyticsVersion не зависит от schema_version конверта.
 const AnalyticsVersion = 1
 
-// AnalyticsScopeStageCumulative — снимок копит все попытки стадии и её helper-потомков до этого события.
+// Снимок копит все попытки стадии и её helper-потомков.
 const AnalyticsScopeStageCumulative = "stage_cumulative"
 
-// Nullable — значение или JSON null, когда итог неизвестен (null ≠ 0). Значимый тип вместо указателя:
-// копия снимка не делит память с оригиналом.
+// Nullable: значение или null (null ≠ 0); не указатель, чтобы копия снимка не делила память.
 type Nullable[T any] struct {
 	V     T
 	Valid bool
 }
 
-// Known — известное значение, включая настоящий ноль.
+// Known: известное значение, включая ноль.
 func Known[T any](v T) Nullable[T] { return Nullable[T]{V: v, Valid: true} }
 
 // MarshalJSON пишет null для неизвестного значения.
@@ -185,8 +171,7 @@ func (n Nullable[T]) MarshalJSON() ([]byte, error) {
 	return json.Marshal(n.V)
 }
 
-// StageAnalytics — блок data.analytics: накопительные время и токены стадии на момент terminal-перехода.
-// Денежных полей нет намеренно: хук не должен раскрывать скрытые цены.
+// StageAnalytics: блок data.analytics; денег нет, чтобы хук не раскрывал скрытые цены.
 type StageAnalytics struct {
 	Version       int                `json:"version"`
 	AsOf          time.Time          `json:"as_of"`
@@ -199,7 +184,7 @@ type StageAnalytics struct {
 	Usage         AnalyticsUsage     `json:"usage"`
 }
 
-// AnalyticsTiming — время стадии; WaitingMS = approval + helpers + backoff + scheduling.
+// AnalyticsTiming: WaitingMS = approval + helpers + backoff + scheduling.
 type AnalyticsTiming struct {
 	TotalMS      Nullable[int64] `json:"total_ms"`
 	WorkMS       Nullable[int64] `json:"work_ms"`
@@ -213,7 +198,7 @@ type AnalyticsTiming struct {
 	Reason       string          `json:"reason,omitempty"`
 }
 
-// AnalyticsAgentJobs — AI-запуски стадии; DurationMS — их сумма, из-за параллельной работы она не равна WorkMS.
+// DurationMS: сумма запусков, из-за параллельности не равна WorkMS.
 type AnalyticsAgentJobs struct {
 	Count       Nullable[int]   `json:"count"`
 	Active      Nullable[int]   `json:"active"`
@@ -224,7 +209,7 @@ type AnalyticsAgentJobs struct {
 	Reason      string          `json:"reason,omitempty"`
 }
 
-// AnalyticsUsage — токены завершённых к моменту снимка запусков стадии.
+// AnalyticsUsage: токены завершённых к снимку запусков.
 type AnalyticsUsage struct {
 	Health        string                    `json:"health"`   // ok | unavailable
 	Coverage      string                    `json:"coverage"` // full | partial | none, как accounting.Coverage
@@ -235,7 +220,7 @@ type AnalyticsUsage struct {
 	Reason        string                    `json:"reason,omitempty"`
 }
 
-// AnalyticsTokens — разбивка токенов; Total = все входные + Output.
+// AnalyticsTokens: Total = все входные + Output.
 type AnalyticsTokens struct {
 	UncachedInput   uint64 `json:"uncached_input"`
 	CacheRead       uint64 `json:"cache_read"`
@@ -246,26 +231,24 @@ type AnalyticsTokens struct {
 	Total           uint64 `json:"total"`
 }
 
-// DispatcherConfig — метаданные рана для payload/env.
+// DispatcherConfig: метаданные рана для payload и env.
 type DispatcherConfig struct {
 	// ChildEnv transforms the already filtered environment for this run.
 	ChildEnv func([]string) []string
-	// BaseEnv is the environment a hook starts from: all of it but transport variables with inherit_env, the
-	// minimal list otherwise. Nil takes this process's environment.
+	// BaseEnv is the hook's starting environment before filtering; nil takes this process's environment.
 	BaseEnv []string
-	// LookPath finds the sh a hook runs in, for a caller whose hooks start with another PATH than this process's.
-	// Nil takes exec.LookPath.
+	// LookPath finds sh when hooks start with another PATH; nil takes exec.LookPath.
 	LookPath func(file string) (string, error)
 	FlowName string
 	RunID    string
 	RunDir   string
 	RootDir  string
 	Resumed  bool
-	// Cycle — номер цикла repeat с 1; 0 — флоу вне repeat (cycle/max_cycles/previous_run_id не публикуются).
+	// Cycle: номер цикла repeat с 1; 0, вне repeat.
 	Cycle int
-	// MaxCycles — лимит циклов repeat (0 = бесконечно); значим только при Cycle > 0.
+	// MaxCycles: 0 = бесконечно; значим только при Cycle > 0.
 	MaxCycles int
-	// PreviousRunID — ран предыдущего цикла; пуст у цикла 1.
+	// PreviousRunID пуст у цикла 1.
 	PreviousRunID string
 }
 
@@ -276,14 +259,13 @@ type FlowInfo struct {
 	Resumed bool   `json:"resumed"`
 	RunDir  string `json:"run_dir"`
 	RootDir string `json:"root_dir"`
-	// Поля repeat отсутствуют вне режима repeat. MaxCycles — указатель, чтобы явный 0 (бесконечно)
-	// сериализовался, а отсутствие — нет.
+	// MaxCycles: указатель: явный 0 сериализуется, отсутствие нет.
 	Cycle         int    `json:"cycle,omitempty"`
 	MaxCycles     *int   `json:"max_cycles,omitempty"`
 	PreviousRunID string `json:"previous_run_id,omitempty"`
 }
 
-// StageInfo — блок stage JSON-payload (nil для flow-событий).
+// StageInfo: блок stage JSON-payload, nil для flow-событий.
 type StageInfo struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`

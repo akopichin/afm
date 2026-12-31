@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { useFeedFocus, type FeedFocusOptions } from './use-feed-focus'
 import { readingElement } from './reading-anchor'
 
-// press — keydown так, как его шлёт браузер: из элемента в фокусе (или body), с всплытием до window.
 function press(init: KeyboardEventInit, target: Element = document.activeElement ?? document.body): KeyboardEvent {
   const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
   act(() => {
@@ -20,7 +19,6 @@ function setup(options: Partial<FeedFocusOptions> = {}) {
   })
 }
 
-// append — элемент в документе, чтобы на нём можно было поставить фокус и отправить клавишу.
 function append<T extends HTMLElement>(el: T, parent: HTMLElement = document.body): T {
   parent.appendChild(el)
   return el
@@ -202,8 +200,7 @@ describe('useFeedFocus: leaving focus mode', () => {
 })
 
 describe('useFeedFocus: keyboard focus on entering', () => {
-  // The areas focus mode hides (header, tabs, Stages, People) have no stable focus target; only the stage's
-  // view (Feed column, Plan, Question) with its toolbar stays on screen.
+  // Only the stage's view and its toolbar stay on screen in focus mode.
   function layout(): { rail: HTMLElement; composer: HTMLTextAreaElement; toggle: HTMLButtonElement } {
     const root = element(`
       <div>
@@ -247,7 +244,6 @@ describe('readingElement: what the Feed list holds when its size changes', () =>
   const SCROLLER_HEIGHT = 555
   type Block = { offset: number; height: number }
 
-  // A fake layout: every block sits at its offset in the content, the Feed is scrolled to scrollTop.
   function feedWithLayout(scrollTop: number) {
     const scroller = element('<div class="feed-scroll"></div>')
     Object.defineProperty(scroller, 'clientHeight', { value: SCROLLER_HEIGHT, configurable: true })
@@ -306,7 +302,6 @@ describe('readingElement: what the Feed list holds when its size changes', () =>
     const { scroller, block, item } = feedWithLayout(4493)
     const before = block(scroller, { offset: 4669, height: 92 })
     const near = item(before, { offset: 4669, height: 92 })
-    // The middle line is inside this group, but its first message starts 32px below the line.
     const group = block(scroller, { offset: 4761, height: 300 })
     item(group, { offset: 4802, height: 100 })
     expect(readingElement(scroller)).toBe(near)

@@ -96,8 +96,7 @@ func TestRevise_SendsFeedbackBody(t *testing.T) {
 func TestStageIDIsPathEscaped(t *testing.T) {
 	var gotEscapedPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// r.URL.Path is always the *decoded* path — only .EscapedPath preserves the encoding that was actually
-		// on the wire, which is what this test needs to verify.
+		// r.URL.Path is already decoded.
 		gotEscapedPath = r.URL.EscapedPath()
 		w.WriteHeader(http.StatusOK)
 	}))

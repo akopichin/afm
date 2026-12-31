@@ -12,17 +12,9 @@ import (
 	"github.com/akopichin/afm/contracts/gitcmd"
 )
 
-// excludeEntry is the line EnsureExcluded guarantees is present in
-// info/exclude.
 const excludeEntry = ".worktrees/"
 
-// EnsureExcluded appends ".worktrees/" to <git-common-dir>/info/exclude unless an
-// exact entry is already there. info/exclude is local and never committed, so afm
-// does not touch the user's .gitignore.
-//
-// An existing line counts as "already present" (and is not duplicated) when,
-// after trimming surrounding whitespace, it equals either ".worktrees/" or
-// ".worktrees" (no trailing slash).
+// EnsureExcluded adds ".worktrees/" to info/exclude, which is local, so the user's .gitignore is not touched.
 func EnsureExcluded(ctx context.Context, base string) error {
 	gitDir, err := gitCommonDir(ctx, base)
 	if err != nil {
@@ -52,15 +44,13 @@ func EnsureExcluded(ctx context.Context, base string) error {
 	buf.WriteString(excludeEntry)
 	buf.WriteByte('\n')
 
-	// 0644: info/exclude is a plain text file, not a secret.
 	if err := os.WriteFile(excludePath, buf.Bytes(), 0o644); err != nil {
 		return fmt.Errorf("worktree: write %s: %w", excludePath, err)
 	}
 	return nil
 }
 
-// alreadyExcluded reports whether content already has a line that is exactly
-// ".worktrees/" or ".worktrees" once trimmed of surrounding whitespace.
+// alreadyExcluded accepts ".worktrees/" or ".worktrees", trimmed.
 func alreadyExcluded(content []byte) bool {
 	for _, line := range strings.Split(string(content), "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -71,10 +61,7 @@ func alreadyExcluded(content []byte) bool {
 	return false
 }
 
-// gitCommonDir resolves the shared .git directory for base, using
-// --git-common-dir (not --git-dir) so the result is correct even when base is
-// itself inside a linked worktree. Routed through gitcmd.Run so an ambient
-// GIT_DIR/GIT_COMMON_DIR can't redirect this lookup away from base.
+// --git-common-dir is right even inside a linked worktree; gitcmd keeps ambient GIT_DIR from redirecting it.
 func gitCommonDir(ctx context.Context, base string) (string, error) {
 	out, ok, err := gitcmd.Run(ctx, base, "rev-parse", "--git-common-dir")
 	if err != nil {

@@ -12,18 +12,15 @@ import { useBudgetUi } from '../budget-dialog/budget-context'
 
 export type RunTeamListStage = { id: string; status: string }
 
-// teamStagesOf — the live stage list (/api/status, flow order) as the roster's stage rows.
 export function teamStagesOf(stages: Stage[]): RunTeamListStage[] {
   return stages.map((s) => ({ id: s.id, status: s.status }))
 }
 
 export type RunTeamListProps = {
   participants: MeshParticipant[]
-  // threads/onSelectThread — the Team-only Conversations list; focusStageId shows only People.
+  // Conversations is Team-only; focusStageId shows only People.
   threads?: MeshThread[]
-  // stages — the SAME live Stage list App.tsx already polls (/api/status), in flow order. It orders the
-  // "Stages" group and gives each stage row its live status: Participant.Reachable only tracks whether a
-  // stage/task is TERMINAL (pkg/orchestrator/agentcomm_roster.go), not paused/pending/running.
+  // Flow order and live status: Participant.Reachable only tracks whether a stage/task is terminal.
   stages: RunTeamListStage[]
   selectedParticipantId?: string | null
   selectedThreadId?: string | null
@@ -40,22 +37,15 @@ export type RunTeamListProps = {
   onNewOnlyChange?: (next: boolean) => void
   onCreateConversation?: (opener: HTMLButtonElement) => void
   actionButtonRef?: Ref<HTMLButtonElement>
-  // onAttachHelper — focus mode only: "Attach helper to stage…" next to "Add run agent…" (a helper works for
-  // this stage, a run agent for the whole run). Undefined — no such button.
+  // Focus mode only; a helper works for one stage, a run agent for the whole run.
   onAttachHelper?: () => void
-  // id — the root element's id (a drawer toggle's aria-controls) and the prefix of its group headings' ids,
-  // so a second embedded roster never duplicates the Team tab's ids.
+  // Also prefixes heading ids, so an embedded roster does not duplicate Team's.
   id?: string
-  // drawer — false: an embedding view owns layout; open is then ignored.
+  // false: the embedding view owns layout and open is ignored.
   drawer?: boolean
-  // open — the embedding layout marks the roster as the visible narrow panel.
   open?: boolean
-  // focusStageId — the roster as one stage's "people you can talk to" (the stage Feed's side panel): groups
-  // "This stage" (its agent and helpers), "Run agents", "Other stages" in flow order; each row shows its
-  // command and read-only guarantee from the roster; finished participants are disabled. No conversations.
+  // One stage's people panel; finished participants are disabled, no conversations.
   focusStageId?: string
-  // onPick — a click on a person in focus mode (the feed addresses them). Without it the rows are disabled:
-  // there is nowhere to write from right now, and pickHint says why.
   onPick?: (participant: MeshParticipant) => void
   pickHint?: string
   helperTasks?: readonly AssistantTask[]
@@ -66,14 +56,11 @@ function stageStatusLabel(status: string): string {
   return STAGE_STATUS_LABELS[status as StageStatus] ?? status
 }
 
-// participantStatus — the status label shown under a row's name, or null for "nothing to say". A stage
-// agent shows its stage's live status. Any other participant shows "Paused" when its stage is paused
-// (Reachable never distinguishes "paused" from "running"), else its unreachable reason.
+// Reachable never distinguishes paused from running, so a paused stage reads "Paused". null: nothing to say.
 function participantStatus(p: MeshParticipant, stage: RunTeamListStage | undefined): string | null {
-  // "Awaiting colleague" is the rail's wording; the narrow roster row says it shorter.
+  // Shorter than the rail's "Awaiting colleague".
   if (p.kind === 'stage_agent' && stage !== undefined) return stage.status === 'awaiting_peer' ? 'Waiting' : stageStatusLabel(stage.status)
   if (stage?.status === 'paused') return 'Paused'
-  // A finished task says how it ended (failed and why, cancelled) when the server gives the reason.
   if (p.activity === 'done' && p.unreachable_reason !== undefined && p.unreachable_reason !== '') return p.unreachable_reason
   const activity = activityLabel(p.activity)
   if (activity !== null) return activity
@@ -81,23 +68,17 @@ function participantStatus(p: MeshParticipant, stage: RunTeamListStage | undefin
   return null
 }
 
-// participantPresence — the row's presence dot: a stage agent follows its stage's status, anyone else is
-// "working" while reachable and "idle" once its stage/task is terminal.
 function participantPresence(p: MeshParticipant, stage: RunTeamListStage | undefined): Presence {
   if (stage !== undefined && (p.kind === 'stage_agent' || stage.status === 'paused')) return stagePresence(stage.status)
   return activityPresence(p.activity, p.reachable)
 }
 
-// isFinished — the participant's stage or task has ended. The server marks a task unreachable only once it
-// is terminal; a stage can also be unreachable for another reason (a script stage has no agent).
+// Unreachable is not only terminal: a script stage has no agent.
 function isFinished(p: MeshParticipant, stage: RunTeamListStage | undefined): boolean {
   if (p.kind === 'stage_agent') return stage?.status === 'done' || stage?.status === 'failed'
   return true
 }
 
-// focusStatus — a row's status in the stage people panel: whether a message can reach this person now.
-// Finished participants cannot be written to; anyone else the server marks unreachable (a script stage has
-// no agent) shows the server's reason; a stage not started yet reads it when it starts.
 function focusStatus(p: MeshParticipant, stage: RunTeamListStage | undefined): string | null {
   if (!p.reachable) {
     if (isFinished(p, stage)) return "Finished — can't write"
@@ -108,10 +89,7 @@ function focusStatus(p: MeshParticipant, stage: RunTeamListStage | undefined): s
   return participantStatus(p, stage)
 }
 
-// sandboxLabel — the read-only guarantee the server froze into a run agent's or helper's task: an OS sandbox,
-// or none (only the container or the prompt limits it). Stage agents write the project and carry none.
-// The badge shows the server's current guarantee; when the task was admitted under a different one (a host
-// run resumed in a container), the tooltip says so.
+// The read-only guarantee frozen into the task; stage agents carry none. The tooltip tells when admission differed.
 const SANDBOX_TEXT: Record<string, { text: string; title: string }> = {
   os: { text: 'read-only', title: 'Read-only, enforced by an OS sandbox' },
   none: { text: 'no sandbox', title: 'No OS read-only sandbox: only the container or the prompt limits it' },
@@ -125,8 +103,7 @@ function sandboxLabel(p: MeshParticipant): { text: string; title: string } | nul
   return { text: current.text, title: `${current.title}. When it was added: ${admitted.title.charAt(0).toLowerCase()}${admitted.title.slice(1)}` }
 }
 
-// stageOrder — stage ids in flow order; stages the roster knows but /api/status doesn't (yet) go last, in
-// the order the roster lists them.
+// Stages unknown to /api/status go last, in roster order.
 function stageOrder(stageParticipants: MeshParticipant[], stages: RunTeamListStage[]): string[] {
   const order = stages.map((s) => s.id).filter((id) => stageParticipants.some((p) => p.stage_id === id))
   for (const p of stageParticipants) {
@@ -136,8 +113,7 @@ function stageOrder(stageParticipants: MeshParticipant[], stages: RunTeamListSta
   return order
 }
 
-// RunTeamList — the Team navigation rail. Conversations is the initial list; People groups the run agents,
-// Side agent, stages and helpers. With focusStageId it remains the stage Feed's focused People panel.
+// With focusStageId it is the stage Feed's People panel.
 export function RunTeamList({
   participants, threads = [], stages, selectedParticipantId = null, selectedThreadId = null,
   onSelectParticipant, onSelectThread, onAddRunAgent, id = 'team-roster', drawer = true, open = false,
@@ -157,7 +133,6 @@ export function RunTeamList({
   const matchesPerson = (p: MeshParticipant): boolean =>
     `${participantLabel(p)} ${p.alias ?? ''} ${p.alias ? `@${p.alias}` : ''}`.toLocaleLowerCase().includes(query)
   const matchingRunParticipants = runParticipants.filter(matchesPerson)
-  // The two filters keep roster order within each presence group, including across polls.
   const visibleRunParticipants = [
     ...matchingRunParticipants.filter((p) => participantPresence(p, undefined) === 'working'),
     ...matchingRunParticipants.filter((p) => participantPresence(p, undefined) !== 'working'),
@@ -179,7 +154,6 @@ export function RunTeamList({
 
   function renderRow(p: MeshParticipant, nested = false): ReactElement {
     const stage = stages.find((s) => s.id === p.stage_id)
-    // Бюджет помощника и run agent — только текст статуса: кнопки редактирования в этих строках нет.
     const budgetScope = participantScope(p)
     const budgetView = budgetScope === null ? undefined : budgetViews.get(budgetScope)
     const budgetStatus = statusText(budgetView)
@@ -189,7 +163,7 @@ export function RunTeamList({
     const sandbox = focused ? sandboxLabel(p) : null
     const helperTask = p.kind === 'helper' ? helperTasks.find((task) => p.id === `helper:${task.id}`) : undefined
     const disabled = focused && (onPick === undefined || !p.reachable)
-    // The Team tab names only the Assistant's executor: the other rows keep the participant name alone.
+    // Team shows only the Assistant's executor.
     const showExecutor = focused || p.kind === 'side_agent'
     return (
       <li key={p.id}>
@@ -229,7 +203,7 @@ export function RunTeamList({
     )
   }
 
-  // A stage agent first, then its helpers; a helper whose stage agent isn't in the roster still shows up.
+  // A helper whose stage agent is not in the roster still shows.
   function renderStage(stageId: string, source = stageParticipants): ReactElement[] {
     const members = source.filter((p) => p.stage_id === stageId)
     const agents = members.filter((p) => p.kind === 'stage_agent')
@@ -373,7 +347,6 @@ export function RunTeamList({
   )
 }
 
-// RosterGroup — one titled group of the people panel, with how many people it lists.
 function RosterGroup({ id, label, count, children }: { id: string; label: string; count: number; children: ReactNode }): ReactElement {
   return (
     <section className="team-roster-group" aria-labelledby={id}>

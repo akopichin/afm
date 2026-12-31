@@ -11,12 +11,10 @@ import (
 	sideagent "github.com/akopichin/afm/contracts/assistant"
 )
 
-// sideAgentHeartbeatPeriod — интервал SSE-heartbeat (comment-строка), чтобы соединение и промежуточные
-// прокси не считали поток мёртвым. Var (не const), чтобы тест мог укоротить интервал.
+// Чтобы прокси не считали поток мёртвым. Var, чтобы тест мог укоротить интервал.
 var sideAgentHeartbeatPeriod = 15 * time.Second
 
-// handleSideAgentStream стримит журнал разговора через Server-Sent Events: сначала replay истории после
-// курсора, затем live-события. id каждого SSE-события = chat seq.
+// id SSE-события = chat seq.
 func (s *Server) handleSideAgentStream(w http.ResponseWriter, r *http.Request) {
 	cursor, ok := streamCursor(r)
 	if !ok {
@@ -30,7 +28,7 @@ func (s *Server) handleSideAgentStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no") // не буферизовать на прокси (nginx)
 	rc := http.NewResponseController(w)
 
-	// Подписка ДО чтения истории — см. инвариант «хвост не теряется».
+	// Подписка до чтения истории, иначе теряется хвост.
 	ch, cancel := s.sideAgent.Subscribe()
 	defer cancel()
 
@@ -55,10 +53,10 @@ func (s *Server) handleSideAgentStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case e, ok := <-ch:
 			if !ok {
-				return // overflow/drop: клиент переподключится и перечитает историю
+				return // клиент переподключится и перечитает историю
 			}
 			if e.Seq <= lastSent {
-				continue // монотонный фильтр: дубль replay/live
+				continue // дубль replay/live
 			}
 			if err := writeSSEEvent(w, rc, e, s.wsWriteWait); err != nil {
 				return
@@ -72,8 +70,7 @@ func (s *Server) handleSideAgentStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// streamCursor берёт курсор из Last-Event-ID (EventSource reconnect) или, если
-// заголовка нет, из ?after_seq=.
+// Last-Event-ID (EventSource reconnect), иначе ?after_seq=.
 func streamCursor(r *http.Request) (uint64, bool) {
 	if v := r.Header.Get("Last-Event-ID"); v != "" {
 		if n, err := strconv.ParseUint(v, 10, 64); err == nil {
@@ -83,7 +80,6 @@ func streamCursor(r *http.Request) (uint64, bool) {
 	return parseUintQuery(r, "after_seq")
 }
 
-// writeSSEEvent пишет одно событие как SSE-кадр с ограниченным дедлайном записи.
 // Неэнкодируемое событие пропускается, поток не рвётся.
 func writeSSEEvent(w http.ResponseWriter, rc *http.ResponseController, e sideagent.Event, writeWait time.Duration) error {
 	data, err := json.Marshal(e)
@@ -97,8 +93,6 @@ func writeSSEEvent(w http.ResponseWriter, rc *http.ResponseController, e sideage
 	return rc.Flush()
 }
 
-// writeSSEComment пишет heartbeat-строку (SSE-комментарий) с ограниченным
-// дедлайном записи.
 func writeSSEComment(w http.ResponseWriter, rc *http.ResponseController, writeWait time.Duration) error {
 	_ = rc.SetWriteDeadline(time.Now().Add(writeWait))
 	if _, err := io.WriteString(w, ": heartbeat\n\n"); err != nil {

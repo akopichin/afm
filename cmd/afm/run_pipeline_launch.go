@@ -16,16 +16,13 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// pipelineLaunchFlowVersion marks a record with Flow: an image's afm that predates the hand-over refuses it instead of
-// running the flow without its stage packs.
+// An older image's afm refuses this version instead of running the flow without its stage packs.
 const (
 	pipelineLaunchVersion     = 1
 	pipelineLaunchFlowVersion = 2
 )
 
-// pipelineLaunch is the host's hand-over to the container side of a Docker run. The container rebuilds the same flow
-// and configuration from it, without fetching, copying or re-resolving anything and without the options file. It
-// holds references to secrets (auth.from), never their values.
+// The container rebuilds from it without fetching or the options file. Holds secret references, never values.
 type pipelineLaunch struct {
 	Version       int                  `json:"version"`
 	Source        pipeline.Source      `json:"source"`
@@ -33,23 +30,21 @@ type pipelineLaunch struct {
 	SnapshotDir   string               `json:"snapshot_dir"`
 	ContentSHA256 string               `json:"content_sha256"`
 	Options       *pipeline.OptionsRef `json:"options,omitempty"`
-	OptionsLayer  string               `json:"options_layer,omitempty"` // pipeline.EncodeLayer output
+	OptionsLayer  string               `json:"options_layer,omitempty"`
 	RunName       string               `json:"run_name"`
 	Worktree      string               `json:"worktree"`
 	ForceNew      bool                 `json:"force_new"`
 	Resume        *pipeline.Binding    `json:"resume,omitempty"`
 	Notices       []string             `json:"notices,omitempty"`
-	// Flow is the package's flow as the host expanded its stage packs (stagepack.HandOver), empty when it uses none.
+	// The flow with packs expanded by the host, empty when it uses none.
 	Flow json.RawMessage `json:"flow,omitempty"`
 }
 
-// launchRecordDir holds the launch records of Docker runs, a pipeline's and a flow file's alike.
 func launchRecordDir() string {
 	return filepath.Join(absRootDir(), config.AfmDir, "pipelines", "launch")
 }
 
-// writePipelineLaunch stores the plan where the container can read it through the project mount and returns its path;
-// handed is the package's flow as the host expanded it.
+// Under the project, so the container can read it through the mount.
 func writePipelineLaunch(plan *pipelinePlan, handed []byte) (string, error) {
 	rec := pipelineLaunch{
 		Version:       pipelineLaunchVersion,
@@ -83,7 +78,6 @@ func writePipelineLaunch(plan *pipelinePlan, handed []byte) (string, error) {
 	return writeLaunchRecord(data)
 }
 
-// writeLaunchRecord stores data where the container can read it through the project mount and returns its path.
 func writeLaunchRecord(data []byte) (string, error) {
 	nonce := make([]byte, 8)
 	if _, err := rand.Read(nonce); err != nil {
@@ -96,7 +90,7 @@ func writeLaunchRecord(data []byte) (string, error) {
 	return path, nil
 }
 
-// readLaunchRecord reads a launch record, accepting only files from this project's launch directory.
+// Accepts only files from this project's launch directory.
 func readLaunchRecord(path string) ([]byte, error) {
 	if filepath.Clean(filepath.Dir(path)) != launchRecordDir() || filepath.Ext(path) != ".json" {
 		return nil, fmt.Errorf("launch record %q is not in %s", path, launchRecordDir())
@@ -108,7 +102,6 @@ func readLaunchRecord(path string) ([]byte, error) {
 	return data, nil
 }
 
-// readPipelineLaunch reads a pipeline's launch record.
 func readPipelineLaunch(path string) (pipelineLaunch, error) {
 	data, err := readLaunchRecord(path)
 	if err != nil {
@@ -124,8 +117,7 @@ func readPipelineLaunch(path string) (pipelineLaunch, error) {
 	return rec, nil
 }
 
-// planFromLaunch is the container's whole preflight: verify the mounted snapshot and rebuild the configuration the
-// host planned. Neither the pipeline nor the stage packs of its flow are fetched or resolved here.
+// The container's whole preflight: verifies the mounted snapshot; nothing is fetched or resolved.
 func planFromLaunch(ctx context.Context, path string, base config.Config) (*pipelinePlan, error) {
 	rec, err := readPipelineLaunch(path)
 	if err != nil {

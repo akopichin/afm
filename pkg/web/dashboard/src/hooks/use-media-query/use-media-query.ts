@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-// useMediaQuery follows a CSS media query; without matchMedia (old test envs) it reports false.
+// false without matchMedia (old test envs).
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => window.matchMedia?.(query).matches ?? false)
 

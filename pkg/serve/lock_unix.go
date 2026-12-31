@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-// lockFile takes a non-blocking exclusive flock on path; the lock lives as long as the returned file is open.
+// Non-blocking; the lock lives as long as the returned file is open.
 func lockFile(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

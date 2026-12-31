@@ -1,5 +1,3 @@
-/* skins/base/stage-note.css — the Stage note block above the feed. Palette comes from semantic tokens, so every
-   skin and theme gets it. */
 
 .stage-note-wrap {
   display: flex;
@@ -9,7 +7,7 @@
   padding: 8px 8px 10px 2px;
 }
 
-/* A column, so the heading stays pinned and only the body scrolls inside the wrap's height limit. */
+/* The heading stays pinned, only the body scrolls. */
 .stage-note {
   display: flex;
   flex-direction: column;
@@ -32,7 +30,7 @@
   align-items: center;
   gap: 8px;
 }
-/* Zero basis: the title takes only leftover width, so the nowrap preview truncates instead of squeezing the action. */
+/* Zero basis: the nowrap preview truncates instead of squeezing the action. */
 .stage-note-title { display: flex; flex: 1 1 0; min-width: 0; margin: 0; font-size: inherit; font-weight: inherit; }
 
 .stage-note-toggle {
@@ -117,7 +115,6 @@
 .stage-note-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .stage-note-input:disabled { color: var(--text-disabled); }
 
-/* Editor footer: Attach and the hint on the left, the buttons on the right. */
 .stage-note .pasteable-toolbar {
   display: flex;
   flex-wrap: wrap;

@@ -14,48 +14,41 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// stageSummary is the compact per-stage line of the status; the dashboard-only fields stay out.
 type stageSummary struct {
-	ID         string                 `json:"id"`
-	Name       string                 `json:"name,omitempty"`
-	Status     state.StageStatus      `json:"status"`
-	PausedFrom state.StageStatus      `json:"paused_from,omitempty"`
-	Verify     string                 `json:"verify,omitempty"`
-	Quota      *stagestatus.QuotaView `json:"quota,omitempty"`
-	// PreCompletion and PreCompletionBlocked repeat the dashboard projection of the review round.
+	ID                   string                         `json:"id"`
+	Name                 string                         `json:"name,omitempty"`
+	Status               state.StageStatus              `json:"status"`
+	PausedFrom           state.StageStatus              `json:"paused_from,omitempty"`
+	Verify               string                         `json:"verify,omitempty"`
+	Quota                *stagestatus.QuotaView         `json:"quota,omitempty"`
 	PreCompletion        *stagestatus.PreCompletionView `json:"pre_completion,omitempty"`
 	PreCompletionBlocked bool                           `json:"pre_completion_blocked,omitempty"`
 	Artifacts            []artifactRef                  `json:"artifacts,omitempty"`
-	// StagesFrom marks an insertion point, listed only while it stands: it has no agent to talk to.
+	// An insertion point, listed only while it stands: it has no agent to talk to.
 	StagesFrom string `json:"stages_from,omitempty"`
 }
 
-// statusResult is the body of afm_run_status and of the status resource.
 type statusResult struct {
 	RunID    string `json:"run_id"`
 	FlowName string `json:"flow_name,omitempty"`
-	// Cursor is what afm_run_wait takes to block until something changes.
-	Cursor string `json:"cursor"`
-	// LastSeq is the journal position; it pages afm_events_read and says nothing about attention.
+	Cursor   string `json:"cursor"`
+	// Pages afm_events_read; says nothing about attention.
 	LastSeq uint64 `json:"last_seq"`
 	attentionModel
-	Stages []stageSummary `json:"stages"`
-	Cost   costSummary    `json:"cost"`
-	// Permissions lists the write groups this endpoint was started with; reading is always on.
-	Permissions []Group `json:"permissions"`
+	Stages      []stageSummary `json:"stages"`
+	Cost        costSummary    `json:"cost"`
+	Permissions []Group        `json:"permissions"`
 }
 
-// costSummary reports tokens always and money only when the run shows it. Anything unknown is null, never 0.
+// Anything unknown is null, never 0.
 type costSummary struct {
 	Health   string       `json:"health"`
 	HasData  bool         `json:"has_data"`
 	Coverage string       `json:"coverage,omitempty"`
 	Tokens   *tokenTotals `json:"tokens"`
-	// CostUSD is absent unless accounting.show_money is on; then it is null until an invocation was priced. It is
-	// an interface so a hidden field (nil) differs from a visible unknown one (a nil *float64, serialized null).
+	// any: a hidden field (nil) differs from a visible unknown one (nil *float64, serialized null).
 	CostUSD any `json:"estimated_cost_usd,omitempty"`
-	// Issues counts coverage problems; they explain a partial or missing figure.
-	Issues int `json:"coverage_issues"`
+	Issues  int `json:"coverage_issues"`
 }
 
 type tokenTotals struct {
@@ -66,7 +59,6 @@ type tokenTotals struct {
 	Output        uint64 `json:"output"`
 }
 
-// buildStatus reads the run once and derives every part of the status from that one snapshot.
 func (s *Service) buildStatus(ctx context.Context) (statusResult, error) {
 	rs := s.cfg.Reader.Snapshot()
 	var bundle accounting.CostBundle
@@ -140,7 +132,7 @@ func (s *Service) costOf(bundle accounting.CostBundle) costSummary {
 		return cost
 	}
 	cost.Coverage = run.Coverage
-	// Usage that no invocation metered is unknown, not zero.
+	// Unmetered usage is unknown, not zero.
 	if run.Metered > 0 {
 		cost.Tokens = &tokenTotals{
 			Total: run.TotalTokens, UncachedInput: run.UncachedInput, CacheRead: run.CacheRead,
@@ -154,7 +146,6 @@ func (s *Service) costOf(bundle accounting.CostBundle) costSummary {
 	return cost
 }
 
-// costNow is the cost section alone, for the cost resource and for noticing changes.
 func (s *Service) costNow() costSummary {
 	var bundle accounting.CostBundle
 	if s.cfg.Cost != nil {
@@ -163,8 +154,7 @@ func (s *Service) costNow() costSummary {
 	return s.costOf(bundle)
 }
 
-// escapeSegment percent-encodes everything but RFC 3986 unreserved characters: the SDK matches resource URIs
-// against RFC 6570 templates, whose {var} does not accept a bare ':' or '/'.
+// SDK matches URIs against RFC 6570 templates, whose {var} does not accept a bare ':' or '/'.
 func escapeSegment(v string) string {
 	var b strings.Builder
 	for i := 0; i < len(v); i++ {
@@ -191,7 +181,6 @@ func artifactURI(runID, artifactID string) string {
 
 func revisionString(rev int64) string { return strconv.FormatInt(rev, 10) }
 
-// runStatusInput is empty: the endpoint is bound to one run, so there is nothing to select.
 type runStatusInput struct{}
 
 func (s *Service) registerStatusTool() {

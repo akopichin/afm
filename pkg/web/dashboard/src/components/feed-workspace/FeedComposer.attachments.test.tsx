@@ -24,7 +24,6 @@ const meshWithRunAgent: FeedComposerMeshProps = {
 }
 const replyTarget: MeshReplyTarget = { messageId: 'm5', threadId: 'mt-1', senderId: 'run:t-1', preview: 'Found a bug', members: ['user', 'run:t-1'] }
 const GLUED = '[Screenshot: /attachments/glued.png] tool calls'
-// textarea — the one field, in whichever mode; chooseMode — the "Send as" switch.
 const textareaOf = () => document.querySelector<HTMLTextAreaElement>('textarea.chat-composer-input')!
 const chooseMode = (name: 'Chat' | 'Restart with note') => fireEvent.click(within(screen.getByRole('group', { name: 'Send as' })).getByRole('button', { name }))
 const sendButton = (mode: 'Chat' | 'Restart with note') => within(textareaOf().closest('.pasteable-textarea-wrap')!.querySelector<HTMLElement>('.pasteable-toolbar')!).getByRole('button', { name: mode === 'Chat' ? 'Send message' : 'Restart with note' })
@@ -103,7 +102,7 @@ it.each(['Chat', 'Restart with note'] as const)('%s removes only sent attachment
   expect(store.get('s1').attachments.map((a) => a.previewUrl)).toEqual(['blob:image-2'])
 })
 
-// The user glued the marker's line to their text: the line break after it is gone, the image is still sent.
+// The marker glued to the user's text loses its line break; the image must still be sent.
 it.each(['Chat', 'Restart with note'] as const)('%s drops a sent image from the composer and draft although the line break after its marker is gone', async (mode) => {
   vi.spyOn(api, 'postStageDiscussionMessage').mockResolvedValue({ messageId: 'sent' })
   const store = storeIn(mode)
@@ -191,7 +190,7 @@ it('pastes a clipboard image into Restart, uploads it and inserts its marker and
   await waitFor(() => expect(send).toHaveBeenCalledWith('[Screenshot: /attachments/clipboard.png]'))
 })
 
-// The glued marker also has to be recognised on the two other send paths: a reply in a conversation and a new helper.
+// The glued marker must also be recognised in a conversation reply and a new helper.
 function renderReply(store: ComposerDraftStore) {
   store.update('s1', (d) => selectConversation(d, replyTarget))
   render(<FeedComposer stageId="s1" mesh={meshWithRunAgent} onSend={vi.fn()} draftStore={store} />)

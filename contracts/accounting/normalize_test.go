@@ -23,7 +23,7 @@ func TestNormalizeAnthropic(t *testing.T) {
 }
 
 func TestNormalizeOpenAIInclusive(t *testing.T) {
-	// Codex: input_tokens is inclusive of cached; uncached = input - cached - write
+	// Codex input_tokens includes cached.
 	raw := rawUsage{InputTokens: 22005, CachedInputTokens: ptrU(10752), CacheWriteInputTokens: ptrU(0), OutputTokens: 8, ReasoningOutputTokens: ptrU(0)}
 	tk, warn := normalize(SchemaOpenAI, raw)
 	if tk.UncachedInput != 22005-10752 || tk.CacheRead != 10752 || tk.Output != 8 {

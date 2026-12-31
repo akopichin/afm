@@ -14,7 +14,6 @@ const (
 	delegateJSON      = `{"schema_version":1,"kind":"delegate","children":[{"profile_id":"p","title":"t","instruction":"i"}]}`
 )
 
-// A result without verdict is a valid advisory answer: no assessment, nothing invented in its place.
 func TestDecodeResult_VerdictAbsenceDiffersFromEmptyUnknownAndNull(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -44,7 +43,7 @@ func TestDecodeResult_VerdictAbsenceDiffersFromEmptyUnknownAndNull(t *testing.T)
 			if _, err := assistants.DecodeResultFor([]byte(tc.raw), true); (err != nil) != tc.requiredErr {
 				t.Errorf("required err = %v, want error=%v", err, tc.requiredErr)
 			}
-			// DecodeResult keeps the advisory rules for callers that do not know the mode.
+			// DecodeResult keeps advisory rules for callers that do not know the mode.
 			if _, err := assistants.DecodeResult([]byte(tc.raw)); (err != nil) != tc.advisoryErr {
 				t.Errorf("DecodeResult err = %v, want error=%v", err, tc.advisoryErr)
 			}
@@ -60,8 +59,7 @@ func TestDecodeResultFor_MissingVerdictIsADomainIssueInRequiredMode(t *testing.T
 	}
 }
 
-// "verdict": null is a written value that is no verdict, not a missing one: refused outright, so no repair can
-// turn it into an assessment.
+// An explicit null is refused, so no repair can turn it into an assessment.
 func TestDecodeResultFor_NullVerdictIsADomainIssue(t *testing.T) {
 	const nullVerdict = `{"schema_version":1,"kind":"result","verdict":null,"summary":"s"}`
 	for _, require := range []bool{false, true} {

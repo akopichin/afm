@@ -137,7 +137,6 @@ func TestAssistantActivity_EmptyHistoryEncodesEmptyArray(t *testing.T) {
 	}
 }
 
-// fileActivityReader serves the real notices.jsonl reader for the tasks it knows, like the production adapter.
 type fileActivityReader struct {
 	fakeAssistantsReader
 	runDir string

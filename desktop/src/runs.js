@@ -34,7 +34,6 @@ async function worktreeRuns(directory, name) {
     && /^[0-9]{8}-[0-9]{6}(?:-[0-9a-f]+)?$/.test(entry.name.slice(prefix.length))).map(entry => entry.name).sort();
 }
 
-// A run as the UI shows it: identity, an honest state, and only the operations the host allows now.
 export function runView(row, ledger = {}) {
   const alive = LIVE.includes(row.liveness);
   const actions = row.actions ?? [];
@@ -52,7 +51,7 @@ export function runView(row, ledger = {}) {
     origin: launch ? 'desktop' : 'external', launchState: row.launch?.state ?? null,
     outcome: row.outcome ?? null, cancelRequested: Boolean(row.cancel_requested),
     status: row.run_status ?? null, attention: Boolean(row.attention_required), state,
-    // The run's API answers, whatever the UI may do with it; watch reads use this, not `can.open`.
+    // The run's API answers regardless of `can.open`; watch reads use this.
     apiLive: alive,
     can: { open: dashboard, cancel: actions.includes('cancel'), release: actions.includes('release'),
       attach: actions.includes('attach'), report: actions.includes('report'), resume: resumable(row, launch), delete: stoppedDesktop(row, launch) },
@@ -86,7 +85,7 @@ export class Runs {
     });
   }
 
-  // Launch ids Desktop issued, keyed by launch id, so a run shows where it came from after a restart.
+  // Keyed by launch id, so a run shows where it came from after a restart.
   async #issued() {
     return Object.fromEntries(Object.values(await this.#ledger()).filter(item => item.launchId).map(item => [item.launchId, item]));
   }
@@ -111,7 +110,6 @@ export class Runs {
     });
   }
 
-  // Runs of one project plus the runs nobody on Home owns, newest information first.
   async forProject(projectId) {
     const project = await this.projects.get(projectId);
     return (await this.list()).filter(run => belongsTo(project.path, run.projectRoot));
@@ -123,7 +121,7 @@ export class Runs {
     return row;
   }
 
-  // Opens only the run the caller identified, never whatever answers on a reused port.
+  // Never whatever answers on a reused port.
   async open(runId, instanceId) { return dashboardURL(await this.#find(runId, instanceId)); }
 
   report(runId, instanceId) {
@@ -317,13 +315,12 @@ export class Runs {
     return this.host.tool('afm_run_attach', { endpoint: url.origin });
   }
 
-  // What a launch would do, shown before the user confirms it.
   async preview({ projectId, kind, file, explicit, branch, worktree }) {
     const project = await this.projects.get(projectId);
     const entry = await this.#entry(project, kind, file);
     const gitInfo = await inspectGit(project.path);
     const prefs = await this.prefs.get();
-    // Pipelines keep only what their flow declares; the selected project's config and env apply now.
+    // Pipelines keep only what their flow declares; the project's config and env apply now.
     const policy = entry.kind === 'Pipeline' ? await effectivePolicy(entry.policy, configFilesFor(this.home, project.path)) : entry.policy;
     const effective = resolveMode({ gitInfo, policy, preference: prefs.gitMode, explicit,
       flowName: entry.flowName, branchName: branch, worktreeName: worktree });
@@ -341,8 +338,7 @@ export class Runs {
     return { kind: 'Flow', id: flow.file, flowName: flow.name, policy: flow.policy };
   }
 
-  // Starts a run once per requestId, even across retries, window reloads and Desktop restarts.
-  // The same id with different parameters is refused, also while the first call is still running.
+  // Once per requestId across retries and restarts; the same id with other parameters is refused, even in flight.
   async start(request) {
     if (!/^[A-Za-z0-9._:-]{1,128}$/.test(request?.requestId ?? '')) throw new HostError('invalid', 'A request id is required.');
     const fingerprint = fingerprintOf(request);
@@ -360,7 +356,7 @@ export class Runs {
     const { requestId, projectId, kind, file, explicit, branch, worktree, task, confirmHostRestart = false } = request;
     const seen = (await this.#ledger())[requestId];
     if (seen && seen.fingerprint !== fingerprint) throw new HostError('request_conflict', 'This request id was already used for a different launch.');
-    // A retry resends exactly what the first attempt sent: flows, settings and Git state may have changed since.
+    // A retry resends exactly the first attempt: flows, settings and Git state may have changed.
     if (seen?.hostArgs) return this.#send(requestId, seen.hostArgs, seen.effective, null, confirmHostRestart);
 
     const plan = await this.preview({ projectId, kind, file, explicit, branch, worktree });
@@ -392,7 +388,7 @@ export class Runs {
       await this.#updateLedger(all => ({ ...all, [requestId]: { ...all[requestId], launchId: launch.launch_id, instanceId: launch.instance_id } }));
       return { ...launch, effective };
     } catch (error) {
-      // A refused request never started anything, so give the branch and the request id back.
+      // A refused request started nothing, so give back the branch and request id.
       if (REFUSALS.has(error.code) && error.code !== 'request_conflict') {
         await undo?.().catch(() => {});
         await this.#updateLedger(all => { const { [requestId]: _dropped, ...rest } = all; return rest; });
@@ -422,8 +418,7 @@ export class Runs {
     return {...launch, state: 'pending', logPath, message: 'AFM is still starting. The run will appear in the project when ready.'};
   }
 
-  // The host reads serve.yaml once at startup, so a project or pipeline registered since then is unknown
-  // to it. Restart the host only when it says so, then repeat the same request.
+  // The host reads serve.yaml only at startup; restart only when it says so, then repeat the same request.
   async #startOnHost(args, confirmHostRestart) {
     if (args.pipeline) {
       const config = await this.serveConfig.read();
@@ -442,7 +437,7 @@ export class Runs {
 }
 
 
-// The log can contain provider diagnostics. Only extract names from the known AFM preflight error.
+// The log can hold provider diagnostics: extract only names from the known preflight error.
 async function missingLaunchSecrets(file) {
   try {
     const log = await open(file);

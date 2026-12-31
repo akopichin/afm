@@ -368,7 +368,7 @@ const TimePaused TimeKind = "paused"
 const TimeScheduling TimeKind = "scheduling"
 const TimeWork TimeKind = "work"
 
-// Human attention is derived from durable stage and helper gates, equally during live execution and replay.
+// Human attention is derived from durable stage and helper gates, equally live and on replay.
 func isIdle(rs *RunState) bool {
 	hasFailed := false
 	anyActive := false
@@ -396,8 +396,7 @@ func isIdle(rs *RunState) bool {
 	return hasFailed && !anyActive
 }
 
-// maxUpdatedAt возвращает самый свежий UpdatedAt среди всех стадий — момент последнего примененного во
-// флоу перехода.
+// maxUpdatedAt: момент последнего применённого во флоу перехода.
 func maxUpdatedAt(stages map[string]StageState) time.Time {
 	var latest time.Time
 	for _, st := range stages {
@@ -415,8 +414,7 @@ func openSince(rs *RunState, stageUpdatedAt time.Time) time.Time {
 	return stageUpdatedAt
 }
 
-// IdleSince возвращает момент начала текущего периода простоя, если флоу
-// простаивает сейчас (см. isIdle) — иначе nil.
+// IdleSince: начало текущего простоя или nil.
 func (rs *RunState) IdleSince() *time.Time {
 	if rs.EndedAt != nil {
 		return nil
@@ -439,8 +437,7 @@ func (rs *RunState) ElapsedSince() *time.Time {
 	return &t
 }
 
-// BackoffOpenSince возвращает момент входа в retrying для каждой стадии, которая сейчас в этом статусе —
-// параллельные эпизоды суммируются на чтении, а не мёржатся здесь.
+// BackoffOpenSince: моменты входа в retrying; параллельные эпизоды суммируются на чтении.
 func (rs *RunState) BackoffOpenSince() []time.Time {
 	if rs.EndedAt != nil {
 		return nil
@@ -468,7 +465,6 @@ func (e *StorageError) Error() string { return "storage failure: " + e.Inner.Err
 
 func (e *StorageError) Unwrap() error { return e.Inner }
 
-// Only direct helpers in the current root generation contribute to the stage barrier.
 func (as AssistantsState) currentRootChildren(stageID string) []assistants.TaskID {
 	gen := as.RootGenerations[stageID]
 	var out []assistants.TaskID
@@ -480,8 +476,7 @@ func (as AssistantsState) currentRootChildren(stageID string) []assistants.TaskI
 	return out
 }
 
-// currentChildrenOf mirrors pkg/orchestrator's currentChildren (ParentGeneration-filtered direct children) —
-// same MINOR-duplication rationale as currentRootChildren above.
+// Duplicates pkg/orchestrator's currentChildren.
 func (as AssistantsState) currentChildrenOf(parentID assistants.TaskID, parentGeneration uint64) []assistants.TaskID {
 	var out []assistants.TaskID
 	for _, id := range as.ByParent[parentID] {
@@ -492,8 +487,7 @@ func (as AssistantsState) currentChildrenOf(parentID assistants.TaskID, parentGe
 	return out
 }
 
-// tasksFor resolves a slice of ids to their current assistants.Task values, silently skipping any id that is
-// no longer present (defensive only — ByRootStage/ByParent indexes are kept in sync with Tasks by construction).
+// tasksFor skips unknown ids.
 func (as AssistantsState) tasksFor(ids []assistants.TaskID) []assistants.Task {
 	out := make([]assistants.Task, 0, len(ids))
 	for _, id := range ids {
@@ -504,7 +498,6 @@ func (as AssistantsState) tasksFor(ids []assistants.TaskID) []assistants.Task {
 	return out
 }
 
-// A durable waiver closes the required gate independently of the helper outcome.
 func (as AssistantsState) taskGateClosed(id assistants.TaskID) bool {
 	t, ok := as.Tasks[id]
 	if !ok {
@@ -516,7 +509,7 @@ func (as AssistantsState) taskGateClosed(id assistants.TaskID) bool {
 	return assistants.TaskGateClosed(t.Status, t.LastVerdict, t.LastVerdict != "")
 }
 
-// RequiredBlocker follows required edges in the current generation; advisory subtrees do not block their root stage.
+// RequiredBlocker follows required edges of the current generation; advisory subtrees do not block the stage.
 func (as AssistantsState) RequiredBlocker(stageID string) (TaskState, bool) {
 	roots := as.tasksFor(as.currentRootChildren(stageID))
 	children := func(t assistants.Task) []assistants.Task {
@@ -535,7 +528,7 @@ func (as AssistantsState) RequiredBlocker(stageID string) (TaskState, bool) {
 	return *ts, true
 }
 
-// NeedsHumanDecision reports durable blockers that require a person, including idle requests without a passing result.
+// NeedsHumanDecision includes idle requests without a passing result.
 func (as AssistantsState) NeedsHumanDecision(stageID string) bool {
 	blocker, ok := as.RequiredBlocker(stageID)
 	if !ok {
@@ -554,30 +547,26 @@ func (as AssistantsState) NeedsHumanDecision(stageID string) bool {
 	}
 }
 
-// Paused reports whether this task itself carries at least one hold (does not look at ancestors — see
-// AssistantsState.EffectivelyHeld for that).
+// Paused ignores ancestors; see EffectivelyHeld.
 func (t TaskState) Paused() bool { return len(t.Holds) > 0 }
 
-// Blocks reports whether a task at the given depth is blocked by the CURRENT policy (depth exceeds
-// MaxDepth) — used to mark existing deep tasks policy_blocked after a lowered limit, without touching their
-// stored Depth/ParentTaskID (TestPolicy_LoweredLimitKeepsExistingTree).
+// Blocks applies the current policy to existing deep tasks without changing their stored depth.
 func (p PolicyState) Blocks(depth int) bool { return depth > p.MaxDepth }
 
-// IsOnMessageHelper reports whether t is a stage's top-level helper that takes one turn per addressed request.
+// IsOnMessageHelper reports a top-level helper that takes one turn per addressed request.
 func IsOnMessageHelper(t assistants.Task) bool {
 	return t.Trigger == assistants.TriggerOnMessage && t.Scope == assistants.ScopeStage && t.ParentTaskID == nil
 }
 
-// OnMessageIdle reports whether t is an on_message helper with no request to work on: until one arrives it
-// starts no turn and holds nothing open.
+// An idle on_message helper starts no turn and holds nothing open.
 func OnMessageIdle(t TaskState) bool {
 	return IsOnMessageHelper(t.Task) && !t.Status.Terminal() && t.ActiveRequest == "" && len(t.PendingRequests) == 0
 }
 
-// Stopped reports whether the loop was stopped explicitly.
+// Stopped reports an explicit stop.
 func (l LoopState) Stopped() bool { return l.StoppedSeq != 0 }
 
-// SlotTime is when slot n (counted from 1) is due.
+// SlotTime is when slot n (from 1) is due.
 func (l LoopState) SlotTime(n uint64) time.Time {
 	return l.CreatedAt.Add(time.Duration(n) * l.Interval)
 }

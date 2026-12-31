@@ -6,37 +6,21 @@ import {
   type AssistantTaskNode,
 } from '../../types/assistant-task'
 
-// Visual indent caps here; the tree itself is not limited — buildTree (use-stage-assistants) walks an
-// arbitrary ParentTaskID chain, Этап 4a's recursion will produce real depth > 1 without this component
-// needing a rewrite (dev-plan.md T3.9: "визуальный отступ ограничен, данные по глубине — нет").
+// Only the visual indent is capped; the tree depth is not.
 const MAX_VISUAL_DEPTH = 4
 
 type AssistantTaskRowProps = {
   node: AssistantTaskNode
   depth: number
   selectedTaskId: string | null
-  // expanded — keyed by task_id (not a hardcoded depth level): the same Set a node with children of its own
-  // would use for ITS OWN expand/collapse, one level down.
   expanded: ReadonlySet<string>
   onToggleExpand: (taskId: string) => void
   onSelect: (taskId: string) => void
-  // allTasks (T7.9) — the SAME stage's full flat task list node was read from (useStageAssistants'
-  // summary.tasks), used ONLY to resolve a required task's parent title for assistantBlockingExplanation
-  // (never a second API call — see that function's own doc comment). Optional/defaults to [] so existing
-  // call sites/tests that never pass it keep compiling (an advisory-only tree renders no blocking text either
-  // way, same as AssistantTaskView's allTasks precedent).
+  // The stage's flat task list, only to resolve a parent title.
   allTasks?: AssistantTask[]
 }
 
-// AssistantTaskRow — one helper-task row under its root stage in the rail, plus (recursively, depth-first)
-// its own visible children. Deliberately NOT a stage row: no ordinal number, its own compact status dot, no
-// row actions (the rail has no helper-task mutation UI; see run-client.ts for why attach/pause/continue/cancel
-// aren't wired here).
-//
-// Renders as a flat Fragment of sibling <li>s — NOT nested inside its own <ul> — so StagesList can splice
-// them directly into #stages-list's flat list, right after the parent stage's <li>. Nesting a <ul> inside
-// the stage's own <li> would stretch that stage's box height, and .stage-connector's absolute positioning
-// (fixed pixel offsets assuming one row per <li>) would no longer reach the next stage's dot.
+// Flat sibling <li>s: a nested <ul> would stretch the stage's box and break .stage-connector offsets.
 export function AssistantTaskRow({
   node,
   depth,
@@ -50,8 +34,7 @@ export function AssistantTaskRow({
   const isExpanded = expanded.has(node.id)
   const indent = Math.min(depth, MAX_VISUAL_DEPTH)
   const label = assistantTaskStatusLabel(node)
-  // blockingText (T7.9/§4.3) — "Blocks stage completion" vs "Blocks <parent task>", shown only for a
-  // required, non-waived task. null for advisory tasks (and for waived ones) renders nothing extra.
+  // null for advisory and waived tasks.
   const blockingText = assistantBlockingExplanation(node, allTasks ?? [])
 
   return (
@@ -62,9 +45,7 @@ export function AssistantTaskRow({
         data-status={node.status}
         style={{ '--assistant-depth': indent } as CSSProperties}
       >
-        {/* A real <button>, same accessibility rationale as .stage-row: Enter/Space/focus-visible out of
-            the box. The expand/collapse toggle is a SEPARATE sibling button (never nested inside this one —
-            same "no nested interactive elements" constraint StagesList documents for .stage-row). */}
+        {/* The expand toggle is a sibling: no nested interactive elements. */}
         <button type="button" className="assistant-task-row" title={label} onClick={() => onSelect(node.id)}>
           <span
             className="assistant-task-status-dot"
@@ -74,8 +55,7 @@ export function AssistantTaskRow({
           />
           <span className="assistant-task-label">
             <span className="assistant-task-title">{node.title !== '' ? node.title : node.profileId}</span>
-            {/* Required/advisory is distinguished by TEXT, not just color (T3.10 accessibility requirement) —
-                a colorblind user or a screen reader must still be able to tell them apart. */}
+            {/* Text, not just color. */}
             <span className="assistant-task-mode" data-mode={node.mode}>
               {node.mode === 'required' ? 'Required' : 'Advisory'}
             </span>

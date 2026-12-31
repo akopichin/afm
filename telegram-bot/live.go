@@ -20,7 +20,6 @@ import (
 	afmsdk "github.com/akopichin/afm/sdk"
 )
 
-// LiveCard is the pinned message that always shows the selected run.
 type LiveCard struct {
 	MessageID int64  `json:"message_id"`
 	Digest    string `json:"digest"`
@@ -32,7 +31,6 @@ func viewDigest(v View) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// refreshLiveCard edits the pinned card when the run changed, and sends a new one when there is none.
 func (s *Service) refreshLiveCard(ctx context.Context, user int64) error {
 	key := s.selected(user)
 	if key == "" {
@@ -84,8 +82,7 @@ func (s *Service) setLiveCard(user int64, card LiveCard) error {
 	return s.Store.Update(func(st *State) error { st.LiveCards[user] = card; return nil })
 }
 
-// forEachUser calls send for every user. A user Telegram refuses for good, such as one who
-// blocked the bot, must not keep the others from their messages.
+// A user who blocked the bot must not keep the others from their messages.
 func (s *Service) forEachUser(send func(user int64) error) error {
 	var allErr error
 	for user := range s.Allowed {
@@ -99,7 +96,7 @@ func (s *Service) forEachUser(send func(user int64) error) error {
 	return allErr
 }
 
-// notifyOnce delivers an event to every user once, also after a restart.
+// Once also after a restart.
 func (s *Service) notifyOnce(event string, send func(user int64) error) error {
 	return s.forEachUser(func(user int64) error {
 		seenKey := event + ":" + userIDString(user)
@@ -114,10 +111,9 @@ func (s *Service) notifyOnce(event string, send func(user int64) error) error {
 	})
 }
 
-// lostAfter is how long a run may be silent before the user hears about it.
 const lostAfter = 30 * time.Second
 
-// notifyLostRun covers a run whose process ended before the bot saw the result.
+// Covers a run whose process ended before the bot saw the result.
 func (s *Service) notifyLostRun(ctx context.Context, key RunKey) error {
 	b, ok := s.Store.Run(key)
 	if !ok || !b.Offline || b.Completed || time.Since(b.LastSeenAt) < lostAfter || !s.Store.Seen("followed:"+string(key)) {
@@ -128,7 +124,7 @@ func (s *Service) notifyLostRun(ctx context.Context, key RunKey) error {
 	return s.notifyOnce(event, func(user int64) error { return s.sendView(ctx, user, onePart(text)) })
 }
 
-// notifyRunEvents tells about failed stages and the end of a run. A run first seen after its end stays silent.
+// A run first seen after its end stays silent.
 func (s *Service) notifyRunEvents(ctx context.Context, key RunKey, status afmsdk.RunStatus) error {
 	followed := "followed:" + string(key)
 	if !terminal(status) {
@@ -174,7 +170,6 @@ func (s *Service) notifyRunEvents(ctx context.Context, key RunKey, status afmsdk
 	return s.notifyOnce(event, func(user int64) error { return s.sendView(ctx, user, onePart(text)) })
 }
 
-// activeRun is the part of AFM's active-runs record that the bot needs.
 type activeRun struct {
 	SchemaVersion int    `json:"schema_version"`
 	APIURL        string `json:"api_url"`
@@ -182,7 +177,6 @@ type activeRun struct {
 	Ready         bool   `json:"ready"`
 }
 
-// discoverRuns connects the dashboards that AFM lists in its active-runs directory.
 func (s *Service) discoverRuns(ctx context.Context) error {
 	if s.ActiveRunsDir == "" {
 		return nil
@@ -238,7 +232,7 @@ func (s *Service) connected(port int, runID string) bool {
 	return false
 }
 
-// announceRun selects a new run for a user who follows nothing alive and offers it to the others.
+// Selects the run for a user who follows nothing alive, offers it to the others.
 func (s *Service) announceRun(ctx context.Context, b RunBinding) error {
 	return s.forEachUser(func(user int64) error {
 		// The stored state may predate a restart of the bot, so ask the run itself.

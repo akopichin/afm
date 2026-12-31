@@ -1,5 +1,4 @@
-// Типы для отслеживания стоимости и использования токенов в afm.
-// Источник — GET /api/status (поля CostView из pkg/server/stageview.go).
+// Источник: CostView из GET /api/status (pkg/server/stageview.go).
 
 export type Coverage = 'full' | 'partial' | 'none'
 
@@ -46,7 +45,5 @@ export type CoverageIssue = {
 
 export type AccountingState =
   | { supported: false }
-  // showMoney — показывать ли денежные ($) значения. false (дефолт бэкенда)
-  // прячет стоимость всюду в дашборде, оставляя токены. Токены показываются
-  // всегда, независимо от этого флага.
+  // false (дефолт бэкенда) прячет деньги всюду; токены видны всегда.
   | { supported: true; health: 'ok' | 'unavailable'; hasData: boolean; showMoney: boolean }

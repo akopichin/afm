@@ -40,10 +40,10 @@ func (f *fakeStatus) Status(context.Context, RunView) (ChildStatus, json.RawMess
 	return ChildStatus{RunID: "run-1", RunStatus: f.status}, nil, f.err
 }
 
-// startProcess runs a real process; ignoreInt makes it survive SIGINT so the escalation path is exercised.
+// ignoreInt exercises the escalation path.
 func startProcess(t *testing.T, ignoreInt bool) (*exec.Cmd, string) {
 	t.Helper()
-	// exec: the process that is signalled must be the sleeper itself, not a shell waiting for it.
+	// exec: the signalled process must be the sleeper itself, not a shell.
 	script := "exec sleep 60"
 	if ignoreInt {
 		script = `trap '' INT; echo ready; while :; do sleep 0.1; done`
@@ -62,7 +62,7 @@ func startProcess(t *testing.T, ignoreInt bool) (*exec.Cmd, string) {
 			t.Fatal(err)
 		}
 	}
-	// One goroutine reaps the child as soon as it dies, so a signalled process does not linger as a zombie.
+	// Reaps the child at once, so it does not linger as a zombie.
 	reaped := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(reaped) }()
 	t.Cleanup(func() { _ = cmd.Process.Kill(); <-reaped })
@@ -93,7 +93,7 @@ func managedView(pid int, marker string) RunView {
 
 func processGoneNow(pid int) bool { return syscall.Kill(pid, 0) != nil }
 
-// waitReaped lets the test's own reaper collect a signalled child: a zombie still answers signal 0.
+// A zombie still answers signal 0.
 func waitReaped(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
 	eventually(t, "the process to be reaped", func() bool {
@@ -172,7 +172,6 @@ func TestEndpointOfAnotherInstanceSendsNoSignal(t *testing.T) {
 	}
 }
 
-// A repeat that moved on after the status was read must not be stopped under the old run id.
 func TestRunThatAdvancedSinceTheStatusIsNotSignalled(t *testing.T) {
 	cmd, marker := startProcess(t, false)
 	for _, action := range []string{ActionCancel, ActionRelease} {
@@ -278,7 +277,7 @@ func TestSweepReleasesAfterContinuousObservation(t *testing.T) {
 		t.Fatalf("first sweep released %v", got)
 	}
 	clock = clock.Add(59 * time.Minute)
-	// The run was seen working again: the clock restarts, so a later finish must hold for the full hour.
+	// The clock restarts: a later finish must hold for the full hour.
 	st.set("running")
 	c.Sweep(ctx, views)
 	st.set("finished")
@@ -303,8 +302,7 @@ func TestSweepIsOffByDefault(t *testing.T) {
 	}
 }
 
-// The host-side afm of an orphaned Docker run is gone, so there is nothing to signal: cancel and release are refused
-// with what to do instead, no cancel is recorded, and the sweep leaves the run alone.
+// Nothing to signal: refused, no cancel recorded, sweep leaves it alone.
 func TestOrphanedContainerIsNotStopped(t *testing.T) {
 	h, _ := acquire(t)
 	if _, _, err := h.CreateReceipt("req", baseParams, LaunchIdentity{}, now0); err != nil {
@@ -342,8 +340,6 @@ func TestOrphanedContainerIsNotStopped(t *testing.T) {
 	}
 }
 
-// An interrupted run bounds its own stop: the host waits that long before it kills, so a run that ends within it is
-// never killed, however long its hooks and drain take, and one that outlives it still is.
 func TestInterruptedRunIsGivenItsOwnStopTime(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

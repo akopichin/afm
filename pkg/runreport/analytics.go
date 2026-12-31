@@ -8,8 +8,7 @@ import (
 	"github.com/akopichin/afm/pkg/usageview"
 )
 
-// Analytics is the agent-job view of the run, counted in jobs. It is the same projection the dashboard's
-// Models & agents shows, without paging or truncation.
+// The agent-job view, same projection as the dashboard's Models & agents, without paging or truncation.
 type Analytics struct {
 	Health          usageview.Health       `json:"health"`
 	Completeness    usageview.Completeness `json:"completeness"`
@@ -22,11 +21,9 @@ type Analytics struct {
 	Timeline        usageview.Timeline     `json:"timeline"`
 }
 
-// Liveness values of a job that has no recorded end.
 const livenessUnknown = "unknown"
 
-// Job is a job of the shared projection. A job without a finished record keeps the status the facts gave it;
-// EndRecorded and Liveness say that nothing offline can tell whether it is still alive.
+// Without a finished record a job keeps its status: nothing offline can tell whether it is still alive.
 type Job struct {
 	usageview.Job
 	EndRecorded *bool  `json:"end_recorded,omitempty"`
@@ -53,8 +50,7 @@ func buildAnalytics(src *Sources, mode usageview.Mode, stageID string) (*Analyti
 		Timeline:     usageview.NewTimeline(sel.Timeline(max(len(items), 1))),
 	}
 	if src.MetaErr != nil {
-		// Без меты движка у каталога нет стадий и агентов: их регистрируют и записи заданий и учёта, но такой
-		// каталог неполон, и диагностика analytics_meta_unavailable обещает пустые списки.
+		// Без меты движка каталог неполон, а диагностика analytics_meta_unavailable обещает пустые списки.
 		out.Catalog.Stages, out.Catalog.Agents = []usageview.StageRef{}, []usageview.Agent{}
 	}
 	if outside := sel.Outside(); outside != nil {
@@ -91,7 +87,6 @@ func buildAnalytics(src *Sources, mode usageview.Mode, stageID string) (*Analyti
 	return out, diags
 }
 
-// rowSortKey orders rows by the most telling metric the mode has, as the dashboard does.
 func rowSortKey(mode usageview.Mode) accounting.SortKey {
 	switch {
 	case mode.HasMoney():

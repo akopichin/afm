@@ -6,20 +6,17 @@ import (
 	"path/filepath"
 )
 
-// ProjectFile returns the path to the project memory file in the given directory.
-// Returns: <dir>/memory.md
+// ProjectFile returns <dir>/memory.md.
 func ProjectFile(dir string) string {
 	return filepath.Join(dir, "memory.md")
 }
 
-// StageFile returns the path to a stage-relative file in the given directory.
-// Returns: <dir>/<rel> (rel may be "sub/f.md" or other relative paths)
+// StageFile returns <dir>/<rel>.
 func StageFile(dir, rel string) string {
 	return filepath.Join(dir, rel)
 }
 
-// AtomicWrite fsyncs a temp file, renames it, then fsyncs the parent. Parent-sync failure leaves the
-// rename applied; do not retry it.
+// AtomicWrite: a parent-sync failure leaves the rename applied; do not retry it.
 func AtomicWrite(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {

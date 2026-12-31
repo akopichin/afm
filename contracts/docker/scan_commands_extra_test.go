@@ -9,10 +9,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-// TestPrepare_DockerMountsAndCredentialsReady is T8.5's Docker-side proof: a command that exists ONLY as an
-// assistant (helper-agent) profile — never as a flow stage's command — still gets a Docker mount prepared,
-// via ScanCommandsWithExtra's extra parameter. Before T8.5, ScanCommands only ever scanned f.Stages, so a
-// collaboration profile's command silently never got mounted even with Docker enabled.
+// a profile-only command gets a mount too
 func TestPrepare_DockerMountsAndCredentialsReady(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"frontend-reviewer", "glm-build"} {
@@ -27,14 +24,11 @@ func TestPrepare_DockerMountsAndCredentialsReady(t *testing.T) {
 		Stages: []flow.Stage{{ID: "build", Command: "glm-build"}},
 	}
 
-	// Only the flow-stage command is "ready" without T8.5's extra parameter — the profile command is absent.
 	before := docker.ScanCommands(f, "claude", nil)
 	if len(before) != 1 || before[0].ContainerName != "glm-build" {
 		t.Fatalf("ScanCommands baseline = %+v, want exactly the flow-stage command", before)
 	}
 
-	// With the assistant profile's command passed as extra, BOTH are prepared before any dynamic launch
-	// attempt — this is what "pre-prepared" means for T8.5.
 	after := docker.ScanCommandsWithExtra(f, "claude", nil, []string{"frontend-reviewer"})
 	names := make(map[string]bool, len(after))
 	for _, m := range after {
@@ -48,8 +42,6 @@ func TestPrepare_DockerMountsAndCredentialsReady(t *testing.T) {
 	}
 }
 
-// TestScanCommandsWithExtra_DedupesAgainstStageCommands: a command appearing both as a flow stage's command
-// AND in extra is mounted exactly once.
 func TestScanCommandsWithExtra_DedupesAgainstStageCommands(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "shared-cmd")

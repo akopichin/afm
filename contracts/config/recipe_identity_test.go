@@ -27,8 +27,7 @@ func TestAgentRecipeIdentity_StableAndHex(t *testing.T) {
 	}
 }
 
-// Каждое поле рецепта (включая вложенные) меняет identity: иначе смена модели, адреса или аккаунта
-// после создания задачи осталась бы незамеченной.
+// иначе смена модели, адреса или аккаунта после создания задачи осталась бы незамеченной
 func TestAgentRecipeIdentity_EveryFieldChangesIt(t *testing.T) {
 	base := sampleRecipe().Identity()
 	rt := reflect.TypeOf(config.AgentRecipe{})

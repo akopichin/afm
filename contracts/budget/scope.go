@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// ScopeKind is the kind of a budget scope; helpers and run agents are tasks, told apart by View.Kind.
+// ScopeKind: helpers and run agents are tasks, told apart by View.Kind.
 type ScopeKind string
 
 const (
@@ -14,15 +14,14 @@ const (
 	ScopeTask  ScopeKind = "task"
 )
 
-// ScopeID is the durable key of one budget counter: "run", "stage:<id>" or "task:<taskID>".
-// It never uses names, titles or aliases, which can change.
+// ScopeID is a durable counter key "run", "stage:<id>" or "task:<id>"; never a name, which can change.
 type ScopeID string
 
 func RunScope() ScopeID                 { return ScopeID(ScopeRun) }
 func StageScope(stageID string) ScopeID { return ScopeID(string(ScopeStage) + ":" + stageID) }
 func TaskScope(taskID string) ScopeID   { return ScopeID(string(ScopeTask) + ":" + taskID) }
 
-// ParseScopeID validates the textual form of a scope ID.
+// ParseScopeID validates a scope ID.
 func ParseScopeID(s string) (ScopeID, error) {
 	if s == string(ScopeRun) {
 		return RunScope(), nil
@@ -34,7 +33,7 @@ func ParseScopeID(s string) (ScopeID, error) {
 	return ScopeID(s), nil
 }
 
-// Kind returns the scope kind, or "" for a malformed ID.
+// Kind returns "" for a malformed ID.
 func (s ScopeID) Kind() ScopeKind {
 	if _, err := ParseScopeID(string(s)); err != nil {
 		return ""
@@ -43,7 +42,7 @@ func (s ScopeID) Kind() ScopeKind {
 	return ScopeKind(kind)
 }
 
-// ObjectID returns the stage or task ID, or "" for the run scope or a malformed ID.
+// ObjectID returns "" for run or a malformed ID.
 func (s ScopeID) ObjectID() string {
 	if s.Kind() == ScopeRun || s.Kind() == "" {
 		return ""

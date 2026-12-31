@@ -33,7 +33,6 @@ const resultEvent = {
   data: { verdict: 'pass', summary: 'All good', findings: [] },
 }
 
-// routes fetch by URL: activity pages, task events (the result source) and everything else empty.
 function mockApi(opts: { activity?: (url: string) => Promise<Response> | Response; events?: unknown[] } = {}) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = typeof input === 'string' ? input : (input as Request).url
@@ -328,7 +327,7 @@ describe('AssistantTaskView activity', () => {
     mockApi({
       activity: (url) => json(page([row(1, { detail: url.includes('/t1/') ? 'only t1' : 'only t2' })])),
     })
-    // onRender runs after each commit, so this sees every DOM state React showed, not only the settled one.
+    // onRender sees every committed DOM state, not only the settled one.
     const commits: string[] = []
     let container: HTMLElement = document.body
     const profiled = (task: AssistantTask) => (
@@ -477,7 +476,7 @@ describe('AssistantTaskView updatable rows', () => {
     expect(container.querySelectorAll('.assistant-activity-state.is-finished')).toHaveLength(1)
     expect(container.querySelector('.assistant-task-view-spinner')).toBeNull()
 
-    // The live ring delivering the same finish afterwards must not duplicate rows.
+    // The live ring delivering the same finish later must not duplicate rows.
     rerender(view(makeTask(), { ...props, liveActivity: [...props.liveActivity, asLive(missed[1]!)] }))
     await settle()
     expect(rowCount(container)).toBe(2)

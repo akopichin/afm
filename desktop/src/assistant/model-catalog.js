@@ -63,7 +63,7 @@ export async function endpointModels(provider, apiKey, signal = AbortSignal.time
   }).then(res => res.ok ? res.json() : null).then(info => Array.isArray(info?.data) ? info.data : [], () => []);
   const [groups, deployments] = await Promise.all([metadata('/model_group/info'), metadata('/model/info')]);
   const byGroup = new Map(groups.filter(item => typeof item?.model_group === 'string').map(item => [item.model_group, item]));
-  // When a compatible gateway omits /models, use its public model group and deployment aliases.
+  // A compatible gateway may omit /models; use its model group and deployment aliases.
   const gatewayIds = new Set([...byGroup.keys(), ...deployments.map(item => item?.model_name)]
     .filter(id => typeof id === 'string' && id.trim()));
   const catalog = models.length ? models : [...gatewayIds].map(id => ({ id, label: id }));

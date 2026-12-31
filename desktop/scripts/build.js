@@ -9,8 +9,7 @@ import { verifySidecar } from '../src/sidecar.js';
 const resource = path.resolve('.generated/resources', process.platform === 'win32' ? 'afm.exe' : 'afm');
 await mkdir(path.dirname(resource), { recursive: true });
 
-// The AFM the tests resolve is the one that ships: the same lookup (override, staged sidecar, PATH), and it must
-// match this OS and CPU and carry the stage browser hook, or the build stops.
+// Same lookup as the tests; it must match this OS and CPU and carry the stage browser hook.
 const source = await afmBinary();
 try { await verifySidecar(source, { checkVersion: false }); } catch (error) { throw Error(error.message + ' Run npm run sidecar to build the AFM of this branch.'); }
 console.log('Bundling AFM from', source);
@@ -22,8 +21,7 @@ const adapterLicense = path.resolve('.generated/resources/codex-acp.LICENSE');
 await copyFile('node_modules/@agentclientprotocol/codex-acp/dist/index.js', adapter);
 await copyFile('node_modules/@agentclientprotocol/codex-acp/LICENSE', adapterLicense);
 
-// Electron's zip is looked up locally first so the build needs no network: ELECTRON_ZIP_DIR, a copy kept in dist/,
-// then Electron's own download cache. A zip found in the cache is kept in dist/ for runs with another HOME.
+// Looked up locally first so the build needs no network; a cached zip is kept in dist/ for runs with another HOME.
 const electronVersion = (await import('electron/package.json', { with: { type: 'json' } })).default.version;
 const zipName = `electron-v${electronVersion}-${process.platform}-${process.arch}.zip`;
 const keptZips = path.resolve('dist', 'electron-zip');

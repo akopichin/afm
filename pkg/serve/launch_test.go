@@ -34,7 +34,7 @@ func (e *launchEnv) env(behavior string) []string {
 	return []string{
 		"PATH=" + os.Getenv("PATH"), fakeEnv + "=1", "SERVE_FAKE_OUT=" + e.out, "SERVE_FAKE_REGISTRY=" + e.regDir,
 		"SERVE_FAKE_RUNS_DIR=" + filepath.Join(e.project, ".afm", "runs"), "SERVE_FAKE_BEHAVIOR=" + behavior,
-		// Everything below must not reach the child.
+		// None of this may reach the child.
 		"AFM_IN_DOCKER=1", "AFM_STAGE_DIR=/somewhere", "AFM_SECRET_TOKEN=hunter2",
 	}
 }
@@ -102,7 +102,6 @@ func (e *launchEnv) waitState(t *testing.T, launchID string, states ...string) R
 	return last
 }
 
-// resolve is what Start checks and builds for a new launch.
 func (l *Launcher) resolve(req StartRequest) (LaunchParams, []string, error) {
 	params, err := l.canonical(req)
 	if err != nil {
@@ -112,13 +111,11 @@ func (l *Launcher) resolve(req StartRequest) (LaunchParams, []string, error) {
 	return params, argv, err
 }
 
-// instanceOf is the instance id the host gave the launch accepted for requestID.
 func instanceOf(h *Host, requestID string) string {
 	r, _ := h.Receipt(LaunchID(requestID))
 	return r.InstanceID
 }
 
-// childArgs is the argv the launcher gives the child of the launch accepted for requestID; argv is what resolve built.
 func childArgs(h *Host, requestID string, argv []string) []string {
 	return slices.Insert(slices.Clone(argv), 1, "--instance-id", instanceOf(h, requestID))
 }
@@ -279,7 +276,6 @@ func TestStartLimitsGroupsToWhatTheHostAllows(t *testing.T) {
 	if !slices.Equal(receipt.Params.MCPAllow, []string{"read"}) {
 		t.Errorf("params = %+v", receipt.Params)
 	}
-	// Without an explicit list the child gets what the host allows.
 	req.RequestID, req.MCPAllow, req.Worktree = "g3", nil, "other"
 	receipt, err = e.Start(req)
 	if err != nil || !slices.Equal(receipt.Params.MCPAllow, []string{"reply"}) {
@@ -329,7 +325,7 @@ func TestSpawnFailureIsRecorded(t *testing.T) {
 	if receipt.State != StateFailed || !strings.Contains(receipt.Error, "/nonexistent/afm") {
 		t.Errorf("receipt = %+v", receipt)
 	}
-	// The request_id is spent: the same request returns the failed receipt instead of retrying blindly.
+	// The request_id is spent: no blind retry.
 	again, err := e.Start(devRequest("nospawn"))
 	if err != nil || again.State != StateFailed {
 		t.Errorf("repeat = %+v, %v", again, err)
@@ -412,7 +408,7 @@ func TestAdmissionLimits(t *testing.T) {
 	})
 }
 
-// Recovery: the host died in the middle of a start and a new one takes over. Nothing is ever respawned.
+// Nothing is ever respawned.
 func TestRecoverUnknownLaunchIsLostNotRestarted(t *testing.T) {
 	e := newLaunchEnv(t, "hold", nil)
 	req := devRequest("window")
@@ -420,7 +416,7 @@ func TestRecoverUnknownLaunchIsLostNotRestarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Crash window: the receipt exists, the spawn never happened (or its pid was never written).
+	// Crash window: the receipt exists, the spawn never happened or its pid was never written.
 	if _, _, err := e.host.CreateReceipt(req.RequestID, params, e.identityOf(params), time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +450,7 @@ func TestRecoverAdoptsAnUncertainLaunchThroughItsEarlyRecord(t *testing.T) {
 		t.Fatalf("receipt = %+v", uncertain)
 	}
 
-	// The child had been spawned by the dead host after all and now reports itself.
+	// The dead host had spawned the child after all.
 	_, argv, _ := e.resolve(req)
 	cmd := exec.Command(os.Args[0], childArgs(e.host, req.RequestID, argv)...) //nolint:gosec // the test binary is the fake afm
 	cmd.Env = e.env("hold")
@@ -501,7 +497,6 @@ func TestRecoverFollowsRunningLaunchesAndEndsDeadOnes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// A launch recorded as starting whose process is gone, and one recorded as ready whose process is gone.
 	gone := exec.Command("true")
 	_ = gone.Run()
 	for id, state := range map[string]string{"dead-starting": StateStarting, "dead-ready": StateReady} {
@@ -514,7 +509,7 @@ func TestRecoverFollowsRunningLaunchesAndEndsDeadOnes(t *testing.T) {
 		t.Error("a launch that died before ready needs an error")
 	}
 	e.waitState(t, LaunchID("dead-ready"), StateExited)
-	// The live child reports itself under the instance id of its launch, so the launch is followed to ready.
+	// The child reports under its launch's instance id.
 	e.waitState(t, LaunchID("live"), StateReady)
 }
 
@@ -548,14 +543,13 @@ func TestStartedChildSurvivesTheLauncher(t *testing.T) {
 	}
 }
 
-// A host that released its lock still reaps its children, but writes nothing: the next host may have saved a
-// cycle the retired one never saw.
+// A host that released its lock writes nothing: the next one may have saved a cycle it never saw.
 func TestRetiredReaperLeavesTheNextHostsReceipt(t *testing.T) {
 	var hold atomic.Bool
 	entered, release := make(chan struct{}), make(chan struct{})
 	e := newLaunchEnv(t, "hold", func(c *LauncherConfig) {
 		c.Now = func() time.Time {
-			// Once armed, the next reading of the clock is the reaper's, right before it writes.
+			// Once armed, the next clock reading is the reaper's, right before it writes.
 			if hold.CompareAndSwap(true, false) {
 				close(entered)
 				<-release
@@ -687,8 +681,7 @@ func TestAdmissionComparesCheckoutAndRunName(t *testing.T) {
 	})
 }
 
-// The child may have been spawned before the host died while it still prepares its pipeline: its record has a
-// live process but no endpoint. The launch must follow that process, not be given up as lost.
+// A live process without an endpoint must be followed, not given up as lost.
 func TestRecoverAdoptsALiveEarlyRecordWithoutEndpoint(t *testing.T) {
 	e := newLaunchEnv(t, "early", func(c *LauncherConfig) { c.UncertainAfter = 200 * time.Millisecond })
 	req := devRequest("early")
@@ -721,7 +714,7 @@ func TestRecoverAdoptsALiveEarlyRecordWithoutEndpoint(t *testing.T) {
 	}
 }
 
-// A reachable endpoint that never reports ready must not hold a max_starting slot forever.
+// It must not hold a max_starting slot forever.
 func TestUnreadyEndpointFailsAtTheReadyDeadline(t *testing.T) {
 	e := newLaunchEnv(t, "unready", func(c *LauncherConfig) {
 		c.ReadyTimeout = 300 * time.Millisecond
@@ -742,7 +735,6 @@ func TestUnreadyEndpointFailsAtTheReadyDeadline(t *testing.T) {
 	}
 }
 
-// Earlier repeat cycles are kept on the receipt so their reports resolve after the process is gone.
 func TestAdoptKeepsEarlierRunsOnTheReceipt(t *testing.T) {
 	var current atomic.Value
 	current.Store("run-1")
@@ -785,8 +777,6 @@ func TestAdoptKeepsEarlierRunsOnTheReceipt(t *testing.T) {
 	}
 }
 
-// A launch whose process went through cycles the host never saw and then exited: the watcher saves what the
-// record knew before it ends the launch.
 func TestExitedLaunchKeepsTheRunsItsRecordKnew(t *testing.T) {
 	e := newLaunchEnv(t, "hold", nil)
 	req := devRequest("cycles")
@@ -819,9 +809,6 @@ func TestExitedLaunchKeepsTheRunsItsRecordKnew(t *testing.T) {
 	}
 }
 
-// A repeated request is answered from its receipt: what changed since it was accepted (its flow file, the project
-// list, the host's permissions) is not checked again, while other parameters are still a conflict and a new
-// request is still validated.
 func TestReplayIsAnsweredFromTheReceiptAfterItsInputsChanged(t *testing.T) {
 	e := newLaunchEnv(t, "hold", nil)
 	explicit := StartRequest{RequestID: "flow-1", Project: "app", Flow: "dev.yaml", Mode: ModeCore, Task: "the task", MCPAllow: []string{"reply"}}

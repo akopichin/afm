@@ -124,7 +124,7 @@ func TestArtifactPagesAlignToRuneBoundaries(t *testing.T) {
 	if !utf8.ValidString(first.Text) || first.Text != "яя" || first.NextOffset == nil || *first.NextOffset != 4 || first.Total != 20 {
 		t.Fatalf("first page = %+v", first)
 	}
-	// An offset inside a rune moves forward to the next boundary instead of cutting it.
+	// An offset inside a rune moves forward to the next boundary.
 	mid, err := h.read(id, 5, 6)
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +213,6 @@ func TestArtifactPlanWaitingForApprovalComesFromSnapshot(t *testing.T) {
 	if page.Revision != "rev-2" || page.Text != "reviewed [REDACTED] plan" || !page.Redacted {
 		t.Fatalf("page = %+v", page)
 	}
-	// Once the stage is no longer waiting, the file is what a reader gets.
 	h.run.setStatus("plan", state.StatusDone)
 	page, err = h.read(h.refID(kindPlan, "plan", ""), 0, 0)
 	if err != nil || page.Text != "reviewed [REDACTED] plan" || page.Revision != "" {
@@ -236,7 +235,7 @@ func TestArtifactImageInlineAndLink(t *testing.T) {
 	h := newHarness(t, "")
 	small := pngBytes(t, 4, 4)
 	h.writeFile("s1/artifacts/small.png", string(small))
-	// Random-looking pixels keep the PNG above the inline limit.
+	// Random pixels keep the PNG above the inline limit.
 	big := image.NewNRGBA(image.Rect(0, 0, 1000, 1000))
 	_, _ = rand.NewChaCha8([32]byte{1}).Read(big.Pix)
 	var buf bytes.Buffer
@@ -325,7 +324,7 @@ func TestArtifactPlanResourceNeedsCurrentRevision(t *testing.T) {
 	}
 }
 
-// declaredStages serves a mutable declaration list, like the runtime registry a dynamic stage joins.
+// Mutable, like the runtime registry a dynamic stage joins.
 type declaredStages struct {
 	mu      sync.Mutex
 	configs map[string]server.StageConfig
@@ -486,7 +485,6 @@ func TestArtifactDeclaredOverMCP(t *testing.T) {
 	}
 }
 
-// awaitingPlan puts stage "plan" in approval with the same text on disk and in the engine's snapshot.
 func awaitingPlan(h *harness, text string) {
 	h.run.setStatus("plan", state.StatusAwaitingApproval)
 	h.writeFile("plan/plan.md", text)
@@ -602,7 +600,6 @@ func TestArtifactOpenRejectsSwappedAndSpecialFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	// An in-root symlink to a forbidden file is refused.
 	if err := os.Symlink("secret.log", filepath.Join(h.dir, "s1", "link.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +607,7 @@ func TestArtifactOpenRejectsSwappedAndSpecialFiles(t *testing.T) {
 		f.Close()
 		t.Fatal("symlink was opened")
 	}
-	// A file swapped for a symlink once its directory is held, just before its own open, is refused by that open.
+	// Swapped for a symlink after its directory is held, just before its own open.
 	h.writeFile("s1/swap.md", "plain")
 	swapped := false
 	runfile.LookupHook = func(rel string, i int) {
@@ -628,7 +625,7 @@ func TestArtifactOpenRejectsSwappedAndSpecialFiles(t *testing.T) {
 		t.Fatal("the walk never held s1, so the swap was not exercised")
 	}
 	runfile.LookupHook = nil
-	// A FIFO must be rejected without blocking on a missing writer.
+	// No writer: a FIFO must not block.
 	fifo := filepath.Join(h.dir, "s1", "pipe.md")
 	if err := mkfifo(fifo); err != nil {
 		t.Skipf("no FIFO support: %v", err)
@@ -637,7 +634,7 @@ func TestArtifactOpenRejectsSwappedAndSpecialFiles(t *testing.T) {
 		f.Close()
 		t.Fatal("FIFO was opened")
 	}
-	f, err := runfile.OpenBeneath(root, "s1/pipe.md", false) // must return, not wait for a writer
+	f, err := runfile.OpenBeneath(root, "s1/pipe.md", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -652,7 +649,6 @@ func TestArtifactOpenRejectsSwappedAndSpecialFiles(t *testing.T) {
 	}
 }
 
-// A device node in place of an artifact is refused like any other file that is not regular.
 func TestArtifactRejectsDeviceNode(t *testing.T) {
 	h, ds := declaredHarness(t, nil)
 	h.writeFile("s1/plan.md", "plan")
@@ -664,7 +660,6 @@ func TestArtifactRejectsDeviceNode(t *testing.T) {
 	case err != nil:
 		t.Fatal(err)
 	default:
-		// The device node exists.
 	}
 	root, err := os.OpenRoot(h.dir)
 	if err != nil {
@@ -708,8 +703,6 @@ func redactedFlag(c *sdkmcp.ResourceContents) bool {
 	return flag
 }
 
-// produceRecoveryFiles makes the dialog code repair the same malformed question twice, as it does when an agent
-// rewrites it, and returns the base names of the copies it keeps next to the question in dir.
 func produceRecoveryFiles(t *testing.T, dir string) []string {
 	t.Helper()
 	question := filepath.Join(dir, "planning.q1.question.json")
@@ -734,15 +727,12 @@ func produceRecoveryFiles(t *testing.T, dir string) []string {
 			names = append(names, filepath.Base(f))
 		}
 	}
-	// "<question>.raw", "<question>.<sha>.raw" and the receipts "<question>.<sha>.recovery.json".
 	if len(names) < 3 {
 		t.Fatalf("the dialog code kept %v, want raw copies and a recovery receipt", names)
 	}
 	return names
 }
 
-// A declaration cannot make an internal file readable: the dialog code's own recovery copies, at the stage root
-// or nested, and derivatives of session and log files stay unlisted and unreadable.
 func TestArtifactDeclaredRecoveryAndDerivedFilesStayReserved(t *testing.T) {
 	h, ds := declaredHarness(t, nil)
 	var paths []string
@@ -787,7 +777,6 @@ func TestArtifactDeclaredRecoveryAndDerivedFilesStayReserved(t *testing.T) {
 	}
 }
 
-// A symlink in any component is refused, even when it points at a regular file inside the run.
 func TestArtifactRejectsSymlinkInEveryComponent(t *testing.T) {
 	for _, link := range []string{"s1", "s1/a", "s1/a/b", "s1/a/b/file.md"} {
 		t.Run(link, func(t *testing.T) {
@@ -796,7 +785,6 @@ func TestArtifactRejectsSymlinkInEveryComponent(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(h.dir, filepath.Dir(link)), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			// The link replaces one component; the rest of the path exists below its target.
 			target := filepath.Join(h.dir, "real", link)
 			if err := os.Symlink(target, filepath.Join(h.dir, link)); err != nil {
 				t.Fatal(err)
@@ -812,8 +800,7 @@ func TestArtifactRejectsSymlinkInEveryComponent(t *testing.T) {
 	}
 }
 
-// Swapping a parent directory for a symlink while the walk is under way cannot redirect the read: a swap before
-// the component is opened is refused, one after it reads from the directory the descriptor holds.
+// A swap before the component is opened is refused, one after it reads from the held directory.
 func TestArtifactParentSwapCannotRedirect(t *testing.T) {
 	for _, swapAfter := range []int{0, 1} {
 		t.Run("after component "+string(rune('0'+swapAfter)), func(t *testing.T) {
@@ -854,8 +841,6 @@ func TestArtifactParentSwapCannotRedirect(t *testing.T) {
 	}
 }
 
-// Every reader goes through the one descriptor walk: plan, summary, image, declared file, the approval snapshot
-// and the plan resource.
 func TestArtifactAllReadsUseDescriptorWalk(t *testing.T) {
 	h, ds := declaredHarness(t, nil)
 	awaitingPlan(h, "# plan")
@@ -890,7 +875,6 @@ func TestArtifactAllReadsUseDescriptorWalk(t *testing.T) {
 	}
 }
 
-// The image listing enumerates its directory through the walk too, so a symlinked artifacts directory lists nothing.
 func TestArtifactImageListingRefusesSymlinkedDirectory(t *testing.T) {
 	h := newHarness(t, "")
 	h.writeFile("other/artifacts/a.png", string(pngBytes(t, 2, 2)))

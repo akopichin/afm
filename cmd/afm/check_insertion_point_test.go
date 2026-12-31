@@ -13,13 +13,12 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// pointBudgets declares the scopes a budget pause of the run leaves in the journal.
+// The scopes a budget pause of the run leaves in the journal.
 const pointBudgets = `{"seq":3,"kind":"operation_committed","schema_version":1,"operation_id":"declare","actor":{},"target":{},` +
 	`"payload":{"op_kind":"budget_declare","effects":[` +
 	`{"kind":"budget_scope_declared","target":{},"payload":{"scope":"run","kind":"run","base":{"tokens":1000,"stop_policy":"hard"},"base_source":"declaration","declaration":{"kind":"flow"}}},` +
 	`{"kind":"budget_scope_declared","target":{},"payload":{"scope":"stage:tasks","kind":"stage","parent":"run","base_source":"none"}}]}}`
 
-// The table and the budgets follow the same rule.
 func TestCheck_ShowsAnInsertionPointOnlyWhenItStands(t *testing.T) {
 	for end, want := range map[state.StageStatus]bool{state.StatusDone: false, state.StatusFailed: true} {
 		t.Run(string(end), func(t *testing.T) {

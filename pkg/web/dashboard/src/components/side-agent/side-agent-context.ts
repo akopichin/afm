@@ -1,21 +1,14 @@
 import { createContext, useContext } from 'react'
 
-// Листовой модуль: единственный импорт — react. SideAgentProvider.tsx импортирует контекст отсюда вместо
-// того чтобы определять его сам — иначе FileBrowserProvider (который тоже зовёт useSideAgentContext())
-// замкнул бы цикл через SideAgentModal → SideAgentHistory → feed-workspace → FeedComposer →
-// pasteable-textarea → file-browser (barrel) → FileBrowserProvider.
+// Листовой модуль (только react): иначе FileBrowserProvider замкнул бы цикл импортов через SideAgentModal.
 
-// Контекст для шапки/оболочки: показать ли кнопку, открыть беседу (с цитатой или без), есть ли
-// непросмотренный результат и идёт ли запрос. Дефолт — всё выключено (capability off / провайдер не
-// смонтирован), openWith — безопасный no-op, чтобы потребители вне провайдера (например,
-// FileBrowserProvider в своих тестах) не падали.
+// Дефолт всё выключено и openWith no-op, чтобы потребители вне провайдера не падали.
 export type SideAgentContextValue = {
   enabled: boolean
   isOpen: boolean
   open: () => void
   openWith: (quote: string) => void
-  // sendExactMessage — отправить Assistant ровно этот пакет под id вызывающего (файловые комментарии): после
-  // принятия обновляются running/история/индикатор как у обычного send; busy и API-ошибки уходят в reject.
+  // Ровно этот пакет под id вызывающего; busy и API-ошибки уходят в reject.
   sendExactMessage: (clientMessageId: string, body: string) => Promise<void>
   unseenResult: boolean
   active: boolean

@@ -28,7 +28,6 @@ func writeFile(t *testing.T, root, rel, content string) {
 	}
 }
 
-// yamlNode parses src and returns its top-level value node.
 func yamlNode(t *testing.T, src string) *yaml.Node {
 	t.Helper()
 	var doc yaml.Node
@@ -38,11 +37,11 @@ func yamlNode(t *testing.T, src string) *yaml.Node {
 	return doc.Content[0]
 }
 
-// newCache is a pipelines cache root that the test can remove: snapshots are published read-only.
+// Snapshots are published read-only, so the test must unlock them to remove.
 func newCache(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	// Registered after the TempDir so it runs first and TempDir's RemoveAll can enter the snapshots.
+	// Registered after TempDir, so it runs first and RemoveAll can enter the snapshots.
 	t.Cleanup(func() {
 		tree, err := os.OpenRoot(dir)
 		if err != nil {
@@ -59,7 +58,6 @@ func newCache(t *testing.T) string {
 	return dir
 }
 
-// useTestTempDir keeps temporary files in the test's own directory.
 func useTestTempDir(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()

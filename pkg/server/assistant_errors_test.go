@@ -17,8 +17,6 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// A typed rejection reaches the client as a 4xx with its reason, so an agent (or the dashboard) can tell
-// what to fix instead of seeing a bare "500 internal".
 func TestWriteError_RejectionCarriesStatusAndReason(t *testing.T) {
 	cases := []struct {
 		code assistants.ErrorCode
@@ -42,7 +40,7 @@ func TestWriteError_RejectionCarriesStatusAndReason(t *testing.T) {
 	}
 }
 
-// A rejection wrapped by the storage layer ("reject control record: %w") is still recognized.
+// The storage layer wraps it: "reject control record: %w".
 func TestWriteError_WrappedRejection(t *testing.T) {
 	w := httptest.NewRecorder()
 	(&Server{redact: testenv.RedactSecrets}).writeError(w, errors.Join(errors.New("reject control record"), &state.OperationRejectedError{Code: assistants.CodeNotFound, Reason: "x"}))
@@ -51,7 +49,6 @@ func TestWriteError_WrappedRejection(t *testing.T) {
 	}
 }
 
-// Anything unexpected is still a 500, but with a message pointing at the log (where the error is written).
 func TestWriteError_UnexpectedIsInternalWithMessage(t *testing.T) {
 	w := httptest.NewRecorder()
 	(&Server{redact: testenv.RedactSecrets}).writeError(w, errors.New("disk on fire"))
@@ -65,8 +62,7 @@ func TestWriteError_UnexpectedIsInternalWithMessage(t *testing.T) {
 	}
 }
 
-// The logged error goes through the run's own redaction (secrets.env values, live mesh tokens), not only
-// the secrets in afm's environment.
+// Run redaction covers secrets.env values and live mesh tokens, not only afm's environment.
 func TestWriteError_LogUsesTheRunRedaction(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)

@@ -9,14 +9,13 @@ import (
 	"strings"
 )
 
-// errLink is what openComponent reports for a symlink or, on Windows, any reparse point.
+// A symlink or, on Windows, any reparse point.
 var errLink = errors.New("symlink")
 
-// beforeOpenComponent lets a test change the tree just before a path element is opened.
+// Test seam: lets a test change the tree just before a path element is opened.
 var beforeOpenComponent = func(rel, prefix string) {}
 
-// openNoFollow opens rel one path element at a time, each relative to the directory opened just before it. A
-// symlink anywhere on the path, even one swapped in only for a moment, fails the open instead of redirecting it.
+// Each element is opened from the previous directory, so a symlink swapped in even briefly fails the open.
 func openNoFollow(root *os.Root, rel string) (*os.File, error) {
 	if !fs.ValidPath(rel) {
 		return nil, &fs.PathError{Op: "open", Path: rel, Err: fs.ErrInvalid}
@@ -45,7 +44,7 @@ func openNoFollow(root *os.Root, rel string) (*os.File, error) {
 	return f, nil
 }
 
-// noFollowFS is a package tree seen through openNoFollow, so fs.WalkDir neither follows nor lists through a symlink.
+// So fs.WalkDir neither follows nor lists through a symlink.
 type noFollowFS struct{ root *os.Root }
 
 func (n noFollowFS) Open(name string) (fs.File, error) { return openNoFollow(n.root, name) }
@@ -59,8 +58,7 @@ func (n noFollowFS) Stat(name string) (fs.FileInfo, error) {
 	return f.Stat()
 }
 
-// ReadDir lists the opened directory with Readdir, which stats each entry relative to it; a lazy DirEntry.Info
-// would look the entry up again by path.
+// Readdir stats relative to the opened directory; a lazy DirEntry.Info would look the path up again.
 func (n noFollowFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	f, err := openNoFollow(n.root, name)
 	if err != nil {

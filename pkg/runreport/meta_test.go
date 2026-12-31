@@ -18,7 +18,6 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// appendTask journals a helper task of a stage after the events writeEvents wrote.
 func appendTask(t *testing.T, runDir, taskID, title string, seq uint64) {
 	t.Helper()
 	record := map[string]any{
@@ -62,7 +61,6 @@ func TestLoadTakesTheAnalyticsMetaFromTheEngine(t *testing.T) {
 	}
 }
 
-// titleOfHelper is the title the Meta of the run gives the helper task appended by appendTask.
 func titleOfHelper(t *testing.T, src *Sources) string {
 	t.Helper()
 	i := slices.IndexFunc(src.Meta.Agents, func(a accounting.AgentMeta) bool { return a.ID == "helper:t-helper" })
@@ -72,8 +70,6 @@ func titleOfHelper(t *testing.T, src *Sources) string {
 	return src.Meta.Agents[i].Title
 }
 
-// projectRun is a run at <project>/.afm/runs/<id> of a project whose .afm holds files, with a helper task whose
-// title carries the secret.
 func projectRun(t *testing.T, files map[string]string, secret string) (root, runDir string) {
 	t.Helper()
 	root = t.TempDir()
@@ -88,7 +84,7 @@ func projectRun(t *testing.T, files map[string]string, secret string) (root, run
 	return root, runDir
 }
 
-// A title is masked with what the run's own project knows, whichever project the reader stands in.
+// Whichever project the reader stands in.
 func TestLoadMasksTaskTitlesWithTheSecretsOfTheRunsProject(t *testing.T) {
 	const secret = "s3cr3t-value-1234"
 	_, runDir := projectRun(t, map[string]string{"secrets.env": "API_TOKEN=" + secret + "\n"}, secret)
@@ -105,7 +101,6 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfTheRunsProject(t *testing.T) {
 	}
 }
 
-// The hooks of the configuration name secrets by reference; their values are masked as in a live run.
 func TestLoadMasksTaskTitlesWithTheSecretsOfTheConfiguredHooks(t *testing.T) {
 	const secret = "hook-only-value-5678"
 	secretFile := filepath.Join(t.TempDir(), "hook-token")
@@ -125,7 +120,6 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfTheConfiguredHooks(t *testing.T) {
 	}
 }
 
-// secretFile holds value, the way a hook references a secret: by file:<path>.
 func secretFile(t *testing.T, value string) lifecyclehooks.SecretRef {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "hook-token")
@@ -142,7 +136,7 @@ func notifyHook(ref lifecyclehooks.SecretRef) lifecyclehooks.Hook {
 	}
 }
 
-// A hook of a stage names its secret only in the run's stored stage definitions; a live run masks it.
+// A stage hook names its secret only in the run's stored stage definitions.
 func TestLoadMasksTaskTitlesWithTheSecretsOfAStageHook(t *testing.T) {
 	const secret = "stage-hook-value-9012"
 	_, runDir := projectRun(t, nil, secret)
@@ -165,7 +159,7 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfAStageHook(t *testing.T) {
 	}
 }
 
-// makeWritable lets the test remove a tree of read-only snapshots.
+// Snapshots are read-only trees.
 func makeWritable(root string) {
 	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
@@ -175,8 +169,7 @@ func makeWritable(root string) {
 	})
 }
 
-// pipelineRun is a run of a pipeline whose snapshot flow declares the stages in order, a hook and, unless packStage is
-// "", a stage of that id from a stage pack of the package. The run's journal holds build and test, no stage order.
+// packStage "" adds no stage pack stage. The journal holds no stage order.
 func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook, optionsYAML, packStage string) (root, runDir string) {
 	t.Helper()
 	pkgDir := t.TempDir()
@@ -239,8 +232,6 @@ func pipelineRun(t *testing.T, order []string, flowHook lifecyclehooks.Hook, opt
 	return root, runDir
 }
 
-// A run with no stage order of its own reads it from its flow, as the live run does; the flow is the pipeline
-// snapshot of the run's binding.
 func TestLoadOfAPipelineRunOrdersItsStagesByTheFlow(t *testing.T) {
 	_, runDir := pipelineRun(t, []string{"test", "build"}, notifyHook("env:UNSET"), "", "")
 
@@ -258,7 +249,6 @@ func TestLoadOfAPipelineRunOrdersItsStagesByTheFlow(t *testing.T) {
 	}
 }
 
-// The hook of a pipeline's flow masks its secret as it does in the live run.
 func TestLoadMasksTaskTitlesWithTheSecretsOfTheFlowHook(t *testing.T) {
 	const hookValue = "flow-hook-value-3456"
 	root, runDir := pipelineRun(t, []string{"build", "test"}, notifyHook(secretFile(t, hookValue)), "", "")
@@ -274,8 +264,7 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfTheFlowHook(t *testing.T) {
 	}
 }
 
-// A plain flow file declares its hooks nowhere but itself, so the run records their secret references at its start,
-// and the report masks the titles with them. The record holds references, never values.
+// A plain flow file declares its hooks only in itself, so the run records their references at start.
 func TestLoadMasksTaskTitlesWithTheSecretsOfAPlainFlowHook(t *testing.T) {
 	const hookValue = "plain-flow-hook-value-7890"
 	ref := secretFile(t, hookValue)
@@ -301,8 +290,7 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfAPlainFlowHook(t *testing.T) {
 	}
 }
 
-// The options file a pipeline run was started with adds recipes whose secrets a live run masks; the report assembles
-// the same configuration, and ignores an options file that has changed since.
+// An options file changed since the start is ignored.
 func TestLoadMasksTaskTitlesWithTheSecretsOfThePipelineOptions(t *testing.T) {
 	const secret = "options-recipe-value-2468"
 	options := "docker:\n  agents:\n    mine:\n      type: claude\n      model: m\n      auth: {from: \"" +
@@ -320,8 +308,7 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfThePipelineOptions(t *testing.T) {
 	}
 }
 
-// A pipeline whose flow uses a stage pack keeps the configuration of its package and options: the report reads the
-// flow only from what the run recorded, and the masking does not depend on it.
+// The report reads the flow only from what the run recorded.
 func TestLoadOfAPipelineRunWithAStagePack(t *testing.T) {
 	const secret = "options-recipe-value-1357"
 	options := "docker:\n  agents:\n    mine:\n      type: claude\n      model: m\n      auth: {from: \"" +
@@ -337,7 +324,6 @@ func TestLoadOfAPipelineRunWithAStagePack(t *testing.T) {
 		t.Errorf("helper title %q carries the value an options recipe references", title)
 	}
 
-	// The expanded flow the run recorded gives the stage order, as the snapshot's flow does for a run without packs.
 	recorded := "name: f\nstages:\n  - id: test\n    agents: [auto]\n  - id: build\n    agents: [auto]\n"
 	if err := os.WriteFile(filepath.Join(runDir, stagepack.ResolvedFile), []byte(recorded), 0o644); err != nil {
 		t.Fatal(err)
@@ -355,8 +341,7 @@ func TestLoadOfAPipelineRunWithAStagePack(t *testing.T) {
 	}
 }
 
-// The recipes of the stage packs a run recorded join the configuration as in the live run, so a value their auth
-// references is masked too, from the run's record alone: the snapshots may be gone from the cache.
+// From the run's record alone: the snapshots may be gone from the cache.
 func TestLoadMasksTaskTitlesWithTheSecretsOfAStagePackRecipe(t *testing.T) {
 	const recipeValue = "pack-recipe-value-8642"
 	t.Setenv("REVIEW_PACK_TOKEN", recipeValue)
@@ -398,7 +383,6 @@ func TestLoadMasksTaskTitlesWithTheSecretsOfAStagePackRecipe(t *testing.T) {
 	}
 }
 
-// A run outside <project>/.afm/runs has no project of its own, so the reader's is used.
 func TestLoadMasksTaskTitlesOfARunOutsideAProjectWithTheGivenRoot(t *testing.T) {
 	const secret = "s3cr3t-value-1234"
 	root, runDir := projectRun(t, map[string]string{"secrets.env": "API_TOKEN=" + secret + "\n"}, secret)

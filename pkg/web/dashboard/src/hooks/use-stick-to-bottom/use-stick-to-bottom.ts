@@ -6,8 +6,6 @@ export function isNearBottom(node: HTMLElement): boolean {
   return node.scrollHeight - node.scrollTop - node.clientHeight < STICK_THRESHOLD_PX
 }
 
-// Держит скролл-контейнер прижатым к низу, пока пользователь сам не уехал вверх. stick=true →
-// MutationObserver докручивает вниз при росте контента.
 export function useStickToBottom<T extends HTMLElement>(): {
   ref: (node: T | null) => void
   stick: boolean
@@ -26,15 +24,13 @@ export function useStickToBottom<T extends HTMLElement>(): {
     setStick(true)
   }, [node])
 
-  // release — императивно отпускает «прилипание» к низу. Пишем и stickRef.current сразу (не только
-  // setStick), чтобы наблюдатель перестал докручивать в ТОМ ЖЕ кадре, до асинхронного ре-рендера.
+  // stickRef пишем сразу, чтобы наблюдатель перестал докручивать в том же кадре.
   const release = useCallback(() => {
     stickRef.current = false
     setStick(false)
   }, [])
 
-  // recheck — заново решает «прилипание» по фактической позиции. Нужен, когда контент сжался без события
-  // scroll (свернули <details>): иначе отпущенная у самого низа лента так и не вернётся к новым событиям.
+  // Для сжатия контента без события scroll (свернули <details>).
   const recheck = useCallback(() => {
     if (node === null || node.clientHeight === 0) return
     const near = isNearBottom(node)
@@ -43,17 +39,14 @@ export function useStickToBottom<T extends HTMLElement>(): {
     if (near) node.scrollTop = node.scrollHeight
   }, [node])
 
-  // useLayoutEffect: начальную позицию скролла выставляем ДО отрисовки кадра. Наблюдатели ниже — тоже
-  // здесь, разницы нет.
+  // Начальную позицию ставим до отрисовки кадра.
   useLayoutEffect(() => {
     if (node === null) return
 
-    // Узел мог примонтироваться уже с готовым контентом — без явного скролла здесь MutationObserver ниже
-    // реагирует только на БУДУЩИЙ рост контента, и список остаётся наверху.
+    // Контент мог быть уже при монтировании, а MutationObserver реагирует только на будущий рост.
     if (stickRef.current) node.scrollTop = node.scrollHeight
 
-    // lastTop — где читатель оставил отпущенный контейнер. У скрытого (display: none) нет раскладки и
-    // scrollTop = 0, поэтому при новом показе позицию возвращаем сами (не дальше текущего максимума).
+    // Скрытый контейнер даёт scrollTop = 0, поэтому при показе позицию возвращаем сами.
     let lastTop = node.scrollTop
     let hidden = node.clientHeight === 0
     const onScroll = () => {
@@ -64,8 +57,7 @@ export function useStickToBottom<T extends HTMLElement>(): {
     const obs = new MutationObserver(() => {
       if (stickRef.current) node.scrollTop = node.scrollHeight
     })
-    // Видимый прижатый контейнер держим у низа при любом изменении размера (например, выросло поле ввода);
-    // отпущенный возвращаем на lastTop только при переходе «скрыт → виден».
+    // Прижатый держим у низа при изменении размера; отпущенный возвращаем на lastTop только после скрытия.
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       const wasHidden = hidden
       hidden = node.clientHeight === 0

@@ -16,8 +16,7 @@ function makeTask(overrides: Partial<AssistantTask> = {}): AssistantTask {
   }
 }
 
-// T7.9/§4.3: a required task's mode badge must say WHAT it blocks — the root stage itself, or just its own
-// immediate parent helper — never leave "Required" unqualified.
+// The badge must say what a required task blocks.
 describe('assistantBlockingExplanation', () => {
   it('TestBadge_RequiredExplainsWhoIsBlocked', () => {
     const blocksStage = makeTask({ id: 'qa', mode: 'required', blocksRootCompletion: true })
@@ -29,7 +28,7 @@ describe('assistantBlockingExplanation', () => {
     })
     expect(assistantBlockingExplanation(child, [parent, child])).toBe('Blocks Mobile lead')
 
-    // Parent has no title — falls back to its profileId (same convention as the rail row's own title display).
+    // No title: falls back to profileId.
     const parentNoTitle = makeTask({ id: 'mobile2', profileId: 'mobile-lead', mode: 'required', blocksRootCompletion: true })
     const child2 = makeTask({
       id: 'android2', parentTaskId: 'mobile2', mode: 'required', blocksRootCompletion: false,

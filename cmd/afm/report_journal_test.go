@@ -6,12 +6,10 @@ import (
 	"testing"
 )
 
-// journalReportRun is a run of the engine kept as files: two stages, one added at runtime, a stage with two
-// attempts, priced, unpriced and unmetered usage, stage helpers and run agents of both mesh identities.
+// Two stages (one runtime-added), two attempts, priced, unpriced and unmetered usage, helpers and run agents.
 const journalReportRun = "core-report-20261210-095721-43bd"
 
-// The report of a stopped run is a function of its files alone: these documents were taken before the run
-// analytics meta came from the engine, and a change in them is a change in what `afm report` says about a run.
+// The documents predate reading run meta from the engine: a change here changes what `afm report` says.
 func TestReportOfAJournalFixtureIsStable(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AFM_DIR", "")

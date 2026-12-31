@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 
-// Elapsed складывает завершённые активные интервалы с текущим. Для старого сервера без накопителя остаётся
-// расчёт от startedAt.
+// Без накопителя (старый сервер) считаем от startedAt.
 const TICK_INTERVAL_MS = 1000
 
 export function useElapsed(

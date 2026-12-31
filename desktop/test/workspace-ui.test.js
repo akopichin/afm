@@ -375,7 +375,7 @@ test('notices lead to the exact project, run and stage, in a stable queue, which
     key(code, code.slice(3).toLowerCase(), { metaKey: true });
     await tick();
     const frame = d.querySelector('#dashboard-host [data-run-key]:not([hidden])');
-    // The page announces itself; only then is the stage request delivered.
+    // The stage request is delivered only after the page announces itself.
     native.emitDashboard(frame.dataset.runKey, 'stage-ready');
     await tick();
     return { hash: decodeURIComponent(w.location.hash), delivered: native.dashboardMessages.get(frame.dataset.runKey).filter(m => m.type === 'open-stage').at(-1)?.stage };

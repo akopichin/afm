@@ -13,7 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/mcp"
 )
 
-// scanWithin runs the scan and fails the test instead of hanging when the scan blocks.
+// Fails instead of hanging when the scan blocks.
 func scanWithin(t *testing.T, dir string) []mcp.QuestionFile {
 	t.Helper()
 	type result struct {

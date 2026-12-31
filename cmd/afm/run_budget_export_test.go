@@ -43,7 +43,6 @@ var (
 	limit     = budget.Spec{Tokens: 500_000, MoneyUSD: 2.5, StopPolicy: budget.PolicyMedium}
 )
 
-// exportFixture is a flow file in a temp afm-root and an exporter that knows its parsed budgets.
 type exportFixture struct {
 	t    *testing.T
 	root string
@@ -187,11 +186,9 @@ func TestBudgetExport_KeepsCRLFAndMissingFinalNewline(t *testing.T) {
 func TestBudgetExport_FreshnessIsPerDeclaration(t *testing.T) {
 	fx := newExportFixture(t, exportFlow)
 
-	// Another place of the file changes: the export still goes through.
 	fx.write(strings.Replace(exportFlow, "script: ship", "script: ship --fast", 1))
 	requireSaved(t, fx.export(stageRef, limit))
 
-	// The same declaration changes outside the run: refused, the file is untouched.
 	edited := strings.Replace(fx.read(), "tokens: 500000", "tokens: 7", 1)
 	fx.write(edited)
 	res := fx.export(stageRef, budget.Spec{Tokens: 9, StopPolicy: budget.PolicyHard})
@@ -206,7 +203,7 @@ func TestBudgetExport_FreshnessIsPerDeclaration(t *testing.T) {
 func TestBudgetExport_RememberedExportIsTheNewBase(t *testing.T) {
 	fx := newExportFixture(t, exportFlow)
 	requireSaved(t, fx.export(stageRef, limit))
-	// The file now holds the previous export, which this run knows about, so a second one is fresh.
+	// The run knows about its previous export, so a second one is fresh.
 	requireSaved(t, fx.export(stageRef, budget.Spec{Tokens: 42, StopPolicy: budget.PolicyHard}))
 	if got, _ := declaredBudget(fx.parse(), stageRef); got == nil || got.Tokens != 42 {
 		t.Errorf("parsed budget = %+v", got)
@@ -320,7 +317,6 @@ func TestBudgetExport_CheckReportsDeclaredBudgetWithoutWriting(t *testing.T) {
 }
 
 func TestBudgetExport_UnchangedFlowSemanticsCheck(t *testing.T) {
-	// The semantic check rejects a rewrite that moved anything besides the budget.
 	before := []byte(exportFlow)
 	after := []byte(strings.Replace(exportFlow, "script: ship", "script: nope", 1))
 	var exp budgetExporter
@@ -351,8 +347,7 @@ func TestBudgetExport_FileModeIsKept(t *testing.T) {
 	}
 }
 
-// An edit that lands somewhere the flow parser does not read (a second YAML document) fails the result check
-// and leaves the file alone.
+// An edit the flow parser does not read (a second YAML document) fails the result check.
 func TestBudgetExport_FailedResultCheckLeavesFileUntouched(t *testing.T) {
 	body := exportFlow + "---\nother: 1\n"
 	fx := newExportFixture(t, body)
@@ -378,7 +373,7 @@ func TestBudgetExport_InvalidFlowFileIsNotSaved(t *testing.T) {
 	}
 }
 
-// The path checks run again right before the swap: the file may be replaced after it was read.
+// The file may be replaced after it was read.
 func TestBudgetExport_CommitRevalidatesThePath(t *testing.T) {
 	prepare := func(t *testing.T) (*exportFixture, []byte, os.FileInfo) {
 		fx := newExportFixture(t, exportFlow)
@@ -448,8 +443,7 @@ func mustRoot(t *testing.T, data []byte) *yaml.Node {
 	return root
 }
 
-// The dashboard offers "Save to flow.yaml" from Check: it must refuse the files Export refuses in memory, before
-// it writes anything.
+// "Save to flow.yaml" is offered from Check, so it must refuse what Export refuses in memory.
 func TestBudgetExport_CheckRefusesWhatExportRefuses(t *testing.T) {
 	withBudget := strings.Replace(exportFlow, "    agents: [auto]\n    command: claude\n", "    agents: [auto]\n    command: claude\n    budget:\n      tokens: 100k\n", 1)
 	for name, tc := range map[string]struct {

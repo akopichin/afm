@@ -10,13 +10,10 @@ type GlobalHeaderProps = {
   flowName: string
   description?: string
   connected: boolean
-  // Метрики прогона — прокидываются в центральный RunMetrics (см. App.tsx).
   startedAt: string
   elapsedMs: number
   idleMs: number
   backoffMs: number
-  // Est. cost (Increment 2) — прокидываются в RunMetrics как есть; дефолты здесь только на случай, если
-  // вызывающий код ещё не дошёл до полного проброса из App.tsx (см. types/cost.ts).
   runCost?: CostSummary
   coverageIssues?: CoverageIssue[]
   accounting?: AccountingState
@@ -26,12 +23,10 @@ type GlobalHeaderProps = {
   onRequestEnableNotifications?: () => void
   onDisableNotifications?: () => void
   capabilities?: { fileBrowser: boolean }
-  // hidden — режим фокуса Feed: шапка остаётся смонтированной, CSS её скрывает.
+  // hidden: шапка остаётся смонтированной, CSS её скрывает.
   hidden?: boolean
 }
 
-// GlobalHeader — компактная шапка дашборда. Данные и хуки те же, что были у FlowHeader/Footer — меняется
-// только композиция.
 export function GlobalHeader({
   flowName,
   description,
@@ -86,7 +81,6 @@ export function GlobalHeader({
       <div className="gh-right header-actions">
         <SideAgentHeaderButton />
         {capabilities.fileBrowser && <OpenFileBrowserButton />}
-        {/* Сегментированный переключатель темы (солнце | луна), как в макете. */}
         <div className="gh-theme-seg" role="group" aria-label="Theme mode">
           <button
             type="button"
@@ -132,7 +126,6 @@ export function GlobalHeader({
   )
 }
 
-// Иконки шапки — инлайновый SVG на currentColor, 16px, единый набор.
 function iconSvg(children: ReactElement): ReactElement {
   return (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -156,8 +149,6 @@ function bellIcon(enabled: boolean): ReactElement {
   )
 }
 
-// Кнопка открытия «бокового» агента. Индикатор-точка: активный запрос (пульс) или непросмотренный
-// результат.
 function SideAgentHeaderButton(): ReactElement | null {
   const { enabled, open, unseenResult, active } = useSideAgentContext()
   if (!enabled) return null
@@ -181,8 +172,7 @@ function SideAgentHeaderButton(): ReactElement | null {
   )
 }
 
-// Монтируем useFileBrowser только при доступной capability, чтобы GlobalHeader работал без
-// FileBrowserProvider.
+// Отдельный компонент, чтобы GlobalHeader без этой capability работал без FileBrowserProvider.
 function OpenFileBrowserButton(): ReactElement {
   const { openBrowser } = useFileBrowser()
   return (

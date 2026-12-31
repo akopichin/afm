@@ -9,11 +9,9 @@ import (
 	"github.com/akopichin/afm/contracts/agentjobs"
 )
 
-// Read model behind the dashboard's "Models & agents" and the stage hook snapshot. It takes plain values
-// (usage records, a journal snapshot, stage and participant metadata) and never reads files or run state,
-// so every view of one revision comes from the same immutable Facts.
+// Dashboard and stage hook read model. Never reads files or run state: all views of one revision share Facts.
 
-// Agent kinds; they mirror the participant ID prefixes the orchestrator assigns.
+// Agent kinds mirror the participant ID prefixes the orchestrator assigns.
 const (
 	AgentKindStage       = "stage"
 	AgentKindHelper      = "helper"
@@ -24,19 +22,18 @@ const (
 	AgentKindUnknown     = "unknown"
 )
 
-// Keys of the buckets that hold work nobody could attribute.
+// Keys of the buckets for work nobody could attribute.
 const (
 	UnattributedAgentID = "unattributed"
 	RunOverheadAgentID  = "run_overhead"
 	UnknownModelKey     = "unknown"
 )
 
-// assistantIDPrefix starts the Assistant's participant ID ("side:<run>"); alone it stands for the Assistant
-// when the metadata does not name it.
+// Starts the Assistant's participant ID ("side:<run>"); alone it stands for an Assistant the metadata omits.
 const assistantIDPrefix = "side"
 
 const (
-	// HealthAbsent: the run has no agent-jobs.jsonl (it predates the journal).
+	// HealthAbsent: the run predates agent-jobs.jsonl.
 	HealthAbsent Health = "absent"
 	// HealthDisabled: accounting is off, so usage.jsonl is not read.
 	HealthDisabled Health = "disabled"
@@ -55,7 +52,7 @@ const (
 	ModelStateUnknown = "unknown"
 )
 
-// JobRunning is the status of a job whose process is alive; finished jobs use their agentjobs outcome.
+// Status of a job whose process is alive; finished jobs use their agentjobs outcome.
 const JobRunning = "running"
 
 // UsageState is the state of usage.jsonl as the caller saw it.
@@ -67,9 +64,8 @@ const (
 	UsageStateDisabled    UsageState = "disabled"
 )
 
-// StageMeta is a stage of the runtime registry. StartedAt is its first start, zero if it never started.
-// StartUnknown marks a stage that ran before its run's timing was recorded (a run migrated from state.json or
-// begun by an older afm): its earlier work is unknown whatever StartedAt says.
+// StageMeta is a registry stage. StartedAt is zero if never started.
+// StartUnknown: it ran before the run's timing was recorded, so earlier work is unknown whatever StartedAt says.
 type StageMeta struct {
 	ID           string
 	Title        string
@@ -77,8 +73,7 @@ type StageMeta struct {
 	StartUnknown bool
 }
 
-// AgentMeta names a participant of the run. The ID is the key; the title is a label. TaskID is the task a
-// helper or run agent stands for, so usage that carries only the task finds its participant.
+// AgentMeta names a participant, keyed by ID. TaskID lets usage that carries only the task find it.
 type AgentMeta struct {
 	ID     string
 	Kind   string
@@ -88,22 +83,20 @@ type AgentMeta struct {
 
 // AnalyticsMeta is what the orchestrator knows and the journals do not.
 type AnalyticsMeta struct {
-	// Revision changes whenever anything below does; it is part of the cache identity.
+	// Part of the cache identity: it must change whenever anything below does.
 	Revision uint64
-	// LiveSince is when the process that owns the journal started. An open job older than that died with
-	// an earlier process; zero means nothing is alive (an offline read). It does not end with the flow: the
-	// Assistant keeps working while the dashboard stays up.
+	// When the journal's owner started: an older open job died. Zero means nothing is alive (offline read).
+	// Does not end with the flow: the Assistant keeps working while the dashboard is up.
 	LiveSince time.Time
 	Stages    []StageMeta
-	// Agents lists the participants; the Assistant, when the run has one, is the agent of kind assistant.
+	// The Assistant, if any, is the agent of kind assistant.
 	Agents []AgentMeta
 }
 
 // AnalyticsInput is everything one Facts build reads.
 type AnalyticsInput struct {
 	Usage []UsageRecord
-	// AssistantUsage is the Assistant's own ledger: it stays outside the run total whether or not its job is
-	// on the journal.
+	// Outside the run total whether or not its job is on the journal.
 	AssistantUsage []UsageRecord
 	UsageRevision  uint64
 	UsageState     UsageState
@@ -119,8 +112,7 @@ type AgentRef struct {
 	OutsideRunTotal bool
 }
 
-// ModelRef is a model by channel and model ID. ColorOrdinal is the order in which the model first
-// appeared in the run; gaps are normal because models seen only as a configured hint take a number too.
+// ModelRef is a model by channel and ID. ColorOrdinal is first-appearance order; gaps are normal (hints count).
 type ModelRef struct {
 	Key          string
 	Channel      string
@@ -132,13 +124,13 @@ type ModelRef struct {
 type AnalyticsHealth struct {
 	Usage Health
 	Jobs  Health
-	// JobsReasons are the journal's machine reasons (no_journal, corrupt_line, ...).
+	// Machine reasons (no_journal, corrupt_line, ...).
 	JobsReasons []string
-	// StartFailed counts attempts that never started a process; they are not jobs.
+	// Attempts that never started a process; they are not jobs.
 	StartFailed int
 }
 
-// Catalog lists what the filters can offer. It ignores the filters themselves.
+// Catalog lists what the filters can offer, ignoring the filters themselves.
 type Catalog struct {
 	Stages []StageMeta
 	Agents []AgentRef
@@ -160,9 +152,7 @@ const (
 	entryStartFailed
 )
 
-// entry is one unit of spend or time. A job joins its journal record with its usage; usage without a job
-// (legacy runs, a missing journal line) and attempts that never started are kept as entries too, so no
-// usage fact is lost.
+// A job joined with its usage; usage without a job and never-started attempts are kept, so no usage is lost.
 type entry struct {
 	kind        entryKind
 	id          string
@@ -172,18 +162,17 @@ type entry struct {
 	model       string // model key, empty when unknown
 	modelSource string
 	status      string
-	at          time.Time // start of a job, time of the usage record otherwise
+	at          time.Time // job start, else the usage record time
 	endedAt     time.Time
 	offsetMS    *int64
 	durationMS  *int64 // measured by the executor; nil when unknown
 	running     bool
 	usage       entryUsage
-	// unjoined is usage that names a job the journal does not have (yet): only its fields attribute it.
+	// Usage naming a job the journal does not have (yet): only its own fields attribute it.
 	unjoined bool
 	order    int
 }
 
-// entryUsage is the usage.jsonl side of an entry. Several records of one job are folded.
 type entryUsage struct {
 	present bool
 	metered bool
@@ -194,7 +183,7 @@ type entryUsage struct {
 
 func (e *entry) outside(f *Facts) bool { return f.agents[e.agentID].OutsideRunTotal }
 
-// unseen is an attempt that never started a process and left no usage: it shows only as a count.
+// Never started a process and left no usage: only counted.
 func (e *entry) unseen() bool { return e.kind == entryStartFailed && !e.usage.present }
 
 // Facts is the immutable aggregation of one revision of usage, jobs and metadata.
@@ -217,7 +206,7 @@ func (f *Facts) UsageRevision() uint64 { return f.usageRev }
 func (f *Facts) JobsRevision() uint64  { return f.jobsRev }
 func (f *Facts) MetaRevision() uint64  { return f.metaRev }
 
-// Revision is the composite identity of the facts, in the form the API reports.
+// Revision is the composite identity of the facts, as the API reports it.
 func (f *Facts) Revision() string {
 	return fmt.Sprintf("u%d.j%d.m%d", f.usageRev, f.jobsRev, f.metaRev)
 }
@@ -255,8 +244,7 @@ func (f *Facts) Catalog() Catalog {
 	return c
 }
 
-// RunCounts are the models and agents of the run total: the Assistant and a model only it used are left out,
-// so the numbers match the rows of the unfiltered breakdown.
+// RunCounts leaves out the Assistant and models only it used, matching the unfiltered breakdown rows.
 type RunCounts struct {
 	Models int
 	Agents int
@@ -277,7 +265,6 @@ func (f *Facts) Counts() RunCounts {
 	return RunCounts{Models: len(models), Agents: len(agents)}
 }
 
-// absentJobs stands for a run that has no agent-jobs.jsonl.
 func absentJobs() agentjobs.Snapshot {
 	return agentjobs.Snapshot{Health: agentjobs.Health{
 		Status:  agentjobs.HealthUnavailable,
@@ -285,7 +272,7 @@ func absentJobs() agentjobs.Snapshot {
 	}}
 }
 
-// BuildFacts joins the inputs once. The result shares nothing mutable with them.
+// BuildFacts joins the inputs once; the result shares nothing mutable with them.
 func BuildFacts(in AnalyticsInput) *Facts {
 	b := &builder{
 		in:        in,
@@ -301,9 +288,9 @@ type builder struct {
 	in       AnalyticsInput
 	facts    *Facts
 	metaByID map[string]AgentMeta
-	// taskAgent maps a task ID to the participant it runs as, which is not always helper:<task>.
+	// Not always helper:<task>.
 	taskAgent map[string]string
-	// seen lists every model key with the time it first appeared, including configured hints.
+	// Includes configured hints.
 	seen []modelSighting
 }
 
@@ -351,8 +338,7 @@ func (b *builder) run() {
 	b.settle()
 }
 
-// collectJobs turns journal records into job and start-failed entries and returns the job IDs whose
-// usage it consumed.
+// Returns the job IDs whose usage was consumed.
 func (b *builder) collectJobs(jobs agentjobs.Snapshot, usageByJob map[string][]UsageRecord) map[string]bool {
 	finished := map[string]agentjobs.Record{}
 	for _, rec := range jobs.Records {
@@ -381,7 +367,7 @@ func (b *builder) collectJobs(jobs agentjobs.Snapshot, usageByJob map[string][]U
 			b.facts.startFailed++
 			b.add(e)
 		default:
-			// Finished lines are joined to their started line above.
+			// Finished lines are already joined to their started line.
 		}
 	}
 	return claimed
@@ -402,13 +388,13 @@ func (b *builder) jobEntry(rec, end agentjobs.Record) entry {
 	case !b.in.Meta.LiveSince.IsZero() && !rec.At.Before(b.in.Meta.LiveSince):
 		e.status, e.running = JobRunning, true
 	default:
-		// Opened by a process that is gone: the end is unknown, so no timer may keep running.
+		// The process is gone, so the end is unknown and no timer may keep running.
 		e.status = string(agentjobs.OutcomeInterrupted)
 	}
 	return e
 }
 
-// baseEntry fills what the journal's JobMeta says; usage may refine the model later.
+// Usage may refine the model later.
 func (b *builder) baseEntry(meta agentjobs.JobMeta, kind entryKind, at time.Time) entry {
 	e := entry{kind: kind, id: meta.JobID, title: meta.Title, at: at, order: len(b.facts.entries)}
 	e.agentID = b.agentForJob(meta)
@@ -420,9 +406,7 @@ func (b *builder) baseEntry(meta agentjobs.JobMeta, kind entryKind, at time.Time
 	return e
 }
 
-// adoptUsageModel prefers the model the agent's own stream named over the configured hint. That model is
-// seen when its usage was recorded, at the job's end, not back at the job's start: otherwise a model reported
-// late would take the colour of one that is already shown.
+// A model the stream named beats the hint; it is seen at the job's end, so it takes no shown model's colour.
 func (b *builder) adoptUsageModel(e *entry, recs []UsageRecord) {
 	for _, rec := range recs {
 		key := modelKey(rec.Channel, rec.Model)
@@ -439,7 +423,6 @@ func (b *builder) adoptUsageModel(e *entry, recs []UsageRecord) {
 	}
 }
 
-// collectUsageOnly keeps usage that has no job in the journal; attribute resolves its agent and stage.
 func (b *builder) collectUsageOnly(usage []UsageRecord, claimed map[string]bool, attribute func(UsageRecord) (agentID, stageID string)) {
 	for _, rec := range usage {
 		if rec.JobID != "" && claimed[rec.JobID] {
@@ -458,12 +441,11 @@ func (b *builder) collectUsageOnly(usage []UsageRecord, claimed map[string]bool,
 
 func (b *builder) add(e entry) { b.facts.entries = append(b.facts.entries, e) }
 
-// settle places jobs on the timeline, names untitled jobs and fixes the catalog order.
 func (b *builder) settle() {
 	f := b.facts
 	b.dropOverlappingOffsets()
 
-	// Everything below depends on the order of first appearance, not on the order of discovery.
+	// Order of first appearance, not of discovery.
 	order := make([]int, len(f.entries))
 	for i := range order {
 		order[i] = i
@@ -501,9 +483,7 @@ func (b *builder) settle() {
 	slices.SortFunc(f.modelOrder, func(a, c string) int { return f.models[a].ColorOrdinal - f.models[c].ColorOrdinal })
 }
 
-// dropOverlappingOffsets withdraws the timeline position of a job that ends after the next process
-// segment began: the clock it was placed on was replaced when the run resumed. Its UTC start and its
-// duration stay.
+// A job ending after the next segment began lost its clock on resume: drop the offset, keep start and duration.
 func (b *builder) dropOverlappingOffsets() {
 	segmentBase := map[int64]bool{}
 	for _, rec := range b.in.Jobs.Records {
@@ -546,8 +526,7 @@ func (b *builder) noteModel(key, channel, model string, at time.Time, order int)
 	b.seen = append(b.seen, modelSighting{key: key, at: at, order: order})
 }
 
-// assignOrdinals numbers the models by first appearance. A configured hint counts as an appearance, so a
-// job that is running on a hint and later reports another model does not renumber its neighbours.
+// A configured hint counts as an appearance, so a later reported model renumbers nothing.
 func (b *builder) assignOrdinals() {
 	slices.SortStableFunc(b.seen, func(a, c modelSighting) int {
 		if d := a.at.Compare(c.at); d != 0 {
@@ -566,7 +545,6 @@ func (b *builder) assignOrdinals() {
 	}
 }
 
-// agentForJob resolves the agent of a journal record, registering it on first sight.
 func (b *builder) agentForJob(meta agentjobs.JobMeta) string {
 	if meta.AgentID == "" {
 		return b.agentByFields(meta.StageID, meta.RootStageID, meta.TaskID)
@@ -575,7 +553,6 @@ func (b *builder) agentForJob(meta agentjobs.JobMeta) string {
 	return b.register(meta.AgentID, kind)
 }
 
-// attributeUsage resolves usage without a job to an agent and a stage by the fields it carries.
 func (b *builder) attributeUsage(rec UsageRecord) (agentID, stageID string) {
 	if rec.Scope == ScopeRunOverhead {
 		return b.register(RunOverheadAgentID, AgentKindRunOverhead), ""
@@ -584,13 +561,11 @@ func (b *builder) attributeUsage(rec UsageRecord) (agentID, stageID string) {
 	return b.agentByFields(rec.StageID, rec.RootStageID, rec.TaskID), stageID
 }
 
-// attributeAssistantUsage puts the Assistant's ledger on the Assistant whatever stage a record names: the
-// production records say "side", which a flow stage may be called too.
+// Whatever stage the record names: production says "side", which a flow stage may be called too.
 func (b *builder) attributeAssistantUsage(UsageRecord) (agentID, stageID string) {
 	return b.register(b.assistantID(), AgentKindAssistant), ""
 }
 
-// assistantID is the Assistant's participant ID as the metadata names it.
 func (b *builder) assistantID() string {
 	for _, a := range b.in.Meta.Agents {
 		if a.Kind == AgentKindAssistant {
@@ -614,7 +589,7 @@ func (b *builder) agentByFields(stageID, rootStageID, taskID string) string {
 	}
 }
 
-// register creates the AgentRef once; the metadata adapter overrides kind and title when it knows the ID.
+// The metadata adapter overrides kind and title when it knows the ID.
 func (b *builder) register(id, kind string) string {
 	if _, ok := b.facts.agents[id]; ok {
 		return id
@@ -681,8 +656,7 @@ func kindFromID(id string) string {
 	}
 }
 
-// foldUsage merges the records of one job: tokens and cost add up, and the job counts as metered or
-// priced the way the run summary would count it.
+// Metered and priced are counted as the run summary does.
 func foldUsage(recs []UsageRecord) entryUsage {
 	s := summarize(recs)
 	return entryUsage{
@@ -694,7 +668,7 @@ func foldUsage(recs []UsageRecord) entryUsage {
 	}
 }
 
-// modelKey is channel/model, so equal model names of different providers stay apart. No model ID, no key.
+// Channel/model keeps equal model names of different providers apart; no model ID, no key.
 func modelKey(channel, model string) string {
 	switch {
 	case model == "":
@@ -706,7 +680,7 @@ func modelKey(channel, model string) string {
 	}
 }
 
-// usageTime is the moment a usage record was written; a missing or broken stamp sorts first.
+// A missing or broken stamp sorts first.
 func usageTime(rec UsageRecord) time.Time {
 	for _, s := range []string{rec.StartedAt, rec.FinishedAt} {
 		if t, err := time.Parse(time.RFC3339, s); err == nil {

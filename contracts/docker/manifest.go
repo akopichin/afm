@@ -9,16 +9,12 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// FileRootsEnvVar — имя переменной окружения, через которую хост передаёт
-// закодированный манифест file roots внутрь контейнера.
+// манифест file roots, передаваемый хостом в контейнер
 const FileRootsEnvVar = "AFM_DOCKER_FILE_ROOTS"
 
-// fileRootManifestVersion — версия формата FileRootManifest. Меняется при несовместимых изменениях схемы;
-// DecodeFileRootManifest отвергает всё, что не совпадает с текущей версией.
 const fileRootManifestVersion = 1
 
-// FileRootManifestEntry — один просматриваемый в file browser корень:
-// либо сам проект, либо один browse:true extra_mounts.
+// один корень file browser: проект или browse:true extra_mount
 type FileRootManifestEntry struct {
 	ID            string `json:"id"`
 	Label         string `json:"label"`
@@ -27,15 +23,13 @@ type FileRootManifestEntry struct {
 	Kind          string `json:"kind"` // "project" | "extra"
 }
 
-// FileRootManifest — версионированный список корней file browser,
-// передаваемый из хост-лаунчера в контейнер через FileRootsEnvVar.
+// версионированный список корней
 type FileRootManifest struct {
 	Version int                     `json:"version"`
 	Roots   []FileRootManifestEntry `json:"roots"`
 }
 
-// BuildFileRootManifest включает project root и browse:true extra mounts; приватные mount-пути не
-// передаются.
+// приватные mount-пути не передаются
 func BuildFileRootManifest(projectContainerPath string, mounts config.ExtraMounts) (FileRootManifest, error) {
 	m := FileRootManifest{
 		Version: fileRootManifestVersion,
@@ -60,7 +54,7 @@ func BuildFileRootManifest(projectContainerPath string, mounts config.ExtraMount
 			label = filepath.Base(container)
 		}
 		if seen[container] && label == filepath.Base(container) {
-			continue // дубликат без собственного имени — пропускаем
+			continue
 		}
 		seen[container] = true
 		n++
@@ -75,14 +69,12 @@ func BuildFileRootManifest(projectContainerPath string, mounts config.ExtraMount
 	return m, nil
 }
 
-// containerPathFor резолвит extra_mounts тем же ResolveMountPath, что и ReExec, чтобы пути манифеста и
-// mount совпадали.
+// тот же ResolveMountPath, что и ReExec, чтобы пути совпадали
 func containerPathFor(projectContainerPath, path string) string {
 	return ResolveMountPath(projectContainerPath, path, containerHome)
 }
 
-// EncodeFileRootManifest сериализует манифест в JSON и кодирует его в base64 (без padding, URL-safe
-// alphabet) для безопасной передачи через переменную окружения.
+// EncodeFileRootManifest: JSON в base64 URL без padding, для env.
 func EncodeFileRootManifest(m FileRootManifest) (string, error) {
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -91,8 +83,7 @@ func EncodeFileRootManifest(m FileRootManifest) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// DecodeFileRootManifest декодирует и валидирует манифест: версия должна совпадать с текущей, id корней —
-// быть уникальными, container_path — быть абсолютным.
+// DecodeFileRootManifest проверяет версию, уникальность id и абсолютность container_path.
 func DecodeFileRootManifest(raw string) (FileRootManifest, error) {
 	var m FileRootManifest
 	b, err := base64.RawURLEncoding.DecodeString(raw)

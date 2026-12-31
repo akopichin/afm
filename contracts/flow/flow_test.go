@@ -120,14 +120,13 @@ func TestValidateMissingPlan(t *testing.T) {
 }
 
 func TestValidateStageIDCharset(t *testing.T) {
-	// Reject unsafe stage IDs before they reach paths, session URLs, or Chrome profile names.
+	// Stage IDs reach paths, session URLs and Chrome profile names.
 	for _, bad := range []string{"a:b", "a@b", "ui#one", "has space", "кирилл"} {
 		yaml := "name: f\nstages:\n  - id: \"" + bad + "\"\n    name: s\n    agents: [auto]\n"
 		if _, err := flow.ParseFile(writeTemp(t, yaml)); err == nil {
 			t.Fatalf("stage id %q must be rejected", bad)
 		}
 	}
-	// Normal ids remain valid.
 	for _, ok := range []string{"build", "live-run", "step.2", "a_b"} {
 		yaml := "name: f\nstages:\n  - id: \"" + ok + "\"\n    name: s\n    agents: [auto]\n"
 		if _, err := flow.ParseFile(writeTemp(t, yaml)); err != nil {
@@ -137,8 +136,7 @@ func TestValidateStageIDCharset(t *testing.T) {
 }
 
 func TestValidateStageIDCaseInsensitiveCollision(t *testing.T) {
-	// "Build" and "build" differ only in case: on a case-insensitive FS (macOS)
-	// they map to one Chrome profile dir, so afm must reject the pair.
+	// On a case-insensitive FS (macOS) both ids map to one Chrome profile dir.
 	yaml := "name: f\nstages:\n" +
 		"  - id: Build\n    name: a\n    agents: [auto]\n" +
 		"  - id: build\n    name: b\n    agents: [auto]\n"
@@ -887,8 +885,6 @@ stages:
 	}
 }
 
-// TestParseButtons_DeclarationOrderPreserved — YAML-порядок кнопок сохраняется
-// (плоский map[string]string итерировался бы случайно, тасуя меню).
 func TestParseButtons_DeclarationOrderPreserved(t *testing.T) {
 	yaml := `
 name: test-flow
@@ -1079,8 +1075,7 @@ stages:
       file: build.md
     agents: [planning, implementation]
 `
-	// The stage needs a valid id: here — without one, validate's mandatory safePathComponent check fires
-	// first and masks the assertion this test claims to verify.
+	// Without a valid id the safePathComponent check fires first and masks the assertion.
 	_, err := flow.ParseFile(writeTemp(t, yaml))
 	if err == nil {
 		t.Fatal("expected error: reflect without memory.path")
@@ -1158,19 +1153,15 @@ func TestValidateMemoryV3(t *testing.T) {
 		_, err := flow.ParseFile(path)
 		return err
 	}
-	// reflect without memory.path → error
 	if err := write("name: f\nstages:\n  - name: s\n    agents: [planning]\n    reflect:\n      file: s.md\n"); err == nil {
 		t.Error("reflect without memory.path must error")
 	}
-	// empty file → error
 	if err := write("name: f\nmemory:\n  path: m\nstages:\n  - name: s\n    agents: [planning]\n    reflect:\n      mode: rw\n"); err == nil {
 		t.Error("empty reflect.file must error")
 	}
-	// bad mode → error
 	if err := write("name: f\nmemory:\n  path: m\nstages:\n  - name: s\n    agents: [planning]\n    reflect:\n      file: s.md\n      mode: x\n"); err == nil {
 		t.Error("bad mode must error")
 	}
-	// script stage with reflect parses OK
 	if err := write("name: f\nmemory:\n  path: m\nstages:\n  - id: s\n    name: s\n    script: \"echo hi\"\n    reflect:\n      file: s.md\n"); err != nil {
 		t.Errorf("script+reflect must parse: %v", err)
 	}
@@ -1405,8 +1396,6 @@ stages:
 	})
 }
 
-// --- T1.3: collaboration.max_depth in flow.yaml -------------------------------------------------------
-
 const collabFlowBase = `
 name: f
 description: "collaboration max_depth"
@@ -1548,7 +1537,6 @@ func TestParseFile_RejectsEnabledNextToCollaborationMode(t *testing.T) {
 	}
 }
 
-// TestParseFile_CollaborationModeAlias: алиас на корректную строку принимается так же, как сама строка.
 func TestParseFile_CollaborationModeAlias(t *testing.T) {
 	f, err := flow.ParseFile(writeTemp(t, "x-mode: &m assistants\ncollaboration:\n  mode: *m\n"+collabFlowBase))
 	if err != nil {
@@ -1558,8 +1546,6 @@ func TestParseFile_CollaborationModeAlias(t *testing.T) {
 		t.Fatalf("Collaboration = %+v, want Mode pointing to assistants", f.Collaboration)
 	}
 }
-
-// --- repeat: re-run the flow after each successful pass ---------------------------------------------------
 
 const repeatFlowBase = `
 name: f

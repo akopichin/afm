@@ -15,10 +15,8 @@ import (
 	"github.com/akopichin/afm/contracts/assets"
 )
 
-// testNames — скиллы тестового набора skillSet, по алфавиту.
 var testNames = []string{"afm-check", "afm-init", "afm-run"}
 
-// skillSet — embedded-набор версии version (V1/V2/V3).
 func skillSet(version string) fstest.MapFS {
 	set := fstest.MapFS{}
 	for _, name := range testNames {
@@ -27,7 +25,6 @@ func skillSet(version string) fstest.MapFS {
 	return set
 }
 
-// setupHome подменяет $HOME временной папкой и очищает унаследованный CODEX_HOME.
 func setupHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -110,7 +107,6 @@ func assertRealDir(t *testing.T, path string) {
 	}
 }
 
-// assertStandardLinks: в обеих папках агентов ссылки ../../.afm/skills/<name> читают версию version.
 func assertStandardLinks(t *testing.T, home, version string) {
 	t.Helper()
 	for _, agentDir := range []string{filepath.Join(home, ".claude", "skills"), filepath.Join(home, ".codex", "skills")} {
@@ -124,7 +120,6 @@ func assertStandardLinks(t *testing.T, home, version string) {
 	}
 }
 
-// listTree — все пути под root (без следования симлинкам), относительно root.
 func listTree(t *testing.T, root string) map[string]bool {
 	t.Helper()
 	paths := map[string]bool{}
@@ -165,7 +160,6 @@ func TestSyncRejectsBadHome(t *testing.T) {
 	}
 }
 
-// Чистый $HOME, настоящий embedded-набор.
 func TestSyncCleanHome(t *testing.T) {
 	home := setupHome(t)
 	report, err := Sync(home, false)
@@ -212,7 +206,6 @@ func TestSyncCodexHome(t *testing.T) {
 	assertAbsent(t, filepath.Join(home, ".codex"))
 }
 
-// Относительный CODEX_HOME — ошибка для Codex, в cwd ничего не создаётся, Claude-ссылки ставятся.
 func TestSyncRelativeCodexHome(t *testing.T) {
 	cwd := t.TempDir()
 	t.Chdir(cwd)
@@ -231,7 +224,6 @@ func TestSyncRelativeCodexHome(t *testing.T) {
 	}
 }
 
-// Повторный sync ничего не переписывает.
 func TestSyncIdempotent(t *testing.T) {
 	home := setupHome(t)
 	mustSync(t, home, false, skillSet("V1"))
@@ -273,7 +265,7 @@ func TestSyncUpdatesStore(t *testing.T) {
 	assertReadableByAll(t, filepath.Join(home, ".afm", "skills", "afm-run", "SKILL.md"))
 }
 
-// Файл store с актуальным содержимым, но правами 0600 (прежний сбой chmod) получает 0644.
+// Права 0600 мог оставить прежний сбой chmod.
 func TestSyncRepairsStoreFilePermissions(t *testing.T) {
 	home := setupHome(t)
 	mustSync(t, home, false, skillSet("V1"))
@@ -285,7 +277,7 @@ func TestSyncRepairsStoreFilePermissions(t *testing.T) {
 	assertReadableByAll(t, storeFile)
 }
 
-// assertReadableByAll: файл store читают агенты других пользователей (в том числе в контейнере).
+// Файл store читают агенты других пользователей, в том числе в контейнере.
 func assertReadableByAll(t *testing.T, path string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -300,7 +292,6 @@ func assertReadableByAll(t *testing.T, path string) {
 	}
 }
 
-// assertDirMode755: папку скилла в store открывают агенты других пользователей.
 func assertDirMode755(t *testing.T, dir string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -315,7 +306,6 @@ func assertDirMode755(t *testing.T, dir string) {
 	}
 }
 
-// ~/.afm или ~/.afm/skills — симлинк.
 func TestSyncRejectsSymlinkedStoreRoots(t *testing.T) {
 	for _, rel := range []string{".afm", filepath.Join(".afm", "skills")} {
 		t.Run(rel, func(t *testing.T) {
@@ -336,7 +326,6 @@ func TestSyncRejectsSymlinkedStoreRoots(t *testing.T) {
 	}
 }
 
-// Симлинки внутри store заменяются настоящими записями, внешние файлы не меняются.
 func TestSyncReplacesSymlinksInsideStore(t *testing.T) {
 	t.Run("skill dir", func(t *testing.T) {
 		home := setupHome(t)
@@ -408,7 +397,6 @@ func TestSyncRealDir(t *testing.T) {
 	}
 }
 
-// symlinkedClaudeHome делает ~/.claude ссылкой на папку claude-real рядом и возвращает её путь.
 func symlinkedClaudeHome(t *testing.T, home string) string {
 	t.Helper()
 	claudeReal := filepath.Join(home, "claude-real")
@@ -419,7 +407,6 @@ func symlinkedClaudeHome(t *testing.T, home string) string {
 	return claudeReal
 }
 
-// Предупреждение называет путь через ~/.claude, а не раскрытую цель ссылки.
 func TestSyncWarningShowsUserFacingPath(t *testing.T) {
 	home := setupHome(t)
 	claudeReal := symlinkedClaudeHome(t, home)
@@ -434,7 +421,6 @@ func TestSyncWarningShowsUserFacingPath(t *testing.T) {
 	}
 }
 
-// Ошибка скилла называет путь через ~/.claude, а не раскрытую цель ссылки.
 func TestSyncErrorShowsUserFacingPath(t *testing.T) {
 	home := setupHome(t)
 	symlinkedClaudeHome(t, home)
@@ -454,7 +440,6 @@ func TestSyncErrorShowsUserFacingPath(t *testing.T) {
 	}
 }
 
-// Миграция legacy-папки, затем обновления V2 и V3 через ссылку.
 func TestSyncLegacyMigration(t *testing.T) {
 	home := setupHome(t)
 	for _, name := range testNames {
@@ -468,7 +453,6 @@ func TestSyncLegacyMigration(t *testing.T) {
 	assertStandardLinks(t, home, "V3")
 }
 
-// Обычный файл с именем скилла не трогается.
 func TestSyncKeepsRegularFile(t *testing.T) {
 	home := setupHome(t)
 	entry := filepath.Join(home, ".claude", "skills", "afm-run")
@@ -484,7 +468,6 @@ func TestSyncKeepsRegularFile(t *testing.T) {
 	}
 }
 
-// Подмена записи ссылкой не удалась — папка возвращается из backup.
 func TestReplaceWithLinkRestoresDir(t *testing.T) {
 	home := setupHome(t)
 	entry := filepath.Join(home, ".claude", "skills", "afm-run")
@@ -509,8 +492,7 @@ func TestReplaceWithLinkRestoresDir(t *testing.T) {
 	}
 }
 
-// realPath раскрывает симлинки (на macOS TempDir лежит под /var -> /private/var): sync работает с
-// канонизированными путями, и инъекции сравнивают с ними.
+// На macOS TempDir лежит под симлинком, а sync работает с канонизированными путями.
 func realPath(t *testing.T, p string) string {
 	t.Helper()
 	resolved, err := filepath.EvalSymlinks(p)
@@ -527,7 +509,6 @@ func assertNoTemp(t *testing.T, dir string) {
 	}
 }
 
-// Подмена записи ссылкой и откат не удались — backup цел, путь в ошибке.
 func TestReplaceWithLinkKeepsBackupWhenRestoreFails(t *testing.T) {
 	home := setupHome(t)
 	entry := filepath.Join(home, ".claude", "skills", "afm-run")
@@ -556,7 +537,6 @@ func TestReplaceWithLinkKeepsBackupWhenRestoreFails(t *testing.T) {
 	assertNoTemp(t, filepath.Join(home, ".claude", "skills"))
 }
 
-// Ошибка rename в backup (EXDEV) — запись не тронута, остальные скиллы установлены.
 func TestReplaceWithLinkBackupRenameFails(t *testing.T) {
 	home := setupHome(t)
 	entry := filepath.Join(home, ".claude", "skills", "afm-run")
@@ -586,7 +566,6 @@ func TestReplaceWithLinkBackupRenameFails(t *testing.T) {
 	}
 }
 
-// Чужой симлинк не трогается.
 func TestSyncKeepsForeignSymlink(t *testing.T) {
 	home := setupHome(t)
 	foreign := t.TempDir()
@@ -601,7 +580,6 @@ func TestSyncKeepsForeignSymlink(t *testing.T) {
 	}
 }
 
-// Битые/удалённые ссылки и удалённая папка Codex восстанавливаются.
 func TestSyncRepairs(t *testing.T) {
 	home := setupHome(t)
 	mustSync(t, home, false, skillSet("V1"))
@@ -623,7 +601,6 @@ func TestSyncRepairs(t *testing.T) {
 	assertStandardLinks(t, home, "V1")
 }
 
-// Пересечение корней — ошибка, в $HOME ничего, кроме store; backup не создаётся.
 func TestSyncRejectsOverlappingRoots(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -680,7 +657,6 @@ func TestSyncRejectsOverlappingRoots(t *testing.T) {
 	}
 }
 
-// Корень агента содержит $HOME со store: force не уносит $HOME в backup.
 func TestSyncRejectsAgentRootContainingStore(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "skills", "afm-run")
@@ -700,8 +676,7 @@ func TestSyncRejectsAgentRootContainingStore(t *testing.T) {
 	}
 }
 
-// На ФС, где NFC- и NFD-имена — одна папка (APFS), CODEX_HOME в другой нормализации Unicode,
-// указывающий на .afm, — пересечение: force ничего не переносит.
+// NFC и NFD на APFS: одна папка.
 func TestSyncRejectsOverlapDifferingByUnicodeNormalization(t *testing.T) {
 	base := t.TempDir()
 	home := filepath.Join(base, "caf\u00e9")     // NFC
@@ -732,7 +707,7 @@ func TestSyncRejectsOverlapDifferingByUnicodeNormalization(t *testing.T) {
 	}
 }
 
-// fsAliases сообщает, считает ли ФС под dir имена a и b одной папкой (APFS: регистр, NFC/NFD, ſ/s).
+// APFS: регистр, NFC/NFD, ſ/s.
 func fsAliases(t *testing.T, dir, a, b string) bool {
 	t.Helper()
 	probe := filepath.Join(dir, "alias-probe")
@@ -745,8 +720,7 @@ func fsAliases(t *testing.T, dir, a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(ia, ib)
 }
 
-// Корни, которые ещё не созданы и совпадают только на уровне ФС (строки разные), ловит физическая
-// проверка после создания папок: ни одной ссылки, store не превращается в цикл.
+// Такие корни ловит только физическая проверка после создания папок.
 func TestSyncRejectsMissingRootsAliasedByFilesystem(t *testing.T) {
 	for _, alias := range []string{"\u017fkills", "SKILLS"} { // ſkills, другой регистр
 		t.Run(alias, func(t *testing.T) {
@@ -771,8 +745,6 @@ func TestSyncRejectsMissingRootsAliasedByFilesystem(t *testing.T) {
 	}
 }
 
-// Исправная абсолютная ссылка на store, записанная в другом регистре, на регистронезависимой ФС —
-// это та же папка store: ссылка afm и приводится к относительной.
 func TestSyncNormalizesLinkToStoreInOtherCase(t *testing.T) {
 	home := setupHome(t)
 	if !fsAliases(t, t.TempDir(), ".afm", ".AFM") {
@@ -794,7 +766,6 @@ func TestSyncNormalizesLinkToStoreInOtherCase(t *testing.T) {
 	assertLink(t, entry, "../../.afm/skills/afm-run")
 }
 
-// Ссылка на путь, отличающийся от store только регистром, — чужая (сравнение с учётом регистра).
 func TestPointsIntoIsCaseSensitive(t *testing.T) {
 	dir := realPath(t, t.TempDir())
 	store := filepath.Join(dir, ".afm", "skills")
@@ -806,7 +777,6 @@ func TestPointsIntoIsCaseSensitive(t *testing.T) {
 	}
 }
 
-// На регистрозависимой ФС ссылка на соседнюю .AFM/skills/afm-run не трогается.
 func TestSyncKeepsSymlinkToOtherCaseDir(t *testing.T) {
 	home := setupHome(t)
 	other := filepath.Join(home, ".AFM", "skills", "afm-run")
@@ -855,7 +825,6 @@ func TestWithin(t *testing.T) {
 	}
 }
 
-// Соседние и отсутствующие папки — не пересечение.
 func TestSyncAcceptsDisjointRoots(t *testing.T) {
 	t.Run("standard layout exists", func(t *testing.T) {
 		home := setupHome(t)
@@ -881,7 +850,6 @@ func TestSyncAcceptsDisjointRoots(t *testing.T) {
 	})
 }
 
-// Чужой симлинк вида .afm-skills-backup-* рядом с папкой агента не используется как backup.
 func TestSyncBackupIsNewDir(t *testing.T) {
 	home := setupHome(t)
 	skillsDir := filepath.Join(home, ".claude", "skills")
@@ -912,7 +880,6 @@ func TestSyncBackupIsNewDir(t *testing.T) {
 	}
 }
 
-// Исправная абсолютная afm-ссылка заменяется относительной.
 func TestSyncNormalizesAbsoluteLink(t *testing.T) {
 	home := setupHome(t)
 	mustSync(t, home, false, skillSet("V1"))
@@ -928,7 +895,7 @@ func TestSyncNormalizesAbsoluteLink(t *testing.T) {
 	}
 }
 
-// Afm-ссылка удаляется до rename (Windows не переименовывает поверх ссылки на каталог).
+// Windows не переименовывает поверх ссылки на каталог.
 func TestReplaceWithLinkRemovesOldLinkFirst(t *testing.T) {
 	home := setupHome(t)
 	mustSync(t, home, false, skillSet("V1"))
@@ -947,7 +914,6 @@ func TestReplaceWithLinkRemovesOldLinkFirst(t *testing.T) {
 	assertLink(t, entry, "../../.afm/skills/afm-run")
 }
 
-// Прежние имена скиллов afm — обычные чужие записи: не трогаются и не упоминаются даже при force.
 func TestSyncIgnoresOldNames(t *testing.T) {
 	home := setupHome(t)
 	skillsDir := filepath.Join(home, ".claude", "skills")
@@ -967,14 +933,13 @@ func TestSyncIgnoresOldNames(t *testing.T) {
 	}
 }
 
-// Дерево $HOME, перенесённое в другой корень (как cp -a), резолвит ссылки в новый store.
 func TestSyncLinksArePortable(t *testing.T) {
 	home := setupHome(t)
 	mustSync(t, home, false, skillSet("V1"))
 	newHome := filepath.Join(t.TempDir(), "home", "afm")
 	copyTree(t, filepath.Join(home, ".afm"), filepath.Join(newHome, ".afm"))
 	copyTree(t, filepath.Join(home, ".claude"), filepath.Join(newHome, ".claude"))
-	// .codex/skills копируется из другого места, как entrypoint в контейнере.
+	// Как entrypoint в контейнере.
 	elsewhere := filepath.Join(t.TempDir(), "host-codex")
 	copyTree(t, filepath.Join(home, ".codex"), elsewhere)
 	copyTree(t, elsewhere, filepath.Join(newHome, ".codex"))
@@ -986,7 +951,6 @@ func TestSyncLinksArePortable(t *testing.T) {
 	}
 }
 
-// copyTree копирует дерево, сохраняя симлинки как есть (Readlink + Symlink).
 func copyTree(t *testing.T, src, dst string) {
 	t.Helper()
 	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
@@ -1017,7 +981,6 @@ func copyTree(t *testing.T, src, dst string) {
 	}
 }
 
-// Симлинк не создаётся — ошибка для агента, никакой копии.
 func TestSyncSymlinkFailure(t *testing.T) {
 	home := setupHome(t)
 	orig := symlink
@@ -1037,7 +1000,6 @@ func TestSyncSymlinkFailure(t *testing.T) {
 	}
 }
 
-// Два конкурентных sync.
 func TestSyncConcurrent(t *testing.T) {
 	home := setupHome(t)
 	var wg sync.WaitGroup

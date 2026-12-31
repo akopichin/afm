@@ -7,7 +7,7 @@ import { parse } from 'yaml';
 const run = promisify(execFile);
 export const MODES = ['current', 'branch', 'worktree'];
 
-// Same rules as AFM's worktree name validation: one safe path component that is also a branch name.
+// Same rules as AFM's worktree name validation.
 export function validWorktreeName(name) {
   return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)
     && !name.includes('..') && !name.endsWith('.') && !name.endsWith('.lock');
@@ -21,7 +21,7 @@ async function git(folder, ...args) {
 export async function inspectGit(folder) {
   try {
     if (await git(folder, 'rev-parse', '--is-inside-work-tree') !== 'true') return { git: false };
-    // A repository root is required: AFM puts worktrees under the project root.
+    // AFM puts worktrees under the project root, so a repository root is required.
     const top = await git(folder, 'rev-parse', '--show-toplevel');
     const status = await git(folder, 'status', '--porcelain');
     let head = null;
@@ -31,13 +31,13 @@ export async function inspectGit(folder) {
   } catch { return { git: false }; }
 }
 
-// What the flow file itself declares; null when it has no opinion.
+// null when the flow has no opinion.
 export async function declaredWorktrees(flowFile) {
   const flow = await readYAML(flowFile);
   return typeof flow?.worktrees === 'boolean' ? { enabled: flow.worktrees, source: 'flow' } : null;
 }
 
-// AFM's order: the flow's own `worktrees:`, then AFM_WORKTREES, then project and global config.
+// AFM's order: flow `worktrees:`, AFM_WORKTREES, then project and global config.
 export async function effectivePolicy(declared, configFiles = [], env = process.env) {
   if (declared) return declared;
   const fromEnv = env.AFM_WORKTREES;
@@ -58,8 +58,7 @@ async function readYAML(file) {
   catch { return null; }
 }
 
-// Chooses the launch mode and explains it. An explicit choice beats the flow's policy, which beats the Desktop
-// preference. Running in place against an enabled policy is sent to AFM as `no_worktree` (`noWorktree` below).
+// Explicit choice beats flow policy, which beats the preference; in place despite policy sends `no_worktree`.
 export function resolveMode({ gitInfo, policy, preference = 'current', explicit, flowName, branchName, worktreeName }) {
   if (!gitInfo.git) {
     if (explicit && explicit !== 'current') return blocked('This folder is not a Git repository.');
@@ -84,8 +83,7 @@ export function resolveMode({ gitInfo, policy, preference = 'current', explicit,
 
 function blocked(reason) { return { mode: null, source: null, blocked: reason, branch: null, worktree: null, noWorktree: false }; }
 
-// Creates the branch in place. `switch -c` carries uncommitted changes along and refuses an existing
-// branch, so nothing the user has can be discarded. Returns a function that undoes the switch.
+// `switch -c` keeps uncommitted changes and refuses an existing branch. Returns an undo function.
 export async function prepareBranch(folder, name) {
   const before = await inspectGit(folder);
   if (!before.git) throw coded('not_git', 'This folder is not a Git repository.');
@@ -97,7 +95,7 @@ export async function prepareBranch(folder, name) {
   catch (error) { throw coded('branch_failed', 'Git could not create the branch: ' + (error.stderr || error.message).trim()); }
   return async function undo() {
     const now = await inspectGit(folder);
-    // Only move back while the new branch is still empty, so a run's commits are never orphaned.
+    // Only move back while the new branch is empty, so a run's commits are never orphaned.
     if (now.branch === name && now.head === before.head) {
       await git(folder, 'switch', before.branch);
       await git(folder, 'branch', '-d', name);

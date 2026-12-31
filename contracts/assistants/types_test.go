@@ -11,7 +11,7 @@ func TestMode_Valid(t *testing.T) {
 		m    Mode
 		want bool
 	}{
-		{"", true}, // empty defers to Attach's own default
+		{"", true},
 		{ModeAdvisory, true},
 		{ModeRequired, true},
 		{"bogus", false},
@@ -28,7 +28,7 @@ func TestTrigger_Valid(t *testing.T) {
 		tr   Trigger
 		want bool
 	}{
-		{"", true}, // empty defers to Attach's own default
+		{"", true},
 		{TriggerOneShot, true},
 		{TriggerCheckpoints, true},
 		{TriggerOnCompletion, true},
@@ -47,7 +47,7 @@ func TestScope_Valid(t *testing.T) {
 		s    Scope
 		want bool
 	}{
-		{"", true}, // empty means ScopeStage — backward compat for pre-T6.1 journals
+		{"", true}, // empty means ScopeStage, for older journals
 		{ScopeStage, true},
 		{ScopeRun, true},
 		{"bogus", false},
@@ -59,10 +59,7 @@ func TestScope_Valid(t *testing.T) {
 	}
 }
 
-// TestNoForbiddenImports фиксирует архитектурную границу: pkg/assistants —
-// нейтральный словарь, на который ссылаются и state, и orchestrator. Если он
-// сам начнёт импортировать любой из них (даже подпакет), образуется цикл
-// (или скрытая связность, которую легко не заметить при рефакторинге).
+// pkg/assistants не должен импортировать state или orchestrator, даже подпакеты.
 func TestNoForbiddenImports(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", "github.com/akopichin/afm/contracts/assistants").CombinedOutput()
 	if err != nil {

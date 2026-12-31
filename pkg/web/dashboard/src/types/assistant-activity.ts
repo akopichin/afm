@@ -1,8 +1,6 @@
-// Activity of one helper task: the parsed messages and tool calls it produced while running. Source: live
-// `assistant_activity` WebSocket notices and GET /api/assistants/{id}/activity (stagefiles.ActivityData,
-// ActivityEntry and ActivityPage in pkg/orchestrator/stagefiles); both carry the same fields, so one parser serves both.
+// Source: live `assistant_activity` notices and GET /api/assistants/{id}/activity, same fields.
 
-// Tool name the server uses for a plain assistant message (rendered as Markdown, not as a tool row).
+// A plain assistant message, rendered as Markdown.
 export const ACTIVITY_TEXT_TOOL = 'text'
 
 export type ActivityKind = 'message' | 'tool_started' | 'tool_finished' | 'invocation_finished'
@@ -20,7 +18,7 @@ export type AssistantActivityEntry = {
   tool: string
   detail: string
   truncated: boolean
-  // Fields of the updatable rows; a record without `kind` is a legacy static line.
+  // Without `kind`: a legacy static line.
   kind?: ActivityKind
   invocationId?: string
   itemId?: string
@@ -31,12 +29,11 @@ export type AssistantActivityEntry = {
   exitCode?: number
   startedAt?: string
   finishedAt?: string
-  // Offset just after the entry's line in notices.jsonl; only history entries have one. Not a task event Seq.
+  // Offset just after the entry's line in notices.jsonl, history only. Not a task event Seq.
   cursor: string | undefined
 }
 
-// AssistantActivityPage — one bounded page of saved activity. `after` is the cursor for the next forward
-// request, `before` the one for the next older page. Cursors are opaque decimal byte offsets, kept as strings.
+// Cursors are opaque decimal byte offsets kept as strings: `after` goes forward, `before` older.
 export type AssistantActivityPage = {
   entries: AssistantActivityEntry[]
   after: string
@@ -45,7 +42,7 @@ export type AssistantActivityPage = {
   hasOlder: boolean
 }
 
-// parseCursor accepts the string the API documents and a bare number alike.
+// A string or a bare number.
 function parseCursor(value: unknown): string | undefined {
   if (typeof value === 'string' && /^\d+$/.test(value)) return value
   if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value)
@@ -60,8 +57,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
 }
 
-// parseAssistantActivity drops a payload without the identity fields instead of guessing them: a row without
-// event_id could not be merged between history and live.
+// Drops a payload without identity fields: without event_id it could not be merged.
 export function parseAssistantActivity(raw: unknown): AssistantActivityEntry | null {
   if (!isRecord(raw)) return null
   const { event_id: eventId, task_id: taskId, tool, occurred_at: occurredAt } = raw

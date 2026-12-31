@@ -137,7 +137,7 @@ describe('useStageConversation', () => {
       return { ...view, arrivedTrace }
     }
 
-    // The counter of one visit may only stay or grow: [0, 1, 0, 1] is a flicker and must fail.
+    // [0, 1, 0, 1] is a flicker and must fail.
     function expectNeverDecreases(trace: number[]) {
       trace.slice(1).forEach((n, i) => expect(n).toBeGreaterThanOrEqual(trace[i] as number))
     }

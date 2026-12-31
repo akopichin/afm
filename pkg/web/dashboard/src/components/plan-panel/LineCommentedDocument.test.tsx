@@ -6,7 +6,6 @@ import { CommentProvider } from '../comments/CommentProvider'
 import { LineCommentedDocument, quotedSourceLine, StaleComments, type LineCommentDocumentApi } from './LineCommentedDocument'
 import { useComments } from '../comments/CommentProvider'
 
-// Проверяем useLineComments через реальный DOM: ввод, навигацию, классы, collapse и reset.
 
 type HarnessProps = {
   text: string
@@ -67,10 +66,8 @@ describe('LineCommentedDocument / useLineComments', () => {
     const form = container.querySelector('.line-comment-form[data-comment-line="1"]') as HTMLElement
     expect(form).not.toBeNull()
     expect(form.getAttribute('data-comment-ui')).not.toBeNull()
-    // Форма — НЕ потомок якоря.
     expect(form.closest('[data-line]')).toBeNull()
     expect(a1.classList.contains('is-active')).toBe(true)
-    // Заголовок формы называет строку.
     expect(form.querySelector('.comment-title')?.textContent).toBe('Comment on line 1')
   })
 
@@ -98,8 +95,7 @@ describe('LineCommentedDocument / useLineComments', () => {
     const textarea = container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement
     fireEvent.change(textarea, { target: { value: 'typing' } })
 
-    // Клик по самому textarea (внутри data-comment-ui) не должен закрыть/пере-
-    // открыть форму — черновик остаётся.
+    // Клик внутри data-comment-ui не должен переоткрыть форму.
     fireEvent.click(textarea)
     expect((container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement).value).toBe('typing')
   })
@@ -120,8 +116,7 @@ describe('LineCommentedDocument / useLineComments', () => {
     expect(container.querySelector('.line-comment-form')).toBeNull()
   })
 
-  // Примечание: jsdom не реализует PointerEvent, поэтому координатный drag-порог здесь драйвить нельзя.
-  // Реальный drag по тексту создаёт выделение — этот сценарий покрыт тестом selection выше.
+  // jsdom не реализует PointerEvent: drag-порог тут не проверить, реальный drag покрыт тестом selection.
   test('a plain pointerdown/pointerup (no drag) does not suppress the click', () => {
     const { container } = render(<Harness text={'# Line one'} />)
     const a1 = anchor(container, 1)
@@ -161,7 +156,6 @@ describe('LineCommentedDocument / useLineComments', () => {
 
     expect(a1.classList.contains('has-comment')).toBe(true)
     expect(screen.getByTestId('count').textContent).toBe('1')
-    // Индикатор сохранённого комментария — sibling с data-comment-line.
     expect(container.querySelector('.line-comment-display[data-comment-line="1"]')).not.toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove comment on line 1' }))
@@ -173,14 +167,12 @@ describe('LineCommentedDocument / useLineComments', () => {
     const { container } = render(<Harness text={'# First line\n# Second line'} />)
     const a1 = anchor(container, 1)
 
-    // Комментарий на строке 1.
     fireEvent.click(a1)
     fireEvent.change(container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement, { target: { value: 'note' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
     expect(a1.classList.contains('has-comment')).toBe(true)
 
-    // Открываем форму на строке 2 (ре-рендер владельца без смены текста) —
-    // has-comment на строке 1 восстанавливается императивным слоем.
+    // has-comment на строке 1 должен пережить ре-рендер.
     fireEvent.click(anchor(container, 2))
     expect(a1.classList.contains('has-comment')).toBe(true)
   })
@@ -283,12 +275,10 @@ describe('LineCommentedDocument / useLineComments', () => {
   test('a list with comments on several lines renders a display+form under the block, each with the right Line N', () => {
     const { container } = render(<Harness text={'- one\n- two\n- three'} specialSections={false} />)
 
-    // Комментарий на строке 1.
     fireEvent.click(anchor(container, 1))
     fireEvent.change(container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement, { target: { value: 'c1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
 
-    // Комментарий на строке 3.
     fireEvent.click(anchor(container, 3))
     fireEvent.change(container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement, { target: { value: 'c3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
@@ -300,7 +290,6 @@ describe('LineCommentedDocument / useLineComments', () => {
     expect(screen.getByTestId('count').textContent).toBe('2')
   })
 
-  // ── keyboard / roving ───────────────────────────────────────────────────
   test('roving: ArrowDown/ArrowUp move focus across visible anchors', () => {
     const { container } = render(<Harness text={'- a\n- b\n- c'} specialSections={false} />)
     const a1 = anchor(container, 1)
@@ -348,7 +337,6 @@ describe('LineCommentedDocument / useLineComments', () => {
     expect(document.activeElement).toBe(a1)
   })
 
-  // ── collapse ────────────────────────────────────────────────────────────
   test('special-section header is a button with aria-expanded that collapses the body (anchors go hidden, out of roving)', () => {
     const { container } = render(<Harness text={'## Assumptions\n- a\n## Other\ntext'} specialSections={true} />)
 
@@ -358,11 +346,9 @@ describe('LineCommentedDocument / useLineComments', () => {
     fireEvent.click(header)
     expect(header.getAttribute('aria-expanded')).toBe('false')
 
-    // Якорь списка внутри свёрнутой секции — скрыт (внутри [hidden]).
     const li = anchor(container, 2)
     expect(li.closest('[hidden]')).not.toBeNull()
 
-    // Первый ВИДИМЫЙ якорь получает roving tabindex=0 (скрытые исключены).
     const visible = Array.from(container.querySelectorAll<HTMLElement>('[data-line]')).filter((a) => a.closest('[hidden]') === null)
     expect(visible[0]?.getAttribute('tabindex')).toBe('0')
     expect(li.getAttribute('tabindex')).toBe('-1')
@@ -377,7 +363,6 @@ describe('LineCommentedDocument / useLineComments', () => {
     const header = screen.getByRole('button', { name: /Assumptions/ })
     fireEvent.click(header)
 
-    // Секция осталась раскрытой, черновик виден, фокус на заголовке.
     expect(header.getAttribute('aria-expanded')).toBe('true')
     expect(anchor(container, 2).closest('[hidden]')).toBeNull()
     expect((container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement).value).toBe('unsaved')
@@ -385,7 +370,6 @@ describe('LineCommentedDocument / useLineComments', () => {
   })
 })
 
-// Отдельная проверка: doc, отданный через render-prop, экспонирует hasOpenDraft.
 describe('LineCommentedDocument render-prop api', () => {
   afterEach(() => vi.restoreAllMocks())
 
@@ -405,7 +389,6 @@ describe('LineCommentedDocument render-prop api', () => {
   })
 })
 
-// Уведомление о комментариях, оставшихся от прошлой версии документа.
 describe('StaleComments', () => {
   afterEach(() => vi.restoreAllMocks())
 
@@ -480,26 +463,24 @@ describe('StaleComments', () => {
   })
 })
 
-// Quote preview above the comment textarea.
 describe('LineCommentedDocument quote preview', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  // Distinct source lines identify paragraph, list, table, fence, and hr anchors; fence contents must not
-  // become the quote.
+  // Fence contents must not become the quote.
   const quoteText = [
     'Paragraph one here',
-    '',
+    '', //                          2
     '- Item one',
     '- Task two: do the thing',
-    '',
+    '', //                         5
     '| Name | Value |',
-    '|---|---|',
+    '|---|---|', //                7
     '| Row two data | 2 |',
-    '',
-    '```js',
+    '', //                         9
+    '```js', //                   10
     'const anchorLine = 42',
-    '```',
-    '',
+    '```', //                     14
+    '', //                        12
     '---',
   ].join('\n')
 
@@ -587,8 +568,7 @@ describe('LineCommentedDocument: comment on any source line', () => {
     expect(container.querySelectorAll('[data-line]')).toHaveLength(lineCount)
   })
 
-  // The gutter number is generated by CSS from the row's own line attribute; a table row has no attribute on its
-  // cells, so the first cell repeats it. No row type may draw its number from a separate element.
+  // No row type may draw its number from a separate element; a table row repeats it in the first cell.
   test('every line 1..N draws its number through the same attribute mechanism', () => {
     const { container } = render(<Harness text={anyLineText} />)
     expect(container.querySelector('.md-line-no')).toBeNull()
@@ -666,8 +646,6 @@ describe('LineCommentedDocument: comment on any source line', () => {
   })
 })
 
-// Тот же quote-блок, что и у открытой формы, но у УЖЕ СОХРАНЁННОГО комментария — чтобы читатель видел, к
-// какой строке привязан коммент, не открывая форму.
 describe('LineCommentedDocument saved-comment quote', () => {
   afterEach(() => vi.restoreAllMocks())
 
@@ -690,7 +668,6 @@ describe('LineCommentedDocument saved-comment quote', () => {
     const quote = display.querySelector('.line-comment-quote-src') as HTMLElement
     expect(quote?.textContent).toBe('- Item one')
 
-    // Цитата — ВЫШЕ текста комментария в том же контейнере.
     const commentText = within(display).getByText('please fix this item')
     expect(quote.compareDocumentPosition(commentText) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -700,7 +677,6 @@ describe('LineCommentedDocument saved-comment quote', () => {
     saveCommentAt(container, 1, 'c1')
     saveCommentAt(container, 2, 'c2')
 
-    // Открываем форму на третьей строке (ещё без коммента).
     fireEvent.click(anchor(container, 3))
 
     const card1 = container.querySelector('.line-comment-display[data-comment-line="1"]') as HTMLElement
@@ -714,7 +690,6 @@ describe('LineCommentedDocument saved-comment quote', () => {
 
   test('a saved comment on a horizontal-rule line renders NO quote block', () => {
     const { container } = render(<Harness text={['first paragraph', '', '---'].join('\n')} specialSections={false} />)
-    // hr — строка 3.
     saveCommentAt(container, 3, 'why is there a rule here')
 
     const display = container.querySelector('.line-comment-display[data-comment-line="3"]') as HTMLElement
@@ -726,32 +701,25 @@ describe('LineCommentedDocument saved-comment quote', () => {
     const { container } = render(<Harness text={listText} specialSections={false} />)
     saveCommentAt(container, 2, 'first version')
 
-    // Кликаем ту же строку — открываем форму на редактирование.
     fireEvent.click(anchor(container, 2))
 
-    // Карточка активной строки НЕ рендерится — остаётся только форма.
     expect(container.querySelector('.line-comment-display[data-comment-line="2"]')).toBeNull()
     const form = container.querySelector('.line-comment-form[data-comment-line="2"]') as HTMLElement
     expect(form).not.toBeNull()
-    // Ровно одна цитата на всю ленту (формы), не задвоенная.
     expect(container.querySelectorAll('.line-comment-quote').length).toBe(1)
     expect(form.querySelector('.line-comment-quote-src')?.textContent).toBe('- Task two: do the thing')
-    // Форма открылась именно на РЕДАКТИРОВАНИЕ — draft содержит сохранённый текст.
     const textarea = form.querySelector('textarea') as HTMLTextAreaElement
     expect(textarea.value).toBe('first version')
 
-    // Закрытие формы (Escape) возвращает карточку с цитатой на место.
     fireEvent.keyDown(textarea, { key: 'Escape' })
     const card = container.querySelector('.line-comment-display[data-comment-line="2"]') as HTMLElement
     expect(card).not.toBeNull()
     expect(card.querySelector('.line-comment-quote-src')?.textContent).toBe('- Task two: do the thing')
-    // Форма редактирования закрыта. NB: карточка тоже имеет класс
-    // .line-comment-form, поэтому форму отличаем через :not(.line-comment-display).
+    // Карточка тоже имеет класс .line-comment-form, отсюда :not(.line-comment-display).
     expect(container.querySelector('.line-comment-form:not(.line-comment-display)[data-comment-line="2"]')).toBeNull()
   })
 })
 
-// Общий CommentCard/CommentEditor: тот же текст, клавиатура и Escape, что и в других контекстах.
 describe('LineCommentedDocument shared card and editor', () => {
   afterEach(() => vi.restoreAllMocks())
 

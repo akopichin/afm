@@ -10,29 +10,26 @@ function within(folder, root) {
   return folder === root || folder.startsWith(root.endsWith('/') ? root : root + '/');
 }
 
-// The companion is a child of its run's process, so only the run whose process id the host reports can own it.
-// A host that reports no id (an older AFM) proves nothing, and then nothing is tied.
+// Only the run with the host-reported process id can own the companion; with no id (older AFM) nothing is tied.
 function ownsProcess(run, entry) {
   return !Number.isSafeInteger(entry.pid) || run.pid === entry.pid;
 }
 
-// Ties a stage browser to the run and stage that own it. The companion only knows its working folder and the
-// stage's profile name, so the run must live in that folder and prove, through its own API, that it has this
-// stage and has started it. An ambiguous or incomplete answer ties nothing; a tie is never moved to another run.
+// The run must own the folder and confirm it started the stage; ambiguity ties nothing, a tie never moves.
 export function createInspector({ request = fetch } = {}) {
   return async function inspect(entry, runs) {
     const running = runs.filter(run => run.state === 'running');
     const candidates = entry.runKey
       ? runs.filter(run => run.key === entry.runKey)
       : running.filter(run => run.projectRoot && within(entry.cwd, run.projectRoot) && ownsProcess(run, entry));
-    // Too many candidates cannot all be checked, so the answer would not be unique.
+    // Unchecked candidates make the answer non-unique.
     if (!entry.runKey && candidates.length > CANDIDATE_LIMIT) return null;
     if (entry.runKey && !candidates.length) return { ended: true };
     if (entry.runKey && candidates[0].state !== 'running') return { ended: true };
     const found = [];
     for (const run of candidates) {
       let status;
-      // A run that cannot answer may be the real owner, so another run answering proves nothing.
+      // A silent run may be the real owner, so another answering proves nothing.
       try { status = await readRunStatus(run, request); } catch { if (!entry.runKey) return null; continue; }
       const stage = (status.stages ?? []).find(item => profileName(item.id) === entry.stagePart && item.status !== 'pending');
       if (stage) found.push({ runKey: run.key, stageId: stage.id, ended: ENDED.has(stage.status) });

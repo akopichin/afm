@@ -9,8 +9,6 @@ import (
 
 var errTest = errors.New("boom")
 
-// splitLines splits raw JSONL bytes into individual lines, dropping any
-// trailing blank line left by the file's final newline.
 func splitLines(data []byte) [][]byte {
 	var lines [][]byte
 	for _, line := range bytes.Split(data, []byte("\n")) {
@@ -49,7 +47,7 @@ func TestCollectorClaudeTerminalResult(t *testing.T) {
 
 func TestCollectorRepeatedAssistantNotSummed(t *testing.T) {
 	c := NewCollector(UsageHint{})
-	feed(t, c, "testdata/glm-5.3.jsonl") // contains repeated assistant ids + one result
+	feed(t, c, "testdata/glm-5.3.jsonl")
 	obs := c.Finish(nil)
 	if obs.Tokens.UncachedInput != 48583 || obs.Tokens.CacheRead != 47616 || obs.Tokens.Output != 1130 {
 		t.Fatalf("assistant usage must not be summed; got %+v", obs.Tokens)
@@ -69,13 +67,12 @@ func TestCollectorInterruptedIsUnmetered(t *testing.T) {
 	if obs.Reason != ReasonInterrupted {
 		t.Fatalf("reason = %q", obs.Reason)
 	}
-	if obs.Model != "claude-opus-4-8" { // hint/discovery preserved for coverage
+	if obs.Model != "claude-opus-4-8" {
 		t.Fatalf("model = %q", obs.Model)
 	}
 }
 
-// --- Additional collector tests: the synthetic adapter envelope (Task 7 will emit this shape from
-// codex/openai/openai-agent), not exercised by the three tests above.
+// Synthetic adapter envelope (codex/openai/openai-agent).
 
 func TestCollectorSyntheticAdapterEnvelope(t *testing.T) {
 	c := NewCollector(UsageHint{})

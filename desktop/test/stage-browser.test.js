@@ -38,7 +38,7 @@ test('initial stage page exposes a parseable URL before it is announced to the M
   } finally { backend.dispose(); }
 });
 
-// Attaches like chrome-devtools-mcp (puppeteer): discover targets, auto-attach, then drive the page.
+// Attaches like chrome-devtools-mcp (puppeteer).
 async function attach(client) {
   await client.ok('Browser.getVersion');
   await client.ok('Target.setDiscoverTargets', { discover: true });
@@ -103,7 +103,6 @@ test('creating and closing pages stays inside the stage, and only web pages open
   assert.equal(backend.pages[1].closed, true);
   await client.event('Target.targetDestroyed');
   assert.equal((await client.ok('Target.getTargets')).targetInfos.length, 1);
-  // The page owning the first session is still usable.
   assert.ok(await client.ok('Runtime.evaluate', { expression: 'x' }, sessionId));
 });
 
@@ -299,7 +298,6 @@ test('stage URLs and pipe framing', () => {
   assert.throws(() => pipeFramer().push('x'.repeat((8 << 20) + 1)), /size limit/);
 });
 
-// How a stage is tied to its run, with the run's own API faked.
 function runsApi(stagesByRun) {
   return async url => {
     const { hostname, port, pathname } = new URL(url);

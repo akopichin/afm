@@ -9,9 +9,7 @@ import (
 	"time"
 )
 
-// A jobs cursor is c1.<offset>.<as_of unix ms>.<tag>. The tag seals the offset and as_of together with
-// everything that decides what a page holds, so a cursor is only good for the request that issued it.
-// It guards consistency, not secrecy.
+// c1.<offset>.<as_of unix ms>.<tag>: the tag binds a cursor to its request. Consistency, not secrecy.
 const usageCursorPrefix = "c1"
 
 type usageCursor struct {
@@ -29,7 +27,7 @@ func (p usageParams) sealCursor(revision string, mode UsageAnalyticsMode, c usag
 	return fmt.Sprintf("%s.%d.%d.%s", usageCursorPrefix, c.offset, c.asOf.UnixMilli(), p.cursorTag(revision, mode, c))
 }
 
-// openCursor answers 400 for a cursor that is not ours and 409 for one issued for another request state.
+// 400 for a cursor that is not ours, 409 for one issued for another request state.
 func (p usageParams) openCursor(revision string, mode UsageAnalyticsMode) (usageCursor, error) {
 	parts := strings.Split(p.cursor, ".")
 	if len(parts) != 4 || parts[0] != usageCursorPrefix {

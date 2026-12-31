@@ -5,16 +5,13 @@ import (
 	"github.com/akopichin/afm/internal/stagestatus"
 )
 
-// Budgets are the spending limits of the whole run, read separately from the usage: a stage report still
-// lists every scope. They keep their own display policy in every mode: tokens show with a token limit (or no
-// limit at all) and money only with a money limit.
+// Run-wide: a stage report lists every scope. Tokens show with a token limit or none, money only with a money limit.
 type Budgets struct {
 	Scope             string       `json:"scope"`
 	Items             []BudgetItem `json:"items,omitempty"`
 	UnavailableReason string       `json:"unavailable_reason,omitempty"`
 }
 
-// BudgetItem is one scope with its spend and limit.
 type BudgetItem struct {
 	Scope    string        `json:"scope"`
 	Kind     string        `json:"kind"`
@@ -24,25 +21,23 @@ type BudgetItem struct {
 	Level    string        `json:"level"`
 	Hold     *BudgetHold   `json:"hold,omitempty"`
 	Draining bool          `json:"draining,omitempty"`
-	// View is the engine's view the Markdown section renders; it is not part of the JSON document.
+	// For the Markdown section; not part of the JSON.
 	View budget.View `json:"-"`
 }
 
-// BudgetTokens is the token spend against an optional limit; Exact is false when some usage was not metered.
+// Exact is false when some usage was not metered.
 type BudgetTokens struct {
 	Spent uint64  `json:"spent"`
 	Limit *uint64 `json:"limit"`
 	Exact bool    `json:"exact"`
 }
 
-// BudgetMoney exists only for a scope with a money limit.
 type BudgetMoney struct {
 	SpentUSD float64 `json:"spent_usd"`
 	LimitUSD float64 `json:"limit_usd"`
 	Exact    bool    `json:"exact"`
 }
 
-// BudgetHold says why a scope is not running.
 type BudgetHold struct {
 	Reason string `json:"reason"`
 	Scope  string `json:"scope,omitempty"`

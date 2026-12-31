@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// StageContext selects root-stage inputs for a helper; a nil setting preserves the full stage context.
+// StageContext selects root-stage inputs for a helper; nil keeps the full context.
 type StageContext struct {
 	Inputs []string `yaml:"inputs" json:"inputs"`
 }
@@ -32,7 +32,7 @@ func (s StageContext) validate() error {
 	return nil
 }
 
-// UnmarshalYAML checks tags before decoding, since yaml.v3 otherwise coerces numbers into strings.
+// yaml.v3 would coerce numbers into strings, so check tags first.
 func (s *StageContext) UnmarshalYAML(node *yaml.Node) error {
 	for node.Kind == yaml.AliasNode {
 		node = node.Alias
@@ -76,7 +76,7 @@ func (s *StageContext) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// UnmarshalJSON requires exact field names so snapshots follow the same contract as configuration.
+// UnmarshalJSON requires exact field names, the same contract as configuration.
 func (s *StageContext) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	tok, err := dec.Token()
@@ -111,7 +111,7 @@ func (s *StageContext) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// RejectNullStageContext preserves the distinction between omission and an explicit null pointer.
+// RejectNullStageContext tells an explicit null from omission.
 func RejectNullStageContext(data []byte, key string) error {
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return nil

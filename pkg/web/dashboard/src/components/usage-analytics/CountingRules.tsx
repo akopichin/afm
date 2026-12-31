@@ -2,7 +2,6 @@ import type { ReactElement } from 'react'
 
 type CountingRulesProps = { hasTokens: boolean; hasMoney: boolean }
 
-// CountingRules — правила подсчёта свёрнуты по умолчанию: постоянная инструкция не нужна, а объяснение рядом.
 export function CountingRules({ hasTokens, hasMoney }: CountingRulesProps): ReactElement {
   return (
     <div className="usage-footer">

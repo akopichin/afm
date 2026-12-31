@@ -7,8 +7,7 @@ const lock = new Mutex();
 
 export function serveConfigPath(home) { return path.join(home, '.afm', 'serve.yaml'); }
 
-// Edits ~/.afm/serve.yaml through the YAML document model, so comments, ordering and
-// entries Desktop does not know about survive every write.
+// Goes through the YAML document model so comments, order and unknown entries survive writes.
 export class ServeConfig {
   constructor(home) { this.file = serveConfigPath(home); }
 
@@ -30,7 +29,6 @@ export class ServeConfig {
     return { projects: data.projects || [], pipelines: data.pipelines || [] };
   }
 
-  // Returns the id of the existing entry for this path, or adds a new one. The id never collides.
   addProject(projectPath, preferredId) {
     return this.#edit(doc => {
       const entries = (doc.get('projects')?.toJSON()) || [];
@@ -91,7 +89,7 @@ function uniqueId(preferred, taken) {
   for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`;
 }
 
-// `addIn` on a missing key would create a map, so a missing list is created as a sequence.
+// `addIn` on a missing key would create a map, not a sequence.
 function appendEntry(doc, key, entry) {
   if (doc.get(key)) doc.addIn([key], doc.createNode(entry));
   else doc.set(key, doc.createNode([entry]));

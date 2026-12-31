@@ -2,9 +2,7 @@ const ALT_ACTIONS = { KeyA: 'assistant', KeyL: 'live' };
 const PRIMARY_ACTIONS = { KeyH: 'home', KeyJ: 'next', KeyK: 'previous', KeyM: 'model', KeyD: 'changes' };
 const SHIFT_ACTIONS = { KeyK: 'picker', KeyC: 'connect-run' };
 
-// Window-wide shortcuts that native views forward to the Desktop shell.
-// Option/Alt is matched by physical key because Option changes the typed character on a Mac.
-// Command (Mac) or Control (elsewhere) is the only primary modifier, so Control-K stays an editing key on a Mac.
+// Option is matched by physical key (it changes the typed char on Mac); Control-K stays an editing key on Mac.
 export function shortcutAction(input, platform = process.platform) {
   if (input.type !== 'keyDown' || input.isAutoRepeat || input.isComposing) return null;
   if (input.alt && !input.control && !input.meta) {
@@ -20,7 +18,7 @@ export function shortcutAction(input, platform = process.platform) {
   return PRIMARY_ACTIONS[input.code] ?? null;
 }
 
-// These bindings belong to Desktop even when the AFM page owns keyboard focus.
+// These stay Desktop's even when the AFM page has focus.
 export function dashboardShortcutMessage(input, platform = process.platform) {
   const action = shortcutAction(input, platform);
   if (action === 'picker') return 'switch-project';

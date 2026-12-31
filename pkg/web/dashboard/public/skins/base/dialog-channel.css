@@ -1,5 +1,3 @@
-/* pkg/web/dashboard/public/skins/base/dialog-channel.css
-   Interactive Q&A dialog panel. */
 
 #dialog-section {
   position: relative;
@@ -21,7 +19,7 @@
 #dialog-section::after  { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
 
 
-/* === History === */
+/* History */
 .dialog-history {
   display: flex;
   flex-direction: column;
@@ -81,7 +79,7 @@
   margin: 8px 0;
 }
 
-/* === Pending question === */
+/* Pending question */
 .dialog-pending {
   position: relative;
   border: 1px solid var(--violet);
@@ -138,7 +136,7 @@
   margin-bottom: 14px;
 }
 
-/* === Options with auto-letter hotkeys via CSS counter === */
+/* Options */
 .dialog-pending .dialog-options {
   display: flex;
   flex-wrap: wrap;
@@ -161,8 +159,7 @@
   transition: all 0.15s;
   animation: dialogOptionAppear 240ms ease-out backwards;
 }
-/* Once an option is picked the others stay clickable, so they stay readable: a quieter colour and border, never a
-   fade. Declared before :hover and .selected (equal specificity) so those still win. */
+/* No fade: other options stay clickable. Declared before :hover and .selected so those win. */
 .dialog-pending .dialog-options.dimmed button {
   color: var(--text-muted);
   border-color: var(--separator-subtle);
@@ -191,8 +188,7 @@
   to   { transform: translateY(0); opacity: 1; }
 }
 
-/* === Custom textarea === The answer field is in the Feed composer's family: raised surface, rounded corners,
-   control border, plain placeholder and the shared focus ring. */
+/* Custom textarea */
 .dialog-pending .dialog-custom {
   width: 100%;
   min-height: 64px;
@@ -221,7 +217,7 @@
   cursor: not-allowed;
 }
 
-/* === Dialog actions === */
+/* Dialog actions */
 .dialog-pending .dialog-actions {
   display: flex;
   gap: 8px;
@@ -248,7 +244,7 @@
   box-shadow: none;
 }
 
-/* === Toggle button === */
+/* Toggle button */
 .dialog-toggle {
   background: transparent;
   border: none;
@@ -263,11 +259,9 @@
 }
 .dialog-toggle:hover { color: var(--success-text); }
 
-/* Override dialog-pending hidden */
 .dialog-pending.hidden { display: none !important; }
 
-/* === Workspace document mode: Question = wide document + sticky answer bar === Scoped under
-   .workspace-body so the boxed dialog styling above stays intact in every other context. */
+/* Workspace document mode, scoped so the boxed dialog stays intact elsewhere */
 .workspace-body #dialog-section {
   flex: 1;
   min-height: 0;
@@ -288,19 +282,16 @@
   width: 100%;
   padding: 8px 0 0;
 }
-/* Banner, history and the question take the full width inside the same side gutter as the plan. */
 .workspace-body #dialog-scroll > :is(.attention-banner, .dialog-history, .stale-comments, .dialog-pending) {
   margin-inline: var(--doc-gutter);
 }
 .workspace-body #dialog-scroll > .attention-banner { margin-bottom: 18px; }
-/* Not an overflow container in document mode, so the sticky answer bar sticks
-   to #dialog-scroll (its scrolling ancestor) rather than to this box. */
+/* Not an overflow container, so the sticky answer bar sticks to #dialog-scroll. */
 .workspace-body .dialog-pending {
   overflow: visible;
 }
 
-/* Вопрос — чистая проза, а не код: макет показывает текст вопроса обычным шрифтом. Клик по строке (якорю
-   data-line) для комментария работает через delegated-хендлер. */
+/* Вопрос набран прозой, не кодом. */
 .workspace-body .dialog-question .md {
   font-family: var(--font-ui);
   font-size: 15px;
@@ -310,8 +301,6 @@
 .workspace-body .dialog-question .md code,
 .workspace-body .dialog-question .md pre { font-family: var(--font-mono); }
 
-/* Убираем «коробку» вокруг вопроса — он живёт на канвасе воркспейса (макет):
-   ни рамки, ни градиента, ни свечения. */
 .workspace-body .dialog-pending {
   border: 0;
   background: none;
@@ -322,10 +311,8 @@
 .workspace-body .dialog-pending::before,
 .workspace-body .dialog-pending::after { display: none; }
 
-/* Вопрос — крупная проза; первый абзац читается как заголовок. */
 .workspace-body .dialog-question { margin-bottom: 20px; }
 
-/* Options → карточки с радиокнопкой (○ + заголовок + описание), как в макете. */
 .workspace-body .dialog-pending .dialog-options {
   flex-direction: column;
   flex-wrap: nowrap;
@@ -349,7 +336,6 @@
   box-shadow: none;
   transition: border-color 0.12s ease, background 0.12s ease;
 }
-/* Прячем старую букву-счётчик (A/B/C ::before) — теперь радиокнопка. */
 .workspace-body .dialog-pending .dialog-options button::before { content: none; display: none; }
 .workspace-body .dialog-pending .dialog-options button:hover {
   border-color: rgba(var(--accent-primary-rgb), 0.5);
@@ -362,7 +348,6 @@
   box-shadow: none;
   --text-muted: var(--text-secondary);
 }
-/* Радиокнопка слева. */
 .dialog-option-radio {
   flex: none;
   width: 18px;
@@ -385,8 +370,7 @@
 .dialog-option-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .dialog-option-title { font-size: 14.5px; font-weight: 600; color: var(--text-primary); }
 .dialog-option-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
-/* Answer actions → sticky bottom bar within the scroll: the hint on the left, the buttons on the right; on a
-   narrow screen the hint takes its own line above the buttons. */
+/* Sticky answer bar */
 .workspace-body .dialog-pending .dialog-actions {
   position: sticky;
   bottom: 0;
@@ -404,7 +388,6 @@
   color: var(--text-muted);
 }
 
-/* History-collapse toggle: a quiet sentence-case line below the answer, not flex-stretched. */
 .workspace-body .dialog-toggle {
   flex: none;
   align-self: center;

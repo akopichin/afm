@@ -3,13 +3,11 @@ import { participantInitials } from '../../lib/mesh-roster'
 
 export type MeshAvatarProps = {
   name: string
-  // kind — mesh participant kind (stage_agent, run_agent, helper, side_agent, user); tints the avatar.
   kind: string
   size?: 'small' | 'large'
 }
 
-// MeshAvatar — квадратный аватар участника с инициалами (ростер, сообщения, шапка разговора, форма); у
-// оператора («You») — одна буква.
+// У оператора («You») одна буква.
 export function MeshAvatar({ name, kind, size }: MeshAvatarProps): ReactElement {
   return (
     <span className={`mesh-avatar${size !== undefined ? ` ${size}` : ''}`} data-kind={kind} aria-hidden="true">
@@ -18,7 +16,6 @@ export function MeshAvatar({ name, kind, size }: MeshAvatarProps): ReactElement 
   )
 }
 
-// ThreadSymbol — значок группового разговора (шапка разговора и строка в списке разговоров).
 export function ThreadSymbol({ size }: { size?: 'small' }): ReactElement {
   const px = size === 'small' ? 15 : 18
   return (

@@ -17,31 +17,27 @@ import (
 )
 
 const (
-	// skillFile — файл скила внутри его каталога.
-	skillFile = "SKILL.md"
-	// frontmatterFence ограничивает YAML-блок в начале SKILL.md.
+	skillFile        = "SKILL.md"
 	frontmatterFence = "---"
-	// Лимиты каталога в промпте: превышение — ошибка, а не молчаливая обрезка.
+	// Превышение лимита каталога: ошибка, а не молчаливая обрезка.
 	MaxCatalogEntries = 256
 	MaxCatalogBytes   = 32 << 10
 )
 
-// Entry — один скил библиотеки. Path — точный путь к SKILL.md под каноническим корнем библиотеки.
+// Entry: скил библиотеки; Path, путь к SKILL.md под каноническим корнем.
 type Entry struct {
 	Name        string
 	Description string
 	Path        string
 }
 
-// Catalog — прочитанная библиотека: Root канонический, Entries отсортированы по имени.
+// Catalog: Root канонический, Entries отсортированы по имени.
 type Catalog struct {
 	Root    string
 	Entries []Entry
 }
 
-// LoadCatalog читает дочерние каталоги dir со SKILL.md; скрытые «.x» пропускаются. Любая некорректная запись —
-// ошибка (симлинк за канонический корень, дубликат имени, битый frontmatter, нет SKILL.md); внутренние
-// симлинки допустимы.
+// LoadCatalog читает нескрытые каталоги dir со SKILL.md; любая некорректная запись: ошибка.
 func LoadCatalog(dir string) (Catalog, error) {
 	root, err := fsutil.CanonicalPath(dir)
 	if err != nil {
@@ -65,7 +61,7 @@ func LoadCatalog(dir string) (Catalog, error) {
 	var entries []Entry
 	byName := map[string]string{}
 	for _, child := range children {
-		// Ссылка на корне библиотеки (в том числе скрытая и на обычный файл) тоже не должна вести наружу.
+		// Ссылка на корне библиотеки, даже скрытая или на файл, не должна вести наружу.
 		if child.Type()&fs.ModeSymlink != 0 {
 			if _, err := checkSymlinkInside(root, filepath.Join(root, child.Name())); err != nil {
 				return Catalog{}, err
@@ -94,7 +90,7 @@ func LoadCatalog(dir string) (Catalog, error) {
 	return Catalog{Root: root, Entries: entries}, nil
 }
 
-// loadEntry читает скил из root/dirName; ok=false — запись не каталог (обычный файл рядом с каталогами).
+// ok=false: запись не каталог.
 func loadEntry(root, dirName string) (entry Entry, ok bool, err error) {
 	dirPath := filepath.Join(root, dirName)
 	info, err := os.Stat(dirPath)
@@ -144,9 +140,7 @@ func loadEntry(root, dirName string) (entry Entry, ok bool, err error) {
 	return Entry{Name: name, Description: description, Path: skillPath}, true, nil
 }
 
-// checkSymlinksInside отклоняет симлинки под dir за корнем библиотеки или битые: их цель может быть
-// недоступна в контейнере. Цели-каталоги обходятся тоже (visited защищает от циклов): за ссылкой на
-// скрытый каталог библиотеки может лежать ссылка наружу.
+// Ссылки наружу и битые не видны в контейнере; цели-каталоги обходятся тоже: за ними может быть ссылка наружу.
 func checkSymlinksInside(root, dir string, visited map[string]bool) error {
 	if visited[dir] {
 		return nil
@@ -170,7 +164,6 @@ func checkSymlinksInside(root, dir string, visited map[string]bool) error {
 	})
 }
 
-// checkSymlinkInside возвращает цель симлинка path; битая ссылка или цель за корнем библиотеки — ошибка.
 func checkSymlinkInside(root, path string) (target string, err error) {
 	target, err = filepath.EvalSymlinks(path)
 	if err != nil {
@@ -182,14 +175,12 @@ func checkSymlinkInside(root, path string) (target string, err error) {
 	return target, nil
 }
 
-// isInside сообщает, лежит ли path в root или совпадает с ним; оба пути канонические.
 func isInside(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// parseFrontmatter берёт name и description из блока `---` в начале SKILL.md; без блока name — имя каталога,
-// description пуст. Незакрытый блок, невалидный YAML и нестроковые значения — ошибка.
+// Без frontmatter name: имя каталога; незакрытый блок, невалидный YAML и не-строки, ошибка.
 func parseFrontmatter(data []byte, dirName string) (name, description string, err error) {
 	block, found, err := frontmatterBlock(data)
 	if err != nil {
@@ -220,7 +211,7 @@ func parseFrontmatter(data []byte, dirName string) (name, description string, er
 	return name, description, nil
 }
 
-// frontmatterString требует !!str; пустое значение возвращается как "" (null считается отсутствием значения).
+// Пустое и null-значение возвращаются как "".
 func frontmatterString(node yaml.Node, key string) (string, error) {
 	if node.ShortTag() == tagNull {
 		return "", nil
@@ -231,7 +222,6 @@ func frontmatterString(node yaml.Node, key string) (string, error) {
 	return strings.TrimSpace(node.Value), nil
 }
 
-// frontmatterBlock возвращает текст между первой строкой `---` и следующей строкой `---`.
 func frontmatterBlock(data []byte) (block []byte, found bool, err error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	lines := bytes.Split(data, []byte("\n"))
@@ -246,8 +236,7 @@ func frontmatterBlock(data []byte) (block []byte, found bool, err error) {
 	return nil, false, errors.New("invalid frontmatter: closing --- not found")
 }
 
-// Block форматирует каталог для промпта по строке на скил (управляющие символы заменяются пробелами);
-// больше MaxCatalogBytes — ошибка. Экранирует значения вызывающий промпт.
+// Block: каталог для промпта, строка на скил; экранирует значения вызывающий.
 func (c Catalog) Block() (string, error) {
 	var sb strings.Builder
 	for _, e := range c.Entries {

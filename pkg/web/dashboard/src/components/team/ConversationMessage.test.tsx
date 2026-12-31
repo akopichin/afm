@@ -67,12 +67,11 @@ describe('ConversationMessage', () => {
   test('shows the author, the command it runs, the recipients and the quoted message', () => {
     renderMessage()
     expect(screen.getByText('QA reviewer')).toBeInTheDocument()
-    // A long name is clipped; the tooltip keeps it whole, with the raw command.
     expect(screen.getByText('Codex Reviewer')).toHaveAttribute('title', 'Codex Reviewer\nCommand: codex-as-claude')
     expect(screen.queryByText('codex-as-claude')).toBeNull()
     expect(screen.getByText('→ You')).toBeInTheDocument()
     expect(screen.getByText('Replying to You')).toBeInTheDocument()
-    expect(screen.queryByRole('button')).toBeNull() // Team: no reply link, the quote is not a link
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
   test('the executor badge is the same in the feed card, and a command without a server name is numbered', () => {

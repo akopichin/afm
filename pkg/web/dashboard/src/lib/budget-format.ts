@@ -10,12 +10,11 @@ import type {
   BudgetViewKind,
 } from '../types/budget'
 
-// Показ бюджетов: подписи областей и цифры лимитов. Не зависит от accounting.supported/show_money — денежный
-// лимит виден даже при скрытой аналитике.
+// Не зависит от accounting.supported/show_money: денежный лимит виден и при скрытой аналитике.
 
 const NANO_PER_USD = 1e9
 
-// formatBudgetTokens — «82k» / «1.5m» (как в YAML-лимитах); меньше тысячи — число как есть.
+// Как в YAML-лимитах; меньше тысячи число как есть.
 export function formatBudgetTokens(n: number): string {
   if (n < 1000) return String(n)
   const [divisor, unit] = n >= 1_000_000 ? [1_000_000, 'm'] : [1000, 'k']
@@ -23,7 +22,7 @@ export function formatBudgetTokens(n: number): string {
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}${unit}`
 }
 
-// formatBudgetMoney — «$8.20»; доли цента (тестовые тарифы) не теряются в «$0.00».
+// Доли цента (тестовые тарифы) не теряются в «$0.00».
 export function formatBudgetMoney(usd: number): string {
   if (usd === 0 || usd >= 0.01) return `$${usd.toFixed(2)}`
   return `$${Number(usd.toPrecision(2))}`
@@ -42,7 +41,7 @@ export function worstLevel(evaluation: BudgetEvaluation): BudgetLevel {
   return LEVEL_RANK[evaluation.tokens] >= LEVEL_RANK[evaluation.money] ? evaluation.tokens : evaluation.money
 }
 
-// worstMetric — лимитированная метрика с самым высоким уровнем; при равенстве — токены.
+// При равенстве уровней токены.
 export function worstMetric(spec: BudgetSpec, evaluation: BudgetEvaluation): BudgetMetric | null {
   const tokens = spec.tokens !== undefined
   const money = spec.moneyUsd !== undefined
@@ -60,8 +59,7 @@ function metricFigure(metric: BudgetMetric, spec: BudgetSpec, spent: BudgetSpend
   return moneyExact(spent) ? text : `${text} (incomplete)`
 }
 
-// budgetFigures — «82k / 100k tokens · $8.20 / $10.00»: цифры всех лимитированных метрик, первой — та, что
-// сработала (first), иначе худшая по оценке.
+// Первой идёт сработавшая метрика (first), иначе худшая.
 export function budgetFigures(spec: BudgetSpec, spent: BudgetSpend, evaluation?: BudgetEvaluation, first?: BudgetMetric): string {
   const metrics: BudgetMetric[] = []
   if (spec.tokens !== undefined) metrics.push('tokens')
@@ -71,12 +69,11 @@ export function budgetFigures(spec: BudgetSpec, spent: BudgetSpend, evaluation?:
   return metrics.map((m) => metricFigure(m, spec, spent)).join(' · ')
 }
 
-// spendFigures — у области без лимита есть только расход.
 export function spendFigures(spent: BudgetSpend): string {
   return `${formatBudgetTokens(spent.tokens)} tokens · ${formatBudgetMoney(spendMoneyUsd(spent))}`
 }
 
-// scopeLabelFallback — подпись по одному ID области, когда ни view, ни имён помощников ещё нет.
+// Когда ни view, ни имён помощников ещё нет.
 export function scopeLabelFallback(scope: string, kind?: BudgetViewKind): string {
   if (scope === 'run') return 'Run'
   if (scope.startsWith('stage:')) return `Stage ${scope.slice('stage:'.length)}`
@@ -92,7 +89,6 @@ export function scopeLabel(scope: string, names: BudgetScopeNames, kind?: Budget
   return names.get(scope) ?? scopeLabelFallback(scope, kind)
 }
 
-// scopeKindWord — «stage»/«helper»/… для «No limit for this <kind>».
 export function scopeKindWord(kind: BudgetViewKind): string {
   return kind === 'run_agent' ? 'run agent' : kind
 }
@@ -119,7 +115,7 @@ const LIMIT_ACTION: Record<BudgetPolicy, string> = {
   info: 'limit exceeded, work continues',
 }
 
-// noticeText — строка ленты по notice: цифры берутся из самого notice, а не из текущего view.
+// Цифры из самого notice, а не из текущего view.
 export function noticeText(notice: BudgetNotice, names: BudgetScopeNames): BudgetNoticeText {
   const label = scopeLabel(notice.scope, names)
   const figures = notice.limit === null ? spendFigures(notice.spent) : budgetFigures(notice.limit, notice.spent, undefined, notice.metric)
@@ -137,7 +133,7 @@ export function noticeText(notice: BudgetNotice, names: BudgetScopeNames): Budge
   }
 }
 
-// viewPercent — доля худшей лимитированной метрики, округлённая вниз; null без лимита.
+// Округлено вниз; null без лимита.
 export function viewPercent(view: BudgetView): number | null {
   const spec = view.effective
   if (spec === null) return null
@@ -147,13 +143,12 @@ export function viewPercent(view: BudgetView): number | null {
   return ratios.length === 0 ? null : Math.floor(Math.max(...ratios) * 100)
 }
 
-// isNearLimit — область на 80% лимита или выше (engine уже посчитал уровень, клиент его не пересчитывает).
+// Уровень уже посчитал engine.
 export function isNearLimit(view: BudgetView): boolean {
   const level = worstLevel(view.evaluation)
   return level === 'warning' || level === 'reached'
 }
 
-// holdTitle/holdText — бюджетный текст баннера стадии по причине удержания.
 export function holdTitle(view: BudgetView): string {
   return view.hold?.reason === 'rates_missing' || view.hold?.reason === 'accounting_unavailable' ? 'Budget cannot be checked' : 'Stopped by budget'
 }
@@ -176,7 +171,7 @@ export function holdText(view: BudgetView, names: BudgetScopeNames): string {
   }
 }
 
-// statusText — короткий текст статуса помощника/агента; null — бюджет не заслуживает слова.
+// null: бюджет не заслуживает слова.
 export function statusText(view: BudgetView | undefined): string | null {
   if (view === undefined) return null
   if (view.hold !== null) return 'Stopped by budget'
@@ -185,7 +180,6 @@ export function statusText(view: BudgetView | undefined): string | null {
   return percent !== null && isNearLimit(view) ? `Budget ${percent}%` : null
 }
 
-// limitText — лимит без расхода: «100k tokens · $10.00».
 export function limitText(spec: BudgetSpec): string {
   const parts: string[] = []
   if (spec.tokens !== undefined) parts.push(`${formatBudgetTokens(spec.tokens)} tokens`)
@@ -193,7 +187,6 @@ export function limitText(spec: BudgetSpec): string {
   return parts.join(' · ')
 }
 
-// remainingText — остаток или перерасход по каждой лимитированной метрике: «18k tokens left · over by $0.40».
 export function remainingText(spec: BudgetSpec, spent: BudgetSpend): string {
   const parts: string[] = []
   if (spec.tokens !== undefined) {
@@ -207,7 +200,6 @@ export function remainingText(spec: BudgetSpec, spent: BudgetSpend): string {
   return parts.join(' · ')
 }
 
-// stateText — состояние области одним словом для сводки окна.
 export function stateText(view: BudgetView): string {
   if (view.hold !== null) return 'Stopped'
   if (view.draining) return 'Finishing active work'
@@ -224,20 +216,19 @@ export const SOURCE_TEXT = {
   none: 'nothing declared',
 } as const
 
-// sourceText — откуда базовый лимит; для профиля называем его id, чтобы было видно, чей это default.
+// Для профиля называем id: видно, чей это default.
 export function sourceText(view: BudgetView): string {
   const profile = view.declarationProfile ?? ''
   return view.baseSource === 'profile' && profile !== '' ? `Default of profile ${profile}` : SOURCE_TEXT[view.baseSource]
 }
 
-// blockingParent — родитель, не дающий работать области: удержание, которое он наложил (оно живёт, пока
-// родитель не продолжен, даже если его лимит уже поднят), или исчерпанный лимит (info только предупреждает).
+// Удержание родителя живёт, пока он не продолжен, даже с поднятым лимитом; info только предупреждает.
 export function blockingParent(view: BudgetView): { scope: string } | undefined {
   if (view.hold?.reason === 'parent_limit_reached' && view.hold.scope !== '' && view.hold.scope !== view.scope) return { scope: view.hold.scope }
   return view.parentLimits.find((p) => worstLevel(p.evaluation) === 'reached' && p.limit.stopPolicy !== 'info')
 }
 
-// participantScope — область бюджета участника mesh: helper:<taskId> и run:<taskId> — это task:<taskId>.
+// helper:<taskId> и run:<taskId> это task:<taskId>.
 export function participantScope(p: { id: string; kind: string }): string | null {
   if (p.kind === 'helper' && p.id.startsWith('helper:')) return `task:${p.id.slice('helper:'.length)}`
   if (p.kind === 'run_agent' && p.id.startsWith('run:')) return `task:${p.id.slice('run:'.length)}`
@@ -246,13 +237,13 @@ export function participantScope(p: { id: string; kind: string }): string | null
 
 export type BudgetStatusLevel = 'hold' | 'warning' | 'ok'
 
-// statusLevel — hold: область остановлена или дорабатывает; warning: от 80%; иначе ok.
+// hold: остановлена или дорабатывает; warning: от 80%.
 export function statusLevel(view: BudgetView): BudgetStatusLevel {
   if (view.hold !== null || view.draining) return 'hold'
   return isNearLimit(view) ? 'warning' : 'ok'
 }
 
-// compactFigure — «82k / 100k» или «$8.20 / $10.00» для худшей метрики: для тесной плитки шапки.
+// Для тесной плитки шапки.
 export function compactFigure(view: BudgetView): string | null {
   const spec = view.effective
   if (spec === null) return null

@@ -15,8 +15,7 @@ var FS embed.FS
 //go:embed claude/skills
 var SkillsFS embed.FS
 
-// ReadPrompt returns a prompt by filename. An error is returned only if the embedded default is also
-// unavailable.
+// ReadPrompt errors only if the embedded default is missing too.
 func ReadPrompt(name, overrideDir string) (text string, fromOverride bool, err error) {
 	if overrideDir != "" {
 		if data, rerr := os.ReadFile(filepath.Join(overrideDir, name)); rerr == nil {

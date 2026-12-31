@@ -1,5 +1,4 @@
-/* pkg/web/dashboard/public/skins/coffee/index.css — Coffee skin Кофейно-ламповая тема: тёплый тёмный фон и
-   янтарное «свечение радиолампы», кремовое латте. */
+/* Тёплый тёмный фон и янтарное свечение радиолампы. */
 
 @import url("../base/tokens.css");
 @import url("../base/reset.css");
@@ -25,12 +24,11 @@
 @import url("../base/comments.css");
 
 :root[data-theme="dark"] {
-  /* base surfaces — тёмная обжарка */
+  /* base surfaces */
   --bg:        #150d07;
   --bg-elev:   #1e140b;
   --panel-bg:  rgba(21, 13, 7, 0.92);
 
-  /* text */
   --ink:       #f0e2c6;
   --ink-hi:    #fff3d6;
   --ink-dim:   #a27f52;
@@ -43,40 +41,35 @@
   --violet:    #a6c188;   /* матча — awaiting_user / диалог */
   --coral:     #e85a28;   /* обжаренный красный — failed */
 
-  /* dialog accents */
   --qa-answer:              #d8b98a;
   --dialog-option-text:     #c2d6a6;
   --btn-cancel-dialog-text: #ff8a5a;
 
-  /* overlay scrim (модалки, agent-note-modal.css) — RGB-триплет, чёрная затемняющая вуаль,
-     одинаковая во всех темах/скинах (не тонируется под палитру, как --bg) */
+  /* Scrim чёрный во всех темах и скинах, под палитру не тонируется. */
   --overlay-scrim-rgb: 0, 0, 0;
-  /* Tint triplets equal the tones above: rgba(var(--*-rgb), a) washes follow the palette (palette-contrast.test.ts). */
+  /* Tint triplets equal the tones above (palette-contrast.test.ts). */
   --accent-primary-rgb: 255, 154, 52;
   --attention-rgb:      255, 154, 52;
   --success-rgb:        232, 178, 94;
   --danger-rgb:         232, 90, 40;
-  /* Form borders, disabled text and the focus ring keep 3:1 on canvas and raised surfaces. */
   --text-disabled:  #7a5f3c;
   --control-border: #7a5f3c;
   --focus-ring:     #ff9a34;
 
-  /* legacy aliases */
   --text:     var(--ink);
   --text-dim: var(--ink-dim);
-  /* Stage time bar: work, waiting and paused must differ in hue — --accent-primary and --attention share one colour in most skins. */
+  /* Time bar: work, waiting and paused must differ in hue. */
   --cost-time-work:    #ff9a34;
   --cost-time-waiting: #a6c188;
   --cost-time-paused:  #857c73;
 }
 
 :root[data-theme="light"] {
-  /* base surfaces — латте */
+  /* base surfaces */
   --bg:        #efe4d4;
   --bg-elev:   #fbf5ec;
   --panel-bg:  rgba(251, 245, 236, 0.94);
 
-  /* text */
   --ink:       #3c2c20;
   --ink-hi:    #241812;
   --ink-dim:   #775c46;
@@ -89,25 +82,19 @@
   --violet:    #4f6e30;   /* тёмная матча — читаема на кремовом */
   --coral:     #a83f1b;
 
-  /* dialog accents */
   --qa-answer:              #75501f;
   --dialog-option-text:     #465e2c;
   --btn-cancel-dialog-text: #b23a1a;
 
-  /* overlay scrim (модалки, agent-note-modal.css) — та же
-     чёрная вуаль, что и в тёмной теме (сознательно не меняется на светлой) */
   --overlay-scrim-rgb: 0, 0, 0;
-  /* Tint triplets equal the tones above: rgba(var(--*-rgb), a) washes follow the palette (palette-contrast.test.ts). */
   --accent-primary-rgb: 138, 86, 20;
   --attention-rgb:      138, 86, 20;
   --success-rgb:        107, 67, 16;
   --danger-rgb:         168, 63, 27;
-  /* Form borders, disabled text and the focus ring keep 3:1 on canvas and raised surfaces. */
   --text-disabled:  #94806b;
   --control-border: #94806b;
   --focus-ring:     #8a5614;
 
-  /* legacy aliases */
   --text:     var(--ink);
   --text-dim: var(--ink-dim);
   --cost-time-work:    #8a5614;
@@ -115,12 +102,11 @@
   --cost-time-paused:  #8c847d;
 }
 
-/* === coffee-специфика поверх base === Захардкоженные в base neon-заливки перекрашиваем под кофейную
-   палитру. Правила после @import побеждают base по порядку каскада. */
+/* Правила после @import побеждают base по порядку каскада. */
 
 ::selection { background: rgba(255, 154, 52, 0.30); }
 
-/* «Ламповое» свечение фона — только dark (в light ровный кремовый фон). */
+/* Свечение фона только в dark. */
 :root[data-theme="dark"] #main {
   background-image: radial-gradient(120% 90% at 20% -10%, rgba(255, 154, 52, 0.10), transparent 55%);
   background-color: var(--bg);
@@ -130,7 +116,7 @@
   background-color: var(--bg);
 }
 
-/* base/layout.css: прогресс-бар, jump-latest, icon-btn */
+/* base/layout.css */
 .progress-bar { background: rgba(var(--attention-rgb), 0.12); }
 .progress-fill {
   background: linear-gradient(90deg, rgba(232, 178, 94, 0.35), var(--amber));
@@ -144,13 +130,12 @@
 .stage-item.active { background: linear-gradient(90deg, rgba(var(--attention-rgb), 0.08), transparent); --text-muted: var(--text-secondary); }
 .stage-item.active::after { background: linear-gradient(90deg, transparent, rgba(255, 154, 52, 0.7), transparent); }
 
-/* base/plan-panel.css: тёплая подсветка строки вместо серого hover; has-comment и секции берут тона base. Заливки
-   идут через -rgb токены, чтобы в light они следовали палитре, а не тёмному янтарю. */
+/* base/plan-panel.css: заливки через -rgb токены, чтобы в light следовали палитре. */
 .line-commented [data-line].is-hover { background: rgba(var(--attention-rgb), 0.06); --text-muted: var(--text-secondary); }
 .line-commented [data-line].has-comment.is-hover { background: rgba(var(--attention-rgb), 0.14); --text-muted: var(--text-secondary); }
 .plan-section-wrapper { background: rgba(var(--attention-rgb), 0.04); }
 
-/* base/dialog-channel.css — teal/violet-акценты → матча/янтарь */
+/* base/dialog-channel.css */
 #dialog-section { border-color: rgba(166, 193, 136, 0.35); }
 #dialog-section h3 { border-bottom-color: rgba(166, 193, 136, 0.25); }
 .dialog-history .qa { border-left-color: rgba(232, 178, 94, 0.2); }
@@ -166,7 +151,7 @@
   40%  { box-shadow: 0 0 0 1px rgba(166, 193, 136, 0.6), 0 0 30px rgba(166, 193, 136, 0.5), inset 0 0 20px rgba(166, 193, 136, 0.15); }
   100% { box-shadow: 0 0 0 0 transparent, 0 0 0 transparent, inset 0 0 0 transparent; }
 }
-/* base/dialog-channel.css — доп.: заливки диалога base берёт из --violet (матча). */
+/* base/dialog-channel.css: заливки диалога base берёт из --violet. */
 .dialog-pending .dialog-options button:hover { box-shadow: 0 0 8px rgba(166, 193, 136, 0.45); }
 .dialog-pending .dialog-options button.selected { box-shadow: 0 0 12px rgba(166, 193, 136, 0.5); }
 
@@ -174,10 +159,8 @@
 .feed-entry { border-bottom-color: rgba(232, 178, 94, 0.05); }
 .feed-entry:hover { background: rgba(var(--attention-rgb), 0.05); --text-muted: var(--text-secondary); }
 
-/* base/layout.css — .resize-handle не входит в grep-список брифа, но использует
-   чистый rgba(183,135,255,X) (не var), поэтому перекрашиваем в матчу. */
+/* base/layout.css: .resize-handle */
 .resize-handle { background: rgba(166, 193, 136, 0.2); }
 
-/* base/plan-panel.css — .comment-remove (недавняя фича, добавлена после брифа)
-   использует чистый rgba(111,212,204,X) (teal mint), не var — перекрашиваем в карамель. */
+/* base/plan-panel.css: .comment-remove */
 .comment-remove { border-color: rgba(232, 178, 94, 0.4); }

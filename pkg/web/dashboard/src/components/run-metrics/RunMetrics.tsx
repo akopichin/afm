@@ -5,34 +5,28 @@ import { formatTokensCompact } from '../../lib/format-tokens'
 import { compactFigure, statusLevel } from '../../lib/budget-format'
 import { useBudgetUi } from '../budget-dialog/budget-context'
 
-// costReason/summarizeCoverageGroups живут в components/cost-panel/coverage-summary — и тайл Est.
 export { costReason, summarizeCoverageGroups }
 
 type RunMetricsProps = {
   startedAt: string
   elapsedMs: number
-  // Idle — суммарное время, когда хоть одна стадия ждала пользователя. Backoff — суммарное время
-  // авто-retry-backoff.
+  // Idle: время, когда хоть одна стадия ждала пользователя; Backoff: суммарный auto-retry-backoff.
   idleMs: number
   backoffMs: number
-  // Пятая метрика — Est. coverageIssues/accounting приходят готовыми из FlowStatus (см. types/cost.ts) —
-  // RunMetrics не считает деньги, только форматирует и решает, показывать ли amber-маркер.
+  // Деньги здесь не считаются, только форматируются.
   runCost?: CostSummary
   coverageIssues: CoverageIssue[]
   accounting: AccountingState
-  // fromPopover просит App перенести фокус с кнопки ⋯ на вкладку Cost после активации.
+  // fromPopover: App переносит фокус с кнопки ⋯ на вкладку Cost.
   onOpenCost: (fromPopover: boolean) => void
 }
 
 type Metric = { key: string; label: string; value: string }
 
-// hasCostMarker — единственное место, где решается «показывать amber-маркер или нет»: пробел покрытия ИЛИ
-// недоступность хранилища.
 function hasCostMarker(coverageIssues: CoverageIssue[], accounting: AccountingState): boolean {
   return coverageIssues.length > 0 || (accounting.supported && accounting.health === 'unavailable')
 }
 
-// RunMetrics — пять метрик прогона (Started/Elapsed/Idle/Backoff/Est. cost) в центре компактной шапки.
 export function RunMetrics({
   startedAt,
   elapsedMs,
@@ -51,34 +45,25 @@ export function RunMetrics({
     { key: 'backoff', label: 'Backoff', value: hasStarted ? formatDuration(backoffMs) : '--' },
   ]
 
-  // Тайл Est. tokens показываем, как только accounting поддержан бэкендом — токены видны всегда,
-  // независимо от show_money.
   const showTokens = accounting.supported
   const showCost = accounting.supported && accounting.showMoney
-  // Без тайла Est. cost маркер и его скрытое пояснение не нужны: в DOM не остаётся текста про цену.
+  // Без тайла Est. cost в DOM не должно оставаться текста про цену.
   const costMarker = showCost && hasCostMarker(coverageIssues, accounting)
   const costReasonText = costMarker ? costReason(coverageIssues, accounting) : ''
   const costValue = runCost?.displayCost ?? '—'
-  // Токены — компактный формат (1.2M/345K). Нет runCost (учёт ещё без данных) →
-  // плоский «—», как у Est. cost.
   const tokensValue = runCost !== undefined ? formatTokensCompact(runCost.totalTokens) : '—'
-  // Один id на оба рендера тайла — twin render не должен плодить дубликаты id в DOM. useId() уникален на
-  // экземпляр RunMetrics, так что двух RunMetrics на странице тоже не столкнёт.
   const costReasonId = useId()
 
-  // Плитка бюджета рана — только при лимите или удержании: без них шапка остаётся прежней (UX F10a), а лимит
-  // любой области задаётся из списка Budgets во вкладке Cost.
+  // Только при лимите или удержании; лимит задаётся из списка Budgets во вкладке Cost.
   const { views, openDialog } = useBudgetUi()
   const runBudget = views.get('run')
   const budgetShown = runBudget !== undefined && (runBudget.effective !== null || runBudget.hold !== null)
 
-  // Поповер «⋯» — на узкой шапке раскрывает все пять метрик с подписями, чтобы вторичные не пропадали
-  // молча. На десктопе кнопка скрыта CSS-ом.
+  // Чтобы вторичные метрики не пропадали на узкой шапке.
   const [moreOpen, setMoreOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const moreButtonRef = useRef<HTMLButtonElement>(null)
 
-  // На desktop все метрики видны inline; кнопку ⋯ скрывает CSS.
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1280px)')
     const update = (): void => { if (mq.matches) setMoreOpen(false) }
@@ -103,8 +88,7 @@ export function RunMetrics({
     }
   }, [moreOpen])
 
-  // Активация Est. Возвращаем фокус на «⋯»-кнопку — она никуда не денется; дальнейшее перемещение фокуса
-  // на саму вкладку Cost — забота onOpenCost (App.tsx).
+  // Фокус на «⋯»: дальше на вкладку Cost его переносит onOpenCost.
   function handleCostActivate(fromPopover: boolean): void {
     if (fromPopover) {
       setMoreOpen(false)
@@ -113,8 +97,6 @@ export function RunMetrics({
     onOpenCost(fromPopover)
   }
 
-  // withId=true только для инлайновых метрик; копии в поповере id НЕ несут, иначе в DOM оказалось бы два
-  // элемента с одним id.
   function renderMetric(m: Metric, withId: boolean): ReactElement {
     return (
       <div className="metric" data-metric={m.key} key={m.key}>
@@ -124,7 +106,7 @@ export function RunMetrics({
     )
   }
 
-  // Причина отображается на hover и keyboard focus; нативный title не поддерживает фокус.
+  // Нативный title не поддерживает фокус, поэтому причина видна на hover и focus.
   function renderCostMetric(fromPopover: boolean): ReactElement {
     return (
       <button
@@ -143,7 +125,7 @@ export function RunMetrics({
     )
   }
 
-  // Budget — худшая метрика лимита рана; маркер с 80% и при удержании, клик открывает окно бюджета.
+  // Худшая метрика лимита рана; маркер с 80% и при удержании.
   function renderBudgetMetric(fromPopover: boolean): ReactElement | null {
     if (runBudget === undefined || !budgetShown) return null
     const level = statusLevel(runBudget)
@@ -168,7 +150,6 @@ export function RunMetrics({
     )
   }
 
-  // Est. tokens — как и Est.
   function renderTokensMetric(fromPopover: boolean): ReactElement {
     return (
       <button
@@ -208,9 +189,7 @@ export function RunMetrics({
           {renderBudgetMetric(true)}
         </div>
       )}
-      {/* Общий скрытый узел с пояснением маркера — оба рендера тайла (инлайн +
-          поповер) ссылаются на ОДИН и тот же id через aria-describedby, чтобы
-          twin render не плодил дубликаты id в DOM. */}
+      {/* Оба рендера тайла ссылаются на этот узел через aria-describedby. */}
       {costMarker && (
         <span id={costReasonId} className="metric-cost-reason">{costReasonText}</span>
       )}
@@ -238,7 +217,6 @@ function pad(value: number): string {
   return value < 10 ? `0${value}` : String(value)
 }
 
-// Шеврон справа от значения — подсказка, что плитка открывает вкладку Cost.
 function chevron(): ReactElement {
   return (
     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

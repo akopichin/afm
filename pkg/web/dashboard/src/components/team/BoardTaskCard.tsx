@@ -10,19 +10,17 @@ export const BOARD_STATUS_LABEL: Record<BoardTaskStatus, string> = {
   done: 'Done',
 }
 
-// ASSIGNEE_STATE_LABEL — what one assignee is doing: a typed assignment can be merely assigned.
 export const ASSIGNEE_STATE_LABEL: Record<BoardAssignee['state'], string> = {
   assigned: 'Assigned',
   in_progress: 'In progress',
   done: 'Done',
 }
 
-// isTypedTask — the task comes from the typed task protocol (it has assignments of its own, not reports).
 export function isTypedTask(task: BoardTask): boolean {
   return task.assignments !== undefined
 }
 
-// StatusIcon — a different shape per status, so the status reads without relying on color.
+// A shape per status, readable without color.
 function StatusIcon({ status }: { status: BoardTaskStatus }): ReactElement {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -34,7 +32,7 @@ function StatusIcon({ status }: { status: BoardTaskStatus }): ReactElement {
   )
 }
 
-// BoardTaskStatusBadge — the status as icon + text; its color comes from the data-status hook in mesh.css.
+// Color comes from data-status in mesh.css.
 export function BoardTaskStatusBadge({ status }: { status: BoardTaskStatus }): ReactElement {
   return (
     <span className="board-task-status" data-status={status}>
@@ -44,22 +42,18 @@ export function BoardTaskStatusBadge({ status }: { status: BoardTaskStatus }): R
   )
 }
 
-// findTaskCard — the card that shows the task now, wherever the latest poll put it (a card that moved to another
-// lane is a new element).
+// The latest card: one moved to another lane is a new element.
 export function findTaskCard(key: string, root: ParentNode = document): HTMLElement | undefined {
   return Array.from(root.querySelectorAll<HTMLElement>('.board-task-card[data-task-key]')).find((el) => el.dataset.taskKey === key)
 }
 
 export type BoardTaskCardProps = {
   task: BoardTask
-  // participants — to name the assignees and the author of the latest report.
   participants: MeshParticipant[]
-  // onOpen — the card is a button: click, Enter and Space all open the task's details.
   onOpen: (task: BoardTask) => void
 }
 
-// BoardTaskCard — one task of the shared board in Team's mixed grid and the Board tab's columns. Read-only: the
-// status is whatever the agents' reports (legacy) or assignments (typed) say, the card never changes it.
+// Read-only: status comes from reports (legacy) or assignments (typed).
 export function BoardTaskCard({ task, participants, onOpen }: BoardTaskCardProps): ReactElement {
   const typed = isTypedTask(task)
   const { title, description } = task

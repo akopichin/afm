@@ -17,8 +17,6 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 )
 
-// fakeAssistantActions/fakeAssistantsReader back the HTTP layer under test with an in-memory, idempotent
-// implementation good enough to exercise the handlers without a real orchestrator.
 type fakeAssistantActions struct {
 	mu              sync.Mutex
 	byRequestID     map[string]string // request_id -> task_id (idempotency)
@@ -103,7 +101,7 @@ type fakeAssistantsReader struct {
 	events    []AssistantEventView
 	hasMore   bool
 	eventsErr error
-	// activity backs TaskActivity: the query the handler passed is recorded, the page or error returned.
+	// The query passed by the handler is recorded.
 	activity      stagefiles.ActivityPage
 	activityErr   error
 	activityQuery stagefiles.ActivityQuery
@@ -221,12 +219,9 @@ func TestAttach_RejectsClientSuppliedCommand(t *testing.T) {
 	if fake.lastAttach.ProfileID != "reviewer" {
 		t.Fatalf("ProfileID = %q, want reviewer", fake.lastAttach.ProfileID)
 	}
-	// AttachRequest structurally has no Command/Args/Env/Cwd field — there is nowhere for the client-supplied
-	// values to have landed; this assertion documents that invariant rather than re-deriving it.
+	// AttachRequest has no Command/Args/Env/Cwd field, so client values have nowhere to land.
 }
 
-// The dashboard's trigger choice reaches the Service as is: on_message is validated and admitted (or refused)
-// by the orchestrator, one rule for every entry point.
 func TestAttach_PassesOnMessageTriggerToTheService(t *testing.T) {
 	fake := &fakeAssistantActions{}
 	srv := newTestServer(t, Config{AssistantActions: fake})
@@ -263,7 +258,7 @@ func TestAttach_RejectsClientSuppliedDepthOrParentRoot(t *testing.T) {
 }
 
 func TestAttach_404WhenCapabilityOff(t *testing.T) {
-	srv := newTestServer(t, Config{}) // no AssistantActions wired
+	srv := newTestServer(t, Config{})
 	req := httptest.NewRequest(http.MethodPost, "/api/stages/"+testStageID+"/assistants", bytes.NewReader(attachBody("req-1", "reviewer")))
 	req.Header.Set("Origin", "http://"+req.Host)
 	w := httptest.NewRecorder()
@@ -272,7 +267,6 @@ func TestAttach_404WhenCapabilityOff(t *testing.T) {
 		t.Fatalf("HTTP %d, want 404", w.Code)
 	}
 
-	// GET (list) must also 404 when the reader capability is off.
 	req2 := httptest.NewRequest(http.MethodGet, "/api/stages/"+testStageID+"/assistants", nil)
 	w2 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w2, req2)
@@ -281,15 +275,9 @@ func TestAttach_404WhenCapabilityOff(t *testing.T) {
 	}
 }
 
-// TestPauseTask_404WhenActionsOffButReaderOn is a regression test: AssistantsReader wired but AssistantActions
-// nil (read-only collaboration) is an explicitly valid, already-tested config (see TestAttach_404WhenCapabilityOff's
-// analog on the attach path) — a POST to pause/continue/cancel under exactly this config must 404, not panic.
-// Before the fix, routeAssistants formed the method value `s.assistantActions.PauseTask` (etc.) BEFORE
-// handleAssistantTaskAction's nil check ever ran: in Go, forming a method value on a nil interface panics
-// immediately at the point of formation, not when called — so this config crashed the handler instead of
-// reporting 404 as documented.
+// Actions nil with a reader wired is valid: a POST must 404, not panic.
 func TestPauseTask_404WhenActionsOffButReaderOn(t *testing.T) {
-	srv := newTestServer(t, Config{AssistantsReader: &fakeAssistantsReader{}}) // reader on, actions off
+	srv := newTestServer(t, Config{AssistantsReader: &fakeAssistantsReader{}})
 
 	for _, action := range []string{"pause", "continue", "cancel"} {
 		req := httptest.NewRequest(http.MethodPost, "/api/assistants/t-1/"+action, nil)
@@ -323,9 +311,6 @@ func TestAttach_OriginCheckedForBrowserMutations(t *testing.T) {
 	}
 }
 
-// TestList_DepthPassesThrough is a regression test for T4a.8's breadcrumb wiring: the dashboard needs each
-// task's Depth (1 for top-level, parent.Depth+1 for each delegated level) to compute "depth N of max_depth" —
-// this must survive the HTTP round trip unchanged, not get dropped by the view's JSON tags.
 func TestList_DepthPassesThrough(t *testing.T) {
 	reader := &fakeAssistantsReader{tree: []AssistantTaskView{
 		{ID: "t-1", ProfileID: "reviewer", Status: "completed", Depth: 1},
@@ -353,8 +338,7 @@ func TestList_DepthPassesThrough(t *testing.T) {
 	}
 }
 
-// An on_message helper's request queue reaches the dashboard as flat omitempty fields: a task without one adds
-// no keys, so the payload of every other task is unchanged.
+// A task without a request queue adds no keys.
 func TestList_OnMessageRequestFieldsPassThrough(t *testing.T) {
 	reader := &fakeAssistantsReader{tree: []AssistantTaskView{
 		{ID: "t-1", ProfileID: "reviewer", Status: "running", Trigger: "on_message",
@@ -417,8 +401,7 @@ func TestList_NormalizedTreeNoDuplicateSubtrees(t *testing.T) {
 	}
 }
 
-// A task_result event carries the on_message binding (request_id, turn) flat in data next to the result's own
-// fields, the way the dashboard reads it.
+// request_id and turn sit flat in data, where the dashboard reads them.
 func TestEvents_TaskResultKeepsRequestBindingFlat(t *testing.T) {
 	payload, err := json.Marshal(implstate.TaskResultPayload{
 		Result:    assistants.Result{Summary: "answered"},

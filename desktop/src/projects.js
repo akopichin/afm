@@ -2,8 +2,7 @@ import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { desktopDir, Mutex, readJSON, writeJSON } from './files.js';
 
-// Projects shown on Home. Each one is also registered in serve.yaml, the only list of folders the
-// AFM host may start runs in. Entries the user added to serve.yaml by hand are never removed.
+// serve.yaml is the only list of folders the host may start runs in; hand-added entries are never removed.
 export class Projects {
   constructor({ home, serveConfig }) {
     this.serveConfig = serveConfig;
@@ -19,7 +18,6 @@ export class Projects {
     return project;
   }
 
-  // Adding the same folder twice, through a symlink or not, keeps one project.
   add(folder) {
     return this.lock.run(async () => {
       const resolved = await realpath(folder);
@@ -36,7 +34,6 @@ export class Projects {
     });
   }
 
-  // Removes the Home tile. The serve.yaml entry goes only when Desktop created it and nothing is running there.
   remove(id, { active = false } = {}) {
     return this.lock.run(async () => {
       const projects = await this.list();
@@ -48,7 +45,6 @@ export class Projects {
     });
   }
 
-  // Projects that runs or serve.yaml know about but Home does not show yet.
   async candidates(runs) {
     const known = new Set((await this.list()).map(project => project.path));
     const found = new Map();
@@ -58,7 +54,7 @@ export class Projects {
   }
 }
 
-// Runs started in a worktree report the worktree folder, which lives under the project.
+// Runs in a worktree report the worktree folder, which lives under the project.
 export function belongsTo(projectPath, runRoot) {
   if (!runRoot) return false;
   return runRoot === projectPath || runRoot.startsWith(path.join(projectPath, '.worktrees') + path.sep);

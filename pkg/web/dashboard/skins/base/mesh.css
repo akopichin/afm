@@ -1,17 +1,9 @@
-/* pkg/web/dashboard/skins/base/mesh.css — Agent Mesh Team view (Phase 7, T7.3): run-wide roster
-   (RunTeamList/ThreadList) + Messages/Board/Activity panes (ThreadConversation/BoardPanel/ActivityPanel) +
-   the "Add run agent" dialog. Structural stylesheet, same posture as assistants.css: must render sanely
-   under a skin_dir override that has never heard of this feature (§15.3) — ONLY the semantic tokens every
-   skin already provides (--surface-*, --text-*, --accent-primary, --attention, --danger, --focus-ring, --radius-*),
-   no new --c-* status-color mapping and no hardcoded hex/rgb() literals (see skins-contract.test.ts). Modal
-   chrome (.modal-overlay/.modal-content/.modal-actions) and .btn/.btn-send/.btn-cancel/.empty-hint are
-   DELIBERATELY NOT redefined here — AddRunAgentDialog reuses agent-note-modal.css's/plan-panel.css's own
-   rules, the same way AttachHelperDialog does, rather than a second modal/button stylesheet.
+/*
+ * Must work under any skin_dir: semantic tokens only, no new --c-* mappings, no hex/rgb() literals.
+ * Modal and button styles are reused from agent-note-modal.css and plan-panel.css.
+ */
 
-   The shared message timestamp below crossfades its labels; reduced-motion users get an instant switch. */
-
-/* One grid: the page heading spans the top row, the roster and the selected pane share the row below.
-   The resizer is positioned inside the roster cell, so it never overlaps the heading. */
+/* The resizer sits inside the roster cell, so it never overlaps the heading. */
 .team-view {
   --team-roster-width: 260px;
   position: relative;
@@ -26,14 +18,13 @@
   padding: 16px;
 }
 
-/* === Team navigation and Feed People roster. Rows: avatar, name over "@handle · status/role", presence dot. === */
+/* Team navigation and Feed People roster */
 .team-roster {
   width: var(--team-roster-width);
   flex: 0 0 var(--team-roster-width);
   min-width: 0;
   overflow-y: auto;
-  /* Long names are clipped with an ellipsis, never scrolled sideways (a horizontally scrolled roster
-     used to hide its own left edge). */
+  /* A horizontally scrolled roster used to hide its own left edge. */
   overflow-x: hidden;
   border-right: 1px solid var(--separator-subtle);
   padding: 16px 8px;
@@ -64,7 +55,6 @@
   min-height: 34px;
 }
 
-/* Conversations | People: underline tabs on a hairline, like the page tabs. */
 .team-list-tabs {
   display: flex;
   gap: 18px;
@@ -108,7 +98,6 @@
   border-radius: var(--radius-sm);
   color: var(--text-muted);
 }
-/* "+ New conversation" link on the left, the unread filter chip on the right. */
 .team-roster-actions {
   display: flex;
   align-items: center;
@@ -135,7 +124,6 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-/* Visually hidden, still read by assistive tech (the list's heading under the tabs). */
 .team-sr-only {
   position: absolute;
   width: 1px;
@@ -259,7 +247,7 @@
 .team-thread-item.active {
   background: rgba(var(--accent-primary-rgb), 0.1);
 }
-/* Muted text loses AA on the accent wash of a selected or unread row, so every descendant reads the stronger token. */
+/* Muted text loses AA on the accent wash, so descendants use the stronger token. */
 .team-person-row.active,
 .team-thread-item:is(.active, .unread) {
   --text-muted: var(--text-secondary);
@@ -296,7 +284,6 @@
   font-family: var(--font-mono);
   font-size: 10.5px;
 }
-/* Two lines of the last message, like the prototype's list. */
 .team-thread-preview {
   min-width: 0;
   color: var(--text-muted);
@@ -327,10 +314,8 @@
   overflow: hidden;
   white-space: nowrap;
 }
-/* The @handle is what you type in a mention — shown so you know how to address this agent. */
 .team-person-handle {
-  /* The alias is what you type in a mention, so it keeps its room; the status after it is the one clipped
-     (the full text is in the row's tooltip). Only a very long alias is clipped too. */
+  /* The alias is what you type in a mention, so the status is clipped first. */
   flex: 0 0 auto;
   min-width: 0;
   max-width: 100%;
@@ -401,7 +386,7 @@
   font-weight: 700;
 }
 
-/* A stage's helpers sit right under it, indented, with a small tree branch. */
+/* A stage's helpers, indented under it. */
 .team-person-row.nested {
   padding-left: 26px;
 }
@@ -417,9 +402,7 @@
   border-bottom-left-radius: 3px;
 }
 
-/* Live stage status: the running stage stands out, a failed one is red, one not started yet is quieter. The row
-   stays fully opaque (a fade would drag its text under 4.5:1): the name drops to the secondary colour instead.
-   Semantic tokens only — no per-status --c-* mapping here. */
+/* No fade for pending: it would drag the text under 4.5:1. Semantic tokens only. */
 .team-person-row[data-status="running"] .team-person-status {
   color: var(--success-text);
 }
@@ -431,7 +414,7 @@
   color: var(--text-secondary);
 }
 
-/* Presence dot: working / waiting (paused, awaiting a reply or a colleague) / failed / idle. */
+/* Presence dot */
 .team-presence {
   flex: 0 0 auto;
   width: 7px;
@@ -450,7 +433,6 @@
   background: var(--danger);
 }
 
-/* Square avatar with initials, tinted by participant kind. */
 .mesh-avatar {
   --agent-color: var(--accent-primary);
   --agent-text: var(--accent-text);
@@ -478,9 +460,8 @@
   font-size: 12px;
 }
 
-/* === Main pane: run-wide tabs, then the selected conversation in Messages === */
-/* The main pane has no box of its own: its heading takes the grid's top row, its panels the cell next to
-   the roster. */
+/* Main pane */
+/* No box of its own: heading and panels are placed directly in the parent grid. */
 .team-main {
   display: contents;
   font-family: var(--font-ui);
@@ -502,7 +483,7 @@
   left: 100%;
 }
 
-/* Page heading: title + subtitle on the left, Messages · Board · Activity underline tabs on the right. */
+/* Page heading */
 .team-header {
   grid-row: 1;
   grid-column: 1 / -1;
@@ -573,7 +554,6 @@
   font-size: 12px;
   color: var(--text-muted);
 }
-/* The pencil is a bare icon: no frame until it is hovered or focused. */
 .team-topic-edit-button {
   border-color: transparent;
 }
@@ -619,7 +599,6 @@
   display: flex;
   gap: 20px;
 }
-/* The tab fills the heading's height; its underline sits on the heading's hairline. */
 .team-tab {
   display: flex;
   align-items: center;
@@ -645,7 +624,6 @@
   border-bottom-color: var(--focus-ring);
 }
 
-/* A Board/Activity tab panel: fills the space under the tabs like .team-messages does. */
 .team-tab-panel {
   display: flex;
   flex-direction: column;
@@ -664,7 +642,7 @@
   padding: 16px 24px;
 }
 
-/* === Create conversation === */
+/* Create conversation */
 
 .team-create-conversation-form {
   display: flex;
@@ -712,8 +690,6 @@
   color: var(--text-muted);
   padding: 0 0 2px;
 }
-/* Participant row — a selectable card (avatar + name/role on the left, checkbox on the right), echoing the
-   roster rows rather than a bare checkbox+label. */
 .team-create-conversation-participant {
   display: flex;
   align-items: center;
@@ -762,7 +738,7 @@
   gap: 8px;
 }
 
-/* === Conversation (ThreadConversation) — messages with avatar, author, "→ recipients", time and a bubble. === */
+/* Conversation */
 .team-conversation {
   flex: 1 1 auto;
   min-height: 0;
@@ -771,8 +747,7 @@
   gap: 10px;
 }
 
-/* The messages area takes all free height in BOTH states (messages or the "No messages yet" hint), so the
-   composer below it stays pinned to the bottom instead of jumping down after the first message. */
+/* Takes all free height even when empty, so the composer stays pinned to the bottom. */
 .team-conversation-messages {
   flex: 1 1 auto;
   min-height: 0;
@@ -821,8 +796,7 @@
   color: var(--text-muted);
 }
 
-/* Shared by the feed and mesh conversations. Both labels occupy one grid cell, so the wider one
-   reserves the width even while hidden. Negative margins keep the 8px/10px hover target out of layout. */
+/* Both labels share one grid cell to reserve width; negative margins keep the hover target out of layout. */
 .message-time {
   flex: none;
   display: inline-grid;
@@ -877,7 +851,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* A stage-feed bubble renders Markdown: its blocks lay out normally, without the plain text's pre-wrap gaps. */
+/* Feed bubbles render Markdown, so no pre-wrap. */
 .team-conversation-message-body .md {
   white-space: normal;
 }
@@ -892,10 +866,9 @@
   border-color: rgba(var(--accent-primary-rgb), 0.16);
   --text-muted: var(--text-secondary);
 }
-/* On your own accent-washed bubble the quote text needs full primary to keep AA. */
+/* Full primary keeps AA on your own accent-washed bubble. */
 .team-conversation-message.from-you .team-conversation-reply-quote-text { color: var(--text-primary); }
 
-/* A reply quotes the start of the message it answers, inside its bubble. */
 .team-conversation-reply-quote {
   display: flex;
   flex-direction: column;
@@ -921,8 +894,6 @@
   white-space: nowrap;
 }
 
-/* The agent command a message's author runs (claude, codex, a recipe), next to its name. A long command (an
-   absolute path) is clipped with an ellipsis; its title keeps the whole value. */
 .composer-send-hint {
   margin-top: 4px;
   font-size: 11px;
@@ -936,7 +907,7 @@
   border-radius: 999px;
   padding: 1px 8px;
 }
-/* The ids a post from an older run's stage conversation cited (findings, messages). */
+/* Ids cited by posts of an older run. */
 .conversation-evidence {
   display: flex;
   flex-wrap: wrap;
@@ -977,7 +948,6 @@
   line-height: 1;
   color: var(--text-secondary);
 }
-/* In the stage feed the quote is a link to the quoted message. */
 .conversation-quote-jump {
   display: flex;
   flex-direction: column;
@@ -1012,7 +982,6 @@
 .conversation-reply-link:focus-visible,
 .conversation-quote-jump:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
 
-/* Smaller avatar/symbol for a conversation row in the roster. */
 .mesh-avatar.small,
 .team-thread-symbol.small {
   width: 28px;
@@ -1021,7 +990,6 @@
   font-size: 9.5px;
 }
 
-/* "Message <recipients>" above the composer card; `@` narrows the recipients. */
 .team-composer-head {
   display: flex;
   align-items: baseline;
@@ -1038,7 +1006,6 @@
   font-weight: 600;
   color: var(--text-primary);
 }
-/* Members the default route leaves out because they have finished. */
 .team-conversation-route-skipped {
   min-width: 0;
   margin-left: auto;
@@ -1048,7 +1015,6 @@
   font-size: 11px;
 }
 
-/* Nobody left who can answer (their stage/task finished). */
 .team-conversation-notice {
   margin: 0;
   font-size: 12px;
@@ -1060,7 +1026,7 @@
   font-size: 12px;
 }
 
-/* === Board (BoardPanel): post a task, then task cards with the agents' reports under them === */
+/* Board */
 .team-board {
   flex: 1 1 auto;
   min-height: 0;
@@ -1134,7 +1100,6 @@
   align-items: center;
   gap: 4px;
   cursor: pointer;
-  /* A long alias wraps inside the dialog instead of widening it. */
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -1268,8 +1233,7 @@
   overflow-wrap: anywhere;
 }
 
-/* === Board task cards and details (BoardTaskCard / BoardTaskDetails): shared by Team and the Board tab ===
-   The status tokens (tokens.css) drive card, badge and dialog; the label and icon say the status without color. */
+/* Board task cards and details; label and icon say the status without color. */
 :is(.board-task-card, .board-task-status, .board-task-details)[data-status="todo"] {
   --task-fg: var(--task-todo);
   --task-bg: var(--task-todo-bg);
@@ -1301,7 +1265,7 @@
   border-left: 2px solid var(--task-fg);
   border-radius: var(--radius-md);
   background: var(--task-bg);
-  /* The fill is the same in every skin, so a skin's muted text can fall under AA on it: key and state read secondary. */
+  /* A skin's muted text can fall under AA on this fill. */
   --text-muted: var(--text-secondary);
   transition: border-color var(--motion-fast) ease, transform var(--motion-fast) ease;
 }
@@ -1382,7 +1346,7 @@
   max-width: 100%;
   width: 100%;
 }
-/* A long, unbreakable alias is cut, so the card keeps its lane's width. */
+/* A long alias is cut, so the card keeps its lane's width. */
 .board-task-assignee-name {
   min-width: 0;
   overflow: hidden;
@@ -1404,7 +1368,6 @@
   color: var(--text-muted);
 }
 
-/* Keep Close visible while long reports scroll inside the viewport. */
 .board-task-details {
   display: flex;
   flex-direction: column;
@@ -1524,7 +1487,7 @@
   border-top: 1px solid var(--separator-subtle);
 }
 
-/* Typed tasks: an assignee's own state on the card, and the operator's actions in the details. */
+/* Typed tasks */
 .board-task-assignee-state {
   flex: 0 0 auto;
   margin-left: auto;
@@ -1570,7 +1533,7 @@
   justify-content: flex-end;
 }
 
-/* === Add run agent dialog === */
+/* Add run agent dialog */
 .add-run-agent-dialog {
   display: flex;
   flex-direction: column;
@@ -1600,8 +1563,7 @@
   color: var(--text-primary);
 }
 
-/* Read-only "Configured executor" — the executor name is decided by the profile's own configuration, never
-   a per-request choice (there is no model <select> anywhere in this dialog). */
+/* Read-only: the executor comes from the profile, never a per-request choice. */
 .add-run-agent-executor {
   display: flex;
   align-items: center;
@@ -1635,8 +1597,7 @@
   font-size: 12px;
 }
 
-/* On a narrow Team panel, the list and detail share one full-width slot. Keeping both mounted
-   preserves roster scroll, the conversation log and composer through Back and width changes. */
+/* Both stay mounted to keep roster scroll, log and composer through Back and resizes. */
 .team-view.drawer {
   grid-template-columns: minmax(0, 1fr);
   overflow-x: hidden;
@@ -1666,7 +1627,6 @@
 }
 .team-back-button:hover { color: var(--text-primary); }
 .team-back-button:focus-visible { outline: 2px solid var(--focus-ring); }
-/* Narrow: the heading shrinks to its title (none beside Back), tabs stay on the right, controls are 44px. */
 .team-view.drawer .team-header {
   gap: 8px;
   min-height: 48px;
@@ -1696,7 +1656,6 @@
   .team-view.drawer .team-back-button { max-width: 74px; text-align: left; }
 }
 
-/* How many tasks/facts are on the board, next to the tab name. */
 .team-tab-count {
   margin-left: 6px;
   font-size: 11px;
@@ -1704,7 +1663,6 @@
   color: var(--text-muted);
 }
 
-/* Shown when more agents are ticked than one task may notify. */
 .team-board-notify-limit {
   flex-basis: 100%;
   margin: 4px 0 0;
@@ -1712,12 +1670,11 @@
   color: var(--attention-text);
 }
 
-/* An agents-only conversation is read-only for you — information, not a warning. */
+/* Read-only conversation is information, not a warning. */
 .team-conversation-notice.readonly {
   color: var(--text-muted);
 }
 
-/* Verdict chip of an agent message that carried its JSON result object (AgentMessageBody). */
 .agent-result-verdict {
   display: inline-block;
   margin-right: 6px;
@@ -1731,7 +1688,7 @@
 }
 .agent-result-verdict[data-verdict='pass'] { color: var(--success-text); border-color: rgba(var(--success-rgb), 0.4); }
 .agent-result-verdict[data-verdict='needs_changes'] { color: var(--attention-text); border-color: rgba(var(--attention-rgb), 0.4); }
-/* "turn result" tag: afm posted the agent's turn result as its reply (auto_result) — it woke nobody. */
+/* afm posted the turn result as the reply (auto_result); it woke nobody. */
 .agent-turn-result-tag {
   display: inline-block;
   margin-right: 6px;
@@ -1748,9 +1705,7 @@
 .agent-result-raw > summary { cursor: pointer; }
 .agent-result-raw > pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono); }
 
-/* === Stage people panel (StagePeoplePanel → RunTeamList with focusStageId): the stage Feed's right side
-   panel, "who this stage can talk to". The roster rows are the Team tab's own; this adds the embedded
-   roster, the command/sandbox chips, disabled (finished) rows and the narrow-screen drawer. === */
+/* Stage people panel */
 .stage-feed-layout {
   --people-width: 280px;
   position: relative;
@@ -1775,7 +1730,7 @@
   border-left: 1px solid var(--separator-subtle);
 }
 
-/* The hit area straddles each existing panel border. Its grip matches the Stages divider. */
+/* The hit area straddles the panel border. */
 .panel-resizer {
   position: absolute;
   top: 0;
@@ -1831,7 +1786,7 @@
   color: var(--text-muted);
 }
 
-/* Name with the command chip (and the read-only guarantee) after it; the name is the part that is clipped. */
+/* The name is the part that is clipped. */
 .team-person-title {
   display: flex;
   align-items: center;
@@ -1839,7 +1794,7 @@
   min-width: 0;
 }
 .team-person-title .team-person-name {
-  /* The name keeps its room; the command chip after it is the part that is clipped. */
+  /* The name keeps its room; the command chip is clipped. */
   flex: 0 0 auto;
   max-width: 70%;
 }
@@ -1859,7 +1814,7 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
-/* The read-only guarantee ends the detail line; the status before it is clipped first. */
+/* The status before it is clipped first. */
 .team-person-sandbox {
   flex: 0 0 auto;
 }
@@ -1872,7 +1827,6 @@
   color: var(--success-text);
 }
 
-/* A finished participant stays listed but cannot be written to. */
 .team-person-row:disabled {
   cursor: default;
   opacity: 1;
@@ -1882,7 +1836,6 @@
   background: transparent;
 }
 
-/* People panel: "Add run agent…" (the whole run) and "Attach helper to stage…" (this stage), side by side. */
 .team-add-agent-bottom {
   display: flex;
   flex-wrap: wrap;
@@ -1899,14 +1852,13 @@
   display: none;
 }
 
-/* Wide screen: the People button in the workspace header hides the panel; the feed takes its width. */
 @media not all and (max-width: 1180px) {
   .stage-people:not(.open) {
     display: none;
   }
 }
 
-/* Narrower than the feed plus the panel: the panel becomes a drawer from the right, opened by the People button. */
+/* Narrow screen: the panel becomes a drawer */
 @media (max-width: 1180px) {
   .stage-people-resizer { display: none; }
   .stage-people {
@@ -1923,8 +1875,7 @@
     visibility: hidden;
     transition: transform var(--motion-fast, 120ms) ease, visibility var(--motion-fast, 120ms);
   }
-  /* Opening shows the drawer at once: a delayed visibility keeps it hidden for the first frame, and the focus()
-     that follows the open would be ignored. Closing keeps the delay, so the slide-out stays visible. */
+  /* No visibility delay on open, or the following focus() is ignored. Closing keeps the delay for the slide-out. */
   .stage-people.open {
     transform: none;
     visibility: visible;
@@ -1948,9 +1899,7 @@
   }
 }
 
-/* === Run conversations (RunConversationsPanel): in `assistants` mode the run's own conversations sit beside the
-   workspace views, replacing Team. The split and its primary column lay out only while the panel exists;
-   otherwise both are `display: contents`, so Team and the views keep the layout they always had. === */
+/* Run conversations: without the panel both wrappers are display:contents, so Team and views keep their layout. */
 .workspace-split,
 .workspace-primary {
   display: contents;
@@ -1971,8 +1920,7 @@
   gap: 12px;
 }
 
-/* Closed: slid out to the right, out of the layout (the workspace body clips it) and out of the tab order.
-   The same recipe is the narrow-screen drawer, opened by `.open`. */
+/* Closed: out of the layout and the tab order. The same recipe serves the narrow drawer. */
 .run-conversations {
   position: absolute;
   top: -12px;
@@ -1986,7 +1934,7 @@
   box-shadow: var(--shadow-overlay);
   transform: translateX(105%);
   visibility: hidden;
-  /* Keep the closing slide visible, then hide it; opening must reveal it immediately so focus can enter. */
+  /* Visibility waits for the closing slide but is immediate on open, so focus can enter. */
   transition: transform var(--motion-fast, 120ms) ease, visibility 0s linear var(--motion-fast, 120ms);
 }
 .run-conversations.open {
@@ -2004,7 +1952,6 @@
   background: color-mix(in srgb, var(--surface-canvas) 60%, transparent);
   cursor: pointer;
 }
-/* Wide screen: open, the panel takes its own width and the views give way to it. */
 @media (min-width: 1181px) {
   .run-conversations {
     width: var(--run-conversations-width);
@@ -2025,8 +1972,7 @@
   .run-conversations { transition: none; }
 }
 
-/* Feed focus hides the side panels at every width, including a drawer opened by a resize. They stay mounted, so
-   their width, open state and draft come back on exit. */
+/* Feed focus hides side panels but keeps them mounted, so width, open state and draft survive. */
 .dashboard-body--feed-focus .stage-people,
 .dashboard-body--feed-focus .stage-people-scrim,
 .dashboard-body--feed-focus .run-conversations,
@@ -2079,10 +2025,7 @@
   overflow-y: auto;
 }
 
-/* === New agent message signal (Run conversations) ===
-   An explicit message from an agent to the human: the closed opener pulses and shows a count (the number carries
-   the signal, so it does not depend on colour or motion), the unread row is bright, and the arriving bubble is
-   briefly bright. Reduced motion keeps every highlight and only drops the movement. */
+/* New agent message signal: the count carries it without colour or motion. */
 .run-conversations-toggle-count {
   min-width: 18px;
   padding: 0 5px;
@@ -2155,8 +2098,7 @@
   }
 }
 
-/* === Board tab (BoardView): header, filters and three status lanes — Todo / In progress / Done ===
-   The lanes take their accent from the same status tokens as the cards (see the data-status rules above). */
+/* Board tab; lanes use the card status tokens */
 .board-view {
   position: relative;
   flex: 1 1 auto;
@@ -2214,7 +2156,6 @@
 }
 .board-view-search,
 .board-view-assignee {
-  /* A long participant name in the filter never widens it past a narrow screen. */
   min-width: 0;
   max-width: 100%;
   font: inherit;
@@ -2235,7 +2176,7 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
-/* A live region for "Task added to Todo": announced by screen readers, never laid out. */
+/* Live region: announced, never laid out. */
 .board-view-announce {
   position: absolute;
   width: 1px;

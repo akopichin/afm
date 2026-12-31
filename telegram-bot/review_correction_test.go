@@ -69,7 +69,7 @@ func TestDeliveryReplaysCommittedRequestAfterRecipientFinishes(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				_ = conn.Close() // AFM accepted the request but the response was lost.
+				_ = conn.Close() // the response is lost
 				return
 			}
 			_, _ = w.Write([]byte(`{"message_id":"m-once","thread_id":"thread"}`))
@@ -274,8 +274,7 @@ func TestTelegramTextReplayDoesNotDuplicateOutboundOrAgentInstruction(t *testing
 	if err := service.HandleUpdate(context.Background(), update); err != nil {
 		t.Fatal(err)
 	}
-	// The outbox and replay marker have been saved, but polling has not yet
-	// advanced UpdateOffset. Reopen the store as if the bot crashed here.
+	// As if the bot crashed after saving the outbox but before advancing UpdateOffset.
 	path := store.path
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
@@ -569,7 +568,6 @@ func TestStageActionLostResponseIsReportedAfterRestartWithoutRepost(t *testing.T
 	if len(store.Snapshot().PendingActions) != 1 {
 		t.Fatal("unknown action not persisted")
 	}
-	// Reopen the same durable state to exercise reconciliation after a restart.
 	path := store.path
 	if err := store.Close(); err != nil {
 		t.Fatal(err)

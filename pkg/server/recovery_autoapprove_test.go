@@ -27,8 +27,7 @@ func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
 	runDir := t.TempDir()
 	const stageID = "plan"
 
-	// A synthetic planning agent: writes a question, polls for afm's answer, then emits the plan as assistant
-	// text.
+	// Writes a question, polls for afm's answer, then emits the plan.
 	agentScript := filepath.Join(runDir, "planning-agent.sh")
 	script := "#!/bin/bash\n" +
 		"STAGE_DIR=\"$AFM_STAGE_DIR\"\n" +
@@ -52,10 +51,9 @@ func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
 		Agents:      []flow.AgentType{flow.AgentPlanning},
 		Command:     agentScript,
 		AutoApprove: true,
-		// Interactive left unset (false) — the auto-answer scope.
+		// Interactive unset: the auto-answer scope.
 	}}
 
-	// --- Phase 1: drive the run to completion. ---
 	store, err := implstate.Open(runDir, []string{stageID})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -66,7 +64,7 @@ func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
 		Store:           store,
 		Config:          config.Default(),
 		Prompts:         implorchestrator.DefaultPrompts(),
-		RequireApproval: true, // proves the auto_approve branch, not a fast path
+		RequireApproval: true,
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
@@ -81,7 +79,7 @@ func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
 		t.Fatalf("close store: %v", err)
 	}
 
-	// --- Phase 2: simulate an afm restart — reopen the SAME run dir fresh. ---
+	// Reopen the same run dir, as after an afm restart.
 	store2, err := implstate.Open(runDir, []string{stageID})
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
@@ -99,7 +97,6 @@ func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
 	})
 	srv.useFakes(fakeStageActions{}, nil)
 
-	// --- /api/status: done + auto_approve + show_dialog, recovered from the log. ---
 	statusReq := httptest.NewRequest(http.MethodGet, "/api/status", nil)
 	statusRR := httptest.NewRecorder()
 	srv.handleStatus(statusRR, statusReq)
@@ -128,7 +125,6 @@ func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
 		t.Error("recovered show_dialog = false, want true (dialog history present)")
 	}
 
-	// --- /api/events?stage=<id>: question + navigable auto-answer, no awaiting_user_input. ---
 	eventsReq := httptest.NewRequest(http.MethodGet, "/api/events?stage="+stageID, nil)
 	eventsRR := httptest.NewRecorder()
 	srv.handleEvents(eventsRR, eventsReq)
@@ -161,7 +157,6 @@ func TestRecovery_AutoApproveAutoAnswerQAndASurviveRestart(t *testing.T) {
 		t.Error("recovered feed missing navigable auto_answered (dialog:true)")
 	}
 
-	// --- /api/stages/<id>/dialog: full question + its auto-answered answer. ---
 	dialogReq := httptest.NewRequest(http.MethodGet, "/api/stages/"+stageID+"/dialog", nil)
 	dialogRR := httptest.NewRecorder()
 	srv.routeStages(dialogRR, dialogReq)

@@ -8,8 +8,6 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 )
 
-// Models answer free-text fields both as one string and as a list of lines. The decoder accepts either shape
-// and stores the field's own type, so a well-formed review never fails on the shape of its prose.
 func TestDecodeResult_FreeTextFieldsAcceptStringOrList(t *testing.T) {
 	cases := []struct {
 		name string
@@ -83,8 +81,6 @@ func TestDecodeResult_DelegateSummaryAcceptsList(t *testing.T) {
 	}
 }
 
-// The tolerance is for prose only: anything that is neither a string nor a list of strings is still a
-// protocol error, and required fields and the verdict enum stay strict.
 func TestDecodeResult_FreeTextFieldsStayStrictOtherwise(t *testing.T) {
 	cases := map[string]string{
 		"number in a list":   `{"schema_version":1,"kind":"result","verdict":"pass","summary":"ok","limitations":["a",1]}`,
@@ -104,8 +100,7 @@ func TestDecodeResult_FreeTextFieldsStayStrictOtherwise(t *testing.T) {
 	}
 }
 
-// The published schema and the decoder accept and reject the same free-text shapes: a model checked against
-// the schema is never told an answer is wrong that afm would take, and the other way round.
+// Schema and decoder must accept and reject the same free-text shapes.
 func TestFreeTextShapes_SchemaMatchesDecoder(t *testing.T) {
 	sch := compileAssistantResultSchema(t)
 	const result = `{"schema_version":1,"kind":"result","verdict":"pass","summary":"ok",%s}`

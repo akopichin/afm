@@ -105,7 +105,7 @@ describe('sideAgentOutcome', () => {
   it('recovers an old side failure from the message when the capped event replay has no notice', () => {
     const failed = { ...original, side_agent_failed: true }
     expect(sideAgentOutcome(failed, [failed], new Set())).toBe('could_not_answer')
-    // The composer only knows the sent id; the stage message poll carries the durable flag.
+    // The composer knows only the sent id; the message poll carries the durable flag.
     expect(sideAgentOutcome({ id: 'm1', recipient_ids: ['side:r1'] }, [failed], new Set(), 'side:r1')).toBe('could_not_answer')
     expect(sideAgentOutcome({ id: 'm1', recipient_ids: ['run:qa'] }, [failed], new Set())).toBeNull()
   })

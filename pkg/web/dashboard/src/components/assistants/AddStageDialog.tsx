@@ -10,17 +10,11 @@ import {
 import { useModalDialog } from '../../lib/focus-trap'
 
 export type AddStageDialogProps = {
-  // capabilityEnabled — GET /api/status's capabilities.add_stage. The caller fetches this itself (this
-  // component never calls /api/status on its own, same posture AttachAssistantDialog takes toward
-  // maxDepth/profiles/stages) and tells us whether the backend can actually accept a commit right now.
+  // From GET /api/status; fetched by the caller.
   capabilityEnabled: boolean
-  // graphRevision — GET /api/status's graph_revision at the moment the dialog was opened. Used as the FIRST
-  // preview's optimistic-concurrency check; a stale_revision rejection triggers an automatic unconditional
-  // re-fetch (see runPreview below), after which the freshly observed revision takes over.
+  // Used by the first preview's concurrency check; stale_revision re-fetches unconditionally.
   graphRevision: number
-  // stages — candidate stages this draft can reference: insert_before's target picker, and append's optional
-  // explicit-dependency override. The caller decides which stages are offerable (e.g. "not yet started" for a
-  // target) — this component does not re-derive that filter.
+  // The caller decides which stages are offerable.
   stages: { id: string; title: string }[]
   onCommitted: (result: { stageId: string; graphRevision: number }) => void
   onCancel: () => void
@@ -28,7 +22,7 @@ export type AddStageDialogProps = {
 
 type PreviewStatus = 'idle' | 'loading' | 'ready' | 'error'
 
-// visibleDeps — what the new stage waits for in the words of the stage list, which has no hidden insertion points.
+// The stage list has no hidden insertion points.
 function visibleDeps({ depends_on, planned_in }: AddStagePreviewView): string[] {
   return (depends_on ?? []).flatMap((id) => {
     const file = planned_in?.[id]
@@ -47,11 +41,7 @@ function newRequestId(): string {
   return `add-stage-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-// AddStageDialog — dev-plan.md T9.6's modal for inserting a dynamic "agents: [auto]" stage into the live run.
-// Mirrors AttachAssistantDialog's modal mechanics (useModalDialog's focus-trap and Escape-to-cancel,
-// modal-overlay/modal-content classes, immediate-disable double-submit guard) and its
-// non-committal-until-explicit-confirm posture: nothing here mutates the run until "Add stage" is clicked, and
-// everything up to that point is a read-only preview rendered through GraphOperationPreview.
+// Nothing mutates the run until "Add stage"; everything before is a read-only preview.
 export function AddStageDialog({ capabilityEnabled, graphRevision, stages, onCommitted, onCancel }: AddStageDialogProps): ReactElement {
   const [kind, setKind] = useState<'insert_before' | 'append'>('append')
   const [targetId, setTargetId] = useState('')
@@ -70,10 +60,7 @@ export function AddStageDialog({ capabilityEnabled, graphRevision, stages, onCom
 
   const modalRef = useRef<HTMLDivElement | null>(null)
   const previewGenRef = useRef(0)
-  // revisionRef — the latest graph revision a successful preview observed (graph_mutate.go's "preview and
-  // commit both re-validate against the CURRENT registry"). Starts from the caller-supplied snapshot; a
-  // stale_revision rejection retries with 0 ("don't check") to force a fresh read instead of leaving a dead
-  // error on screen (TestDialog_StaleRevisionShowsFreshPreview).
+  // Latest revision seen by a preview; on stale_revision retry with 0 ("don't check").
   const revisionRef = useRef(graphRevision)
 
   const canPreview =
@@ -115,8 +102,7 @@ export function AddStageDialog({ capabilityEnabled, graphRevision, stages, onCom
       .catch((err: unknown) => {
         if (myGen !== previewGenRef.current) return
         if (err instanceof FlowApiError && err.code === 'stale_revision') {
-          // The draft was prepared against a revision that has since moved — re-fetch unconditionally rather
-          // than show the user a dead error for a round trip they never asked to retry.
+          // The revision moved: re-fetch instead of showing a dead error.
           runPreview(0)
           return
         }
@@ -128,7 +114,7 @@ export function AddStageDialog({ capabilityEnabled, graphRevision, stages, onCom
 
   useEffect(() => {
     if (!canPreview) {
-      previewGenRef.current += 1 // invalidate any in-flight preview for the now-incomplete draft
+      previewGenRef.current += 1 // invalidate any in-flight preview
       setPreviewStatus('idle')
       setPreviewData(null)
       setPreviewError(null)

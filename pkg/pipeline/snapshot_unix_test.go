@@ -23,8 +23,7 @@ func replaceWithFIFO(t *testing.T, path string) {
 	}
 }
 
-// returnsWithin runs fn and fails the test if it is still blocked after the deadline. Opening the FIFO's write end
-// then releases an open waiting for a writer, so fn can finish before the test ends.
+// Opening the FIFO's write end releases a blocked open, so fn finishes before the test ends.
 func returnsWithin(t *testing.T, fifo string, fn func() error) error {
 	t.Helper()
 	done := make(chan error, 1)
@@ -71,7 +70,7 @@ func TestBuildSnapshotRefusesFIFOSwappedInBeforeCopy(t *testing.T) {
 
 func TestVerifySnapshotRefusesFIFOSwappedInAfterListing(t *testing.T) {
 	root, m := newPackage(t)
-	// An empty FIFO reads like the empty file it replaces, so only the opened file's type tells them apart.
+	// An empty FIFO reads like the empty file it replaces: only the opened file's type tells them apart.
 	writeFile(t, root, "skills/a/SKILL.md", "")
 	snap, err := BuildSnapshot(root, m, cacheDir(t))
 	if err != nil {

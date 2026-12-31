@@ -15,8 +15,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// newFakeChromeConn returns a chromeConn backed by in-memory OS pipes so the
-// read/write loops run harmlessly without a real Chrome.
+// in-memory pipes, no real Chrome
 func newFakeChromeConn(t *testing.T) *chromeConn {
 	t.Helper()
 	inR, inW, err := os.Pipe()
@@ -64,8 +63,7 @@ func dialAuthed(t *testing.T, m *Manager, epoch, stage string) *websocket.Conn {
 		t.Fatalf("dial %s/%s: %v", epoch, stage, err)
 	}
 	t.Cleanup(func() { _ = ws.Close() })
-	// Wait until the server-side session has finished its (single) launch so
-	// launch counting is deterministic.
+	// wait for the launch so launch counting is deterministic
 	key := epoch + "/" + stage
 	deadline := time.After(2 * time.Second)
 	for {
@@ -104,7 +102,7 @@ func TestManager_WSWithoutTokenIs401_NoChrome(t *testing.T) {
 	launched := 0
 	m := newTestManager(t, func() { launched++ })
 	url := "ws://" + m.Addr() + "/session/ep1/build"
-	_, resp, err := websocket.DefaultDialer.Dial(url, nil) // no Authorization
+	_, resp, err := websocket.DefaultDialer.Dial(url, nil)
 	if err == nil {
 		t.Fatal("want handshake failure")
 	}
@@ -170,12 +168,7 @@ func TestManager_ClientCancelReleasesConnect(t *testing.T) {
 	assertCloseIsFast(t, m)
 }
 
-// assertCloseIsFast registers a Cleanup (so it runs after t.Context() is
-// canceled, like the real teardown) that fails if Close() has to wait out
-// Manager.Close's 10s session-launch budget (manager.go:269-279) — a stuck
-// fake launch leaks that wait into every test using it. Close is idempotent,
-// so this running before newTestManager's own Cleanup-registered Close is
-// harmless.
+// Fails if Close has to wait out its 10s launch budget because of a stuck fake launch.
 func assertCloseIsFast(t *testing.T, m *Manager) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -207,7 +200,7 @@ func deadPID(t *testing.T) int {
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("spawn short-lived process: %v", err)
 	}
-	return cmd.Process.Pid // exited → dead
+	return cmd.Process.Pid
 }
 
 func dirExists(p string) bool {
@@ -217,9 +210,9 @@ func dirExists(p string) bool {
 
 func TestManager_SweepsStaleOwnedProfiles(t *testing.T) {
 	parent := t.TempDir()
-	stale := writeOwnedProfile(t, parent, "sess-dead", deadPID(t)) // marker pid not alive
-	live := writeOwnedProfile(t, parent, "sess-live", os.Getpid()) // marker pid alive
-	sweepStaleProfiles(parent, processAlive)                       // called by New
+	stale := writeOwnedProfile(t, parent, "sess-dead", deadPID(t))
+	live := writeOwnedProfile(t, parent, "sess-live", os.Getpid())
+	sweepStaleProfiles(parent, processAlive)
 	if dirExists(stale) {
 		t.Fatal("stale owned profile must be removed")
 	}
@@ -265,8 +258,7 @@ func TestManager_CloseDuringLaunch(t *testing.T) {
 
 	started := make(chan struct{})
 	release := make(chan struct{})
-	// The launcher owns a real pipe pair so we can observe whether chromeConn.close
-	// ran (closing an already-closed *os.File returns an error).
+	// real pipes show whether close ran: closing a closed *os.File errors
 	inR, inW, _ := os.Pipe()
 	outR, outW, _ := os.Pipe()
 	t.Cleanup(func() { inR.Close(); outW.Close() })
@@ -284,7 +276,7 @@ func TestManager_CloseDuringLaunch(t *testing.T) {
 	closed := make(chan struct{})
 	go func() { _ = m.Close(); close(closed) }()
 
-	// Let Close reach its wait on s.launched, then let the launch finish.
+	// let Close reach its wait on s.launched first
 	time.Sleep(20 * time.Millisecond)
 	close(release)
 
@@ -294,8 +286,7 @@ func TestManager_CloseDuringLaunch(t *testing.T) {
 		t.Fatal("Close did not return")
 	}
 
-	// The launched Chrome's pipes must have been closed by teardown; a second
-	// Close on toChrome therefore errors. If it succeeds, the conn was orphaned.
+	// a successful second Close means the conn was orphaned
 	if err := inW.Close(); err == nil {
 		t.Fatal("Chrome launched during Close was orphaned: its conn was never closed")
 	}
@@ -304,11 +295,10 @@ func TestManager_CloseDuringLaunch(t *testing.T) {
 func TestSession_DeliverAfterClientDoneIsSafe(t *testing.T) {
 	s := &session{done: make(chan struct{})}
 	c := &wsClient{send: make(chan []byte, 1), done: make(chan struct{})}
-	c.send <- []byte("fill") // saturate the queue so the send case is not ready
-	close(c.done)            // client torn down
+	c.send <- []byte("fill")
+	close(c.done)
 
-	// Must not panic (c.send is never closed) and must not dereference the nil ws
-	// via the slow-client fallback — the closed done branch wins.
+	// must not panic nor touch the nil ws: done wins
 	s.deliver(c, []byte("x"), true)
 	s.deliver(c, []byte("y"), false)
 }

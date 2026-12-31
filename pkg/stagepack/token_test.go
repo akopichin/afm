@@ -6,7 +6,7 @@ import (
 )
 
 func TestTokenWarningsNameTheStageAndNotTheToken(t *testing.T) {
-	// Built from parts, so that no secret scanner takes the test for a leak.
+	// Built from parts so that secret scanners do not report a leak.
 	secret := strings.Repeat("a1B2", 10)
 	tokens := []string{
 		"ghp_" + secret, "github_pat_" + secret, "glpat-" + secret, "sk-ant-" + secret, "xoxb-" + secret,

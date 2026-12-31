@@ -16,8 +16,7 @@ export function pipelineId(name, source) {
   return `desktop-${slug(name, 'pipeline')}-${createHash('sha256').update(source).digest('hex').slice(0, 6)}`;
 }
 
-// Pipeline sources the user configured: local folders and Git packages. Project flows are discovered
-// per project. Pipelines are registered in serve.yaml because the host only starts what it lists.
+// Pipelines are registered in serve.yaml because the host only starts what it lists.
 export class Sources {
   constructor({ home, serveConfig, binary, environment = () => process.env, unlockSSH }) {
     this.home = home;
@@ -33,7 +32,7 @@ export class Sources {
     const { sources = [] } = await readJSON(this.file, { sources: [] });
     return (sources ?? []).map(source => ({
       ...source,
-      // Older records contain only the last attempt, which may have failed.
+      // Older records keep only the last attempt, which may have failed.
       lastSuccessfulRefreshAt: source.lastSuccessfulRefreshAt ?? (source.error ? null : source.refreshedAt ?? null),
     }));
   }
@@ -74,8 +73,6 @@ export class Sources {
     });
   }
 
-  // Rescans one source, registers new pipelines and drops registrations that disappeared.
-  // A failed scan keeps the previous inventory and records the error.
   async #refresh(source) {
     let entries = source.entries;
     let error = null;
@@ -150,7 +147,7 @@ export class Sources {
   }
 }
 
-// The flow's declared name, which AFM uses for run and worktree names. An unreadable flow has none.
+// AFM uses the declared name for run and worktree names.
 async function declaredName(file) {
   try { return parse(await readFile(file, 'utf8'))?.name || null; } catch { return null; }
 }
@@ -162,7 +159,6 @@ async function readManifest(dir) {
   } catch { return null; }
 }
 
-// Flows in the project's .afm/flows, with the worktree policy each one declares.
 export async function projectFlows(home, folder) {
   const dir = path.join(folder, '.afm', 'flows');
   let files = [];

@@ -8,11 +8,11 @@ import { formatCount, formatDurationMs, formatMoney, formatOffset, tickedDuratio
 type JobsTableProps = {
   analytics: UsageAnalyticsController
   data: UsageAnalytics
-  // Время, прошедшее после as_of: длительность running-job тикает на нём.
+  // Прошло после as_of: running-job тикает на нём.
   sinceAsOfMs: number
 }
 
-// Статус показывается словами только когда он объясняет цифры: ok ничего не добавляет.
+// ok ничего не объясняет, поэтому без слов.
 const STATUS_LABELS: Record<UsageJobStatus, string> = {
   running: 'Running',
   ok: '',
@@ -30,7 +30,7 @@ export function JobsTable({ analytics, data, sinceAsOfMs }: JobsTableProps): Rea
   const focusedFor = useRef('')
   const highlighted = analytics.query.highlightJobId
 
-  // Выделенная строка получает фокус один раз на выделение: поллинг не должен отбирать фокус у пользователя.
+  // Фокус один раз на выделение: поллинг не должен его отбирать.
   useEffect(() => {
     if (highlighted === '') {
       focusedFor.current = ''
@@ -54,7 +54,6 @@ export function JobsTable({ analytics, data, sinceAsOfMs }: JobsTableProps): Rea
     const isHighlighted = job.id === highlighted
     const status = STATUS_LABELS[job.status]
     const stage = stageTitle(job.stageId)
-    // Стадийный агент назван по своей стадии: повтор имени ничего не добавляет.
     const meta = job.agent.title === stage ? stage : `${job.agent.title} · ${stage}`
     return (
       <tr
@@ -91,7 +90,6 @@ export function JobsTable({ analytics, data, sinceAsOfMs }: JobsTableProps): Rea
 
   const first = analytics.page * page.limit + 1
   const last = analytics.page * page.limit + page.items.length
-  // aria-disabled, не disabled: нажатая кнопка не должна терять фокус, пока грузится страница.
   const loading = analytics.state === 'loading'
   return (
     <>

@@ -14,19 +14,17 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// Политика headless-рана без dashboard (server port 0): предупреждение про interactive, auto-approve,
-// провал стадии при --require-approval и итог рана. Агент подменён скриптом claude в PATH.
+// Политика headless-рана без dashboard (--port 0); агент подменён скриптом claude.
 
 const policyPlan = `## Tasks\n- one\n\n## Assumptions\n- none\n\n## Acceptance Criteria\n- done`
 
-// installPolicyAgent кладёт в PATH claude, который печатает валидный план, а при наличии plan.md (фаза
-// implementation) ещё и пишет .done.
+// Печатает валидный план, а при наличии plan.md (implementation) пишет .done.
 func installPolicyAgent(t *testing.T) {
 	t.Helper()
 	t.Setenv("PATH", filepath.Dir(writePolicyAgent(t))+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-// writePolicyAgent пишет тот же фейковый агент и возвращает абсолютный путь к нему, без PATH.
+// Без PATH.
 func writePolicyAgent(t *testing.T) string {
 	t.Helper()
 	script := "#!/bin/sh\ncat >/dev/null\n" +
@@ -55,7 +53,6 @@ type headlessRun struct {
 	runDir         string
 }
 
-// runHeadless запускает `afm run --port=0` целиком, как пользователь без dashboard.
 func runHeadless(t *testing.T, flowYAML string, extraArgs ...string) headlessRun {
 	t.Helper()
 	fx := newExitOnFailFixture(t)
@@ -74,7 +71,6 @@ func runHeadless(t *testing.T, flowYAML string, extraArgs ...string) headlessRun
 	return res
 }
 
-// stageEvents возвращает события журнала для стадии build в порядке записи.
 func stageEvents(t *testing.T, runDir string) []string {
 	t.Helper()
 	var out []string
@@ -99,7 +95,7 @@ func TestHeadlessPolicy_AutoApprovesWithoutRequireApproval(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("exit code = %d, stderr=%q", res.code, res.stderr)
 	}
-	// Никто не нажимает Approve: план одобряется сам, стадия идёт до done, ран завершается.
+	// Никто не нажимает Approve: план одобряется сам.
 	wantStageEvents(t, res.runDir, "start_planning:planning", "plan_ready:awaiting_approval", "approve:ready", "start_run:running", "complete:done")
 	if !strings.Contains(res.stdout, `afm: flow "rp" completed`) {
 		t.Errorf("stdout = %q", res.stdout)
@@ -115,7 +111,7 @@ func TestHeadlessPolicy_AutoApprovesWithoutRequireApproval(t *testing.T) {
 func TestHeadlessPolicy_RequireApprovalFailsTheStage(t *testing.T) {
 	res := runHeadless(t, buildFlow, "--require-approval")
 
-	// Провал стадии не меняет код выхода без --exit-on-fail; implementation не стартует.
+	// Без --exit-on-fail провал стадии не меняет код выхода.
 	if res.code != 0 {
 		t.Fatalf("exit code = %d, want legacy 0; stderr=%q", res.code, res.stderr)
 	}
@@ -150,7 +146,6 @@ func TestHeadlessPolicy_RequireApprovalWithExitOnFail(t *testing.T) {
 	}
 }
 
-// auto_approve стадии побеждает и headless-проверку, и --require-approval.
 func TestHeadlessPolicy_AutoApproveStageIgnoresRequireApproval(t *testing.T) {
 	res := runHeadless(t, autoApproveFlow, "--require-approval")
 	if res.code != 0 {
@@ -175,7 +170,7 @@ func TestHeadlessPolicy_InteractiveStageRunsAsNonInteractive(t *testing.T) {
 	}
 }
 
-// Итог executeFlow: Completed только когда все стадии done; провал стадии — не ошибка вызова.
+// Completed только когда все стадии done; провал стадии — не ошибка вызова.
 func TestHeadlessPolicy_CycleResult(t *testing.T) {
 	cases := []struct {
 		name            string

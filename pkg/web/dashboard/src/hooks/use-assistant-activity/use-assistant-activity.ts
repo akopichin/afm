@@ -8,33 +8,27 @@ import { MAX_ACTIVITY_ENTRIES, mergeActivity, type OrderMemory } from './activit
 export { MAX_ACTIVITY_ENTRIES, mergeActivity }
 export type { ActivityStatus }
 
-// The socket may drop messages while it stays open, so completeness comes from this poll; the socket only
-// lowers latency.
+// The open socket may drop messages: completeness comes from this poll.
 const POLL_INTERVAL_MS = 3000
 
 export type AssistantActivity = {
-  // Saved rows plus the live entries not saved yet; always ends at the live end.
+  // Always ends at the live end.
   entries: AssistantActivityEntry[]
-  // `entries` with the updates of one message or tool call merged into one row.
   rows: ActivityRow[]
   status: ActivityStatus
-  // The last read failed but the entries on screen are kept: loaded ones, or only live ones when the first
-  // load failed (then `status` is 'error' too).
+  // Shown rows are kept; only live ones if the first load failed (then `status` is 'error' too).
   refreshFailing: boolean
   hasOlder: boolean
   loadingOlder: boolean
-  // Older history exists but the panel already holds as many rows as it keeps: Load older has nothing to add.
+  // The panel is full, Load older has nothing to add.
   olderCapped: boolean
   loadOlder: () => void
-  // Repeats the load now; for a finished task whose last read failed, which polling no longer retries.
+  // For a finished task whose last read failed: polling no longer retries it.
   retry: () => void
 }
 
-// useAssistantActivity — saved + live activity of ONE helper task. State and late responses are keyed by
-// (runEpoch, taskId); `live` is the run-wide ring from useEventFeed, `connected` its socket state.
-// terminal tells the task finished: one last catch-up runs, then polling stops. running tells the task is
-// being worked on now and currentTurn is its turn; together they decide whether a tool without an outcome
-// still counts as in progress.
+// State is keyed by (runEpoch, taskId). terminal: one last catch-up, then polling stops.
+// running and currentTurn decide whether a tool without an outcome is still in progress.
 export function useAssistantActivity(
   taskId: string | null,
   runId: string,
@@ -48,9 +42,9 @@ export function useAssistantActivity(
   const key = taskId === null ? '' : `${runEpoch}:${taskId}`
   const [data, setData] = useState<ActivityData>(() => initialData(key))
   const controls = useRef<ActivityControls | null>(null)
-  // Order knowledge per (run, task) survives switching to another helper and back.
+  // Order knowledge survives switching helpers.
   const orderMemory = useRef(new Map<string, OrderMemory>())
-  // The runner reads the ring when it sends a request or trims the window, not when it was started.
+  // The ring is read at request or trim time, not at start.
   const liveRef = useRef(live)
   useEffect(() => {
     liveRef.current = live
@@ -71,14 +65,12 @@ export function useAssistantActivity(
     }
   }, [taskId, key])
 
-  // Polling lives only while the task can still produce actions.
   useEffect(() => {
     if (taskId === null || terminal) return
     const timer = setInterval(() => controls.current?.poll(), POLL_INTERVAL_MS)
     return () => clearInterval(timer)
   }, [taskId, key, terminal])
 
-  // Catch up right after a reconnect and once after the task turned terminal.
   const previousConnected = useRef(connected)
   const previousTerminal = useRef(terminal)
   useEffect(() => {

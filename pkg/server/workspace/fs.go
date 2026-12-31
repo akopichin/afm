@@ -5,20 +5,17 @@ import (
 	"errors"
 )
 
-// ChangeMode selects the baseline for a changed-files listing.
 type ChangeMode string
 
 const (
-	ChangeModeIndex ChangeMode = "index" // worktree vs index (+ untracked)
-	ChangeModeHead  ChangeMode = "head"  // worktree vs HEAD (+ untracked)
-	ChangeModeBase  ChangeMode = "base"  // linked worktree branches vs their fork point (committed work)
+	ChangeModeIndex ChangeMode = "index"
+	ChangeModeHead  ChangeMode = "head"
+	ChangeModeBase  ChangeMode = "base" // committed work of linked worktree branches
 )
 
-// FS is the secure-filesystem backend for the Docker project file browser.
 type FS interface {
 	Roots() []RootView
-	// HasWorktrees reports whether rootID physically contains at least one linked git worktree. It runs a
-	// git subprocess, so it takes a context and is called from the roots handler, never the hot path.
+	// Runs a git subprocess: call it from the roots handler, never the hot path.
 	HasWorktrees(ctx context.Context, rootID string) bool
 	List(ctx context.Context, rootID, relPath, cursor string) (Page, error)
 	Reference(ctx context.Context, rootID, relPath string) (Reference, error)
@@ -29,7 +26,7 @@ type FS interface {
 	Close() error
 }
 
-// Sentinel errors mapped to HTTP status codes by the handler layer.
+// Mapped to HTTP status codes by the handlers.
 var (
 	ErrInvalidRootOrPath = errors.New("workspace: invalid root or path")
 	ErrNotFound          = errors.New("workspace: not found")

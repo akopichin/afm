@@ -1,5 +1,4 @@
-// Типы бюджетов — JSON-формы contracts/budget (View, Spec, Spend, Override, Notice) и ответов /api/budgets*.
-// Клиент только показывает решения engine и ничего не пересчитывает сам.
+// JSON-формы contracts/budget и /api/budgets*. Клиент только показывает решения engine.
 
 export type BudgetPolicy = 'hard' | 'medium' | 'info'
 export type BudgetMetric = 'tokens' | 'money'
@@ -11,7 +10,7 @@ export type BudgetHoldReason = 'limit_reached' | 'parent_limit_reached' | 'rates
 export type BudgetAction = 'update' | 'resume' | 'save_to_yaml'
 export type BudgetNoticeKind = 'warning' | 'limit_reached' | 'updated' | 'resumed'
 
-// BudgetSpec — лимит области: хотя бы одно из tokens/moneyUsd задано (undefined — метрика без лимита).
+// Задано хотя бы одно из tokens/moneyUsd; undefined: метрика без лимита.
 export type BudgetSpec = {
   tokens?: number
   moneyUsd?: number
@@ -45,7 +44,7 @@ export type BudgetView = {
   revision: number
   base: BudgetSpec | null
   baseSource: BudgetSource
-  // declarationProfile — профиль помощника из declaration (kind stage_assistant); пусто, если в декларации его нет.
+  // Только kind stage_assistant; пусто, если в декларации нет.
   declarationProfile?: string
   override: BudgetOverride
   effective: BudgetSpec | null
@@ -57,7 +56,7 @@ export type BudgetView = {
   actions: BudgetAction[]
 }
 
-// BudgetYaml — блок «Also save to flow.yaml» ответа GET /api/budgets/view; declared — значение в файле сейчас.
+// declared: значение в файле сейчас.
 export type BudgetYaml = {
   available: boolean
   reason: string
@@ -85,7 +84,7 @@ export type BudgetNotice = {
   revision: number
 }
 
-// Тело POST /api/budgets/update (snake_case — формат contracts/budget.UpdateRequest).
+// snake_case: формат contracts/budget.UpdateRequest.
 export type BudgetUpdateRequest = {
   scope: string
   expectedRevision: number
@@ -172,7 +171,7 @@ function parseParentLimit(raw: unknown): BudgetParentLimit | null {
   return { scope: str(raw.scope), limit, spent: parseBudgetSpend(raw.spent), evaluation: parseEvaluation(raw.evaluation) }
 }
 
-// parseBudgetView — null для ответа без scope: такой view показать нечем.
+// null без scope: показать нечем.
 export function parseBudgetView(raw: unknown): BudgetView | null {
   if (!isRecord(raw) || str(raw.scope) === '') return null
   const actions = Array.isArray(raw.actions)
@@ -216,7 +215,7 @@ export function parseBudgetUpdateOutcome(raw: unknown): BudgetUpdateOutcome | nu
   return { view, export: parseBudgetExport(raw.export), resumeError: resume }
 }
 
-// parseBudgetNotice — полезная нагрузка budget_*-события; kind берётся из payload, иначе из типа события.
+// kind из payload, иначе из типа события.
 export function parseBudgetNotice(eventType: string, raw: unknown): BudgetNotice | null {
   const kind = BUDGET_EVENT_TYPES[eventType]
   if (kind === undefined || !isRecord(raw)) return null
@@ -236,7 +235,7 @@ export function parseBudgetNotice(eventType: string, raw: unknown): BudgetNotice
   }
 }
 
-// budgetSpecToWire — Spec в форме contracts/budget (money_usd, пустая метрика опущена).
+// Пустая метрика опущена.
 export function budgetSpecToWire(spec: BudgetSpec): Record<string, unknown> {
   return {
     ...(spec.tokens !== undefined ? { tokens: spec.tokens } : {}),
@@ -258,19 +257,19 @@ export function budgetUpdateToWire(req: BudgetUpdateRequest): Record<string, unk
   }
 }
 
-// budgetEventScope — область budget_*-события; null для событий других типов и для payload без области.
+// null для других типов и payload без области.
 export function budgetEventScope(event: { type: string; payload: unknown }): string | null {
   if (!(event.type in BUDGET_EVENT_TYPES) || !isRecord(event.payload)) return null
   const scope = str(event.payload.scope)
   return scope === '' ? null : scope
 }
 
-// isRunBudgetNotice — notice самого рана: у него нет стадии, поэтому его показывают в ленте каждой стадии.
+// У notice рана нет стадии, поэтому он в ленте каждой.
 export function isRunBudgetNotice(event: { type: string; payload: unknown; stageId: string }): boolean {
   return event.stageId === '' && budgetEventScope(event) === 'run'
 }
 
-// isRunAgentBudgetNotice — notice run agent (область task: без стадии): ему место в Team › Activity.
+// Область task: без стадии, место ему в Team › Activity.
 export function isRunAgentBudgetNotice(event: { type: string; payload: unknown; stageId: string }): boolean {
   return event.stageId === '' && (budgetEventScope(event)?.startsWith('task:') ?? false)
 }

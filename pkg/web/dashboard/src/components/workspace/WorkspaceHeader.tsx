@@ -9,25 +9,23 @@ import type { AttentionKind } from '../../hooks/use-workspace-view'
 
 const PAUSABLE_STATUSES: ReadonlySet<Stage['status']> = new Set(['running', 'planning', 'revising', 'retrying', 'awaiting_peer', 'awaiting_quota', 'awaiting_pre_completion'])
 
-// Кнопки из flow.yaml доставляются через Revise, поэтому нужен живой агент: running/awaiting_approval, не скрипт.
+// Кнопки flow.yaml идут через Revise, нужен живой агент.
 const BUTTON_STATUSES: ReadonlySet<Stage['status']> = new Set(['running', 'awaiting_approval'])
 
-// AttentionNav — навигация prev/next между стадиями очереди attention (rule 6),
-// показывается только когда таких стадий больше одной.
+// Только когда стадий в очереди attention больше одной.
 export type AttentionNav = {
-  pos: number // 1-based позиция текущей стадии в очереди
+  pos: number
   total: number
   onPrev: () => void
   onNext: () => void
 }
 
-// FeedFocusControl — the Focus / Exit focus button; passed only where focus mode is available.
+// Passed only where focus mode is available.
 export type FeedFocusControl = {
   active: boolean
   onToggle: () => void
-  // target — what the mode is on: the Feed, or the Plan / Question view.
   target?: 'feed' | 'view'
-  // onShowFeed — focus mode hides the tab strip, so a view other than the Feed brings the way back to the Feed.
+  // Focus mode hides the tab strip, so this is the way back to the Feed.
   onShowFeed?: () => void
 }
 
@@ -36,8 +34,7 @@ const FOCUS_NAMES = {
   view: { enter: 'Focus on this view', exit: 'Exit focus' },
 }
 
-// PendingAttention — the waiting item the beacon tab points at. Focus mode hides the tab strip, so the toolbar
-// shows it as a button with the beacon's label, count and tone.
+// Focus mode hides the tab strip, so the toolbar shows the beacon's item.
 export type PendingAttention = {
   label: string
   kind: AttentionKind
@@ -49,24 +46,22 @@ type WorkspaceHeaderProps = {
   stage: Stage
   connected: boolean
   attentionNav?: AttentionNav
-  // actions — the view's own buttons at the header's right end (the Feed's 👥 people toggle).
   actions?: ReactNode
-  // statusAvailable — свежесть /api/status: пока он устарел, счётчик ожидания лимита замирает.
+  // Пока /api/status устарел, счётчик ожидания лимита замирает.
   statusAvailable?: boolean
   replyNeeded?: number
   onReplyJump?: () => void
   controlsEnabled?: boolean
   showControls?: boolean
-  // showStageButtons — false, когда в воркспейсе выбран helper, а не сама стадия: кнопки принадлежат стадии.
+  // false при выбранном helper: кнопки принадлежат стадии.
   showStageButtons?: boolean
   onContinue?: () => void
-  // budgetHeld — стадию держит бюджет: рядом со статусом подпись, а Continue называет своё действие — открыть бюджет.
+  // Continue тогда открывает бюджет.
   budgetHeld?: boolean
   feedFocus?: FeedFocusControl
   pendingAttention?: PendingAttention
 }
 
-// Иконки шапки — те же линейные SVG на currentColor, что в прототипе.
 function icon(children: ReactElement): ReactElement {
   return (
     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -81,15 +76,12 @@ const PLAY_ICON = icon(<path d="m8 4 12 8-12 8Z" />)
 const EXPAND_ICON = icon(<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />)
 const COLLAPSE_ICON = icon(<path d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5" />)
 
-// preCompletionDetail — "corrections N of M · decision" next to the status; the round ID stays in the tooltip.
+// The round ID stays in the tooltip.
 function preCompletionDetail(round: StagePreCompletion): string {
   const decision = round.decision.replace(/_/g, ' ')
   return `corrections ${round.correctionCount} of ${round.maxFailures}${decision !== '' ? ` · ${decision}` : ''}`
 }
 
-// WorkspaceHeader — компактный заголовок воркспейса выбранной стадии: имя + чип статуса (точка, слово,
-// «thinking» во время running) и справа действия: ответ ждут, People, ожидание (в фокусе), Retry,
-// Pause/Continue иконкой, Focus.
 export function WorkspaceHeader({ stage, connected, attentionNav, actions, statusAvailable = true, replyNeeded = 0, onReplyJump, controlsEnabled = true, showControls = true, showStageButtons = true, onContinue, budgetHeld = false, feedFocus, pendingAttention }: WorkspaceHeaderProps): ReactElement {
   const action = useStageAction(stage)
   const paused = stage.status === 'paused'

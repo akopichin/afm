@@ -1,12 +1,11 @@
 'use strict';
 const MAX_RUNS_PER_PROJECT=20;
-// A run opened from Costs stays on its project's tabs even beyond the limit.
 let pinnedRunKey=null;
 const tones=['var(--violet)','var(--attention)','var(--success)'];
 const hashOf=text=>[...text].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,7).toString(36);
 const baseName=path=>path.split(/[\\/]/).filter(Boolean).at(-1)||path;
 const runLabels={running:'Running',finished:'Finished',offline:'Offline · reconnecting','api-only':'Core run · API only',mismatch:'This run changed'};
-// The UI knows four run states; what a person must do comes from the host's notices, not from the run row.
+// What a person must do comes from host notices, not the run row.
 function uiRunState(run,kind){
   if(run.state!=='running'&&!(run.state==='api-only'&&run.ownership==='attached'))return 'stopped';
   return kind==='approval'?'review':kind==='question'?'question':'running';
@@ -18,7 +17,6 @@ function toRun(run,state,signature,live){
   return {id:encodeURIComponent(run.key),key:run.key,rawId:run.runId,instance:run.instanceId,flow:run.name||run.runId,
     source:run.origin==='desktop'?'Desktop':run.projectRoot?'Terminal':'External',mode:run.mode,state,status:run.status,outcome:run.outcome,cancelRequested:run.cancelRequested,hostState:run.state,needsAttention:run.attention,can:run.can,live:Boolean(live),liveStage:live||null,signature};
 }
-// Runs outside Home share tabs by local folder, or in External runs when only their URL is known.
 function externalProjects(runs){
   const groups=new Map();
   for(const run of runs){
@@ -30,7 +28,7 @@ function externalProjects(runs){
   }
   return [...groups].map(([root,list])=>({id:root?'external-'+hashOf(root):'external-runs',name:root?baseName(root):'External runs',path:root,external:true,runs:list}));
 }
-// Keeps project and run objects stable on idle snapshots so drafts, focus and open dashboards survive.
+// Object identity is kept so drafts, focus and open dashboards survive idle snapshots.
 function reconcileInventory(projects,snapshot){
   const kinds=new Map();
   for(const item of snapshot.attention)if(!kinds.has(item.runKey))kinds.set(item.runKey,item.kind);

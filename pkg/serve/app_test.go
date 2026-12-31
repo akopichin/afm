@@ -117,7 +117,7 @@ func TestOpenRemovesRecordsOfExitedProcessesOnly(t *testing.T) {
 	}
 }
 
-// Stopping the host must not stop what it started; a new host then finds the run and starts nothing again.
+// Stopping the host must not stop what it started.
 func TestShutdownLeavesRunsRunningAndARestartAdoptsThem(t *testing.T) {
 	e := newAppEnv(t)
 	first := e.open(t)
@@ -173,7 +173,6 @@ func TestEndpointIsPublishedInHostJSON(t *testing.T) {
 	}
 }
 
-// longEnded is when a launch ended so long ago that the host forgets it.
 func longEnded() time.Time { return time.Now().Add(-endedLaunchKept - time.Hour) }
 
 func TestOpenForgetsLaunchesThatEndedLongAgo(t *testing.T) {
@@ -195,8 +194,7 @@ func TestOpenForgetsLaunchesThatEndedLongAgo(t *testing.T) {
 	}
 }
 
-// At start the host saves on the receipt the cycles a gone process's record names, then removes the record: that
-// save must not restart the seven days of a launch that ended long ago.
+// Saving a gone record's cycles must not restart the seven days of a long-ended launch.
 func TestOpenForgetsALaunchWhoseRecordAddsACycle(t *testing.T) {
 	e := newAppEnv(t)
 	h, err := AcquireHost(e.opts.StateDir, 1, time.Now())
@@ -226,8 +224,6 @@ func TestOpenForgetsALaunchWhoseRecordAddsACycle(t *testing.T) {
 	}
 }
 
-// The retention ticker forgets ended launches even when the host releases no finished runs and nobody lists them,
-// also when the killed process left its registry record behind.
 func TestRetentionForgetsLaunchesWithoutReleaseAfter(t *testing.T) {
 	e := newAppEnv(t)
 	app := e.open(t)
@@ -249,7 +245,6 @@ func TestRetentionForgetsLaunchesWithoutReleaseAfter(t *testing.T) {
 	})
 }
 
-// While the run registry cannot be read, a retention pass removes nothing, not even a launch that ended long ago.
 func TestRetentionRemovesNothingWhileTheRegistryIsUnreadable(t *testing.T) {
 	e := newAppEnv(t)
 	lines := make(logLines, 16)
@@ -280,7 +275,7 @@ func TestRetentionRemovesNothingWhileTheRegistryIsUnreadable(t *testing.T) {
 	}
 }
 
-// logLines hands the host's log lines to a test; lines past its buffer are dropped.
+// Lines past the buffer are dropped.
 type logLines chan string
 
 func (l logLines) Write(p []byte) (int, error) {

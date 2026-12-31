@@ -161,8 +161,7 @@ func TestLoggerEndWithError(t *testing.T) {
 	}
 }
 
-// A run stopped with Ctrl+C cancels the agent's context: its log says "interrupted", not FAILED — the agent is
-// retried when the run resumes.
+// A run stopped with Ctrl+C is retried on resume, so its log says "interrupted", not FAILED.
 func TestLoggerEndInterrupted(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.log")
 	lg, err := progress.NewLogger(path)

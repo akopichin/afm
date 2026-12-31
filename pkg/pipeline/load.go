@@ -12,21 +12,19 @@ import (
 	"github.com/akopichin/afm/contracts/skills"
 )
 
-// parentDir is the path element that leaves a package root.
 const parentDir = ".."
 
 const maxAgentsFileBytes = 1 << 20
 
-// Loaded is a verified snapshot read back into memory: what the host and the container both assemble a run from.
+// A verified snapshot the host and the container both assemble a run from.
 type Loaded struct {
 	Snapshot Snapshot
 	Manifest Manifest
 	Flow     *flow.Flow
-	Layer    Layer // the package agent layer, empty when the manifest names no agents file
+	Layer    Layer // empty when the manifest names no agents file
 }
 
-// LoadSnapshot verifies the snapshot at dir against its hash and reads manifest, package layer and flow from it.
-// parse reads the entrypoint: afm passes the flow loader that expands stage packs.
+// parse reads the entrypoint: afm passes the loader that expands stage packs.
 func LoadSnapshot(dir string, parse func(path string) (*flow.Flow, error)) (Loaded, error) {
 	loaded, err := LoadPackage(dir)
 	if err != nil {
@@ -38,7 +36,6 @@ func LoadSnapshot(dir string, parse func(path string) (*flow.Flow, error)) (Load
 	return loaded, nil
 }
 
-// LoadPackage is LoadSnapshot without the flow, for a reader that needs only the package's configuration.
 func LoadPackage(dir string) (Loaded, error) {
 	sum, err := VerifySnapshot(dir)
 	if err != nil {
@@ -56,7 +53,6 @@ func LoadPackage(dir string) (Loaded, error) {
 	return Loaded{Snapshot: snap, Manifest: m, Layer: layer}, nil
 }
 
-// LoadPackageLayer reads and validates the package's agents file from the snapshot.
 func LoadPackageLayer(snap Snapshot, m Manifest) (Layer, error) {
 	if m.Agents == "" {
 		layer, _ := ParseLayer(nil, OriginPackage, snap.Dir)
@@ -81,8 +77,7 @@ func LoadPackageLayer(snap Snapshot, m Manifest) (Layer, error) {
 	return layer, nil
 }
 
-// LoadFlow parses the snapshot's entrypoint with parse and anchors relative skills_dirs at the snapshot, so libraries
-// resolve alike at start, on repeat cycles and in a container; other paths keep their ordinary meaning.
+// Relative skills_dirs are anchored at the snapshot, so they resolve alike at start, on repeat and in a container.
 func LoadFlow(snap Snapshot, m Manifest, parse func(path string) (*flow.Flow, error)) (*flow.Flow, error) {
 	f, err := parse(filepath.Join(snap.Dir, filepath.FromSlash(m.Entrypoint)))
 	if err != nil {
@@ -133,8 +128,7 @@ func LoadFlow(snap Snapshot, m Manifest, parse func(path string) (*flow.Flow, er
 	return f, nil
 }
 
-// PinSkillsDir makes a relative library path absolute inside the snapshot root and requires it to exist. An absolute
-// path is the author's explicit choice of a host library and is left alone.
+// An absolute path is the author's choice of a host library and is left alone.
 func PinSkillsDir(root, dir string) (string, error) {
 	if filepath.IsAbs(dir) {
 		return dir, nil

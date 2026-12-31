@@ -63,7 +63,7 @@ func TestLocalGuardMatrix(t *testing.T) {
 	}
 }
 
-// A container listens on all interfaces, so the guard must judge the Host header, not the bind address.
+// A container listens on all interfaces, so the guard must judge the Host header.
 func TestLocalGuardIgnoresBindAddress(t *testing.T) {
 	srv := newTestServer(t, Config{Port: 8080})
 	if addr := srv.httpSrv.Addr; addr != ":8080" && addr != "127.0.0.1:8080" {

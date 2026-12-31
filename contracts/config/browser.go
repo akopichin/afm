@@ -9,58 +9,52 @@ import (
 	"github.com/akopichin/afm/contracts/browser"
 )
 
-// PinnedChromeDevtoolsMCPVersion re-exports the pinned Chrome DevTools MCP version
-// from pkg/browser so config callers (preflight, messages) share one source.
+// PinnedChromeDevtoolsMCPVersion re-exports the version pinned in pkg/browser.
 const PinnedChromeDevtoolsMCPVersion = browser.PinnedChromeDevtoolsMCPVersion
 
-// defaultBrowserAppPort is the port the tested app is served on by default.
 const defaultBrowserAppPort = 18080
 
-// defaultChromePath is the macOS Chrome location used when ExecutablePath is unset.
 const defaultChromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
-// BrowserConfig configures host Chrome access through afm_chrome for native and Docker stage agents.
+// BrowserConfig configures host Chrome access through afm_chrome.
 type BrowserConfig struct {
-	// Enabled is a tri-state switch: nil → auto, true → on, false → fully off.
+	// nil means auto
 	Enabled *bool `yaml:"enabled,omitempty"`
-	// Headless, if true, launches Chrome without a visible window. Default visible.
+	// default visible
 	Headless *bool `yaml:"headless,omitempty"`
-	// AppPort is the port the tested app is served on. Default 18080.
+	// default 18080
 	AppPort int `yaml:"app_port,omitempty"`
-	// ExecutablePath overrides the Chrome binary location (default: macOS Chrome).
+	// default: macOS Chrome
 	ExecutablePath string `yaml:"executable_path,omitempty"`
 }
 
-// EnableState is the resolved tri-state of the browser capability.
+// EnableState is the resolved tri-state of the capability.
 type EnableState int
 
 const (
-	// EnableAuto offers tools when the host supports them and degrades silently.
+	// offers tools when the host supports them, degrades silently
 	EnableAuto EnableState = iota
-	// EnableOn requires preflight to succeed or the run fails.
+	// preflight must succeed or the run fails
 	EnableOn
-	// EnableOff disables the capability entirely.
+	// capability disabled
 	EnableOff
 )
 
-// BrowserStatus is the outcome of a host preflight: whether the capability is
-// available and, if not, a human-readable reason.
+// BrowserStatus is a preflight outcome; Reason says why unavailable.
 type BrowserStatus struct {
 	Available bool
 	Reason    string
 }
 
-// browserSeam injects host probes so preflight is testable without the real host.
 type browserSeam struct {
 	lookPath   func(string) (string, error)
 	statFile   func(string) error
 	mcpVersion func() (string, error)
 }
 
-// browserDefaultSeam is the production seam; tests swap it to avoid the real host.
 var browserDefaultSeam = browserSeam{
 	lookPath: exec.LookPath,
-	// Reject directories and non-executable paths at startup, before the first browser tool call.
+	// reject directories and non-executables before the first tool call
 	statFile: func(p string) error {
 		fi, err := os.Stat(p)
 		if err != nil {
@@ -80,7 +74,7 @@ var browserDefaultSeam = browserSeam{
 	},
 }
 
-// EffectiveEnable resolves the AFM_BROWSER env override over the yaml `enabled` tri-state.
+// EffectiveEnable: env AFM_BROWSER wins over yaml enabled.
 func (b BrowserConfig) EffectiveEnable() EnableState {
 	if v, set := envBool("AFM_BROWSER"); set {
 		if v {
@@ -97,13 +91,12 @@ func (b BrowserConfig) EffectiveEnable() EnableState {
 	return EnableOff
 }
 
-// IsEnabled reports whether the capability offers tools at all (auto or on);
-// preflight decides auto-vs-hard-fail.
+// IsEnabled is true for auto or on; preflight decides whether to fail.
 func (b BrowserConfig) IsEnabled() bool {
 	return b.EffectiveEnable() != EnableOff
 }
 
-// GetAppPort returns the configured app port or the default.
+// GetAppPort returns the configured or default port.
 func (b BrowserConfig) GetAppPort() int {
 	if b.AppPort == 0 {
 		return defaultBrowserAppPort
@@ -111,12 +104,12 @@ func (b BrowserConfig) GetAppPort() int {
 	return b.AppPort
 }
 
-// IsHeadless reports whether Chrome should launch headless (default visible).
+// IsHeadless: default is a visible window.
 func (b BrowserConfig) IsHeadless() bool {
 	return b.Headless != nil && *b.Headless
 }
 
-// ChromePath returns the configured Chrome executable path or the macOS default.
+// ChromePath returns the configured path or the macOS default.
 func (b BrowserConfig) ChromePath() string {
 	if b.ExecutablePath != "" {
 		return b.ExecutablePath
@@ -124,8 +117,7 @@ func (b BrowserConfig) ChromePath() string {
 	return defaultChromePath
 }
 
-// BrowserSupportedFor reports whether a command can drive the afm_chrome MCP: true for claude-family
-// agents and the codex adapter — those speak the MCP tool-loop.
+// BrowserSupportedFor: claude-family agents and the codex adapter speak the MCP tool loop.
 func (c Config) BrowserSupportedFor(command string) bool {
 	resolved, _ := ResolveAgentCommand(command, c)
 	if recipe, ok := c.Docker.Agents[resolved]; ok {
@@ -139,8 +131,7 @@ func (c Config) BrowserSupportedFor(command string) bool {
 	return resolved == ClaudeCommand || resolved == codexAdapterCommand
 }
 
-// ValidateBrowser checks only the always-safe static field sanity. It is a no-op when the capability is
-// off.
+// ValidateBrowser checks static fields only; no-op when off.
 func (c Config) ValidateBrowser() error {
 	if c.Browser.EffectiveEnable() == EnableOff {
 		return nil
@@ -151,12 +142,11 @@ func (c Config) ValidateBrowser() error {
 	return nil
 }
 
-// BrowserPreflight checks host prerequisites using the production seam.
+// BrowserPreflight checks host prerequisites.
 func (c Config) BrowserPreflight(mode browser.BrowserMode) (BrowserStatus, error) {
 	return c.preflightWithSeam(mode, browserDefaultSeam)
 }
 
-// preflightWithSeam is the testable core.
 func (c Config) preflightWithSeam(mode browser.BrowserMode, seam browserSeam) (BrowserStatus, error) {
 	state := c.Browser.EffectiveEnable()
 	if state == EnableOff {
@@ -171,14 +161,13 @@ func (c Config) preflightWithSeam(mode browser.BrowserMode, seam browserSeam) (B
 	return BrowserStatus{Available: true}, nil
 }
 
-// browserMissingPrereq returns a reason if a host prerequisite is missing, else "".
+// returns why a prerequisite is missing, or ""
 func (c Config) browserMissingPrereq(mode browser.BrowserMode, seam browserSeam) string {
 	chromePath := c.Browser.ChromePath()
 	if err := seam.statFile(chromePath); err != nil {
 		return fmt.Sprintf("Chrome not found at %q", chromePath)
 	}
-	// Native: the pinned chrome-devtools-mcp must already be installed. Docker
-	// provides it from the image, so no host MCP check there.
+	// in Docker the image provides the MCP
 	if mode == browser.BrowserModeNative {
 		if path, err := seam.lookPath("chrome-devtools-mcp"); err != nil || path == "" {
 			return fmt.Sprintf("chrome-devtools-mcp not installed (required pinned version %s; no install is attempted)", PinnedChromeDevtoolsMCPVersion)
@@ -188,15 +177,14 @@ func (c Config) browserMissingPrereq(mode browser.BrowserMode, seam browserSeam)
 			return fmt.Sprintf("chrome-devtools-mcp version %q does not match required pinned %s", strings.TrimSpace(ver), PinnedChromeDevtoolsMCPVersion)
 		}
 	}
-	// Port collision checked only here (the manager would actually start).
+	// checked only here, when the manager would actually start
 	if c.Server.GetPort() == c.Browser.GetAppPort() {
 		return fmt.Sprintf("server.port (%d) conflicts with browser.app_port (%d)", c.Server.GetPort(), c.Browser.GetAppPort())
 	}
 	return ""
 }
 
-// mcpVersionMatches reports whether a `--version` output names the wanted version
-// as a whole token (so 1.10.1 never matches 1.10.10).
+// whole token, so 1.10.1 never matches 1.10.10
 func mcpVersionMatches(out, want string) bool {
 	for _, f := range strings.Fields(out) {
 		if strings.TrimPrefix(f, "v") == want {

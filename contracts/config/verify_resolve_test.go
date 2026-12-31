@@ -42,8 +42,7 @@ func TestResolveAgentCommand(t *testing.T) {
 	}
 }
 
-// verifyRejectionCfg is shared between the VerifyCommandRejection tests: it carries one recipe of every
-// AgentRecipe.Type so the allow/deny split can be exercised without re-declaring the map everywhere.
+// one recipe of every type
 func verifyRejectionCfg() config.Config {
 	return config.Config{
 		Docker: config.DockerConfig{
@@ -108,7 +107,7 @@ func TestVerifyCommandRejection_TextOnlyRecipes(t *testing.T) {
 	}
 }
 
-// cursor-agent runs a real tool loop now; it stays out of verify only because its structured verdict is unchecked.
+// cursor stays out of verify only because its structured verdict is unchecked
 func TestVerifyCommandRejection_CursorReasonIsAnUnverifiedVerdict(t *testing.T) {
 	got := config.VerifyCommandRejection("mycursor", verifyRejectionCfg())
 	if !strings.Contains(got, "structured verdict unverified") || strings.Contains(got, "text-only") {
@@ -116,7 +115,7 @@ func TestVerifyCommandRejection_CursorReasonIsAnUnverifiedVerdict(t *testing.T) 
 	}
 }
 
-// The native schema runtime is chosen by these families, never by the browser predicate (which also takes codex).
+// the native schema runtime follows these families, not the browser predicate
 func TestCommandFamilies(t *testing.T) {
 	cfg := verifyRejectionCfg()
 	tests := []struct {
@@ -160,8 +159,7 @@ func TestValidateVerifySpecs_AllowsClaude(t *testing.T) {
 
 func TestValidateVerifySpecs_RejectsTextOnlyRecipe(t *testing.T) {
 	cfg := verifyRejectionCfg()
-	// Two steps, rejected one second: proves the index in the error is the step's real position
-	// (i+1), not a hard-coded 1.
+	// rejected second step proves the index is real, not hard-coded 1
 	f := &flow.Flow{Stages: []flow.Stage{
 		{ID: "s1", Verify: flow.VerifySpec{Steps: []flow.VerifyStep{
 			{Kind: flow.VerifyAgent, Command: "codex-as-claude"},
@@ -187,7 +185,7 @@ func TestValidateVerifySpecs_ChecksTemplates(t *testing.T) {
 
 func TestValidateVerifySpecs_IgnoresShellSteps(t *testing.T) {
 	cfg := verifyRejectionCfg()
-	// "mytextonly" would be rejected if resolved as a command; a shell step must never attempt resolution.
+	// a shell step must never resolve "mytextonly"
 	f := &flow.Flow{Stages: []flow.Stage{
 		{ID: "s1", Verify: flow.NewShellVerify("mytextonly")},
 	}}
@@ -206,12 +204,7 @@ func TestValidateVerifySpecs_CodexRecipeWithoutShim(t *testing.T) {
 	}
 }
 
-// --- T1.5: HelperCommandRejection / HelperReadonlyEnforcement — the read-only capability gate ----------
-
-// TestHelperCapability_HostNonCodexIsUnavailable is the main gate test: DefaultClaudeArgs runs claude with
-// --dangerously-skip-permissions (pkg/executor/executor.go), and CODEX_VERIFY is read only by
-// scripts/codex-as-claude.sh — so on the host, bare claude (and any other non-codex command) has no
-// verifiable read-only policy and must be rejected.
+// on the host bare claude runs with --dangerously-skip-permissions, so it must be rejected
 func TestHelperCapability_HostNonCodexIsUnavailable(t *testing.T) {
 	restore := config.SwapContainerMarkerPresent(func() bool { return false })
 	defer restore()
@@ -224,8 +217,6 @@ func TestHelperCapability_HostNonCodexIsUnavailable(t *testing.T) {
 	}
 }
 
-// TestHelperCapability_HostCodexIsAvailable — the codex read-only adapter has a verifiable OS guarantee
-// (Seatbelt/Landlock via -s read-only) on the host, so it is available with readonly_enforcement "os".
 func TestHelperCapability_HostCodexIsAvailable(t *testing.T) {
 	restore := config.SwapContainerMarkerPresent(func() bool { return false })
 	defer restore()
@@ -241,8 +232,6 @@ func TestHelperCapability_HostCodexIsAvailable(t *testing.T) {
 	}
 }
 
-// TestHelperCapability_NoSilentFallback — an unavailable profile's command is named in the rejection
-// reason and stays rejected; there is no second path that would silently start it unrestricted instead.
 func TestHelperCapability_NoSilentFallback(t *testing.T) {
 	restore := config.SwapContainerMarkerPresent(func() bool { return false })
 	defer restore()
@@ -260,10 +249,6 @@ func TestHelperCapability_NoSilentFallback(t *testing.T) {
 	}
 }
 
-// TestHelperCapability_ContainerAllowsAnyCommandWithoutOsGuarantee — inside any container, there is no
-// verifiable OS read-only guarantee for ANY agent, so the trust boundary becomes the container itself (the
-// same model already accepted for AI-verify in Docker). Any command is "available" there, but with
-// readonly_enforcement "none".
 func TestHelperCapability_ContainerAllowsAnyCommandWithoutOsGuarantee(t *testing.T) {
 	restore := config.SwapContainerMarkerPresent(func() bool { return true })
 	defer restore()
@@ -277,10 +262,7 @@ func TestHelperCapability_ContainerAllowsAnyCommandWithoutOsGuarantee(t *testing
 	}
 }
 
-// TestHelperCapability_PredicateUsesInContainerNotReExec — a foreign container (marker file present, but
-// NOT afm's own docker re-exec: AFM_IN_DOCKER unset) must still be treated as a container. The
-// bwrap-namespace limitation is a property of any unprivileged container, not of afm's own docker
-// transport (see AGENTS.md's "Container auto-detection").
+// a foreign container counts too: the bwrap limitation is not about afm's transport
 func TestHelperCapability_PredicateUsesInContainerNotReExec(t *testing.T) {
 	restore := config.SwapContainerMarkerPresent(func() bool { return true })
 	defer restore()
@@ -297,7 +279,6 @@ func TestHelperCapability_PredicateUsesInContainerNotReExec(t *testing.T) {
 	}
 }
 
-// agentVerify строит однодшаговый агентский VerifySpec напрямую через YAML.
 func agentVerify(t *testing.T, command, prompt string) flow.VerifySpec {
 	t.Helper()
 	src := "verify:\n  command: " + command + "\n"

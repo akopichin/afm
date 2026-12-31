@@ -10,7 +10,6 @@ import (
 
 const flowSchema = "../schema/flow.schema.json"
 
-// Every container that takes a budget gets the same verdict from the parser and the flow schema.
 func TestBudgetSchemaParity(t *testing.T) {
 	containers := map[string]string{
 		"flow":            "name: b\nbudget: %s\nstages:\n  - id: s1\n    agents: [auto]\n",
@@ -34,8 +33,7 @@ func TestBudgetSchemaParity(t *testing.T) {
 	}
 }
 
-// Whole documents whose budget or stages key arrives through an alias or a << merge get the same verdict
-// too. Anchors sit on fields the schema allows, so the schema judges only the budget.
+// anchors sit on schema-allowed fields, so the schema judges only the budget
 func TestBudgetSchemaParity_EffectiveKeys(t *testing.T) {
 	const stage = "stages:\n  - id: s1\n    agents: [auto]\n"
 	cases := []struct {

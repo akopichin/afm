@@ -9,7 +9,6 @@ import (
 	"github.com/akopichin/afm/pkg/server/workspace"
 )
 
-// routeFiles dispatches GET /api/files/<action> to the matching read-only handler.
 func (s *Server) routeFiles(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet || s.workspace == nil || len(s.workspace.Roots()) == 0 {
 		http.NotFound(w, r)
@@ -36,16 +35,13 @@ func (s *Server) routeFiles(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeFilesError writes the scoped JSON error shape used only by the /api/files/* handlers — {"error":
-// "<code>"}.
+// The only error shape of /api/files/*.
 func writeFilesError(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
 
-// filesErrStatus maps a workspace.FS sentinel error to an HTTP status and a stable machine-readable error
-// code.
 func filesErrStatus(err error) (int, string) {
 	switch {
 	case errors.Is(err, workspace.ErrInvalidRootOrPath):
@@ -68,8 +64,7 @@ func filesErrStatus(err error) (int, string) {
 func (s *Server) filesRoots(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	roots := s.workspace.Roots()
-	// HasWorktrees runs a git subprocess per root; keep it out of Roots() (the hot-path guard) and resolve it
-	// here with the request context so the "vs base" view appears only where a linked worktree exists.
+	// HasWorktrees runs a git subprocess per root, so it stays out of Roots(), the hot-path guard.
 	for i := range roots {
 		roots[i].HasWorktrees = s.workspace.HasWorktrees(r.Context(), roots[i].ID)
 	}
@@ -139,7 +134,7 @@ func (s *Server) filesChanged(w http.ResponseWriter, r *http.Request) {
 		writeFilesError(w, status, code)
 		return
 	}
-	// Dynamic listing: Refresh must never get a browser-cached body.
+	// Refresh must never get a browser-cached body.
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(list)

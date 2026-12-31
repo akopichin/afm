@@ -1,17 +1,14 @@
-// agent-result — распознаёт тело сообщения, в которое агент по ошибке вставил свой JSON-контракт результата
-// ({"schema_version":1,"kind":"result","verdict":…,"summary":…}) вместо обычного текста. Такое сообщение
-// показывается как summary плюс вердикт, а не как сырой JSON.
+// Агент по ошибке вставил в сообщение свой JSON-контракт: показываем summary и вердикт вместо сырого JSON.
 
 export type AgentResultBody = {
-  // verdict — pass | needs_changes | inconclusive; absent for a neutral advisory report.
+  // pass | needs_changes | inconclusive; absent for a neutral advisory report.
   verdict?: string
   summary: string
 }
 
 const VERDICTS = ['pass', 'needs_changes', 'inconclusive']
 
-// parseAgentResultBody — the result, if body is exactly a v1 result object (schema_version 1, kind "result",
-// a string summary, a known verdict if present), else null.
+// Only an exact v1 result object, else null.
 export function parseAgentResultBody(body: string): AgentResultBody | null {
   const text = body.trim()
   if (!text.startsWith('{')) return null
@@ -29,13 +26,11 @@ export function parseAgentResultBody(body: string): AgentResultBody | null {
   return { verdict: v.verdict, summary: v.summary }
 }
 
-// messageText — what a message says, in words: for an agent's pasted result object its summary, else the
-// body itself. A human's text is never reinterpreted.
+// A human's text is never reinterpreted.
 export function messageText(body: string, fromAgent: boolean): string {
   return (fromAgent ? parseAgentResultBody(body)?.summary : undefined) ?? body
 }
 
-// verdictLabel — the verdict in words for its chip.
 export function verdictLabel(verdict: string): string {
   switch (verdict) {
     case 'pass':

@@ -29,7 +29,6 @@ describe('SideAgentHistory', () => {
     expect(groups[1]?.querySelector('.feed-actor')).toHaveTextContent('Assistant')
     expect(groups[1]?.querySelector('.mesh-avatar')).toHaveTextContent('AS')
     expect(groups[1]?.querySelector('.feed-group-head time')).not.toBeNull()
-    // agent markdown rendered as a heading, not raw text
     expect(container.querySelector('h2')?.textContent).toContain('It is 4')
   })
 

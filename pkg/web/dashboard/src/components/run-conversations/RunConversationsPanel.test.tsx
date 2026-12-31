@@ -221,7 +221,6 @@ describe('RunConversationsPanel', () => {
     expect(root()).toHaveAttribute('role', 'dialog')
     expect(root()).toHaveAttribute('aria-modal', 'true')
     expect(document.activeElement && root().contains(document.activeElement)).toBe(true)
-    // The separator is not reachable in the drawer.
     expect(screen.getByRole('separator', { hidden: true })).toHaveAttribute('tabindex', '-1')
 
     const focusables = [...root().querySelectorAll<HTMLElement>('button:not([disabled])')]
@@ -265,13 +264,11 @@ describe('RunConversationsPanel', () => {
 
     fireEvent.click(screen.getByText('New topic'))
     await screen.findByPlaceholderText(/Message/)
-    // The clicked row is gone: the focus moved on to the conversation's Back button, not to the page.
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to conversations' }))
     expect(insideDrawer()).toBe(true)
     wrapsFromLast()
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to conversations' }))
-    // Back lands on the row the human came from.
     expect(document.activeElement).toBe(screen.getByText('New topic').closest('button'))
     expect(insideDrawer()).toBe(true)
     wrapsFromLast()
@@ -437,7 +434,6 @@ describe('RunConversationsPanel unread signal and linked replies', () => {
     expect(live().flatMap((o) => o.elements)).toEqual([])
     update({ open: true })
     expect(live().flatMap((o) => o.elements)).toHaveLength(1)
-    // Bright only once the bubble is actually on screen.
     expect(document.querySelector('.is-new-agent-message')).toBeNull()
     const bubble = live().flatMap((o) => o.elements)[0]!
     const onScreen = { target: bubble, isIntersecting: true, intersectionRect: { height: 100 }, boundingClientRect: { height: 100 }, rootBounds: { height: 400 } } as unknown as IntersectionObserverEntry
@@ -489,7 +485,6 @@ describe('RunConversationsPanel unread signal and linked replies', () => {
 
 describe('new agent message signal styles', () => {
   const rule = (selector: string): string => meshCss.match(new RegExp(`${selector.replace(/[.\\[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
-  // The reduced-motion block that names the pulsing opener (each block ends at its closing `}` line).
   const reducedMotion = meshCss.split('@media (prefers-reduced-motion: reduce)').find((part) => part.trimStart().startsWith('{\n  .run-conversations-toggle.is-pulsing'))?.split('\n}')[0] ?? ''
 
   test('the closed opener and the new bubble animate, and a bright row marks unread threads', () => {

@@ -12,25 +12,24 @@ import (
 	"github.com/akopichin/afm/contracts/jsonstrict"
 )
 
-// Dialect is the structured-output mode of a CLI that a native variant of a contract is derived for.
+// Dialect is the structured-output mode of a CLI a native contract variant is derived for.
 type Dialect string
 
 const (
-	// DialectClaude is Claude's StructuredOutput tool: an object root without combinators; nested ones are fine.
+	// DialectClaude is Claude's StructuredOutput tool: an object root without combinators.
 	DialectClaude Dialect = "claude"
-	// DialectStrict is OpenAI's strict structured output (codex --output-schema): a keyword allowlist, closed
-	// objects and every property required.
+	// DialectStrict is OpenAI strict output: a keyword allowlist, closed objects, every property required.
 	DialectStrict Dialect = "strict"
 )
 
-// strictKeywords are the only keywords a strict variant keeps; everything else is dropped from every node.
+// strictKeywords are the only keywords a strict variant keeps.
 var strictKeywords = []string{"type", "properties", "required", "additionalProperties", "items", "anyOf", "enum", "title", "description"}
 
 // IsStrictKeyword reports whether OpenAI's strict mode is known to take the schema keyword.
 func IsStrictKeyword(key string) bool { return slices.Contains(strictKeywords, key) }
 
-// NativeJSON derives the variant a CLI's native schema mode takes; it only guides the model, and rules it cannot
-// express stay in the original contract, the only acceptance gate. Delegation has no native form, hence no variant.
+// NativeJSON derives a CLI's native variant; it only guides the model, the original contract is the only gate.
+// Delegation has no native form.
 func NativeJSON(contract Contract, dialect Dialect) (string, bool) {
 	root, ok := nativeRoot(contract)
 	if !ok {
@@ -46,8 +45,7 @@ func NativeJSON(contract Contract, dialect Dialect) (string, bool) {
 	return string(raw), true
 }
 
-// nativeRoot is the contract's own answer schema with every $ref inlined, the root keywords that no native mode
-// takes dropped and every const and enum typed.
+// nativeRoot is the answer schema with $ref inlined, unsupported root keywords dropped and const/enum typed.
 func nativeRoot(contract Contract) (map[string]any, bool) {
 	if contract == AssistantResult || contract == AssistantResultRequired {
 		return nil, false
@@ -65,8 +63,7 @@ func nativeRoot(contract Contract) (map[string]any, bool) {
 	return root, true
 }
 
-// typeConstAndEnum gives every subschema that pins its values with const or enum but has no "type" the type those
-// values share: a model shown {"const":1} alone may write "1", which the native mode rejects on every try.
+// A model shown {"const":1} without "type" may write "1", which the native mode rejects on every try.
 func typeConstAndEnum(node any) {
 	switch n := node.(type) {
 	case map[string]any:
@@ -78,7 +75,6 @@ func typeConstAndEnum(node any) {
 		for key, child := range n {
 			switch key {
 			case "const", "enum", "default", "examples":
-				// Values, not subschemas.
 			case "properties":
 				properties, _ := child.(map[string]any)
 				for _, property := range properties {
@@ -93,12 +89,10 @@ func typeConstAndEnum(node any) {
 			typeConstAndEnum(child)
 		}
 	default:
-		// A scalar holds no subschema.
 	}
 }
 
-// sharedValueType is the type of a node's const and enum values when all of them have the same scalar type, and
-// empty otherwise: a null, a list or an object, or a mix of types, leaves the node as it is.
+// sharedValueType is empty for null, lists, objects or mixed types.
 func sharedValueType(node map[string]any) string {
 	values, _ := node["enum"].([]any)
 	if value, found := node["const"]; found {
@@ -115,7 +109,6 @@ func sharedValueType(node map[string]any) string {
 	return shared
 }
 
-// scalarType names the JSON type of a decoded string, boolean or number, telling integers from other numbers.
 func scalarType(value any) string {
 	switch v := value.(type) {
 	case string:
@@ -132,7 +125,6 @@ func scalarType(value any) string {
 	}
 }
 
-// inlineRefs returns node with every "#/definitions/<name>" reference replaced by a copy of that definition.
 func inlineRefs(node any, definitions map[string]any) any {
 	switch n := node.(type) {
 	case map[string]any:
@@ -157,7 +149,7 @@ func inlineRefs(node any, definitions map[string]any) any {
 	return node
 }
 
-// strictNode rewrites one schema node and its subschemas for strict mode.
+// strictNode rewrites a schema node and its subschemas for strict mode.
 func strictNode(node map[string]any) map[string]any {
 	out := map[string]any{}
 	for _, key := range strictKeywords {
@@ -165,7 +157,7 @@ func strictNode(node map[string]any) map[string]any {
 			out[key] = value
 		}
 	}
-	// Strict mode documents a single allowed value as an enum, not as const.
+	// Strict mode takes a single allowed value as an enum, not as const.
 	if value, found := node["const"]; found {
 		out["enum"] = []any{value}
 	}
@@ -201,8 +193,7 @@ func strictNode(node map[string]any) map[string]any {
 	return out
 }
 
-// nullable lets an optional property be null: strict mode makes the model send every property, so null stands for
-// "absent", and NormalizeNative drops it again before the original contract is checked.
+// Strict mode sends every property, so null stands for "absent"; NormalizeNative drops it before the contract check.
 func nullable(node map[string]any) map[string]any {
 	if acceptsNull(node) {
 		return node
@@ -217,7 +208,6 @@ func nullable(node map[string]any) map[string]any {
 	case []any:
 		node["type"] = append(slices.Clone(t), "null")
 	default:
-		// No type constraint: the enum below, if any, decides.
 	}
 	if enum, ok := node["enum"].([]any); ok {
 		node["enum"] = append(slices.Clone(enum), nil)
@@ -225,8 +215,7 @@ func nullable(node map[string]any) map[string]any {
 	return node
 }
 
-// acceptsNull reports whether a schema node takes null. A node that constrains neither type, values nor
-// alternatives takes anything.
+// A node that constrains neither type, values nor alternatives takes null.
 func acceptsNull(node map[string]any) bool {
 	if anyOf, ok := node["anyOf"].([]any); ok {
 		return slices.ContainsFunc(anyOf, func(branch any) bool {
@@ -247,7 +236,6 @@ func acceptsNull(node map[string]any) bool {
 	}
 }
 
-// allowsObject reports whether a schema "type" is, or lists, "object".
 const objType = "object"
 
 // allowsObject reports whether a schema "type" is, or lists, "object".
@@ -258,9 +246,8 @@ func allowsObject(typeValue any) bool {
 	return typeValue == objType
 }
 
-// NormalizeNative turns an answer written against the strict variant back into the contract's form: an optional
-// property sent as null although the contract does not take null is dropped. Anything else, including an answer
-// that is not a single JSON value without duplicate keys, comes back byte for byte for the contract to judge.
+// NormalizeNative drops nulls the contract does not take from a strict answer.
+// Anything else, invalid JSON and duplicate keys included, comes back byte for byte.
 func NormalizeNative(contract Contract, raw []byte) []byte {
 	root, ok := nativeRoot(contract)
 	if !ok || jsonstrict.DecodeNoDuplicates(raw) != nil {
@@ -285,8 +272,7 @@ func NormalizeNative(contract Contract, raw []byte) []byte {
 	return bytes.TrimSuffix(out.Bytes(), []byte("\n"))
 }
 
-// dropRejectedNulls removes, at any depth, null-valued optional properties the schema node does not take null
-// for, and reports whether it removed any.
+// dropRejectedNulls removes such nulls at any depth and reports whether it removed any.
 func dropRejectedNulls(value any, node map[string]any) bool {
 	changed := false
 	switch v := value.(type) {
@@ -312,7 +298,6 @@ func dropRejectedNulls(value any, node map[string]any) bool {
 			}
 		}
 	default:
-		// A scalar has no properties.
 	}
 	return changed
 }

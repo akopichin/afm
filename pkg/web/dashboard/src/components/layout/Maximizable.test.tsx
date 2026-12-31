@@ -50,14 +50,13 @@ describe('Maximizable state preservation', () => {
     fireEvent.click(screen.getByText('clicks:0'))
     expect(screen.getByText('clicks:1')).toBeInTheDocument()
 
-    // Maximize — if Maximizable remounts its children, this resets to clicks:0.
+    // A remount would reset this to clicks:0.
     fireEvent.click(screen.getByText('toggle'))
     expect(screen.getByText('clicks:1')).toBeInTheDocument()
 
     fireEvent.click(screen.getByText('clicks:1'))
     expect(screen.getByText('clicks:2')).toBeInTheDocument()
 
-    // Restore — same check in the other direction.
     fireEvent.click(screen.getByText('toggle'))
     expect(screen.getByText('clicks:2')).toBeInTheDocument()
   })

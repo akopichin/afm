@@ -19,27 +19,23 @@ import (
 )
 
 const (
-	// registryHeartbeat обновляет только updated_at («процесс жив»): состояние рана читают из его API.
-	registryHeartbeat = 30 * time.Second
-	// containerPollInterval — как часто хост спрашивает /api/runtime контейнера о ране и готовности.
+	// Обновляет только updated_at; состояние рана читают из его API.
+	registryHeartbeat     = 30 * time.Second
 	containerPollInterval = time.Second
-	// dockerStartAttempts — сколько раз хост пробует запустить `docker run`, пока контейнер не ответил.
+	// Столько раз, пока контейнер не ответил.
 	dockerStartAttempts = 3
-	// dockerRunFailureCode — код docker run, когда сбой в самом docker, а не в команде контейнера.
+	// Сбой в самом docker, а не в команде контейнера.
 	dockerRunFailureCode = 125
 )
 
-// dockerRetryDelay — пауза между попытками запустить контейнер.
 var dockerRetryDelay = time.Second
 
-// registryDir — каталог записей активных процессов afm в домашнем каталоге пользователя.
 func registryDir() string {
 	home, _ := os.UserHomeDir()
 	return runregistry.Dir(home)
 }
 
-// runRegistrar публикует запись процесса afm run, чтобы host нашёл ран без ручного ввода. Это best effort:
-// недоступный каталог реестра не должен мешать самому рану. Все методы безопасны на nil и после Close.
+// Best effort: недоступный реестр не мешает рану. Все методы безопасны на nil и после Close.
 type runRegistrar struct {
 	dir    string
 	mu     sync.Mutex
@@ -50,8 +46,7 @@ type runRegistrar struct {
 	wg     sync.WaitGroup
 }
 
-// newRunRegistrar пишет раннюю запись: она есть ещё до подготовки pipeline и worktree, поэтому падение процесса
-// в долгой подготовке не остаётся незамеченным.
+// Запись есть до подготовки pipeline и worktree: падение в долгой подготовке не останется незамеченным.
 func newRunRegistrar(dir string, rec runregistry.Record) (*runRegistrar, error) {
 	now := time.Now().UTC()
 	rec.StartedAt, rec.UpdatedAt = now, now
@@ -88,7 +83,6 @@ func (r *runRegistrar) publishLocked() {
 	}
 }
 
-// SetProject дописывает имя рана и worktree, которые известны только после разбора флоу.
 func (r *runRegistrar) SetProject(runName, worktree string) {
 	r.update(func(rec *runregistry.Record) bool {
 		rec.Project.RunName, rec.Project.Worktree = runName, worktree
@@ -96,7 +90,7 @@ func (r *runRegistrar) SetProject(runName, worktree string) {
 	})
 }
 
-// SetRun переключает запись на новый ран; прежний уходит в историю repeat, готовность сбрасывается.
+// Прежний ран уходит в историю repeat, готовность сбрасывается.
 func (r *runRegistrar) SetRun(runID string) {
 	r.update(func(rec *runregistry.Record) bool {
 		if rec.RunID == runID {
@@ -130,12 +124,10 @@ func (r *runRegistrar) SetReady(ready bool) {
 	})
 }
 
-// Touch обновляет только updated_at.
 func (r *runRegistrar) Touch() {
 	r.update(func(*runregistry.Record) bool { return true })
 }
 
-// Every вызывает fn с периодом interval до Close.
 func (r *runRegistrar) Every(interval time.Duration, fn func()) {
 	if r == nil {
 		return
@@ -156,7 +148,7 @@ func (r *runRegistrar) Every(interval time.Duration, fn func()) {
 	}()
 }
 
-// Close останавливает фоновые вызовы и удаляет запись своего процесса. Повторный вызов ничего не делает.
+// Идемпотентен; удаляет запись своего процесса.
 func (r *runRegistrar) Close() {
 	if r == nil {
 		return
@@ -169,12 +161,11 @@ func (r *runRegistrar) Close() {
 	r.closed = true
 	close(r.stop)
 	r.mu.Unlock()
-	// Фоновые вызовы закончились до удаления: ни один из них не вернёт запись.
+	// Фоновые вызовы закончились: ни один не вернёт удалённую запись.
 	r.wg.Wait()
 	_ = runregistry.Remove(r.dir, r.rec.InstanceID)
 }
 
-// loopbackURL превращает адрес сервера (localhost:порт) в endpoint, который публикуется для host.
 func loopbackURL(serverURL string) string {
 	u, err := url.Parse(serverURL)
 	if err != nil || u.Port() == "" {
@@ -183,9 +174,7 @@ func loopbackURL(serverURL string) string {
 	return "http://" + net.JoinHostPort("127.0.0.1", u.Port())
 }
 
-// containerRuntimePoller возвращает опрос /api/runtime контейнера: хост-запись получает run_id и готовность.
-// Ответ чужого процесса на этом порту (другой instance_id) игнорируется. answered становится true после первого
-// ответа своего контейнера.
+// Ответ чужого instance_id на этом порту игнорируется; answered ставится после первого ответа своего контейнера.
 func containerRuntimePoller(reg *runRegistrar, apiURL string, answered *atomic.Bool) func() {
 	client := &http.Client{Timeout: 2 * time.Second}
 	return func() {
@@ -214,8 +203,7 @@ func containerRuntimePoller(reg *runRegistrar, apiURL string, answered *atomic.B
 	}
 }
 
-// reexecWithRetry повторяет docker run при сбое самого docker (код 125), пока контейнер не ответил: после ответа повтор
-// поднял бы второй контейнер рана. Стоп до ответа контейнера — остановка до запуска, на любой попытке.
+// Повтор только до ответа контейнера, иначе поднялся бы второй. Стоп до ответа: остановка до запуска.
 func reexecWithRetry(ctx context.Context, rc docker.ReExecConfig, started func() bool) error {
 	for attempt := 1; ; attempt++ {
 		if err := preparationError(ctx, ctx.Err()); err != nil {
@@ -236,8 +224,7 @@ func reexecWithRetry(ctx context.Context, rc docker.ReExecConfig, started func()
 	}
 }
 
-// openRegistrar publishes the early record of this process and starts its heartbeat. A registry that cannot be
-// written costs only discoverability, so the run goes on without one.
+// A registry that cannot be written costs only discoverability.
 func openRegistrar(launch launchMode, cfg config.Config, mcp mcpSettings, instanceID, launchID string) *runRegistrar {
 	processStart, _ := runregistry.ProcessStart(os.Getpid())
 	reg, err := newRunRegistrar(registryDir(), runregistry.Record{
@@ -261,8 +248,7 @@ func openRegistrar(launch launchMode, cfg config.Config, mcp mcpSettings, instan
 	return reg
 }
 
-// watchContainer publishes the endpoint of a container that will serve on the host's loopback port and follows
-// its run through /api/runtime. The returned func reports whether the container has answered.
+// The returned func reports whether the container has answered.
 func watchContainer(reg *runRegistrar, port int) func() bool {
 	var answered atomic.Bool
 	if reg != nil {

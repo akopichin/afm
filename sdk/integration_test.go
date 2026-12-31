@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-// resolveAfmBinary locates a pre-built afm binary for integration tests.
 func resolveAfmBinary(t *testing.T) string {
 	t.Helper()
 	if bin := os.Getenv("AFM_SDK_TEST_BINARY"); bin != "" {
@@ -42,8 +41,6 @@ func writeFlow(t *testing.T, dir, yaml string) string {
 	return path
 }
 
-// waitForStageStatus polls run.Status until stageID reports want, or fails
-// the test after timeout.
 func waitForStageStatus(ctx context.Context, t *testing.T, run *Run, stageID string, want StageStatus, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -62,9 +59,8 @@ func waitForStageStatus(ctx context.Context, t *testing.T, run *Run, stageID str
 	}
 }
 
-// isolateHome points HOME (USERPROFILE on Windows) at a temp dir and clears CODEX_HOME, so neither the developer's global afm/Docker
-// config nor their real skill directories (afm run syncs skills into ~/.afm, ~/.claude and $CODEX_HOME)
-// are touched. It also drops the container markers of an enclosing afm run, which would otherwise redirect the agents' cwd.
+// Hides the developer's afm config and skill directories, and drops the container markers of an enclosing afm run,
+// which would redirect the agents' cwd.
 func isolateHome(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{"AFM_IN_DOCKER", "AFM_DOCKER_WORKTREE"} {
@@ -102,8 +98,7 @@ stages:
 		t.Fatalf("Start: %v", err)
 	}
 
-	// notify is the only stage in this flow, so reaching StageDone here already proves the whole run is done
-	// — no need for a separate poll loop on status.Done.
+	// notify is the only stage, so its StageDone means the whole run is done.
 	waitForStageStatus(ctx, t, run, "notify", StageDone, 30*time.Second)
 
 	if err := run.Wait(ctx); err != nil {
@@ -162,7 +157,6 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"## Tasks\
 echo '{"type":"result","subtype":"success"}'
 `
 
-// writeFakePlanningAgent emits a valid plan so planning-only stages deterministically await approval.
 func writeFakePlanningAgent(t *testing.T, dir string) string {
 	t.Helper()
 	path := filepath.Join(dir, "fake-plan-agent.sh")
@@ -172,8 +166,6 @@ func writeFakePlanningAgent(t *testing.T, dir string) string {
 	return path
 }
 
-// waitForStageStatusChange polls until stageID's status differs from from,
-// or fails the test after timeout.
 func waitForStageStatusChange(ctx context.Context, t *testing.T, run *Run, stageID string, from StageStatus, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -312,8 +304,7 @@ stages:
 		t.Fatalf("Revise: %v", err)
 	}
 
-	// Poll for departure from awaiting_approval: revising may finish before HTTP returns, but a no-op never
-	// leaves approval.
+	// Revising may finish before HTTP returns, but a no-op never leaves approval.
 	{
 		deadline := time.Now().Add(2 * time.Second)
 		left := false
@@ -333,8 +324,7 @@ stages:
 		}
 	}
 
-	// The fake agent produces the same valid plan every time, so afm
-	// re-plans and lands back on awaiting_approval without human input.
+	// The fake agent returns the same plan, so afm lands back on awaiting_approval.
 	waitForStageStatus(ctx, t, run, "plan-me", StageAwaitingApproval, 30*time.Second)
 }
 
@@ -427,8 +417,6 @@ stages:
 		t.Fatalf("Start: %v", err)
 	}
 
-	// Simulate the launching process restarting: a brand new Client attaches
-	// using only what would have been persisted externally (dir, port, pid).
 	c2, err := New(Config{Binary: bin})
 	if err != nil {
 		t.Fatalf("New (second client): %v", err)
@@ -448,7 +436,6 @@ stages:
 	}
 }
 
-// lockedBuffer is a process output that can be read while the process still writes.
 type lockedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -466,8 +453,7 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// askingAgentScript asks one question while planning, returns the plan after the answer and finishes the
-// implementation. %s is the afm binary.
+// %s is the afm binary.
 const askingAgentScript = `#!/bin/sh
 afm=%s
 if [ ! -e "$AFM_STAGE_DIR/plan.md" ]; then
@@ -481,8 +467,7 @@ fi
 echo '{"type":"result","subtype":"success"}'
 `
 
-// TestIntegration_ConnectToCoreMode drives `afm run --mode core` with the unchanged Connect client: status, plan,
-// answer and approval over HTTP, then SIGINT in the final hold ends the process with exit 0.
+// The Connect client must work with core unchanged.
 func TestIntegration_ConnectToCoreMode(t *testing.T) {
 	bin := resolveAfmBinary(t)
 	workDir := t.TempDir()
@@ -505,7 +490,7 @@ stages:
 	port := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
 
-	// Only PATH and a throwaway HOME: nothing of the developer's afm, Docker or agent configuration leaks in.
+	// Nothing of the developer's afm, Docker or agent configuration leaks in.
 	cmd := exec.Command(bin, "run", flowPath, "--dir", workDir, "--mode", "core", "--port", fmt.Sprint(port)) //nolint:gosec // G204: the afm binary under test
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
@@ -566,7 +551,7 @@ stages:
 		t.Fatalf("Approve: %v", err)
 	}
 	waitForStageStatus(ctx, t, run, "build", StageDone, 30*time.Second)
-	// The hold prints after the run result: SIGINT before it would interrupt a workflow, not end a finished one.
+	// SIGINT before the hold would interrupt a workflow, not end a finished one.
 	for !strings.Contains(out.String(), "holding the final state") {
 		if time.Now().After(deadline.Add(60 * time.Second)) {
 			t.Fatalf("core did not hold the final state:\n%s", out.String())

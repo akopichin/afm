@@ -21,23 +21,16 @@ import { usePanelResize } from '../layout/use-panel-resize'
 
 export type TeamViewProps = {
   runId: string
-  // active — Team is the visible workspace view. App keeps Team mounted while another view is shown, and a
-  // hidden Team must not mark anything read. Defaults to true for standalone use.
+  // A hidden Team stays mounted and must not mark anything read.
   active?: boolean
-  // roster — owned by App.tsx (ONE useMeshRoster poll for the whole dashboard, same "capability hook lives at
-  // the top, passed down" convention useStageAssistants/useAssistantProfiles already follow), not fetched a
-  // second time here. App.tsx also uses roster.enabled to decide whether the Team tab is even shown.
-  // roster.participants is already merged with the run agents added in this dashboard that the poll has not
-  // reported yet, so every view of the roster (people panel, Board tab, this view) reads ONE list.
+  // Owned by App (one useMeshRoster poll); participants already include locally added run agents.
   roster: MeshRoster
-  // onParticipantAdded — hands a run agent just attached from the "Add run agent" dialog to that shared list.
   onParticipantAdded: (participant: MeshParticipant) => void
-  // board — also owned by App.tsx (ONE useMeshBoard poll shared with the run-wide Board tab); the Board tab
-  // here and its task count both read it.
+  // One useMeshBoard poll in App, shared with the Board tab.
   board: MeshBoard
   stages: Stage[]
   events: AfmEvent[]
-  // meshArrivals — mesh_* events accepted live so far; the Activity tab counts what came after it was released.
+  // The Activity tab counts what came after it was released.
   meshArrivals?: number
   profiles: AssistantProfile[]
 }
@@ -45,14 +38,11 @@ export type TeamViewProps = {
 type TeamTab = 'messages' | 'board' | 'activity'
 type TeamListView = 'conversations' | 'people'
 
-// The thread read returns the saved, redacted body. Keep the roster's plain-text preview shape.
+// The thread read returns the saved, redacted body; keep the roster's preview shape.
 function savedPreview(body: string): string {
   return Array.from(body.replace(/[\s\u0085]+/gu, ' ').trim()).slice(0, 160).join('')
 }
 
-// TeamView — Agent Mesh Phase 7, T7.3: the run-wide Team workspace. Owns its OWN Messages/Board/Activity
-// tabs and conversation selection internally (WorkspaceView only ever needs to know "we're on 'team'" — see
-// use-workspace-view/workspace-view.ts's openTeam — a manual view that owns its own detail state).
 export function TeamView({ runId, active = true, roster, onParticipantAdded, board, stages, events, meshArrivals, profiles }: TeamViewProps): ReactElement {
   const [tab, setTab] = useState<TeamTab>('messages')
   const visitedTabs = useRef<Set<TeamTab>>(new Set(['messages']))
@@ -78,21 +68,17 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
   const autoSelectionDoneRef = useRef(false)
   const userInteractedRef = useRef(false)
   const [addRunAgentOpen, setAddRunAgentOpen] = useState(false)
-  // Narrow Team starts on the list. The conversation stays mounted while the list is shown.
+  // The conversation stays mounted while the list is shown.
   const [mobileDetail, setMobileDetail] = useState(false)
   const resize = usePanelResize({
     storageKey: 'afm.teamRosterWidth', defaultWidth: 260, container: 'self', direction: 1,
     drawerQuery: '(max-width: 760px)', drawerBelow: 560, toggleSelector: '.team-header .team-tab.active',
   })
-  // localThreads — threads this dashboard just created that the next roster poll (every 3s, see
-  // useMeshRoster) has not reported yet. Every lookup uses the merged list, so a person clicked before that
-  // poll lands in the thread that already exists (no second direct thread). Filtered against the roster rather
-  // than pruned on poll, so this needs no effect and is correct the instant the roster catches up.
+  // Threads created here that the roster poll has not reported yet, so a person clicked early gets no second thread.
   const [localThreads, setLocalThreads] = useState<MeshThread[]>([])
-  // A lost open response must keep the same idempotency key when the direct view is remounted.
+  // A lost open response must keep the same idempotency key after a remount.
   const pendingDirectOpenIds = useRef<Map<string, string>>(new Map())
-  // Send IDs also survive a keyed remount. Record which real thread a direct send resolved to, so another
-  // untitled thread with the same peer never inherits its retry ID or draft.
+  // Another untitled thread with the same peer must not inherit a direct send's retry ID or draft.
   const directThreadPeers = useRef(new Map<string, string>())
   const pendingSendIds = useRef(new Map<string, { conversation: string; requestId: string; attempt: number }>())
   const sendAttempt = useRef(0)
@@ -104,7 +90,7 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
     setReadyRunId(runId)
   }, [runId, roster.probed, roster.enabled, rosterSummaries])
   const rosterSummariesRef = useRef(rosterSummaries)
-  // Remember a durable roster summary once it catches a local receipt. A later stale poll cannot move it back.
+  // A later stale poll cannot move a caught summary back.
   useEffect(() => {
     rosterSummariesRef.current = rosterSummaries
     setLocalSummaries((prev) => {
@@ -119,9 +105,7 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
       return next
     })
   }, [rosterSummaries])
-  // drafts — each conversation's unsent text by targetKey. Kept here, above the keyed <ThreadConversation>,
-  // because a direct conversation's first send remounts it under its new thread's key (handleThreadOpened
-  // moves the draft along), and text typed while that send was in flight must not be lost.
+  // Kept above the keyed <ThreadConversation>: a direct first send remounts it and typed text must survive.
   const sessions = useRef<Record<string, ConversationSession>>({})
   const [, refreshReplyTarget] = useState(0)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -147,11 +131,8 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
   const [createOpen, setCreateOpen] = useState(false)
   const [createTopic, setCreateTopic] = useState('')
   const [createSelected, setCreateSelected] = useState<Set<string>>(new Set())
-  // createInvalid — the form was submitted without a participant.
   const [createInvalid, setCreateInvalid] = useState(false)
-  // createSubmitter — a retry of the same form reuses its request id (a lost response must not produce a
-  // second thread). Fenced by the selection: a creation that finishes after the user picked another
-  // conversation does not switch away from it.
+  // A retry reuses the request id; a creation that finishes after another pick does not switch away.
   const createSubmitter = useRetryableSubmit<{ title: string; memberIds: string[] }>('mesh-conversation', activeKey)
 
   useEffect(() => {
@@ -198,7 +179,7 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
 
   const wasDrawerRef = useRef(resize.isDrawer)
   useEffect(() => {
-    // A hidden Team ignores width changes: the list/detail choice the reader left is kept for their return.
+    // Hidden ignores width changes, keeping the reader's list/detail choice.
     if (!active) return
     if (!wasDrawerRef.current && resize.isDrawer) {
       const roster = document.getElementById('team-roster')
@@ -318,8 +299,6 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
     setActiveConversation({ kind: 'thread', thread })
   }
 
-  // handleThreadOpened — the selected direct conversation's first send opened this thread: the conversation
-  // continues there, and what is left of its draft moves along with it.
   function handleThreadOpened(thread: MeshThread): void {
     const threadKey = targetKey({ kind: 'thread', thread })
     setDrafts(({ [activeKey]: carried = '', ...rest }) => ({ ...rest, [threadKey]: carried }))
@@ -341,8 +320,7 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
         title_seq: Math.max(current?.title_seq ?? 0, rosterSummary?.title_seq ?? 0),
       } }
     })
-    // This read is independent of the committed send. A transient failure leaves the safe receipt preview
-    // until the serial roster poll supplies the saved message.
+    // On transient failure the receipt preview stays until the roster poll brings the saved message.
     void getMeshThread(thread.id, Math.max(0, receipt.seq - 1)).then(({ messages }) => {
       const saved = messages.find((message) => message.id === receipt.message_id && message.seq === receipt.seq)
       if (!saved) return
@@ -418,7 +396,6 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
         const pendingDirectId = p.title === '' && p.memberIds.length === 1
           ? pendingDirectOpenIds.current.get(p.memberIds[0]!) : undefined
         const thread = await openMeshThread({ requestId: pendingDirectId ?? requestId, title: p.title, scope: 'run', memberIds: [...p.memberIds] })
-        // Known to the roster right away, even when the user has moved on to another conversation meanwhile.
         if (pendingDirectId !== undefined) handleDirectThreadResolved(p.memberIds[0]!, thread)
         else rememberThread(thread)
         return thread
@@ -440,7 +417,7 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
     return <div className="team-view-disabled empty-hint">Team is not available for this run</div>
   }
 
-  // addressable — who a new conversation can include: a finished stage or helper cannot answer any more.
+  // A finished stage or helper cannot answer.
   const addressable = participants.filter((p) => p.kind !== 'user' && p.reachable)
   const teamStages = teamStagesOf(stages)
 
@@ -560,8 +537,7 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
             {createOpen && (
               <div className="team-create-conversation">
                 <div className="team-create-conversation-form">
-                  {/* The fields are locked while the conversation is being created: a success resets the form,
-                      so anything typed meanwhile would be lost. */}
+                  {/* Locked: success resets the form, so typed text would be lost. */}
                   <label className="team-create-conversation-topic">
                     <span>Topic (optional)</span>
                     <input
@@ -664,7 +640,6 @@ export function TeamView({ runId, active = true, roster, onParticipantAdded, boa
             focusConversationRef.current = true
             setAddRunAgentOpen(false)
             setMobileDetail(true)
-            // Show the new agent and open its conversation right away (the next poll confirms both).
             onParticipantAdded(participant)
             openThread({ id: result.thread_id, title: participantLabel(participant), scope: 'run', members: ['user', result.participant_id], status: 'open' })
             setListView('conversations')
@@ -691,8 +666,6 @@ function PencilIcon(): ReactElement {
   )
 }
 
-// ConversationSymbol — the conversation header's picture: the person's avatar for a one-to-one conversation
-// (picked from the roster or opened from the list), the group symbol otherwise.
 function ConversationSymbol({ target, participants }: { target: ThreadConversationTarget | null; participants: MeshParticipant[] }): ReactElement {
   const person = target?.kind === 'direct' ? target.participant : target?.kind === 'thread' ? directPeer(target.thread, participants) : undefined
   if (person !== undefined) return <MeshAvatar name={participantLabel(person)} kind={person.kind} size="large" />
@@ -709,12 +682,11 @@ function TopicEditor({ thread, titleSeq, onDone }: { thread: MeshThread; titleSe
   useEffect(() => { inputRef.current?.focus() }, [])
 
   function submit(nextTitle: string): void {
-    // A roster poll cannot silently change the intent's CAS revision. Only an explicit 409 permits rebase.
+    // A poll must not change the intent's CAS revision; only an explicit 409 permits rebase.
     if (conflicted && titleSeq <= expectedTitleSeq) return
     const revision = conflicted ? titleSeq : expectedTitleSeq
     if (conflicted) {
-      // Freeze the reviewed revision before sending. A lost response must retry this exact payload and ID,
-      // even if another roster poll reports a newer title in the meantime.
+      // Frozen before sending: a lost response must retry this exact payload and ID.
       setExpectedTitleSeq(revision)
       setConflicted(false)
     }

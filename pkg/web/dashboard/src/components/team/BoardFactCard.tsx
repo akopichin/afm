@@ -5,13 +5,11 @@ import { senderLabel } from '../../lib/mesh-roster'
 
 export type BoardFactCardProps = {
   fact: MeshBoardEntry
-  // entries — the whole board: the reports under "<fact key>/<alias>" are found here and stay inside the card.
+  // The whole board: reports under "<fact key>/<alias>" stay inside the card.
   entries: MeshBoardEntry[]
   participants: MeshParticipant[]
 }
 
-// BoardFactCard — an agent's fact on the board: key, version, status, author, artifacts and the reports on it.
-// Shared by the Team Board panel and the run-wide Board tab.
 export function BoardFactCard({ fact, entries, participants }: BoardFactCardProps): ReactElement {
   const reports = boardReportsOf(fact, entries)
   return (

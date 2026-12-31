@@ -16,17 +16,17 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-// Machine-readable codes of AskError, printed by `afm stage ask` in its stderr JSON.
+// Codes of AskError, printed by `afm stage ask` in its stderr JSON.
 const (
 	AskCodeInvalidQuestion = "invalid_question"
 	AskCodeQuestionPending = "question_pending"
 	AskCodeInternal        = "internal"
 )
 
-// askAttempts bounds the re-scan after losing a question number to a concurrent writer.
+// askAttempts bounds re-scans after losing a question number to a concurrent writer.
 const askAttempts = 5
 
-// AskError is a failed AskQuestion. ID is set for question_pending: the open question the agent must wait for.
+// AskError is a failed AskQuestion; ID is set for question_pending: the open question to wait for.
 type AskError struct {
 	Code    string
 	Message string
@@ -35,13 +35,12 @@ type AskError struct {
 
 func (e *AskError) Error() string { return e.Code + ": " + e.Message }
 
-// AskResult is the question AskQuestion settled on; Created is false when it returned an existing one.
+// AskResult is the question AskQuestion settled on; Created is false for an existing one.
 type AskResult struct {
 	ID      string
 	Created bool
 }
 
-// phaseQuestion is one <phase>.<id>.question.json on disk.
 type phaseQuestion struct {
 	id       string
 	text     string
@@ -51,14 +50,13 @@ type phaseQuestion struct {
 // askBeforeLink lets tests take the question number between the scan and the create.
 var askBeforeLink func()
 
-// AskQuestion creates the next question file of the phase the way an agent would, but validated and atomic.
-// The same question asked again returns the existing id, so a retry after a cut-off command is safe.
+// AskQuestion creates the next question file atomically; the same question again returns the existing id.
 func AskQuestion(stageDir, phase string, q QuestionPayload) (AskResult, error) {
 	if !flow.IsValidPhase(phase) {
 		return AskResult{}, &AskError{Code: AskCodeInvalidQuestion, Message: fmt.Sprintf("phase: %q is not a dialog phase", phase)}
 	}
 	q.Question = strings.TrimSpace(q.Question)
-	// The placeholder id is replaced below; encoding here only rejects a bad question before touching the dir.
+	// Rejects a bad question before touching the dir.
 	if _, err := encodeQuestion("q1", q); err != nil {
 		return AskResult{}, err
 	}
@@ -92,8 +90,7 @@ func AskQuestion(stageDir, phase string, q QuestionPayload) (AskResult, error) {
 	return AskResult{}, &AskError{Code: AskCodeInternal, Message: "could not allocate a question id: the stage directory keeps changing"}
 }
 
-// existingAsk decides whether the new question text duplicates a question already on disk. A different text
-// while another question is open is refused: afm accepts an answer to the oldest open one only.
+// Only one question may be open: afm accepts an answer to the oldest open one only.
 func existingAsk(existing []phaseQuestion, text string) (*AskResult, error) {
 	var open []phaseQuestion
 	for _, e := range existing {
@@ -113,15 +110,14 @@ func existingAsk(existing []phaseQuestion, text string) (*AskResult, error) {
 			Message: fmt.Sprintf("question %s is still waiting for an answer: run `afm stage wait-answer %s` first, then ask the next question", oldest.id, oldest.id),
 		}
 	}
-	// Only the last answered question is deduplicated: the same text asked earlier is a new question.
+	// Only the last answered question is deduplicated.
 	if n := len(existing); n > 0 && existing[n-1].text == text {
 		return &AskResult{ID: existing[n-1].id}, nil
 	}
 	return nil, nil
 }
 
-// encodeQuestion builds the file bytes and checks them with the same decoder the poller uses, so a file that
-// passes here is never rewritten by repair.
+// Checked with the poller's decoder, so a file that passes here is never rewritten by repair.
 func encodeQuestion(id string, q QuestionPayload) ([]byte, error) {
 	if q.Question == "" {
 		return nil, invalidQuestion("question: must not be empty")
@@ -156,8 +152,7 @@ func invalidQuestion(format string, args ...any) *AskError {
 	return &AskError{Code: AskCodeInvalidQuestion, Message: fmt.Sprintf(format, args...)}
 }
 
-// scanPhaseQuestions lists the phase's question files in q<N> order and the highest question number seen in
-// question or answer files, so a number is never reused even when only its answer file is left.
+// Numbers from answer files count too, so a number is never reused.
 func scanPhaseQuestions(stageDir, phase string) ([]phaseQuestion, int, error) {
 	entries, err := os.ReadDir(stageDir)
 	if err != nil {
@@ -199,7 +194,7 @@ func questionNumber(id string) int {
 	return n
 }
 
-// readQuestionText is empty for an unreadable or invalid file: it then never matches a new question.
+// Empty for an invalid file, which then never matches a new question.
 func readQuestionText(path string) string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -221,8 +216,7 @@ func answerPath(stageDir, phase, id string) string {
 	return filepath.Join(stageDir, phase+"."+id+".answer.json")
 }
 
-// createFileExclusive publishes raw at path only if path does not exist, and never exposes a partial file:
-// the bytes are synced in a temp file and hard-linked into place. created=false means the name was taken.
+// createFileExclusive hard-links a synced temp file, so path is never partial; false means the name was taken.
 func createFileExclusive(path string, raw []byte) (bool, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".ask-*.tmp")
 	if err != nil {
@@ -248,7 +242,7 @@ func createFileExclusive(path string, raw []byte) (bool, error) {
 	case errors.Is(err, fs.ErrExist):
 		return false, nil
 	default:
-		// A filesystem without hard links: O_EXCL still never overwrites, at the cost of a visible partial write.
+		// No hard links: O_EXCL still never overwrites, but a partial write is visible.
 		return writeFileExclusive(path, raw)
 	}
 }
@@ -275,7 +269,7 @@ func writeFileExclusive(path string, raw []byte) (bool, error) {
 	return true, nil
 }
 
-// ValidQuestionID accepts the characters a question id may have in a file name: no separators, no dots.
+// ValidQuestionID rejects separators and dots: the id goes into a file name.
 func ValidQuestionID(id string) bool {
 	if id == "" {
 		return false
@@ -299,8 +293,7 @@ func LastQuestionID(stageDir, phase string) (string, bool) {
 	return qs[len(qs)-1].id, true
 }
 
-// ReadAnswer reads the answer file. A missing, empty or half-written file is "no answer yet": the writer
-// may still be between create and write.
+// A missing, empty or half-written answer is "no answer yet": the writer may be mid-write.
 func ReadAnswer(stageDir, phase, id string) (Answer, bool) {
 	raw, err := os.ReadFile(answerPath(stageDir, phase, id))
 	if err != nil {
@@ -316,8 +309,7 @@ func ReadAnswer(stageDir, phase, id string) (Answer, bool) {
 	return Answer{ID: id, Answer: *probe.Answer, FromOptions: probe.FromOptions}, true
 }
 
-// WaitForAnswer polls until the answer appears. ok=false with a nil error is a plain timeout: the caller
-// reports "still waiting" and the agent repeats the command.
+// WaitForAnswer: ok=false with a nil error is a plain timeout.
 func WaitForAnswer(ctx context.Context, stageDir, phase, id string, timeout, interval time.Duration) (Answer, bool, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()

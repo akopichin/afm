@@ -9,8 +9,7 @@ function CostPanel(props: Omit<CostPanelProps, 'times' | 'elapsedMs'> & Partial<
   return <CostPanelView times={stageTimes(props.stages, 0, false)} elapsedMs={0} {...props} />
 }
 
-// Минимальный валидный CostSummary для тестов — та же форма, что и в
-// StagesList.test.tsx, чтобы не плодить разные соглашения по фикстурам.
+// Та же форма, что в StagesList.test.tsx.
 function makeCost(overrides: Partial<CostSummary> = {}): CostSummary {
   return {
     displayCost: '$1.23',
@@ -53,7 +52,7 @@ function makeStage(id: string, cost?: CostSummary, name = ''): Stage {
     preNote: '',
     buttons: [],
     cost,
-    // Новый сервер всегда присылает timing; отсутствие поля — старый сервер (см. тест ниже).
+    // Без timing — старый сервер.
     timing: { started: true, complete: true, ms: { work: 0, approval: 0, helpers: 0, backoff: 0, scheduling: 0, paused: 0 } },
   }
 }
@@ -72,8 +71,6 @@ function makeIssue(overrides: Partial<CoverageIssue> = {}): CoverageIssue {
 }
 
 const ACCOUNTING_UNSUPPORTED: AccountingState = { supported: false }
-// showMoney:true у денежных фикстур — колонка Cost присутствует (как раньше).
-// Отдельная фикстура ACCOUNTING_OK_DATA_NO_MONEY проверяет скрытие колонки.
 const ACCOUNTING_OK_NO_DATA: AccountingState = { supported: true, health: 'ok', hasData: false, showMoney: true }
 const ACCOUNTING_OK_DATA: AccountingState = { supported: true, health: 'ok', hasData: true, showMoney: true }
 const ACCOUNTING_OK_DATA_NO_MONEY: AccountingState = { supported: true, health: 'ok', hasData: true, showMoney: false }
@@ -175,15 +172,12 @@ describe('CostPanel — table + Total + expand', () => {
     )
 
     const buttons = screen.getAllByRole('button')
-    // Три expandable-строки: стадия "__overhead__", стадия "a stage", и сам run overhead.
     expect(buttons.length).toBe(3)
 
     for (const btn of buttons) {
       expect(btn).toHaveAttribute('aria-expanded', 'false')
     }
 
-    // Раскрываем все три — каждая должна получить СВОЙ уникальный, резолвящийся ровно в один элемент
-    // aria-controls.
     const seenRegionIds = new Set<string>()
     for (const btn of buttons) {
       fireEvent.click(btn)
@@ -195,12 +189,9 @@ describe('CostPanel — table + Total + expand', () => {
       const region = document.getElementById(regionId as string)
       expect(region).not.toBeNull()
       expect(region).toHaveAttribute('role', 'region')
-      // Каждый aria-controls резолвится РОВНО в один элемент.
       expect(document.querySelectorAll(`#${CSS.escape(regionId as string)}`).length).toBe(1)
     }
 
-    // Сворачиваем стадию "a stage" обратно — overhead и __overhead__-стадия
-    // остаются раскрытыми (независимость состояния).
     const aStageBtn = screen.getByRole('button', { name: /a stage/ })
     fireEvent.click(aStageBtn)
     expect(aStageBtn).toHaveAttribute('aria-expanded', 'false')
@@ -209,8 +200,7 @@ describe('CostPanel — table + Total + expand', () => {
   })
 
   test('a stage id containing a space produces a whitespace-free aria-controls id that resolves to exactly one region', () => {
-    // Stage ids legally contain spaces. DOM ids must be derived from the row's position, not from the raw
-    // stage id.
+    // Stage ids may contain spaces, so DOM ids come from the row position.
     const stages = [makeStage('a stage', makeCost(), 'A stage')]
     render(<CostPanel stages={stages} coverageIssues={[]} accounting={ACCOUNTING_OK_DATA} />)
 
@@ -251,15 +241,12 @@ describe('CostPanel — show_money off drops the Cost column', () => {
         accounting={ACCOUNTING_OK_DATA_NO_MONEY}
       />,
     )
-    // Таблица есть, но денежных значений нет нигде.
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Est. cost' })).toBeNull()
     expect(screen.queryByText('$3.21')).toBeNull()
     expect(screen.queryByText('$7.77')).toBeNull()
     expect(screen.queryByText('$0.50')).toBeNull()
-    // Токены/кэш остаются.
     expect(screen.getByRole('columnheader', { name: 'Tokens' })).toBeInTheDocument()
-    // Детализация раскрывается в td с colSpan=3.
     fireEvent.click(screen.getByRole('button', { name: /s1/ }))
     const td = screen.getByRole('region').closest('td')
     expect(td?.getAttribute('colspan')).toBe('3')
@@ -445,7 +432,6 @@ describe('CostPanel — vertical scroll container', () => {
         accounting={ACCOUNTING_OK_DATA}
       />,
     )
-    // Раскрываем несколько строк.
     const buttons = screen.getAllByRole('button')
     fireEvent.click(buttons[0] as HTMLElement)
     fireEvent.click(buttons[5] as HTMLElement)

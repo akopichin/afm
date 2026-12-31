@@ -5,17 +5,16 @@ import (
 	"time"
 )
 
-// UserParticipantID is the fixed participant id of the human user.
+// UserParticipantID is the participant id of the human user.
 const UserParticipantID ParticipantID = "user"
 
 // BoardTaskProtocol marks how a board task is managed.
 type BoardTaskProtocol string
 
-// BoardTaskProtocolTypedV1 marks a typed task with explicit assignments and lifecycle.
-// The empty protocol is a legacy free-form task.
+// BoardTaskProtocolTypedV1 marks a typed task; an empty protocol is a legacy free-form task.
 const BoardTaskProtocolTypedV1 BoardTaskProtocol = "typed_v1"
 
-// AssignmentState is the lifecycle state of one active assignment.
+// AssignmentState is the state of an active assignment.
 type AssignmentState string
 
 const (
@@ -24,7 +23,7 @@ const (
 	AssignmentDone       AssignmentState = "done"
 )
 
-// AssignmentEnd tells why an assignment left the active list; set only in History.
+// AssignmentEnd is why an assignment ended; set only in History.
 type AssignmentEnd string
 
 const (
@@ -32,7 +31,7 @@ const (
 	AssignmentReopened AssignmentEnd = "reopened"
 )
 
-// BoardTaskStatus is the aggregate status derived from active assignments.
+// BoardTaskStatus is derived from active assignments.
 type BoardTaskStatus string
 
 const (
@@ -41,7 +40,7 @@ const (
 	BoardTaskDone       BoardTaskStatus = "done"
 )
 
-// BoardTaskAssignment is one participant's share of a board task.
+// BoardTaskAssignment is one participant's share of a task.
 type BoardTaskAssignment struct {
 	ID            string          `json:"id"`
 	ParticipantID ParticipantID   `json:"participant_id"`
@@ -54,13 +53,13 @@ type BoardTaskAssignment struct {
 	StartedSeq    uint64          `json:"started_seq,omitempty"`
 	CompletedSeq  uint64          `json:"completed_seq,omitempty"`
 	ReportedSeq   uint64          `json:"reported_seq,omitempty"` // seq of the latest progress or done report
-	Ended         AssignmentEnd   `json:"ended,omitempty"`        // set only in History
+	Ended         AssignmentEnd   `json:"ended,omitempty"`
 	EndedBy       ParticipantID   `json:"ended_by,omitempty"`
 	EndReason     string          `json:"end_reason,omitempty"`
 	EndedSeq      uint64          `json:"ended_seq,omitempty"`
 }
 
-// BoardTask is a typed board task with explicit assignments.
+// BoardTask is a typed board task.
 type BoardTask struct {
 	Key           string                `json:"key"`
 	AuthorID      ParticipantID         `json:"author_id"`
@@ -69,7 +68,7 @@ type BoardTask struct {
 	Description   string                `json:"description,omitempty"`
 	Version       int                   `json:"version"`
 	Generation    int                   `json:"generation"`
-	Assignments   []BoardTaskAssignment `json:"assignments"`       // active only
+	Assignments   []BoardTaskAssignment `json:"assignments"`
 	History       []BoardTaskAssignment `json:"history,omitempty"` // released/archived, oldest first
 	CreatedSeq    uint64                `json:"created_seq"`
 	UpdatedSeq    uint64                `json:"updated_seq"`
@@ -77,8 +76,7 @@ type BoardTask struct {
 	UpdatedAt     time.Time             `json:"updated_at"`
 }
 
-// Status aggregates active assignments: todo when none has started, done when all are done,
-// in_progress otherwise. History is ignored.
+// Status is todo if none started, done if all done, else in_progress; History is ignored.
 func (t BoardTask) Status() BoardTaskStatus {
 	if len(t.Assignments) == 0 {
 		return BoardTaskTodo
@@ -102,7 +100,7 @@ func (t BoardTask) Status() BoardTaskStatus {
 	}
 }
 
-// Coordinator returns CoordinatorID, else the author unless the author is the user (then "").
+// Coordinator is CoordinatorID, else the author unless that is the user (then "").
 func (t BoardTask) Coordinator() ParticipantID {
 	if t.CoordinatorID != "" {
 		return t.CoordinatorID
@@ -123,7 +121,7 @@ func (t BoardTask) EndedAssignment(id string) (BoardTaskAssignment, bool) {
 	return findAssignment(t.History, func(a BoardTaskAssignment) bool { return a.ID == id })
 }
 
-// ActiveFor finds the active assignment of participant p.
+// ActiveFor finds the active assignment of p.
 func (t BoardTask) ActiveFor(p ParticipantID) (BoardTaskAssignment, bool) {
 	return findAssignment(t.Assignments, func(a BoardTaskAssignment) bool { return a.ParticipantID == p })
 }
@@ -137,7 +135,7 @@ func findAssignment(list []BoardTaskAssignment, match func(BoardTaskAssignment) 
 	return BoardTaskAssignment{}, false
 }
 
-// BoardTaskView is a BoardTask with its computed status, for API responses.
+// BoardTaskView is a BoardTask with its status, for API responses.
 type BoardTaskView struct {
 	BoardTask
 	Status BoardTaskStatus `json:"status"`
@@ -148,18 +146,15 @@ func ViewOf(t BoardTask) BoardTaskView {
 	return BoardTaskView{BoardTask: t, Status: t.Status()}
 }
 
-// BoardTaskKeyPrefix starts the key of every typed board task. In a run with the typed protocol the board
-// keys under it belong to typed tasks only.
+// BoardTaskKeyPrefix is reserved for typed tasks in a run with the typed protocol.
 const BoardTaskKeyPrefix = "task/"
 
 const maxBoardTaskKeyLen = 200
 
-// boardTaskKeyPattern allows a slug of letters (any script), digits and "._-": the key is quoted in
-// ready-to-run commands, so it must hold nothing a shell or a line break would act on.
+// The key is quoted in ready-to-run commands: nothing a shell or a line break would act on.
 var boardTaskKeyPattern = regexp.MustCompile(`^` + regexp.QuoteMeta(BoardTaskKeyPrefix) + `[\p{L}\p{N}._-]+$`)
 
-// ValidBoardTaskKey reports whether key is "task/<slug>" with a slug of letters, digits and "._-", at most
-// 200 bytes long.
+// ValidBoardTaskKey accepts "task/<slug>" of letters, digits and "._-", at most 200 bytes.
 func ValidBoardTaskKey(key string) bool {
 	return len(key) <= maxBoardTaskKeyLen && boardTaskKeyPattern.MatchString(key)
 }

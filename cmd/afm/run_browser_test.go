@@ -17,8 +17,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-// stubBrowserPreflight also moves TMPDIR into t.TempDir(): the browser manager creates and sweeps profile
-// directories under os.TempDir(), which a test must not share with real runs.
+// TMPDIR too: the manager sweeps profile directories under os.TempDir(), which must not be shared with real runs.
 func stubBrowserPreflight(t *testing.T, st config.BrowserStatus, err error) {
 	t.Helper()
 	t.Setenv("TMPDIR", t.TempDir())
@@ -84,7 +83,7 @@ func TestStartBrowser_OffWhenDisabled(t *testing.T) {
 	if err != nil || d != nil {
 		t.Fatalf("disabled must be nil descriptor, got d=%v err=%v", d, err)
 	}
-	cleanup() // must be a safe no-op
+	cleanup()
 }
 
 func TestPickFreeLoopbackPort_IsBindable(t *testing.T) {
@@ -123,8 +122,7 @@ func TestProbeImageBrowserProtocol_Compatibility(t *testing.T) {
 	if err != nil || v != browser.TransportProtocolVersion {
 		t.Fatalf("matching image must be compatible: v=%d err=%v", v, err)
 	}
-	// Entrypoint prepends `afm`, so the probe must pass ONLY `browser
-	// protocol-version` — never a leading `afm` (which would become `afm afm …`).
+	// Entrypoint prepends `afm`, so a leading `afm` would become `afm afm`.
 	if a := argvAfterImage(gotArgv, "img"); !reflect.DeepEqual(a, []string{"browser", "protocol-version"}) {
 		t.Fatalf("probe must run exactly `browser protocol-version` (no leading afm), got %q", a)
 	}
@@ -133,7 +131,7 @@ func TestProbeImageBrowserProtocol_Compatibility(t *testing.T) {
 func TestProbeImageBrowserProtocol_IncompatibleSeverity(t *testing.T) {
 	stubBrowserPreflight(t, config.BrowserStatus{Available: true}, nil)
 
-	// Older image: different integer → EnableOn aborts with a clear error.
+	// Older image: a different integer.
 	withDockerExecSeam(t, func([]string) (string, int) { return "0\n", 0 })
 	tr := true
 	onCfg := config.Config{Browser: config.BrowserConfig{Enabled: &tr}, Docker: config.DockerConfig{Image: "img"}}
@@ -141,9 +139,9 @@ func TestProbeImageBrowserProtocol_IncompatibleSeverity(t *testing.T) {
 		t.Fatalf("version mismatch under EnableOn must be a clear hard error, got %v", err)
 	}
 
-	// Older image with no subcommand → non-zero exit; EnableAuto degrades.
+	// Older image without the subcommand.
 	withDockerExecSeam(t, func([]string) (string, int) { return "unknown command \"protocol-version\"\n", 1 })
-	autoCfg := config.Config{Docker: config.DockerConfig{Image: "img"}} // nil enabled → auto
+	autoCfg := config.Config{Docker: config.DockerConfig{Image: "img"}}
 	d, _, err := startBrowser(context.Background(), autoCfg, browser.BrowserModeDocker)
 	if err != nil || d != nil {
 		t.Fatalf("auto + incompatible image must degrade silently, got d=%v err=%v", d, err)
@@ -196,7 +194,6 @@ func TestStartBrowser_ChromeExecutableEnvOverridesConfig(t *testing.T) {
 	}
 }
 
-// A stalled Docker daemon ends in an error instead of hanging afm before the run exists.
 func TestProbeImageBrowserProtocol_StalledDaemonTimesOut(t *testing.T) {
 	prevTimeout, prevProbe := imageProbeTimeout, dockerProtocolProbe
 	t.Cleanup(func() { imageProbeTimeout, dockerProtocolProbe = prevTimeout, prevProbe })
@@ -213,7 +210,6 @@ func TestProbeImageBrowserProtocol_StalledDaemonTimesOut(t *testing.T) {
 	}
 }
 
-// The probe captures docker's output, so it says on stderr what it waits for.
 func TestProbeImageBrowserProtocol_AnnouncesItself(t *testing.T) {
 	withDockerExecSeam(t, func([]string) (string, int) {
 		return fmt.Sprintf("%d\n", browser.TransportProtocolVersion), 0
@@ -230,7 +226,6 @@ func TestProbeImageBrowserProtocol_AnnouncesItself(t *testing.T) {
 	}
 }
 
-// A run the browser preflight refuses must not have opened the dashboard tab first.
 func TestReexecFlow_OpensNoTabWhenTheBrowserPreflightFails(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "test")
 	stubBrowserPreflight(t, config.BrowserStatus{}, errors.New("browser: no chrome"))
@@ -251,12 +246,11 @@ func TestReexecFlow_OpensNoTabWhenTheBrowserPreflightFails(t *testing.T) {
 	}
 }
 
-// A run stopped before its container starts ends as a stop even when a preparation step refused it meanwhile, and
-// opens no dashboard tab and starts no container.
+// Even when a preparation step refused it meanwhile.
 func TestReexecFlow_StoppedRunEndsAsAStop(t *testing.T) {
 	for _, tc := range []struct{ name, token string }{
 		{name: "preparation succeeds", token: "test"},
-		{name: "preparation refused", token: ""}, // claude in Docker needs an auth env var
+		{name: "preparation refused", token: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, key := range config.ClaudeAuthEnvVars {

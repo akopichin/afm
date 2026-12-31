@@ -9,8 +9,7 @@ import (
 type Mode string
 
 const (
-	// ModeDashboard runs afm with the Web UI. The zero Mode behaves the same and passes no --mode flag,
-	// so binaries that predate --mode keep working.
+	// ModeDashboard runs afm with the Web UI; the zero Mode is the same.
 	ModeDashboard Mode = "dashboard"
 	// ModeCore runs afm as an API-only core without the Web UI.
 	ModeCore Mode = "core"

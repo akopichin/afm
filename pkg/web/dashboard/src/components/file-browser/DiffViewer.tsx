@@ -7,7 +7,6 @@ type DiffViewerProps = {
   error: Error | null
 }
 
-// Рендерит FileDiff построчно.
 export function DiffViewer({ diff, loading, error }: DiffViewerProps): ReactElement {
   if (loading) return <div className="file-viewer-hint">Loading diff…</div>
 
@@ -22,8 +21,7 @@ export function DiffViewer({ diff, loading, error }: DiffViewerProps): ReactElem
 
   if (diff.binary) return <div className="file-viewer-hint">Binary file — diff not shown</div>
 
-  // split на строке с завершающим \n даёт лишний хвостовой '' элемент — убираем его, чтобы не рисовать
-  // пустую строку в конце; настоящие пустые context-строки внутри диффа не трогаем.
+  // Хвостовой '' после завершающего \n убираем; пустые context-строки внутри не трогаем.
   const lines = diff.diff.length > 0 ? diff.diff.split('\n') : []
   if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
   const hasChanges = diff.status !== 'clean' && lines.length > 0
@@ -51,8 +49,7 @@ type DiffRow = { className: string; gutter: string; text: string }
 
 const HUNK_START = /^@@ -\d+(?:,\d+)? \+(\d+)/
 
-// diffRows превращает строки unified diff в строки с гутером: контекст — номер строки нового файла, добавление
-// и удаление — знак; сам знак из текста убирается. Добавление тоже занимает строку нового файла — счётчик растёт.
+// Номер в гутере по новому файлу; добавленная строка тоже двигает счётчик.
 function diffRows(lines: string[]): DiffRow[] {
   let newLine = 0
   let inHunk = false

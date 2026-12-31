@@ -7,16 +7,16 @@ import (
 	"os"
 	"time"
 
-	// Blank imports register the decoders whose formats an image artifact may use.
+	// Decoders of the formats an image artifact may use.
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 )
 
 const (
-	// MaxImageBytes matches the largest pasted attachment: a larger stage image is refused rather than served.
+	// MaxImageBytes matches the largest pasted attachment.
 	MaxImageBytes = 10 << 20
-	// MaxImageDim bounds the width and height in the image header, a cheap guard against decompression bombs.
+	// Bounds header dimensions against decompression bombs.
 	MaxImageDim = 8192
 )
 
@@ -27,8 +27,7 @@ var (
 
 var imageTypes = map[string]string{"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif"}
 
-// Image is a stage image that passed OpenImage's checks. It reads only the checked bytes: an agent appending to
-// the file afterwards cannot push what is served past MaxImageBytes.
+// Image reads only the checked bytes: a later append by an agent cannot exceed MaxImageBytes.
 type Image struct {
 	*io.SectionReader
 	Type    string
@@ -38,8 +37,7 @@ type Image struct {
 
 func (img Image) Close() error { return img.file.Close() }
 
-// OpenImage opens the stage image rel names, as Open does, and checks it is a png, jpeg or gif within MaxImageBytes
-// and MaxImageDim.
+// OpenImage opens rel as Open does and checks it is a png, jpeg or gif within the limits.
 func OpenImage(root *os.Root, rel string) (Image, error) {
 	f, info, err := Open(root, rel)
 	if err != nil {

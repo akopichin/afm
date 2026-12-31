@@ -6,39 +6,30 @@ import (
 	"strings"
 )
 
-// SynthesisInput is everything the bounded synthesizer step is allowed to see/use: the whole discussion so
-// far (both rounds) and how much of the per-discussion budget has already been spent.
+// SynthesisInput is all the synthesizer may see: the discussion and the budget spent.
 type SynthesisInput struct {
 	Messages []DiscussionMessage
 	Usage    RoundUsage
 }
 
-// SynthesisOutcome is the synthesizer's candidate output — already decoded from whatever structured response
-// produced it (same "decode untrusted model output into a typed struct first" discipline as
-// pkg/orchestrator/verify's DecodeModelResult). Exactly one of Proposal/NoGrounds is set
-// (TestSynthesis_ProducesProposalOrExplicitNoGrounds).
+// SynthesisOutcome is the decoded candidate; exactly one of Proposal/NoGrounds is set.
 type SynthesisOutcome struct {
 	Proposal  *Proposal
 	NoGrounds bool
-	// Reason is required when NoGrounds is true — synthesis never silently produces nothing.
+	// required when NoGrounds
 	Reason string
 }
 
 var (
-	// ErrSynthesisAmbiguousOutcome — the candidate outcome set neither, or both, of Proposal/NoGrounds.
+	// Neither or both of Proposal/NoGrounds are set.
 	ErrSynthesisAmbiguousOutcome = errors.New("assistants: synthesis must produce exactly one of a proposal or an explicit no-grounds record")
-	// ErrSynthesisInventedEvidence — a Proposal referenced a message/finding id that does not exist anywhere
-	// in the discussion it was synthesized from.
+	// The proposal cites an id absent from the discussion.
 	ErrSynthesisInventedEvidence = errors.New("assistants: synthesis references evidence that does not exist in the discussion")
-	// ErrSynthesisBudgetExceeded — synthesis has already run once for this discussion.
+	// Synthesis already ran for this discussion.
 	ErrSynthesisBudgetExceeded = errors.New("assistants: synthesis exceeds its one-shot budget")
 )
 
-// ValidateSynthesis enforces the bounded-synthesizer protocol (T6.3) against an already-decoded candidate
-// outcome, BEFORE it is ever accepted as a real Proposal: the one-shot synthesis budget, the
-// exactly-one-of-proposal-or-no-grounds invariant, and — the core anti-hallucination guard — that every
-// source message/finding id the proposal cites actually resolves to something real in the discussion it
-// claims to summarize.
+// ValidateSynthesis checks a candidate before acceptance: one-shot budget, one outcome, and real cited ids.
 func ValidateSynthesis(input SynthesisInput, outcome SynthesisOutcome) error {
 	if err := input.Usage.Allow(RoundSynthesis); err != nil {
 		return fmt.Errorf("%w: %v", ErrSynthesisBudgetExceeded, err)
@@ -69,8 +60,7 @@ func ValidateSynthesis(input SynthesisInput, outcome SynthesisOutcome) error {
 	return nil
 }
 
-// knownReferenceIDs returns the set of every message id present in messages, and every finding id reachable
-// from them (either listed in a message's Evidence, or carried in an attached Result's own Findings).
+// includes finding ids from Evidence and from attached Results
 func knownReferenceIDs(messages []DiscussionMessage) (messageIDs, findingIDs map[string]bool) {
 	messageIDs = make(map[string]bool, len(messages))
 	findingIDs = make(map[string]bool)

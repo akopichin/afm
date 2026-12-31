@@ -28,8 +28,7 @@ func TestResolveSystemPrompt(t *testing.T) {
 }
 
 func TestLoadSecretLayers_DefaultAndOverride(t *testing.T) {
-	// project layer переопределяет. MkdirAll нужен: os.WriteFile не создаёт
-	// родительские каталоги (.afm), без него файл не запишется.
+	// MkdirAll: WriteFile не создаёт .afm
 	proj := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(proj, ".afm"), 0755); err != nil {
 		t.Fatal(err)
@@ -44,7 +43,6 @@ func TestLoadSecretLayers_DefaultAndOverride(t *testing.T) {
 	if m["K"] != "project" {
 		t.Errorf("default project layer: %#v", m)
 	}
-	// override
 	ov := filepath.Join(t.TempDir(), "ov.env")
 	if err := os.WriteFile(ov, []byte("K=override\n"), 0600); err != nil {
 		t.Fatal(err)

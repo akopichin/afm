@@ -10,18 +10,15 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Короткие YAML-теги, по которым строго отличаем строку от числа, bool и null.
 const (
 	tagStr  = "!!str"
 	tagNull = "!!null"
 )
 
-// Names — обязательные скилы агента. В YAML это строка или список строк; повторы удаляются, порядок и
-// регистр сохраняются, namespace-имена (superpowers:tdd) не меняются.
+// Names: обязательные скилы агента: строка или список; повторы удаляются, порядок и регистр сохраняются.
 type Names []string
 
-// UnmarshalYAML разбирает строку или список строк. Для null yaml.v3 его не вызывает — такие ключи
-// отклоняет RejectNullKeys.
+// UnmarshalYAML не вызывается yaml.v3 для null: такие ключи отклоняет RejectNullKeys.
 func (n *Names) UnmarshalYAML(value *yaml.Node) error {
 	parsed, err := ParseNames(value)
 	if err != nil {
@@ -31,8 +28,7 @@ func (n *Names) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// ParseNames разбирает узел skills строго: только !!str, не пустое имя; null, числа, объекты и смешанные
-// списки — ошибка. Пустой список даёт пустой результат.
+// ParseNames строго разбирает узел skills: только непустые строки.
 func ParseNames(value *yaml.Node) (Names, error) {
 	value = resolveAlias(value)
 	switch value.Kind {
@@ -74,13 +70,12 @@ func skillName(node *yaml.Node) (string, error) {
 	return node.Value, nil
 }
 
-// validName отклоняет пустое имя и управляющие символы: имя попадает в промпт как строка каталога.
+// Имя попадает в промпт строкой каталога.
 func validName(name string) bool {
 	return strings.TrimSpace(name) != "" && !hasControlChars(name)
 }
 
-// SingleLine заменяет управляющие символы пробелами: значение остаётся одной строкой промпта, даже если
-// проверка путей и имён что-то пропустила.
+// SingleLine заменяет управляющие символы пробелами, чтобы значение осталось одной строкой промпта.
 func SingleLine(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -90,17 +85,14 @@ func SingleLine(s string) string {
 	}, s)
 }
 
-// hasControlChars сообщает об управляющих символах (в том числе переводе строки): строка с ними ломает
-// построчный формат каталога в промпте.
 func hasControlChars(s string) bool {
 	return strings.IndexFunc(s, unicode.IsControl) >= 0
 }
 
-// Dir — путь к дополнительной локальной библиотеке скилов (skills_dir). Пустое значение означает «не
-// задано»: явная пустая строка отклоняется при разборе, поэтому она не может превратиться в наследование.
+// Dir: skills_dir; пустое значение значит "не задано", явная пустая строка отклоняется при разборе.
 type Dir string
 
-// UnmarshalYAML разбирает путь; null yaml.v3 сюда не передаёт — см. RejectNullKeys.
+// UnmarshalYAML разбирает путь; null см. в RejectNullKeys.
 func (d *Dir) UnmarshalYAML(value *yaml.Node) error {
 	parsed, err := ParseDir(value)
 	if err != nil {
@@ -110,8 +102,7 @@ func (d *Dir) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// ParseDir разбирает узел skills_dir: строка !!str, не пустая и без `~` в начале (раскрытие домашнего
-// каталога не поддерживается — для общей библиотеки задавайте абсолютный путь).
+// ParseDir: непустая строка без `~` в начале (раскрытие домашнего каталога не поддерживается).
 func ParseDir(value *yaml.Node) (Dir, error) {
 	value = resolveAlias(value)
 	if value.Kind != yaml.ScalarNode || value.ShortTag() != tagStr {
@@ -129,7 +120,7 @@ func ParseDir(value *yaml.Node) (Dir, error) {
 	return Dir(value.Value), nil
 }
 
-// Resolve привязывает относительный путь к base; абсолютный возвращает очищенным. Пустой Dir остаётся пустым.
+// Resolve привязывает относительный путь к base; пустой Dir остаётся пустым.
 func (d Dir) Resolve(base string) string {
 	switch {
 	case d == "":
@@ -141,8 +132,7 @@ func (d Dir) Resolve(base string) string {
 	}
 }
 
-// FirstDir возвращает ближайшее заданное значение из списка «от самого специфичного к самому общему»:
-// библиотеки разных уровней не объединяются.
+// FirstDir берёт первый заданный из списка от специфичного к общему; библиотеки не объединяются.
 func FirstDir(dirs ...Dir) Dir {
 	for _, d := range dirs {
 		if d != "" {
@@ -152,8 +142,7 @@ func FirstDir(dirs ...Dir) Dir {
 	return ""
 }
 
-// RejectNullKeys отклоняет «key:» без значения (или null) в mapping-узле: yaml.v3 не вызывает UnmarshalYAML
-// для null, и декодированная структура не отличила бы его от отсутствующего ключа.
+// yaml.v3 не вызывает UnmarshalYAML для null, и "key:" был бы неотличим от отсутствующего ключа.
 func RejectNullKeys(mapping *yaml.Node, keys ...string) error {
 	if mapping == nil || mapping.Kind != yaml.MappingNode {
 		return nil

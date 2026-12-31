@@ -19,7 +19,7 @@ import (
 
 var usageT0 = time.Date(2026, 10, 31, 11, 0, 0, 0, time.UTC)
 
-// usageSource is a mutable live source: tests change the input and bump a revision like the stores do.
+// Tests change the input and bump a revision like the stores do.
 type usageSource struct {
 	mu sync.Mutex
 	in accounting.AnalyticsInput
@@ -65,8 +65,6 @@ func stageJobMeta(stage string) agentjobs.JobMeta {
 	return agentjobs.JobMeta{AgentID: "stage:" + stage, AgentKind: accounting.AgentKindStage, StageID: stage, RootStageID: stage}
 }
 
-// newUsageSource is a small run: two stages, a helper, a verify step, a running job, a job interrupted by
-// a crash and an Assistant job outside the run total.
 func newUsageSource() *usageSource {
 	var records []agentjobs.Record
 	records = append(records,
@@ -108,8 +106,7 @@ func newUsageSource() *usageSource {
 	}}
 }
 
-// addBulkJobs appends n finished jobs of one stage that share start time and duration, so only the
-// tie-breaker orders them.
+// Same start time and duration, so only the tie-breaker orders them.
 func (s *usageSource) addBulkJobs(n int) {
 	s.edit(func(in *accounting.AnalyticsInput) {
 		for i := range n {
@@ -261,7 +258,6 @@ func TestUsageAnalytics_BreakdownMapsTheReadModel(t *testing.T) {
 	}
 }
 
-// A model row says how many agents ran the model; the count stays in every mode and agent rows have none.
 func TestUsageAnalytics_ModelRowsCountTheirAgents(t *testing.T) {
 	for _, mode := range []UsageAnalyticsMode{UsageModeFull, UsageModeNoMoney, UsageModeTimeOnly} {
 		srv := newUsageServer(t, newUsageSource(), mode)
@@ -270,7 +266,7 @@ func TestUsageAnalytics_ModelRowsCountTheirAgents(t *testing.T) {
 		for _, row := range byModel {
 			got[row.Key] = row.Agents
 		}
-		// gpt ran as the helper and as the verify agent; opus only as the build stage.
+		// gpt ran as the helper and as the verify agent.
 		if got["anthropic/claude-opus-4-8"] != 1 || got["codex/gpt-5.6-sol"] != 2 {
 			t.Errorf("%s: agents per model row = %v", mode, got)
 		}
@@ -510,7 +506,6 @@ func TestUsageAnalytics_JobsPagesAreStableAndTieBroken(t *testing.T) {
 		})
 	}
 
-	// Equal sort values fall back to start time and then job ID.
 	tied := decodeUsage(t, getUsage(t, srv, "view=jobs&sort=time&dir=desc&limit=100")).Jobs
 	var bulk []string
 	for _, id := range jobIDsOf(tied) {
@@ -585,12 +580,11 @@ func TestUsageAnalytics_CursorIsBoundToItsRequest(t *testing.T) {
 	})
 }
 
-// Durations of running jobs grow with time; a later page keeps the as_of of the cursor so the order does
-// not shift under the reader.
+// A later page keeps the cursor's as_of so the order does not shift under the reader.
 func TestUsageAnalytics_PaginationSurvivesTickingDurations(t *testing.T) {
 	src := newUsageSource()
 	src.edit(func(in *accounting.AnalyticsInput) {
-		// A running job that is shorter than every finished job at first and longer later.
+		// Shorter than every finished job at first, longer later.
 		in.Jobs.Records = append(in.Jobs.Records, usageStarted("run", stageJobMeta("build"), usageNowAt.Add(-time.Second), 710000))
 		in.Jobs.Revision++
 	})
@@ -744,7 +738,7 @@ func TestUsageAnalyticsStatus(t *testing.T) {
 		t.Error("revision did not follow the usage store")
 	}
 
-	// No totals or rows come through the status poll: the revision, the mode and the two counts of the overview.
+	// Status carries no totals or rows.
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/status", nil))
 	var doc map[string]json.RawMessage
@@ -757,7 +751,6 @@ func TestUsageAnalyticsStatus(t *testing.T) {
 	}
 }
 
-// The counts come from the run-wide facts, so they do not depend on the display mode and leave the Assistant out.
 func TestUsageAnalyticsStatus_CountsModelsAndAgentsInEveryMode(t *testing.T) {
 	src := newUsageSource()
 	for _, mode := range []UsageAnalyticsMode{UsageModeFull, UsageModeNoMoney, UsageModeTimeOnly} {
@@ -777,7 +770,7 @@ func TestUsageAnalyticsStatus_CountsModelsAndAgentsInEveryMode(t *testing.T) {
 	}
 }
 
-// The analytics endpoint does not depend on the display-gated cost provider: time-only runs have none.
+// Time-only runs have no cost provider.
 func TestUsageAnalyticsStatus_IndependentOfTheCostProvider(t *testing.T) {
 	srv := newTestServer(t, Config{UsageAnalytics: newUsageSource(), UsageMode: UsageModeTimeOnly})
 	st := decodeStatus(t, srv)
@@ -809,7 +802,7 @@ func TestUsageModeFor(t *testing.T) {
 	}
 }
 
-// An unset or unknown mode must hide the most, never expose money by accident.
+// Money must never be exposed by accident.
 func TestUsageAnalytics_UnknownModeFailsClosed(t *testing.T) {
 	srv := newUsageServer(t, newUsageSource(), "")
 	r := decodeUsage(t, getUsage(t, srv, ""))

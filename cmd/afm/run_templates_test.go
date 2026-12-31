@@ -18,8 +18,7 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// libraryFlowText is a flow whose templates come from the library entry; a script chooses the stages to add once the
-// fixture's gate is open.
+// A script chooses the stages to add once the gate is open.
 func (pf *pipelineFixture) libraryFlowText(entry string) string {
 	return "name: library\ntemplates_from:\n  - " + entry + `
 stages:
@@ -31,8 +30,7 @@ stages:
 `
 }
 
-// writeLibraryStep lays out the script pack name in the library folder dir; its stage logs the directory it runs from
-// and text, then runs after.
+// Its stage logs the directory it runs from and text, then runs after.
 func (pf *pipelineFixture) writeLibraryStep(dir, name, text, after string) {
 	pf.t.Helper()
 	writeTestFile(pf.t, filepath.Join(dir, name, stagepack.ManifestFile), "schema_version: 2\nkind: stage\nname: "+name+
@@ -40,13 +38,11 @@ func (pf *pipelineFixture) writeLibraryStep(dir, name, text, after string) {
 	writeTestFile(pf.t, filepath.Join(dir, name, "scripts", "step.sh"), "echo \"$(dirname \"$0\") "+text+"\" >> '"+pf.log+"'\n"+after+"\n")
 }
 
-// libraryFlow writes a flow with one library, taken by entry, and the stage plan that adds one stage of the pack step.
 func (pf *pipelineFixture) libraryFlow(entry string) string {
 	pf.write("plan.json", `{"version": 1, "stages": [{"id": "added", "template": "step"}]}`)
 	return pf.write("flow.yaml", pf.libraryFlowText(entry))
 }
 
-// wantStepRuns requires the added stage to have run times times, each from a snapshot and with text.
 func (pf *pipelineFixture) wantStepRuns(times int, text string) {
 	pf.t.Helper()
 	lines := pf.logLines()
@@ -57,8 +53,7 @@ func (pf *pipelineFixture) wantStepRuns(times int, text string) {
 	}
 }
 
-// A stage a plan adds from a library runs the pack's snapshot. A run stopped before the stage was added still adds the
-// pack it started with, whatever became of the library, the tag or the flow since.
+// Whatever became of the library, tag or flow since.
 func TestAContinuedRunAddsStagesFromTheLibraryOfItsStart(t *testing.T) {
 	type library struct {
 		dir string
@@ -71,7 +66,7 @@ func TestAContinuedRunAddsStagesFromTheLibraryOfItsStart(t *testing.T) {
 	for name, c := range map[string]struct {
 		git    bool
 		change func(pf *pipelineFixture, lib library)
-		// warnings are the notices by stage id.
+		// by stage id
 		warnings map[string]string
 	}{
 		"packs edited and added": {change: edit,
@@ -123,8 +118,7 @@ func TestAContinuedRunAddsStagesFromTheLibraryOfItsStart(t *testing.T) {
 	}
 }
 
-// wantPackWarnings requires one warning for each of want, by stage id, in the feed of the only run and on the console;
-// one about the libraries has no id and starts with its entry.
+// A warning about the libraries has no id and starts with its entry.
 func (pf *pipelineFixture) wantPackWarnings(stderr string, want map[string]string) {
 	pf.t.Helper()
 	notices := packNotices(pf.t, filepath.Join(pf.root, ".afm", "runs", pf.runDirs()[0]))
@@ -146,14 +140,12 @@ func (pf *pipelineFixture) wantPackWarnings(stderr string, want map[string]strin
 	}
 }
 
-// ownStepFlow is a flow without stage packs whose stage plan adds one stage of its own template step.
 func (pf *pipelineFixture) ownStepFlow() string {
 	pf.libraryFlow("") // writes the plan
 	return strings.Replace(pf.libraryFlowText(""), "templates_from:\n  - \n", "templates:\n  step: {script: \"echo own >> '"+pf.log+"'\"}\n", 1)
 }
 
-// A run started without stage packs goes on when its flow then takes templates from a library, whether that can be
-// reached or not: it has fixed its templates too. In Docker the container gets the same from the host.
+// It has fixed its templates too, whether the library is reachable or not.
 func TestAContinuedRunWithoutPacksTakesNoLibrary(t *testing.T) {
 	for name, c := range map[string]struct {
 		docker   bool
@@ -200,8 +192,7 @@ func TestAContinuedRunWithoutPacksTakesNoLibrary(t *testing.T) {
 	}
 }
 
-// Only a run that has fixed its templates keeps a library out: also one of an earlier version, which saved no
-// definitions, but not one whose first start died before it saved them.
+// Also a run of an earlier version with no saved definitions, but not one whose first start died before saving.
 func TestARunWithoutFixedTemplatesTakesTheLibrary(t *testing.T) {
 	pf := newPackFixture(t)
 	flowPath := pf.write("flow.yaml", pf.ownStepFlow())
@@ -245,8 +236,7 @@ func TestARunWithoutFixedTemplatesTakesTheLibrary(t *testing.T) {
 	pf.wantStepRuns(1, "library")
 }
 
-// A pipeline run killed between its binding and the record of its stage packs continues on the snapshots alone, its
-// library's repository and the clone of it gone.
+// The library's repository and its clone are gone.
 func TestAPipelineRunContinuesItsLibraryFromTheBinding(t *testing.T) {
 	pf := newPackFixture(t)
 	g := newGitGate(t)
@@ -279,7 +269,6 @@ func TestAPipelineRunContinuesItsLibraryFromTheBinding(t *testing.T) {
 	pf.wantPackWarnings(stderr, nil)
 }
 
-// moveV1 commits the working tree and moves the tag v1 to it.
 func (g *gitGate) moveV1(t *testing.T) {
 	t.Helper()
 	testenv.Git(t, g.work, "add", "-A")
@@ -288,7 +277,7 @@ func (g *gitGate) moveV1(t *testing.T) {
 	testenv.Git(t, g.work, "push", "--quiet", "--force", "--tags", g.bare, "main")
 }
 
-// Every repeat cycle has the library of the first one, though its first cycle edited the pack and added another.
+// The first cycle edited the pack and added another.
 func TestRepeatKeepsTheLibraryOfTheStart(t *testing.T) {
 	pf := newPackFixture(t)
 	dir := filepath.Join(pf.root, "stages")
@@ -310,8 +299,7 @@ func TestRepeatKeepsTheLibraryOfTheStart(t *testing.T) {
 	pf.wantStepRuns(2, "first")
 }
 
-// A pipeline's flow takes a library from its resources, and what the pipeline and its options say about a command
-// holds for a template that alone uses it.
+// What the pipeline and its options say about a command holds for a template that alone uses it.
 func TestAPipelineFlowTakesALibraryFromItsResources(t *testing.T) {
 	pf := newPackFixture(t)
 	dir := pf.writePackage("tpkg", "library", map[string]string{
@@ -345,7 +333,7 @@ func TestAPipelineFlowTakesALibraryFromItsResources(t *testing.T) {
 	}
 }
 
-// The container adds the stage from the host's snapshot, the library gone by the time it starts.
+// The library is gone by the time the container starts.
 func TestDockerContainerAddsStagesFromTheHostsLibrary(t *testing.T) {
 	h := newPackDockerHarness(t)
 	dir := filepath.Join(h.root, "stages")
@@ -367,7 +355,7 @@ func TestDockerContainerAddsStagesFromTheHostsLibrary(t *testing.T) {
 	}
 }
 
-// The author of a stage plan sees a template only by its description, so afm validate asks for one.
+// A plan author sees a template only by its description.
 func TestValidateWarnsAboutATemplateWithoutADescription(t *testing.T) {
 	pf := newPackFixture(t)
 	pf.writeLibraryStep(filepath.Join(pf.root, "stages"), "step", "first", "")
@@ -395,7 +383,7 @@ func TestValidateWarnsAboutATemplateWithoutADescription(t *testing.T) {
 	}
 }
 
-// A budget changed in the dashboard is written into a flow with a library, which is read again on the start's packs.
+// The flow is read again on the start's packs.
 func TestBudgetExportReadsAFlowWithALibrary(t *testing.T) {
 	pf := newPackFixture(t)
 	dir := filepath.Join(pf.root, "stages")

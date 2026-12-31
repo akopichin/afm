@@ -10,7 +10,6 @@ import (
 	"github.com/akopichin/afm/contracts/skills"
 )
 
-// YAML keys shared by the team: and assistants: object forms.
 const (
 	keyProfile     = "profile"
 	keyTitle       = "title"
@@ -20,26 +19,23 @@ const (
 	keySkillsDir   = "skills_dir"
 )
 
-// TeamMember declares one run agent the flow adds before its stages start — the same agent the dashboard's
-// "+ Add agent" creates (pkg/orchestrator's initTeam). ID is the declaration key: it names the agent's
-// creation in the run journal ("team/<id>") so a resumed run finds it again, and is NOT the agent's @alias —
-// that one is built from Title, with collision resolution.
+// TeamMember is a run agent added before stages start. ID names it in the journal ("team/<id>"), it is not the @alias.
 type TeamMember struct {
 	ID          string `yaml:"id"`
 	Profile     string `yaml:"profile"`
 	Title       string `yaml:"title"`
 	Instruction string `yaml:"instruction,omitempty"`
-	// Skills are the skills the agent must load before work; SkillsDir overrides the flow's library.
+	// SkillsDir overrides the flow's library.
 	Skills    skills.Names `yaml:"skills,omitempty"`
 	SkillsDir skills.Dir   `yaml:"skills_dir,omitempty"`
 	// Budget limits this agent's spend; nil means no own limit.
 	Budget *budget.Spec `yaml:"budget,omitempty" json:",omitempty"`
 }
 
-// Team is the flow-level team: field, in declaration order (the order the agents are created in).
+// Team is the flow-level team: field, in the order the agents are created.
 type Team []TeamMember
 
-// UnmarshalYAML accepts only a list of objects with the known keys, so a typo'd key fails loudly.
+// UnmarshalYAML rejects unknown keys, so a typo fails loudly.
 func (t *Team) UnmarshalYAML(value *yaml.Node) error {
 	if value.Kind != yaml.SequenceNode {
 		return errTeamNotList
@@ -56,9 +52,7 @@ func (t *Team) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// rejectNullKey rejects "key:" with no value (or null) in the flow's top-level mapping, as the schema does:
-// yaml.v3 never calls a field's UnmarshalYAML for a null node, so the decoded Flow cannot tell it from an
-// absent key.
+// yaml.v3 skips UnmarshalYAML for a null node, so "key:" with no value must be rejected here, as the schema does.
 func rejectNullKey(doc *yaml.Node, key string, err error) error {
 	if doc.Kind != yaml.MappingNode {
 		return nil
@@ -130,8 +124,7 @@ func (m *TeamMember) unmarshalMapping(value *yaml.Node) error {
 	return nil
 }
 
-// validate checks every member on its own and that ids are unique. Whether a profile exists depends on
-// config, so that is checked where config is known (afm run preflight, afm validate).
+// Whether a profile exists depends on config, so it is checked there (afm run preflight, afm validate).
 func (t Team) validate() error {
 	seen := make(map[string]bool, len(t))
 	for i, m := range t {

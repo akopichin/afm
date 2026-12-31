@@ -44,10 +44,9 @@ var (
 	namePattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
-// ErrInvalidRequest wraps every refusal caused by the request itself.
 var ErrInvalidRequest = errors.New("invalid start request")
 
-// AdmissionError is a refusal because of what already runs, not because of the request.
+// A refusal because of what already runs, not because of the request.
 type AdmissionError struct {
 	Code    string
 	Message string
@@ -61,47 +60,41 @@ const (
 	CodeConflict      = "conflict"
 )
 
-// StartRequest is what a client may ask for. Everything resolves through the config allowlist; nothing is a path
-// or a command line.
+// Everything resolves through the config allowlist; nothing is a path or a command line.
 type StartRequest struct {
 	MatchingImage bool
 	RequestID     string
 	Project       string
-	// Pipeline names a configured pipeline; Flow names a file in the project's .afm/flows. Exactly one is set.
+	// Exactly one is set; Flow names a file in the project's .afm/flows.
 	Pipeline string
 	Flow     string
 	Mode     string
 	Worktree string
-	// NoWorktree runs in the project checkout even when the flow or config enables worktrees.
+	// Overrides a flow or config that enables worktrees.
 	NoWorktree bool
-	// MCPAllow limits what the run's own MCP offers: groups, or "read". Empty means every group the host allows;
-	// a host that allows none gives the run "read".
+	// Groups or "read". Empty means every group the host allows; a host that allows none gives "read".
 	MCPAllow []string
-	// Task is the starting prompt text.
-	Task string
+	Task     string
 }
 
-// LauncherConfig wires a Launcher; zero durations take the defaults.
+// Zero durations take the defaults.
 type LauncherConfig struct {
 	Host      *Host
 	Config    Config
 	Discovery *Discovery
-	// Binary is the afm executable to run.
-	Binary string
-	// Env is the parent environment; the child gets it filtered through childenv.ForAFMChild.
+	Binary    string
+	// Filtered for the child through childenv.ForAFMChild.
 	Env []string
-	// Groups are the MCP groups children may be given; empty means none, so children are read-only.
+	// Empty makes children read-only.
 	Groups []mcpserver.Group
 	Now    func() time.Time
-	// PollInterval is how often a launch is checked; ReadyTimeout is how long it may stay starting;
-	// UncertainAfter is how long a launch of unknown fate may wait for its process to show up before it is lost.
+	// ReadyTimeout bounds starting; UncertainAfter bounds waiting for a launch of unknown fate before it is lost.
 	PollInterval   time.Duration
 	ReadyTimeout   time.Duration
 	UncertainAfter time.Duration
 }
 
-// Launcher starts afm run children and follows each launch through its receipt. It never restarts anything:
-// a launch whose fate is unknown is adopted when its process shows up, or marked lost.
+// Never restarts anything: a launch of unknown fate is adopted when its process shows up, or marked lost.
 type Launcher struct {
 	cfg LauncherConfig
 
@@ -109,13 +102,12 @@ type Launcher struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-	// reapers collect children; only tests wait for them.
+	// Only tests wait for them.
 	reapers sync.WaitGroup
-	// accepted, when set, runs after the receipt is created and before the child is spawned; tests pause there.
+	// Test hook: after the receipt is created, before the spawn.
 	accepted func(Receipt)
 }
 
-// NewLauncher builds a launcher; Close stops its watchers.
 func NewLauncher(cfg LauncherConfig) *Launcher {
 	if cfg.PollInterval == 0 {
 		cfg.PollInterval = defaultPollInterval
@@ -134,7 +126,7 @@ func NewLauncher(cfg LauncherConfig) *Launcher {
 	return l
 }
 
-// Close stops following launches. The children keep running: they belong to the user, not to this process.
+// The children keep running: they belong to the user.
 func (l *Launcher) Close() {
 	l.cancel()
 	l.wg.Wait()
@@ -144,9 +136,8 @@ func terminalState(status string) bool {
 	return status == StateFailed || status == StateLost || status == StateExited
 }
 
-// Start accepts a request and spawns its child. The same request_id with the same parameters returns the
-// existing receipt; with other parameters it is a conflict. The child is not tied to the caller's context:
-// a cancelled request must not kill work that was accepted.
+// The same request_id returns its receipt, other parameters conflict.
+// The child is not tied to the caller's context: a cancelled request must not kill accepted work.
 func (l *Launcher) Start(req StartRequest) (Receipt, error) {
 	params, err := l.canonical(req)
 	if err != nil {
@@ -154,8 +145,7 @@ func (l *Launcher) Start(req StartRequest) (Receipt, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// A repeated request is answered from its receipt before anything that may have changed since is looked at
-	// again: the flow file, the project list and the host's permissions are checked only for a new launch.
+	// A repeat is answered from its receipt: the flow file, project list and permissions may have changed since.
 	launchID := LaunchID(req.RequestID)
 	existing, err := l.cfg.Host.Receipt(launchID)
 	switch {
@@ -177,8 +167,7 @@ func (l *Launcher) Start(req StartRequest) (Receipt, error) {
 	if err != nil {
 		return Receipt{}, err
 	}
-	// Resolved once: admission and the receipt must agree, and later edits of the flow or serve.yaml must not
-	// change what this launch reserves.
+	// Resolved once: later edits of the flow or serve.yaml must not change what this launch reserves.
 	identity := l.identityOf(params)
 	if err := l.admit(identity); err != nil {
 		return Receipt{}, err
@@ -202,8 +191,7 @@ func invalidRequest(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidRequest, fmt.Sprintf(format, args...))
 }
 
-// canonical validates what the request says by itself and builds its typed parameters. Nothing here reads the
-// project list, the files or what the host allows now: a repeated request is compared before those.
+// Must not read the project list, files or permissions: a repeat is compared before those.
 func (l *Launcher) canonical(req StartRequest) (LaunchParams, error) {
 	switch {
 	case req.RequestID == "" || len(req.RequestID) > maxRequestIDBytes || !requestIDPattern.MatchString(req.RequestID):
@@ -233,8 +221,7 @@ func (l *Launcher) canonical(req StartRequest) (LaunchParams, error) {
 	}, nil
 }
 
-// prepare checks a new launch against the allowlist and the project as they are now and builds the argv of its
-// child.
+// Checks a new launch against the allowlist and project, and builds the child's argv.
 func (l *Launcher) prepare(req StartRequest, params LaunchParams) ([]string, error) {
 	project, ok := l.cfg.Config.Project(req.Project)
 	if !ok {
@@ -280,8 +267,7 @@ func (l *Launcher) prepare(req StartRequest, params LaunchParams) ([]string, err
 	return append(argv, flowPath), nil
 }
 
-// childGroups turns the requested permissions into the normalized list for --mcp-allow: "read" alone, or a
-// sorted list of groups. Nothing requested means what the host allows.
+// Returns "read" alone or a sorted list; nothing requested means what the host allows.
 func (l *Launcher) childGroups(requested []string) ([]string, error) {
 	if len(requested) == 0 {
 		return groupsOrRead(l.cfg.Groups), nil
@@ -293,7 +279,6 @@ func (l *Launcher) childGroups(requested []string) ([]string, error) {
 	return groupsOrRead(parsed.Names()), nil
 }
 
-// groupsOrRead sorts the groups; no groups at all is the read-only permission.
 func groupsOrRead(groups []mcpserver.Group) []string {
 	if len(groups) == 0 {
 		return []string{readOnlyGroup}
@@ -315,9 +300,7 @@ func (l *Launcher) projectPath(p LaunchParams) string {
 	return project.Path
 }
 
-// identityOf resolves the checkout and the run name the child will use, the way afm run resolves them: an
-// explicit worktree is its own checkout under the flow's worktree base, otherwise the project root runs the
-// flow's declared name. A pipeline's flow is only known to the child, so the pipeline source stands in for it.
+// Resolves checkout and run name as afm run does; a pipeline's flow is known only to the child.
 func (l *Launcher) identityOf(p LaunchParams) LaunchIdentity {
 	root := canonicalPath(l.projectPath(p))
 	var doc flowDoc
@@ -342,8 +325,7 @@ func (l *Launcher) identityOf(p LaunchParams) LaunchIdentity {
 	return LaunchIdentity{Checkout: root, RunName: "pipeline:" + pipeline.Source + "|" + pipeline.Options}
 }
 
-// canonicalPath resolves symlinks, so two spellings of one directory compare equal; a path that does not exist
-// yet stays as given.
+// A path that does not exist yet stays as given.
 func canonicalPath(path string) string {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
@@ -351,14 +333,12 @@ func canonicalPath(path string) string {
 	return filepath.Clean(path)
 }
 
-// flowDoc is the part of a flow file that decides where its run works.
 type flowDoc struct {
 	Name    string `yaml:"name"`
 	RootDir string `yaml:"root_dir"`
 }
 
-// readFlowDoc reads a flow's name and root_dir; an unreadable name falls back to the file path, which only
-// ever matches itself.
+// An unreadable name falls back to the path, which only matches itself.
 func readFlowDoc(path string) flowDoc {
 	var doc flowDoc
 	data, err := os.ReadFile(path)
@@ -371,7 +351,6 @@ func readFlowDoc(path string) flowDoc {
 	return doc
 }
 
-// observedIdentity is the identity a child reports in its registry record once it parsed its flow.
 func observedIdentity(rec runregistry.Record) (LaunchIdentity, bool) {
 	if rec.Project.Root == "" || rec.Project.RunName == "" {
 		return LaunchIdentity{}, false
@@ -383,9 +362,8 @@ func observedIdentity(rec runregistry.Record) (LaunchIdentity, bool) {
 	return LaunchIdentity{Checkout: canonicalPath(checkout), RunName: rec.Project.RunName}, true
 }
 
-// admit refuses a launch beyond the limits or one whose identity is held by a launch whose process may still run.
-// A start that failed gives back its starting slot at once, but its running slot and identity only once its
-// process is proven gone. A launch whose identity is unknown conflicts with everything until then.
+// A failed start frees its starting slot at once, the running slot and identity only once the process is gone.
+// An unknown identity conflicts with everything.
 func (l *Launcher) admit(id LaunchIdentity) error {
 	receipts, err := l.cfg.Host.Receipts()
 	if err != nil {
@@ -417,8 +395,7 @@ func (l *Launcher) admit(id LaunchIdentity) error {
 	return nil
 }
 
-// holdsIdentity compares id with the identity the launch was admitted for and, once its child reported one,
-// with what the child actually runs: a pipeline's flow name is only known then.
+// The child's own report counts too: a pipeline's flow name is only known then.
 func (l *Launcher) holdsIdentity(r Receipt, records []runregistry.Record, id LaunchIdentity) bool {
 	if r.Identity == id {
 		return true
@@ -438,16 +415,14 @@ func (l *Launcher) holdsIdentity(r Receipt, records []runregistry.Record, id Lau
 	return !known || id == LaunchIdentity{}
 }
 
-// spawn starts the child, records its identity at once and hands it to the reaper and the watcher. A failure
-// to start is recorded on the receipt, so the request_id is not reusable and nothing is retried blindly.
+// A start failure stays on the receipt: the request_id is not reusable and nothing is retried blindly.
 func (l *Launcher) spawn(receipt Receipt, argv []string, dir string) (Receipt, error) {
 	logFile, err := os.OpenFile(l.cfg.Host.LogPath(receipt.LaunchID), os.O_CREATE|os.O_WRONLY|os.O_APPEND, stateFileMode)
 	if err != nil {
 		return l.failSpawn(receipt, fmt.Errorf("open log: %w", err))
 	}
 	defer logFile.Close()
-	// exec.Command, not CommandContext: the child outlives the request that asked for it.
-	// The receipt names the instance: a request_id accepted again is another process.
+	// Not CommandContext: the child outlives the request. A re-accepted request_id is another process.
 	cmd := exec.Command(l.cfg.Binary, slices.Insert(argv, 1, "--instance-id", receipt.InstanceID)...)
 	cmd.Dir = dir
 	cmd.Env = childenv.ForAFMChild(l.cfg.Env)
@@ -468,7 +443,7 @@ func (l *Launcher) spawn(receipt Receipt, argv []string, dir string) (Receipt, e
 	l.reapers.Go(func() { l.reap(receipt.LaunchID, cmd) })
 	l.watch(receipt.LaunchID)
 	if err != nil {
-		// The child runs but its pid is not on disk; recovery would find it through its early registry record.
+		// The pid is not on disk; recovery finds the child through its early registry record.
 		return receipt, fmt.Errorf("record launch: %w", err)
 	}
 	return updated, nil
@@ -485,15 +460,12 @@ func (l *Launcher) failSpawn(receipt Receipt, cause error) (Receipt, error) {
 	return failed, cause
 }
 
-// reap collects the child so it does not stay a zombie, and records how it ended.
 func (l *Launcher) reap(launchID string, cmd *exec.Cmd) {
 	waitErr := cmd.Wait()
 	l.reaped(launchID, cmd.ProcessState.ExitCode(), waitErr)
 }
 
-// reaped records the exit of the launch's host-side process together with what its record and endpoint still show
-// about its runs. A Docker run whose container still answers outlives that process: the watcher ends that launch
-// once the container is gone too.
+// A Docker run whose container answers outlives the process: the watcher ends it once the container is gone.
 func (l *Launcher) reaped(launchID string, code int, waitErr error) {
 	based, obs, found := l.lastLook(launchID)
 	// A probe cut short by Close proves no container gone; the next host looks again.
@@ -509,10 +481,9 @@ func (l *Launcher) reaped(launchID string, code int, waitErr error) {
 	})
 }
 
-// ended records proof that the launch's process is gone; a launch that was never ready failed with message.
 func (l *Launcher) ended(r *Receipt, message string) {
 	if !r.ProcessGone {
-		// A later launch may resume this run directory. Capture the outcome before releasing its slot.
+		// A later launch may resume this run directory: capture the outcome before releasing the slot.
 		r.OutcomeRunID = r.RunID
 		status := finalStatus(launchOnlyView(r))
 		switch {
@@ -533,11 +504,9 @@ func (l *Launcher) ended(r *Receipt, message string) {
 	case !terminalState(r.State):
 		r.State, r.Error = StateFailed, message
 	default:
-		// A failed launch keeps the diagnosis it already has.
 	}
 }
 
-// endedRunStatus is the run status ended derived the saved outcome of runID from; saved is false without one.
 func (r Receipt) endedRunStatus(runID string) (status string, saved bool) {
 	if r.Outcome == "" || r.OutcomeRunID != runID {
 		return "", false
@@ -552,7 +521,7 @@ func (r Receipt) endedRunStatus(runID string) (status string, saved bool) {
 	}
 }
 
-// lastLook judges the launch's own record; based is the receipt's run, read before the probe.
+// based is the receipt's run, read before the probe.
 func (l *Launcher) lastLook(launchID string) (based string, obs Observation, found bool) {
 	r, err := l.cfg.Host.Receipt(launchID)
 	if err != nil {
@@ -572,7 +541,7 @@ func exitMessage(prefix string, code int, err error) string {
 	return prefix + "; see the launch log"
 }
 
-// finish applies a transition to a receipt and removes the task file once the child no longer needs it.
+// Removes the task file once the child no longer needs it.
 func (l *Launcher) finish(launchID string, fn func(*Receipt)) {
 	r, err := l.cfg.Host.UpdateReceipt(launchID, l.cfg.Now(), fn)
 	if err == nil && !r.startingSlot() {
@@ -581,11 +550,10 @@ func (l *Launcher) finish(launchID string, fn func(*Receipt)) {
 }
 
 func (l *Launcher) removeTask(launchID string) {
-	_ = os.Remove(l.cfg.Host.TaskPath(launchID)) // best effort: a leftover file holds only the prompt the client sent
+	_ = os.Remove(l.cfg.Host.TaskPath(launchID)) // best effort: a leftover file holds only the client's prompt
 }
 
-// Recover adopts the launches whose process may still run after the previous host stopped and starts watching
-// them. A receipt without a pid becomes uncertain: the host may have died before or after spawning.
+// A receipt without a pid becomes uncertain: the host may have died before or after spawning.
 func (l *Launcher) Recover() error {
 	receipts, err := l.cfg.Host.Receipts()
 	if err != nil {
@@ -604,7 +572,6 @@ func (l *Launcher) Recover() error {
 	return nil
 }
 
-// removeOrphanTasks deletes prompt files whose request never got a receipt.
 func (l *Launcher) removeOrphanTasks(receipts []Receipt) {
 	entries, _ := os.ReadDir(filepath.Join(l.cfg.Host.dir, tasksDirName))
 	for _, e := range entries {
@@ -615,7 +582,6 @@ func (l *Launcher) removeOrphanTasks(receipts []Receipt) {
 	}
 }
 
-// watch follows a launch until it ends.
 func (l *Launcher) watch(launchID string) {
 	l.wg.Go(func() {
 		ticker := time.NewTicker(l.cfg.PollInterval)
@@ -630,8 +596,7 @@ func (l *Launcher) watch(launchID string) {
 	})
 }
 
-// observe moves one launch forward from what the registry and the process table show; it reports whether the
-// launch is over: ended and its process gone. A failed launch is followed until its process exits.
+// Reports whether the launch is over; a failed one is followed until its process exits.
 func (l *Launcher) observe(launchID string) bool {
 	r, err := l.cfg.Host.Receipt(launchID)
 	if err != nil || !r.holdsRuntime() {
@@ -647,7 +612,7 @@ func (l *Launcher) observe(launchID string) bool {
 		}
 	}
 	alive := obs.Liveness == LiveActive || obs.Liveness == LiveActiveOrphaned
-	// A record that has no endpoint yet (the child is still preparing its pipeline) still proves the process.
+	// A record without an endpoint yet (pipeline still preparing) already proves the process.
 	early := haveRecord && obs.Liveness == LiveUnreachable &&
 		l.cfg.Discovery.processState(rec) == processAlive
 	pid, marker := r.PID, r.ProcessStart
@@ -660,7 +625,7 @@ func (l *Launcher) observe(launchID string) bool {
 	case alive || early:
 		l.adopt(r, rec, obs)
 	case gone:
-		// What the record knows about the runs is saved before the launch ends: the record goes away with it.
+		// Saved before the launch ends: the record goes away with it.
 		l.finish(launchID, func(cur *Receipt) {
 			if haveRecord {
 				cur.bindRecord(rec, nil, r.RunID)
@@ -669,19 +634,17 @@ func (l *Launcher) observe(launchID string) bool {
 		})
 	case r.State == StateUncertain && l.cfg.Now().After(r.UpdatedAt.Add(l.cfg.UncertainAfter)):
 		l.finish(launchID, func(cur *Receipt) {
-			// Decided on the receipt read before: a listing may have found the process since, and then it is not lost.
+			// A listing may have found the process since this receipt was read.
 			if cur.State == StateUncertain && cur.PID == 0 {
 				cur.State, cur.Error = StateLost, "no process reported for this launch; it was not restarted"
 			}
 		})
 	default:
-		// Nothing to change yet: the next poll looks again.
 	}
 	return l.expireUnready(launchID)
 }
 
-// expireUnready fails a launch that is still starting past the readiness deadline, whether or not its endpoint
-// answers, and reports whether the launch is over.
+// Fails a launch past the readiness deadline whether or not it answers; reports whether it is over.
 func (l *Launcher) expireUnready(launchID string) bool {
 	after, err := l.cfg.Host.Receipt(launchID)
 	if err != nil || !after.holdsRuntime() {
@@ -694,13 +657,12 @@ func (l *Launcher) expireUnready(launchID string) bool {
 	return err != nil || !after.holdsRuntime()
 }
 
-// adopt records what a live run reports: its process identity (for a launch whose pid was never saved), its
-// current run and runs directory, and readiness. A launch that already failed keeps its state.
+// A failed launch keeps its state.
 func (l *Launcher) adopt(r Receipt, rec runregistry.Record, obs Observation) {
 	ready := obs.Runtime != nil && obs.Runtime.Ready
 	l.finish(r.LaunchID, func(cur *Receipt) {
 		if !cur.holdsRuntime() {
-			// The process ended while it answered: the runs it named are still its runs, but its end stands.
+			// It named its runs before ending; its end stands.
 			cur.mergeObserved(rec, obs.Runtime, r.RunID)
 			return
 		}
@@ -717,9 +679,7 @@ func (l *Launcher) adopt(r Receipt, rec runregistry.Record, obs Observation) {
 	})
 }
 
-// timeOut fails a launch that is still starting past its deadline and asks its process to stop. The transition is
-// made on the receipt as it is now, so a launch that became ready or exited meanwhile is left alone; the process
-// keeps its running slot until it is seen gone. A process that cannot be identified is not signalled.
+// Re-checks the current receipt; the running slot is held until the process is gone. Unidentified: not signalled.
 func (l *Launcher) timeOut(launchID string) {
 	message := fmt.Sprintf("the run did not become ready within %s", l.cfg.ReadyTimeout)
 	var timedOut bool
@@ -741,7 +701,6 @@ func (l *Launcher) timeOut(launchID string) {
 	}
 }
 
-// recordOf finds the registry record of the launch's own process.
 func (l *Launcher) recordOf(r Receipt) (runregistry.Record, bool) {
 	records, err := runregistry.List(l.cfg.Discovery.RegistryDir)
 	if err != nil {

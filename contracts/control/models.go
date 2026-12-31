@@ -1,4 +1,4 @@
-// Package orchestrator defines the values exchanged with the execution engine.
+// Package control defines the values exchanged with the execution engine.
 package control
 
 import (
@@ -506,8 +506,7 @@ func (e *VerifyRejectedError) Error() string {
 	return fmt.Sprintf("verify rejected (step %d, report %s): %s", e.Step, e.ReportID, e.IncompleteWorkError.Error())
 }
 
-// Unwrap делает встроенный *IncompleteWorkError видимым для errors.As — без этого метода embedding НЕ даёт
-// автоматической цепочки Unwrap, и Classify/IsIncompleteWorkError не нашли бы его.
+// без Unwrap embedded *IncompleteWorkError не виден errors.As
 func (e *VerifyRejectedError) Unwrap() error { return e.IncompleteWorkError }
 
 func (e *VerifyExecError) Error() string {
@@ -521,29 +520,29 @@ func (e *StageFailedError) Error() string {
 	return fmt.Sprintf("stage %s failed: %s", e.StageID, e.Reason)
 }
 
-// UnmarshalJSON rejects an explicit null budget, which a *budget.Spec field would read as absent.
+// UnmarshalJSON rejects a null budget, which *budget.Spec would read as absent.
 func (r *AddRunAgentRequest) UnmarshalJSON(data []byte) error {
 	if err := budget.RejectNullField(data, "Budget"); err != nil {
 		return err
 	}
-	type plain AddRunAgentRequest // no methods: decoding it does not recurse into UnmarshalJSON
+	type plain AddRunAgentRequest // no methods, so decoding does not recurse
 	return json.Unmarshal(data, (*plain)(r))
 }
 
-// UnmarshalJSON rejects an explicit null budget, which a *budget.Spec field would read as absent.
+// UnmarshalJSON rejects a null budget, which *budget.Spec would read as absent.
 func (r *AttachAndSendRequest) UnmarshalJSON(data []byte) error {
 	if err := budget.RejectNullField(data, "Budget"); err != nil {
 		return err
 	}
-	type plain AttachAndSendRequest // no methods: decoding it does not recurse into UnmarshalJSON
+	type plain AttachAndSendRequest // no methods, so decoding does not recurse
 	return json.Unmarshal(data, (*plain)(r))
 }
 
-// UnmarshalJSON rejects an explicit null budget, which a *budget.Spec field would read as absent.
+// UnmarshalJSON rejects a null budget, which *budget.Spec would read as absent.
 func (r *AttachRequest) UnmarshalJSON(data []byte) error {
 	if err := budget.RejectNullField(data, "Budget"); err != nil {
 		return err
 	}
-	type plain AttachRequest // no methods: decoding it does not recurse into UnmarshalJSON
+	type plain AttachRequest // no methods, so decoding does not recurse
 	return json.Unmarshal(data, (*plain)(r))
 }

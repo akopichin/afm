@@ -6,25 +6,19 @@ const TICK_INTERVAL_MS = 1000
 
 type QuotaCountdownProps = {
   quota: StageQuota
-  // live — свежесть /api/status (statusAvailable): пока ответ устарел, счётчик замирает, а не продолжает
-  // отсчёт по часам браузера. Второго опроса здесь нет.
+  // Пока /api/status устарел, счётчик замирает, а не идёт по часам браузера.
   live?: boolean
-  // compact — бейдж для рейла стадий; иначе блок для панели деталей.
   compact?: boolean
 }
 
-// quotaTargetTime — момент, к которому относится счётчик: until (когда афм продолжит сам или проверит
-// следующий раз). resetAt — лишь время сброса у провайдера, афм по нему не просыпается, поэтому целью не
-// служит. null — афм сам не продолжит (пауза по pause_reason или нет времени) и счётчика нет.
+// Цель until, а не resetAt: по сбросу у провайдера афм не просыпается. null: сам не продолжит.
 function quotaTargetTime(quota: StageQuota): Date | null {
   if (quota.pauseReason !== '') return null
   const date = new Date(quota.until)
   return quota.until !== '' && Number.isFinite(date.getTime()) ? date : null
 }
 
-// quotaPausedReasonText — фактическая причина паузы из ожидания лимита (pause_reason сервера); subject — что
-// стоит на паузе (стадия или задача помощника). Пустая причина — ручная пауза во время ожидания. Время сброса —
-// в зоне хоста приложения.
+// pause_reason сервера; пустой: ручная пауза во время ожидания. Время в зоне хоста.
 export function quotaPausedReasonText(quota: StageQuota | undefined, zone: MessageTimeZone, subject: 'stage' | 'task'): string {
   const limit = quota === undefined ? 'usage limit' : `${quota.provider} usage limit`
   switch (quota?.pauseReason) {
@@ -46,8 +40,7 @@ function secondsLeft(target: Date): number {
   return Math.max(0, Math.ceil((target.getTime() - Date.now()) / 1000))
 }
 
-// useSecondsLeft тикает раз в секунду только пока live; после нуля интервал останавливается. Смена цели
-// (повторный лимит поставил новый until) пересчитывает значение даже при замороженном счётчике.
+// Новый until пересчитывает значение даже при замороженном счётчике.
 function useSecondsLeft(target: Date | null, live: boolean): number | null {
   const targetMs = target?.getTime() ?? null
   const [seconds, setSeconds] = useState<number | null>(() => (target === null ? null : secondsLeft(target)))
@@ -83,10 +76,7 @@ function formatCountdown(totalSeconds: number): string {
   return `${seconds}s`
 }
 
-// QuotaCountdown показывает ожидание сброса лимита: статичную подпись с абсолютным временем в зоне хоста
-// приложения (<time dateTime>) и тикающий обратный отсчёт. Если лимит неожидаемый (pauseReason) — вместо
-// отсчёта причина: афм сам не продолжит, нужен Continue человека. Отсчёт aria-hidden, чтобы скринридер не читал каждую
-// секунду; доступное имя несёт статичный текст.
+// При pauseReason вместо отсчёта причина: нужен Continue. Отсчёт aria-hidden, чтобы не читался каждую секунду.
 export function QuotaCountdown({ quota, live = true, compact = false }: QuotaCountdownProps): ReactElement {
   const zone = useMessageTimeZone()
   const target = quotaTargetTime(quota)
@@ -94,7 +84,7 @@ export function QuotaCountdown({ quota, live = true, compact = false }: QuotaCou
 
   const title = quotaTitle(quota)
   const detail = [quota.provider, quota.window].filter((part) => part !== '')
-  // probe не знает времени сброса: это момент следующей проверки, а не обещание продолжить.
+  // У probe это время следующей проверки, а не обещание продолжить.
   const lead = quota.source === 'probe' ? 'Next check' : 'Resumes'
   const absolute = target === null ? null : formatHostTime(target, zone).short
 

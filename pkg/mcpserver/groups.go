@@ -6,28 +6,27 @@ import (
 	"strings"
 )
 
-// Group is a set of MCP tools a client may use. Reading is always on; the others are opted into one by one.
+// Group is a set of MCP tools. Reading is always on; the others are opted into one by one.
 type Group string
 
 const (
 	GroupReply  Group = "reply"
 	GroupStages Group = "stages"
-	// GroupApprove allows approving the exact plan revision a client read; it never falls back to legacy approve.
+	// Approves only the revision a client read; never falls back to legacy approve.
 	GroupApprove Group = "approve"
 	GroupBudget  Group = "budget"
 )
 
 var knownGroups = []Group{GroupReply, GroupStages, GroupApprove, GroupBudget}
 
-// Groups is the set of enabled write groups. The zero value is read-only.
+// The zero value is read-only.
 type Groups struct {
 	enabled map[Group]bool
 }
 
-// readOnlyKeyword names the read-only choice explicitly; it cannot be combined with write groups.
+// Cannot be combined with write groups.
 const readOnlyKeyword Group = "read"
 
-// AllGroups enables every write group.
 func AllGroups() Groups {
 	g := Groups{enabled: map[Group]bool{}}
 	for _, name := range knownGroups {
@@ -36,9 +35,7 @@ func AllGroups() Groups {
 	return g
 }
 
-// ParseGroups reads a comma-separated list such as "reply,stages". Inside the parser every permission has to be
-// named; the default of all groups is the CLI's choice (AllGroups). An empty list or the single word "read"
-// means read-only.
+// Every permission has to be named; defaulting to all is the CLI's choice. Empty or "read" means read-only.
 func ParseGroups(csv string) (Groups, error) {
 	var names []Group
 	for _, raw := range strings.Split(csv, ",") {
@@ -62,10 +59,8 @@ func ParseGroups(csv string) (Groups, error) {
 	return g, nil
 }
 
-// Has reports whether the group is enabled.
 func (g Groups) Has(name Group) bool { return g.enabled[name] }
 
-// Names lists the enabled groups in a stable order.
 func (g Groups) Names() []Group {
 	var names []Group
 	for _, name := range knownGroups {

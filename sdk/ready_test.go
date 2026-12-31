@@ -19,7 +19,6 @@ func shortReadyTimeout(t *testing.T) {
 	t.Cleanup(func() { readyTimeout = old })
 }
 
-// startFailing starts the fake afm, expects Start to fail and checks the slot and workDir afterwards.
 func startFailing(t *testing.T, cfg fakeCfg, mode Mode) error {
 	t.Helper()
 	c := useFakeAfm(t, cfg, mode)

@@ -12,12 +12,11 @@ export type QueuedMessage = {
 export type SideAgentProjection = {
   queue: QueuedMessage[]
   activeTurnId: string
-  // null — ход не идёт либо его происхождение ещё неизвестно (кадр turn_accepted не дошёл): Stop тогда недоступен.
+  // null: хода нет или turn_accepted не дошёл, Stop недоступен.
   activeSource: ActiveTurnSource
 }
 
-// projectSideAgent выводит очередь и активный ход из полного потока событий. Одна чистая функция для
-// модалки и хука, чтобы reload/reconnect давал то же, что живой поток.
+// Одна функция для модалки и хука, чтобы reload/reconnect давал то же, что живой поток.
 export function projectSideAgent(events: readonly SideAgentEvent[]): SideAgentProjection {
   const queued = new Map<string, QueuedMessage>()
   let activeTurnId = ''
@@ -40,7 +39,7 @@ export function projectSideAgent(events: readonly SideAgentEvent[]): SideAgentPr
           : { kind: 'mesh', sender: e.data.sourceSenderName || e.data.sourceSenderId || 'Unknown sender' }
         break
       case 'turn_started':
-        // Начало хода без виденного turn_accepted: ход идёт, но чей он — неизвестно.
+        // Без turn_accepted чей ход, неизвестно.
         if (e.turnId !== activeTurnId) {
           activeTurnId = e.turnId
           activeSource = null

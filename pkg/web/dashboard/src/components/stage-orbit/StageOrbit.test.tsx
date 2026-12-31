@@ -5,7 +5,7 @@ import stagesListCss from '../../../skins/base/stages-list.css?raw'
 import { StageOrbit } from './StageOrbit'
 import { ORBIT_HUB_HIT_HALF, ORBIT_SATELLITE_SIZE } from './orbit-model'
 
-// jsdom has no PointerEvent: without it the pointerType of synthetic events is lost.
+// jsdom has no PointerEvent, so synthetic events would lose pointerType.
 class TestPointerEvent extends MouseEvent {
   readonly pointerType: string
   constructor(type: string, init: MouseEventInit & { pointerType?: string } = {}) {
@@ -69,7 +69,7 @@ describe('StageOrbit', () => {
     pointer(wrap, 'pointerleave')
     act(() => { vi.advanceTimersByTime(200) })
     expect(layer()).not.toBeNull()
-    pointer(wrap, 'pointerenter') // returning within the grace keeps it open
+    pointer(wrap, 'pointerenter')
     act(() => { vi.advanceTimersByTime(400) })
     expect(layer()).not.toBeNull()
     pointer(wrap, 'pointerleave')
@@ -98,7 +98,7 @@ describe('StageOrbit', () => {
     expect(layer()).not.toBeNull()
     pointer(wrap, 'pointerleave')
     act(() => { vi.advanceTimersByTime(500) })
-    expect(layer()).not.toBeNull() // pinned
+    expect(layer()).not.toBeNull()
     fireEvent.click(satellites()[0]!)
     expect(onSelect).not.toHaveBeenCalled()
     fireEvent.click(hub())
@@ -158,11 +158,10 @@ describe('StageOrbit', () => {
     document.removeEventListener('keydown', outer)
   })
 
-  // jsdom has neither layout nor hit testing, so the emitted geometry is hit-tested here: inside the fixed layer
-  // later siblings paint over earlier ones, and the hub hit square competes with the whole layer by z-index.
+  // jsdom has no hit testing: later siblings paint over earlier ones, the hub hit square competes by z-index.
   describe('hover geometry: hub, satellite and tooltip stay connected', () => {
     type Point = { x: number; y: number }
-    const TOOLTIP_BOX = { width: 60, height: 28 } // one short line; jsdom does not size the tooltip
+    const TOOLTIP_BOX = { width: 60, height: 28 }
     const HUB_CENTRE: Point = { x: 0, y: 0 }
     let sheet: HTMLStyleElement
 
@@ -188,7 +187,7 @@ describe('StageOrbit', () => {
     })
     const pageCount = (n: number) => (n > 4 ? Math.ceil(n / 3) : 1)
 
-    // Coordinates below are relative to the hub centre, placed at `at` in the 1024px-wide jsdom window.
+    // Coordinates are relative to the hub centre at `at` in the 1024px jsdom window.
     function openOrbit(n: number, coarse: boolean, at: Point = { x: 250, y: 400 }) {
       vi.stubGlobal('matchMedia', (query: string) => ({
         matches: coarse && query.includes('pointer: coarse'), addEventListener: () => {}, removeEventListener: () => {},
@@ -204,7 +203,7 @@ describe('StageOrbit', () => {
       fireEvent.click(hub())
     }
 
-    // Shape of a layer child as a containment test; margin > 0 also counts its edge, margin < 0 only its interior.
+    // margin > 0 counts the edge too, margin < 0 only the interior.
     function shapeOf(el: HTMLElement, satSize: number): (p: Point, margin: number) => boolean {
       if (el.classList.contains('stage-orbit-satellite')) {
         const c = slotCentre(el)
@@ -216,7 +215,7 @@ describe('StageOrbit', () => {
         return (p, margin) => Math.abs(p.x - x) <= TOOLTIP_BOX.width / 2 + margin && p.y >= top - margin && p.y <= bottom + margin
       }
       if (el.classList.contains('stage-orbit-bridge')) {
-        // The CSS centres the strip's height on (left, top) and turns it there: rotate(θ), optionally then translateX.
+        // CSS centres the strip's height on (left, top): rotate(θ), then optionally translateX.
         const angle = Number(/rotate\(([-\d.e]+)rad\)/.exec(el.style.transform)?.[1])
         const shift = Number(/translateX\(([-\d.e]+)px\)/.exec(el.style.transform)?.[1] ?? 0)
         const [left, top, length, halfHeight] = [px(el.style.left), px(el.style.top), px(el.style.width), px(el.style.height) / 2]
@@ -231,7 +230,7 @@ describe('StageOrbit', () => {
       return () => false
     }
 
-    // Topmost orbit element under a point, or null where the pointer would leave the orbit.
+    // null where the pointer would leave the orbit.
     function hitTester(coarse: boolean): (p: Point) => Element | null {
       const { half, satSize } = sizes(coarse)
       const hubEl = hub()
@@ -241,19 +240,17 @@ describe('StageOrbit', () => {
       return (p) => {
         const inHub = Math.abs(p.x) <= half && Math.abs(p.y) <= half
         if (inHub && hubAbove) return hubEl
-        // Below the layer the hub loses only points a layer element covers with its interior: a shared edge is a tie.
+        // A shared edge with a layer element is a tie, the hub keeps it.
         const margin = inHub ? -1e-6 : 1e-6
         return painted.find(({ contains }) => contains(p, margin))?.el ?? (inHub ? hubEl : null)
       }
     }
 
-    // The closed hub hit square every 0.5px, edges and corners included.
     function squarePoints(half: number): Point[] {
       const steps = Array.from({ length: 4 * half + 1 }, (_, i) => -half + i / 2)
       return steps.flatMap((x) => steps.map((y) => ({ x, y })))
     }
 
-    // A band along from→to: samples every ≤0.5px along it, on lines every ≤2px across its width.
     function bandPoints(from: Point, to: Point, halfWidth = 0): Point[] {
       const length = Math.hypot(to.x - from.x, to.y - from.y)
       const [ux, uy] = [(to.x - from.x) / length, (to.y - from.y) / length]
@@ -276,8 +273,7 @@ describe('StageOrbit', () => {
       expect(lost[0], `${lost.length} hub square points hit the orbit layer instead`).toBeUndefined()
     }
 
-    // For each helper on each page: satellite → tooltip stays inside the orbit, the connector stays under the
-    // satellite and the tooltip, and the hub keeps its square; paging drops the connector of the replaced helper.
+    // Paging drops the connector of the replaced helper.
     function expectTooltipPathsConnected(n: number, coarse: boolean, at: Point, check?: (sat: HTMLElement, tip: HTMLElement) => void) {
       openOrbit(n, coarse, at)
       for (let page = 0; page < pageCount(n); page++) {
@@ -368,7 +364,7 @@ describe('StageOrbit', () => {
     expect(satellites()[0]!.getAttribute('aria-label')).toBe('Helper 0')
   })
 
-  // The last page can hold fewer helpers, so the paging control changes its position while keeping its DOM node.
+  // A shorter last page moves the paging control while keeping its DOM node.
   describe('paging keeps one roving stop on the focused element', () => {
     const more = () => screen.getByRole('button', { name: /^Show helpers/ })
     const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key })
@@ -580,7 +576,7 @@ describe('StageOrbit', () => {
   })
 
   describe('scroll', () => {
-    // jsdom has no layout: the layer rect must follow its fixed left/top, otherwise the position correction never settles.
+    // jsdom has no layout: without this the position correction never settles.
     beforeEach(() => {
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         if (!this.classList.contains('stage-orbit-layer')) return rectAt(0)

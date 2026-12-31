@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-// openNoFollowNonBlocking is empty on Windows: an open there does not wait for the other end of a pipe.
+// Empty on Windows: an open there does not wait for the other end of a pipe.
 const openNoFollowNonBlocking = 0
 
 func checkSingleLink(f *os.File, _ os.FileInfo) error {

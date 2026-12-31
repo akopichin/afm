@@ -19,23 +19,21 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// defaultLaunchTimeout bounds a lazy Chrome launch + CDP handshake.
+// bounds a lazy Chrome launch and CDP handshake
 const defaultLaunchTimeout = 30 * time.Second
 
-// writeQueueSize bounds the per-session serialized write queue to Chrome. A full
-// queue applies backpressure (the client reader blocks) rather than growing.
+// A full write queue applies backpressure instead of growing.
 const writeQueueSize = 256
 
 // Options configures a Manager.
 type Options struct {
-	ChromePath    string        // Chrome executable to launch
-	Headless      bool          // launch Chrome headless
+	ChromePath    string
+	Headless      bool
 	Epoch         string        // host-generated random session epoch ("b-"+hex)
 	LaunchTimeout time.Duration // 0 → defaultLaunchTimeout
 }
 
-// Manager owns a loopback WebSocket listener, lazily launches a dedicated Chrome
-// per stage session (its own profile), and proxies WebSocket frames ⇄ CDP pipe.
+// Manager serves a loopback WebSocket, lazily launches a Chrome per stage and proxies frames to its CDP pipe.
 type Manager struct {
 	epoch         string
 	token         string
@@ -45,9 +43,8 @@ type Manager struct {
 
 	ln   net.Listener
 	srv  *http.Server
-	root string // owned profiles parent
+	root string
 
-	// launch is the Chrome launcher (injectable for tests).
 	launch  func(ctx context.Context, sessionKey, profileDir string) (*chromeConn, error)
 	isAlive func(int) bool
 
@@ -59,12 +56,10 @@ type Manager struct {
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  4096,
 	WriteBufferSize: 4096,
-	// Loopback-only, token-authenticated; no cross-origin browser concern.
-	CheckOrigin: func(*http.Request) bool { return true },
+	CheckOrigin:     func(*http.Request) bool { return true },
 }
 
-// New creates a loopback listener, an owned profiles parent, sweeps stale profiles
-// from prior crashed runs, and starts serving. It does NOT launch Chrome.
+// New starts serving and sweeps stale profiles; it does not launch Chrome.
 func New(opts Options) (*Manager, error) {
 	if opts.Epoch == "" {
 		return nil, errors.New("browser: empty epoch")
@@ -108,21 +103,20 @@ func New(opts Options) (*Manager, error) {
 	return m, nil
 }
 
-// Addr returns host:port of the loopback listener.
+// Addr is host:port of the listener.
 func (m *Manager) Addr() string { return m.ln.Addr().String() }
 
-// Token returns the transport token (secret).
+// Token is the transport token (secret).
 func (m *Manager) Token() string { return m.token }
 
-// Epoch returns the manager's session epoch.
+// Epoch is the session epoch.
 func (m *Manager) Epoch() string { return m.epoch }
 
 func (m *Manager) realLaunch(_ context.Context, _, profileDir string) (*chromeConn, error) {
 	return launchChrome(m.chromePath, profileDir, m.headless)
 }
 
-// handleSession authenticates (bearer token), then upgrades and pumps. An
-// unauthorized handshake gets 401 and NEVER launches Chrome.
+// Unauthorized gets 401 and never launches Chrome.
 func (m *Manager) handleSession(w http.ResponseWriter, r *http.Request) {
 	epoch, stageID, ok := parseSessionPath(r.URL.Path)
 	if !ok || epoch != m.epoch || stageID == "" {
@@ -147,7 +141,6 @@ func (m *Manager) handleSession(w http.ResponseWriter, r *http.Request) {
 	s.serveClient(ws)
 }
 
-// authorized reports whether the request carries the correct bearer token.
 func (m *Manager) authorized(r *http.Request) bool {
 	h := r.Header.Get("Authorization")
 	const prefix = "Bearer "
@@ -158,8 +151,7 @@ func (m *Manager) authorized(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(m.token)) == 1
 }
 
-// firstConnect ensures the session for exists and its Chrome is launched exactly once, bounded by
-// launchTimeout and the caller's context.
+// firstConnect launches the session's Chrome exactly once, bounded by launchTimeout and ctx.
 func (m *Manager) firstConnect(ctx context.Context, epoch, stageID string) (*session, error) {
 	key := epoch + "/" + stageID
 
@@ -195,7 +187,6 @@ func (m *Manager) firstConnect(ctx context.Context, epoch, stageID string) (*ses
 				close(s.launched)
 				return
 			}
-			// Hand off ownership under s.mu.
 			s.mu.Lock()
 			if s.closed {
 				s.mu.Unlock()
@@ -218,15 +209,13 @@ func (m *Manager) firstConnect(ctx context.Context, epoch, stageID string) (*ses
 	select {
 	case <-done:
 		if s.err != nil {
-			// A launch failure must NOT be cached for the whole run: evict so a later connect relaunches a fresh
-			// session instead of replaying sync.Once's stale error forever.
+			// Evict so a failed launch is retried, not replayed by sync.Once.
 			m.evictSession(key, s)
 			return nil, s.err
 		}
 		return s, nil
 	case <-launchCtx.Done():
-		// This caller gave up. Under singleflight the session may still be wanted by OTHER callers sharing this
-		// same launch (each has its own deadline), so this caller must NOT tear it down.
+		// Do not tear down: other callers may share this launch.
 		select {
 		case <-done:
 			if s.err != nil {
@@ -240,8 +229,7 @@ func (m *Manager) firstConnect(ctx context.Context, epoch, stageID string) (*ses
 	}
 }
 
-// evictSession removes a session from the map ONLY if it is still the mapped one, so a
-// concurrently-created replacement for the same key is not clobbered. Safe to call multiple times.
+// evictSession removes only the still-mapped session, not a concurrent replacement.
 func (m *Manager) evictSession(key string, s *session) {
 	m.mu.Lock()
 	if m.sessions[key] == s {
@@ -250,8 +238,7 @@ func (m *Manager) evictSession(key string, s *session) {
 	m.mu.Unlock()
 }
 
-// Close is a bounded, idempotent teardown: stop serving, kill owned Chromes, and
-// remove owned profile dirs.
+// Close is a bounded, idempotent teardown.
 func (m *Manager) Close() error {
 	m.mu.Lock()
 	if m.closed {
@@ -271,8 +258,7 @@ func (m *Manager) Close() error {
 	_ = m.srv.Shutdown(ctx)
 	_ = m.ln.Close()
 	for _, s := range sessions {
-		// Wait for any in-flight launch to finish before tearing the session down. Bounded by the same 10s
-		// budget.
+		// wait for an in-flight launch within the same 10s budget
 		select {
 		case <-s.launched:
 		case <-ctx.Done():
@@ -283,7 +269,6 @@ func (m *Manager) Close() error {
 	return nil
 }
 
-// randomToken returns a 32-byte hex transport token.
 func randomToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -292,7 +277,7 @@ func randomToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// NewEpoch returns a host-generated random session epoch.
+// NewEpoch returns a random session epoch.
 func NewEpoch() (string, error) {
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
@@ -301,7 +286,6 @@ func NewEpoch() (string, error) {
 	return "b-" + hex.EncodeToString(b), nil
 }
 
-// parseSessionPath parses /session/<epoch>/<stageID>.
 func parseSessionPath(p string) (epoch, stageID string, ok bool) {
 	rest := strings.TrimPrefix(p, "/session/")
 	if rest == p {
@@ -314,8 +298,7 @@ func parseSessionPath(p string) (epoch, stageID string, ok bool) {
 	return parts[0], parts[1], true
 }
 
-// profileDirName builds a flat, filesystem-safe profile dir name under the shared
-// owned parent, so the stale-profile sweep can scan a single flat directory.
+// flat names, so the stale sweep scans one directory
 func profileDirName(epoch, stageID string) string {
 	return sanitizeComponent(epoch) + "__" + sanitizeComponent(stageID)
 }
@@ -331,7 +314,7 @@ func sanitizeComponent(s string) string {
 	}, s)
 }
 
-// logf logs a manager diagnostic without ever including the token or config.
+// never log the token or config
 func logf(format string, args ...any) {
 	log.Printf("browser: "+format, args...)
 }

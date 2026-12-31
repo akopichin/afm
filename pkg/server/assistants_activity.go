@@ -13,8 +13,7 @@ import (
 
 const errCodeInvalidCursor = "invalid_cursor"
 
-// handleAssistantActivity serves GET /api/assistants/{id}/activity: a bounded page of the helper's saved
-// activity. The client names only the task, a cursor and a limit; the run's notices file is chosen server-side.
+// The client never names the file: the run's notices file is chosen server-side.
 func (s *Server) handleAssistantActivity(w http.ResponseWriter, r *http.Request, taskID string) {
 	if s.assistantsReader == nil {
 		http.NotFound(w, r)
@@ -39,8 +38,7 @@ func (s *Server) handleAssistantActivity(w http.ResponseWriter, r *http.Request,
 	_ = json.NewEncoder(w).Encode(page)
 }
 
-// parseActivityQuery validates limit (default 100, capped at 200), after and before; at most one cursor.
-// It returns an error code for a malformed value instead of guessing what the client meant.
+// limit defaults to 100, capped at 200; at most one of after/before. Malformed values are refused, not guessed.
 func parseActivityQuery(v url.Values) (stagefiles.ActivityQuery, string) {
 	q := stagefiles.ActivityQuery{Limit: stagefiles.DefaultActivityLimit}
 	limit, ok := optionalUint(v, "limit")
@@ -59,8 +57,7 @@ func parseActivityQuery(v url.Values) (stagefiles.ActivityQuery, string) {
 	return q, ""
 }
 
-// optionalUint reads a query parameter that is either absent (nil) or given exactly once as a decimal unsigned
-// integer; anything else is not ok.
+// nil means absent; a repeated or non-decimal value is not ok.
 func optionalUint(v url.Values, key string) (n *uint64, ok bool) {
 	if !v.Has(key) {
 		return nil, true

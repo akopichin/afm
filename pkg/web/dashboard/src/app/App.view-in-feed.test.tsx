@@ -9,7 +9,6 @@ class Socket {
   close() {}
 }
 
-// Failed stages without a plan: the Failed view is their only place until View in Feed is used.
 const stageView = (id: string, status = 'failed') => ({ id, name: id, status, updated_at: '2026-11-01T10:00:00Z', show_plan: false, show_dialog: false })
 const agentAction = (stageId: string, seq: number, detail: string) =>
   ({ type: 'agent_action', stage_id: stageId, seq, timestamp: '2026-11-01T10:00:00Z', data: { tool: 'text', detail } })

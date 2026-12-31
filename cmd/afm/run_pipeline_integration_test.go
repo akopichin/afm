@@ -16,7 +16,7 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// hostPipelineFixture runs packages on the host with a fake agent under the package command's name.
+// The fake agent goes under the package command's name.
 type hostPipelineFixture struct {
 	*pipelineFixture
 	marker, release string
@@ -41,7 +41,7 @@ func newHostPipelineFixture(t *testing.T) *hostPipelineFixture {
 	return h
 }
 
-// cancelWhenAgentStarts makes the next cycle behave as if the user pressed Ctrl+C once the agent wrote its marker.
+// As Ctrl+C once the agent wrote its marker.
 func (h *hostPipelineFixture) cancelWhenAgentStarts() (restore func()) {
 	prev := executeCycle
 	restore = func() { executeCycle = prev }
@@ -72,8 +72,7 @@ func (h *hostPipelineFixture) hostPackage() string {
 	})
 }
 
-// A host run interrupted mid-stage continues on the same run with changed options: earlier results stay, the
-// binding follows the new recipe, and the user's config is never written.
+// Earlier results stay, the binding follows the new recipe, the user's config is never written.
 func TestPipelineHostResumeWithChangedOptions(t *testing.T) {
 	h := newHostPipelineFixture(t)
 	if err := os.MkdirAll(filepath.Join(h.root, ".afm"), 0o755); err != nil {

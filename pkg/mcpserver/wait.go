@@ -12,24 +12,21 @@ import (
 const (
 	defaultWaitSeconds = 30
 	maxWaitSeconds     = 60
-	// maxWaits bounds the requests parked at once; each one holds a goroutine and an HTTP stream.
+	// Each parked request holds a goroutine and an HTTP stream.
 	maxWaits = 8
 
 	codeWaitCapacity = "wait_capacity"
 )
 
-// runWaitInput is the argument of afm_run_wait.
 type runWaitInput struct {
 	RunID          string `json:"run_id" jsonschema:"the run_id from afm_run_status"`
 	Cursor         string `json:"cursor,omitempty" jsonschema:"cursor of the last status you saw; empty returns at once"`
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty" jsonschema:"how long to block, default 30, at most 60"`
 }
 
-// waitResult is the answer of afm_run_wait: the fresh status plus how the wait ended.
 type waitResult struct {
-	// Changed is true when the attention model differs from the cursor the client sent.
 	Changed bool `json:"changed"`
-	// Reset is true when the cursor was empty-of-meaning (another run, unreadable): start over from this status.
+	// The cursor was unusable (another run, unreadable): start over from this status.
 	Reset    bool `json:"reset"`
 	TimedOut bool `json:"timed_out"`
 	statusResult
@@ -49,8 +46,7 @@ func (s *Service) acquireWait() (release func(), err error) {
 	}, nil
 }
 
-// wait blocks until the attention model differs from the client's cursor, the timeout passes, the request is
-// cancelled or the service closes. It never touches the run's work: giving up a wait changes nothing.
+// Giving up a wait changes nothing in the run.
 func (s *Service) wait(ctx context.Context, in runWaitInput) (waitResult, error) {
 	if err := s.ensureNotifier(); err != nil {
 		return waitResult{}, err

@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-// lockFile is unsupported off unix: the host relies on flock for its single-writer guarantee.
+// Unsupported off unix: the single-writer guarantee relies on flock.
 func lockFile(string) (*os.File, error) {
 	return nil, errors.New("afm serve requires a unix host")
 }

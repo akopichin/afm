@@ -6,9 +6,7 @@ import (
 	"reflect"
 )
 
-// StringOrList decodes a JSON string (as one line) or an array of strings. Anything else — null
-// included, alone or in the array, as the published schema has it — is a *json.UnmarshalTypeError against
-// field; the decoder adds the field's name to it, so the protocol error still says which field was wrong.
+// StringOrList decodes a string or an array of strings; anything else, null included, is a *json.UnmarshalTypeError.
 func StringOrList(data []byte, field reflect.Type) ([]string, error) {
 	notText := &json.UnmarshalTypeError{Value: "a value other than a string or an array of strings", Type: field}
 	trimmed := bytes.TrimSpace(data)

@@ -11,8 +11,6 @@ import (
 	"github.com/akopichin/afm/contracts/internal/testenv"
 )
 
-// initTestRepo initializes a git repo in a fresh t.TempDir() with a local user.email/name configured, so
-// commits work without touching global git config. Returns the repo root.
 func initTestRepo(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
@@ -34,7 +32,6 @@ func TestCommit_AddsAndCommitsOnlyOnChange(t *testing.T) {
 	if err != nil || !committed {
 		t.Fatalf("first commit: committed=%v err=%v", committed, err)
 	}
-	// no change → committed=false
 	committed, err = Commit(memDir, "chore(memory): update project memory")
 	if err != nil || committed {
 		t.Fatalf("second commit should be no-op: committed=%v err=%v", committed, err)
@@ -42,34 +39,27 @@ func TestCommit_AddsAndCommitsOnlyOnChange(t *testing.T) {
 }
 
 func TestCommit_DoesNotSweepUnrelatedStagedFiles(t *testing.T) {
-	// Regression test for pathspec scoping: ensure Commit(dir) doesn't sweep
-	// unrelated staged files from elsewhere in the repo into the memory commit.
+	// Commit(dir) must not sweep unrelated staged files into the memory commit.
 	repo := initTestRepo(t)
 
-	// Create memory directory with memory.md
 	memDir := filepath.Join(repo, "m")
 	os.MkdirAll(memDir, 0755)
 	if err := os.WriteFile(filepath.Join(memDir, "memory.md"), []byte("# Project rules\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	// Create an unrelated file outside memDir
 	unrelatedPath := filepath.Join(repo, "other.txt")
 	if err := os.WriteFile(unrelatedPath, []byte("unrelated content\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	// Stage both files
 	testenv.Git(t, repo, "add", ".")
 
-	// Commit memory directory (should only commit memory.md)
 	committed, err := Commit(memDir, "chore(memory): initial memory")
 	if err != nil || !committed {
 		t.Fatalf("first commit: committed=%v err=%v", committed, err)
 	}
 
-	// Verify that other.txt is still staged (not swept into the commit)
-	// by checking "git diff --cached --name-only"
 	stagedFiles := testenv.Git(t, repo, "diff", "--cached", "--name-only")
 	if !strings.Contains(stagedFiles, "other.txt") {
 		t.Errorf("other.txt should still be staged, but git status shows: %q", stagedFiles)
@@ -78,18 +68,14 @@ func TestCommit_DoesNotSweepUnrelatedStagedFiles(t *testing.T) {
 		t.Errorf("m/memory.md should NOT be staged (already committed), but git status shows: %q", stagedFiles)
 	}
 
-	// Also verify the log shows only memory.md was committed (not other.txt)
 	if testenv.Git(t, repo, "log", "--oneline", "-1", "--") == "" {
 		t.Error("expected at least one commit in log")
 	}
 }
 
-// --- CommitPaths -------------------------------------------------------
-
 func TestCommitPaths_CommitsOnlyGivenPaths(t *testing.T) {
 	repo := initTestRepo(t)
 
-	// Two files in the repo: one we ask CommitPaths to commit, one we don't.
 	wanted := filepath.Join(repo, "m", "memory.md")
 	unrelated := filepath.Join(repo, "other.txt")
 	if err := os.MkdirAll(filepath.Dir(wanted), 0755); err != nil {
@@ -113,7 +99,6 @@ func TestCommitPaths_CommitsOnlyGivenPaths(t *testing.T) {
 		t.Fatal("expected non-empty sha")
 	}
 
-	// wanted is committed; unrelated stays untracked.
 	status := testenv.Git(t, repo, "status", "--porcelain")
 	if strings.Contains(status, "memory.md") {
 		t.Errorf("memory.md should be committed, but still shows in status: %q", status)
@@ -122,7 +107,6 @@ func TestCommitPaths_CommitsOnlyGivenPaths(t *testing.T) {
 		t.Errorf("other.txt should remain untracked, but is missing from status: %q", status)
 	}
 
-	// sha matches HEAD.
 	if head := testenv.Git(t, repo, "rev-parse", "HEAD"); head != sha {
 		t.Errorf("sha=%q does not match HEAD=%q", sha, head)
 	}
@@ -137,7 +121,6 @@ func TestCommitPaths_NothingToCommit(t *testing.T) {
 	if err := os.WriteFile(file, []byte("# rules\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	// Commit it once so a second attempt with the same content has no diff.
 	if _, _, err := CommitPaths(repo, "chore(memory): initial", []string{file}); err != nil {
 		t.Fatalf("initial CommitPaths: %v", err)
 	}
@@ -168,8 +151,7 @@ func TestCommitPaths_DedupesPaths(t *testing.T) {
 	if err := os.WriteFile(file, []byte("# rules\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	// Same path given twice (plus an uncleaned variant) must not error out
-	// from git seeing a duplicate pathspec.
+	// A duplicate pathspec must not make git fail.
 	committed, _, err := CommitPaths(repo, "chore(memory): dedupe", []string{file, file, filepath.Dir(file) + "/./memory.md"})
 	if err != nil {
 		t.Fatalf("CommitPaths: %v", err)
@@ -180,8 +162,6 @@ func TestCommitPaths_DedupesPaths(t *testing.T) {
 }
 
 func TestCommitPaths_DiffLaunchErrorPropagates(t *testing.T) {
-	// dir does not exist / is not a repo at all -> "git add" itself fails
-	// (128), which must propagate as a real error, never as "has diff".
 	nonRepo := t.TempDir()
 	file := filepath.Join(nonRepo, "memory.md")
 	if err := os.WriteFile(file, []byte("x\n"), 0644); err != nil {
@@ -209,7 +189,6 @@ func writeMemoryFile(t *testing.T, repo string) string {
 	return memDir
 }
 
-// commitFuncs are the two ways to commit memory; both must behave the same toward the environment.
 var commitFuncs = map[string]func(dir string) (bool, error){
 	"Commit": func(dir string) (bool, error) { return Commit(dir, "memory") },
 	"CommitPaths": func(dir string) (bool, error) {
@@ -218,7 +197,7 @@ var commitFuncs = map[string]func(dir string) (bool, error){
 	},
 }
 
-// A git hook or `rebase --exec` that starts afm exports GIT_DIR and GIT_INDEX_FILE of the caller's repository.
+// A git hook or `rebase --exec` that starts afm exports the caller's GIT_DIR and GIT_INDEX_FILE.
 func TestCommit_IgnoresTheCallersGitEnvironment(t *testing.T) {
 	for name, commit := range commitFuncs {
 		t.Run(name, func(t *testing.T) {
@@ -244,7 +223,7 @@ func TestCommit_IgnoresTheCallersGitEnvironment(t *testing.T) {
 	}
 }
 
-// Inside afm's Docker re-exec the repository's hooks would otherwise run with the transport secrets.
+// Inside afm's Docker re-exec the hooks would otherwise see the transport secrets.
 func TestCommit_HooksDoNotSeeTransportSecrets(t *testing.T) {
 	for name, commit := range commitFuncs {
 		t.Run(name, func(t *testing.T) {

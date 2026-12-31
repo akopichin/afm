@@ -17,14 +17,13 @@ import (
 
 const dash = "—"
 
-// agentRoles are the labels the dashboard gives the agent kinds.
+// The labels the dashboard uses.
 var agentRoles = map[string]string{
 	usageview.AgentStage: "Stage agent", usageview.AgentHelper: "Helper", usageview.AgentRunAgent: "Run agent",
 	usageview.AgentVerify: "Verify", usageview.AgentAssistant: "Assistant", usageview.AgentRunOverhead: "Run overhead",
 }
 
-// reportMarkdown writes the human form of the report. It only formats the model: every figure comes from the
-// named block it belongs to, and a column the mode hides is not printed at all.
+// Only formats the model; a column the mode hides is not printed.
 type reportMarkdown struct {
 	w io.Writer
 	r *runreport.Report
@@ -95,7 +94,7 @@ func (m reportMarkdown) summary() {
 	m.printf("\n\n")
 }
 
-// stages lists every stage with its status and time; the usage columns appear when the ledger has data.
+// Usage columns appear only when the ledger has data.
 func (m reportMarkdown) stages() {
 	r := m.r
 	m.printf("## Stages\n\n")
@@ -147,7 +146,6 @@ func (m reportMarkdown) stages() {
 	m.printf("\n")
 }
 
-// verification lists the stages with recorded checks; what a reviewer never accepted is spelled out below the table.
 func (m reportMarkdown) verification() {
 	var checked []runreport.StageReport
 	for _, s := range m.r.Stages {
@@ -222,7 +220,6 @@ func (m reportMarkdown) total() {
 	m.printf("## Total\n\nThe whole usage ledger, counted in invocations.\n\n%s\n\n", m.lineSummary(line))
 }
 
-// lineSummary is one sentence about a group of invocations.
 func (m reportMarkdown) lineSummary(l *runreport.CostLine) string {
 	t := l.Tokens
 	text := fmt.Sprintf("Invocations: %d (%s). Tokens: %d total (uncached in %d, cache read %d, cache write %d, output %d).",
@@ -301,7 +298,7 @@ func (m reportMarkdown) agents() {
 	m.rows(m.r.Analytics.Agents, "Agent", true)
 }
 
-// rows renders a breakdown; agent rows add the role and mark the Assistant as outside the run total.
+// The Assistant is marked as outside the run total.
 func (m reportMarkdown) rows(rows []usageview.Row, name string, agents bool) {
 	if len(rows) == 0 {
 		m.printf("None.\n\n")
@@ -381,7 +378,7 @@ func (m reportMarkdown) jobs() {
 	m.printf("\n")
 }
 
-// budgets reuses the budget helpers of `afm check`; the section follows the budgets' own display policy.
+// The budgets follow their own display policy.
 func (m reportMarkdown) budgets() {
 	b := m.r.Budgets
 	snapshot := m.r.Run.Status == state.RunStatusRunning
@@ -396,7 +393,6 @@ func (m reportMarkdown) budgets() {
 		printBudgetsMarkdown(m.w, views, snapshot)
 		m.printf("\n")
 	default:
-		// No scopes: the section is omitted.
 	}
 }
 
@@ -454,7 +450,7 @@ func tokenCell(t *usageview.Tokens) string {
 	return groupDigits(t.Counts.Total)
 }
 
-// moneyCell shows a partial sum with "+" when some jobs could not be priced.
+// "+" marks a partial sum: some jobs could not be priced.
 func moneyCell(m *usageview.Money) string {
 	if m == nil || m.EstimatedCostUSD == nil {
 		return dash
@@ -476,7 +472,6 @@ func roleOf(a *usageview.Agent) string {
 	return a.Kind
 }
 
-// formatMillis renders a measured duration to whole seconds.
 func formatMillis(ms int64) string {
 	return (time.Duration(ms) * time.Millisecond).Round(time.Second).String()
 }
@@ -488,7 +483,6 @@ func formatDurationPtr(ms *int64) string {
 	return formatMillis(*ms)
 }
 
-// cell keeps a value from breaking the table row it is in.
 func cell(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "|", `\|`), "\n", " ")
 }

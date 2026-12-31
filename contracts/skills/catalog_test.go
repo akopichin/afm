@@ -21,7 +21,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// newLibrary returns a canonical library root, so expected paths match LoadCatalog's.
+// Canonical, so expected paths match LoadCatalog's.
 func newLibrary(t *testing.T) string {
 	t.Helper()
 	root, err := fsutil.CanonicalPath(t.TempDir())

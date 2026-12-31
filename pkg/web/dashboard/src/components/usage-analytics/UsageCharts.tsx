@@ -8,7 +8,7 @@ import { formatCount, formatDurationMs, formatMoney, formatOffset, formatShare, 
 type UsageChartsProps = {
   analytics: UsageAnalyticsController
   data: UsageAnalytics
-  // Время, прошедшее после as_of: running-job на шкале растёт на нём.
+  // Прошло после as_of: running-job растёт на шкале.
   sinceAsOfMs: number
 }
 
@@ -19,7 +19,7 @@ function formatMetric(value: number | null, metric: UsageMetric): string {
   return metric === 'agent_time' ? formatDurationMs(value) : formatCount(value)
 }
 
-// Полоса агента берёт цвет единственной модели; при смешанной или неизвестной модели цвет нейтральный, а подпись говорит почему.
+// При смешанной или неизвестной модели цвет нейтральный, подпись объясняет.
 function agentModelNote(row: UsageRow): string {
   if (row.agent === null || row.modelState === 'single') return ''
   return row.modelState === 'mixed' ? 'Mixed models' : 'Model unknown'

@@ -17,8 +17,7 @@ func recordPath(dir, instanceID string) string {
 	return filepath.Join(dir, instanceID+recordSuffix)
 }
 
-// Publish writes the record of its process, creating or replacing the file atomically. A record is only ever
-// rewritten by the process that owns it, so concurrent writers do not exist.
+// Atomic; only the owning process rewrites a record, so there are no concurrent writers.
 func Publish(dir string, rec Record) error {
 	if !ValidInstanceID(rec.InstanceID) {
 		return fmt.Errorf("runregistry: invalid instance id %q", rec.InstanceID)
@@ -37,7 +36,6 @@ func Publish(dir string, rec Record) error {
 	return fsutil.AtomicWriteFile(recordPath(dir, rec.InstanceID), data, 0o600)
 }
 
-// Remove deletes the record of one instance; a missing record is not an error.
 func Remove(dir, instanceID string) error {
 	if !ValidInstanceID(instanceID) {
 		return fmt.Errorf("runregistry: invalid instance id %q", instanceID)
@@ -48,8 +46,7 @@ func Remove(dir, instanceID string) error {
 	return nil
 }
 
-// List returns the readable records. Temp files, broken or foreign-version files and files whose name does not
-// match their instance id are skipped: the directory is shared with processes of other afm versions.
+// Skips temp, broken, foreign-version and misnamed files: other afm versions share the directory.
 func List(dir string) ([]Record, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {

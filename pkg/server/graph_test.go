@@ -19,16 +19,12 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// Этап 9 — pkg/server/graph.go shipped with zero tests. Mirrors assistants_test.go's
-// conventions: a fake GraphActions, newTestServer(t, Config{...}), table-driven status-code checks.
-
-// fakeGraphActions backs the dynamic-stage HTTP layer for tests.
 type fakeGraphActions struct {
 	previewErr error
 	preview    orchestrator.AddStagePreview
 
 	commitErr   error
-	commitCalls map[string]int // RequestID -> count of DISTINCT commits actually performed
+	commitCalls map[string]int
 	commitFn    func(req orchestrator.AddStageDraft) (orchestrator.AddStageResult, error)
 
 	revision int64
@@ -126,15 +122,13 @@ func TestGraphCommit_SuccessAndIdempotentReplay(t *testing.T) {
 		t.Fatalf("codes = %d, %d, want 200, 200 (bodies=%s / %s)", w1.Code, w2.Code, w1.Body.String(), w2.Body.String())
 	}
 	if fake.commitCalls["req-1"] != 2 {
-		// The fake itself doesn't dedup (that's AddStageToGraph's/Orchestrator's job, already covered at the
-		// orchestrator level) — this test only proves the HTTP layer forwards the SAME request_id both times
-		// rather than inventing a new one, which is what would actually defeat idempotency.
+		// Dedup is the orchestrator's job; the HTTP layer must forward the same request_id, not invent one.
 		t.Fatalf("expected both POSTs to forward request_id=req-1 unchanged, got call count %d", fake.commitCalls["req-1"])
 	}
 }
 
 func TestGraph_404WhenCapabilityOff(t *testing.T) {
-	srv := newTestServer(t, Config{}) // no GraphActions wired
+	srv := newTestServer(t, Config{})
 
 	w1 := postGraph(t, srv, "/api/run/graph/preview", addStageBody("append", "n", "claude", nil))
 	if w1.Code != http.StatusNotFound {
@@ -215,7 +209,6 @@ func TestGraph_UnknownSubPath404s(t *testing.T) {
 	}
 }
 
-// TestGraph_ErrorCodeMapping covers every error -> status mapping writeError gives the graph routes.
 func TestGraph_ErrorCodeMapping(t *testing.T) {
 	cases := []struct {
 		name       string

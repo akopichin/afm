@@ -71,7 +71,7 @@ func newServeCmd() *cobra.Command {
 	return cmd
 }
 
-// serveConfigPath is the --config value, or serve.yaml next to the user's other global afm files.
+// --config, or serve.yaml next to the user's other global afm files.
 func serveConfigPath(flagValue string) string {
 	if flagValue != "" {
 		return flagValue

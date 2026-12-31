@@ -5,10 +5,7 @@ import (
 	"fmt"
 )
 
-// Sentinel errors for ValidateMessage's structural rejections. Each is returned unwrapped (or
-// wrapped with %w, preserving errors.Is) so a caller can distinguish "which rule failed" and
-// report an explicit rejection — never silently truncate, guess a default, or collapse every
-// failure into one generic error.
+// Sentinel errors, one per rejected rule.
 var (
 	ErrUnknownMessageKind       = errors.New("agentcomm: unknown message kind")
 	ErrEmptyRecipients          = errors.New("agentcomm: message has no recipients")
@@ -23,8 +20,7 @@ var (
 	ErrTooManyArtifactRefs      = errors.New("agentcomm: too many artifact refs")
 )
 
-// ValidateMessage rejects malformed messages before admission.
-// Scheduler self-ticks must carry a loop key; ordinary self-sends remain invalid.
+// ValidateMessage rejects malformed messages; only a loop tick may be sent to its own sender.
 func ValidateMessage(msg Message, threadMemberIDs []ParticipantID, knownMessageIDsInThread map[MessageID]bool) error {
 	if !msg.Kind.Valid() {
 		return fmt.Errorf("%w: %q", ErrUnknownMessageKind, msg.Kind)

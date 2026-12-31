@@ -5,20 +5,17 @@ import (
 	"strings"
 )
 
-// Hidden service subtrees, invisible everywhere under a root: rejected by
-// validateRelPath, and filtered out of directory listings in list.go.
+// Invisible everywhere under a root: rejected by validateRelPath and left out of listings.
 const (
 	hiddenGitDir = ".git"
 	hiddenAfmDir = ".afm"
 )
 
-// isHiddenName ignores case: a case-insensitive bind mount serves ".GIT/config" as ".git/config".
+// A case-insensitive bind mount serves ".GIT/config" as ".git/config".
 func isHiddenName(name string) bool {
 	return strings.EqualFold(name, hiddenGitDir) || strings.EqualFold(name, hiddenAfmDir)
 }
 
-// validateRelPath cleans and validates a path relative to a root: it rejects absolute paths, `..` escapes,
-// NUL bytes, and hidden service subtrees anywhere in the path.
 func validateRelPath(p string) (string, error) {
 	if strings.ContainsRune(p, 0) {
 		return "", ErrInvalidRootOrPath
@@ -29,8 +26,7 @@ func validateRelPath(p string) (string, error) {
 	if path.IsAbs(p) || strings.HasPrefix(p, "/") {
 		return "", ErrInvalidRootOrPath
 	}
-	// Reject any ".." segment in the RAW path before cleaning: path.Clean would silently resolve "a/../b" to
-	// "b", masking a traversal attempt instead of rejecting it.
+	// Checked on the raw path: path.Clean would resolve "a/../b" and mask a traversal.
 	for _, seg := range strings.Split(p, "/") {
 		if seg == ".." {
 			return "", ErrInvalidRootOrPath
@@ -39,7 +35,7 @@ func validateRelPath(p string) (string, error) {
 	clean := path.Clean(p)
 	for _, seg := range strings.Split(clean, "/") {
 		if isHiddenName(seg) {
-			return "", ErrNotFound // hidden service subtrees
+			return "", ErrNotFound
 		}
 	}
 	return clean, nil

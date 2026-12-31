@@ -11,8 +11,7 @@ import { eventually, tempHome } from './support.js';
 
 const exec = promisify(execFile);
 
-// Quit is terminal for the environment module, so each quit scenario gets a process of its own: this file is run
-// again with only that test selected. Its output is shown when it fails.
+// Quit is terminal for the environment module, so each quit scenario runs in its own process.
 const QUIT_SCENARIO = 'AFM_TEST_QUIT_SCENARIO';
 function quitTest(name, body) {
   const selected = process.env[QUIT_SCENARIO];
@@ -22,7 +21,7 @@ function quitTest(name, body) {
   }
   test(name, async () => {
     const pattern = '^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$';
-    // Without the runner's context variable the child reports plainly instead of in the runner's binary protocol.
+    // Without the runner's context variable the child reports plainly, not in the binary protocol.
     const { NODE_TEST_CONTEXT, ...env } = process.env;
     const { stdout } = await exec(process.execPath, ['--test-name-pattern=' + pattern, import.meta.filename],
       {env: {...env, [QUIT_SCENARIO]: name}, timeout: 60000})
@@ -31,8 +30,7 @@ function quitTest(name, body) {
   });
 }
 
-// A FIFO as the environment file: the import can open it to read only after its shell exited, and the test can open
-// it to write only once the import is reading. Writing to it lets the import go on.
+// The FIFO opens for writing only once the import is reading, after its shell exited.
 async function fifoEnvironmentFile(fixture) {
   const file = path.join(fixture.home, 'gate.env');
   await exec('mkfifo', [file]);
@@ -43,7 +41,7 @@ async function fifoEnvironmentFile(fixture) {
   };
 }
 
-// Each import of the shell startup file appends a line to a counter file, so imports are counted for real.
+// Each import appends a line, so imports are counted for real.
 async function shellFixture(t) {
   if (!await access('/bin/bash', constants.X_OK).then(() => true, () => false)) return t.skip('Requires bash');
   const {home} = await tempHome(t);
@@ -143,7 +141,7 @@ test('a refresh that arrives during an import does not let that import be kept',
   assert.equal(await fixture.imports(), 2);
 });
 
-// The shell itself moves its startup directory, as a ~/.zshenv that sets ZDOTDIR does. `after` runs once .zshrc was read.
+// Like a ~/.zshenv setting ZDOTDIR; `after` runs once .zshrc was read.
 async function redirectStartup(fixture, after = '') {
   const dir = path.join(fixture.home, 'zcfg');
   await mkdir(dir);
@@ -160,7 +158,7 @@ test('editing a startup file that the shell itself redirected to another directo
   refreshEnvironment();
   assert.equal((await fixture.load()).AFM_REDIRECTED, 'one');
   assert.equal((await fixture.load()).AFM_REDIRECTED, 'one');
-  // The directory is only known after the first run has read it, so that run is repeated once with it fingerprinted.
+  // The directory is known only after the first run, so it is repeated once with it fingerprinted.
   assert.equal(await fixture.imports(), 2);
   await writeFile(zshrc, 'export AFM_REDIRECTED=changed\n');
   assert.equal((await fixture.load()).AFM_REDIRECTED, 'changed');
@@ -220,7 +218,7 @@ quitTest('quitting kills the shell of a running import, which is then neither re
   const hold = path.join(fixture.home, 'hold');
   const pids = path.join(fixture.home, 'pids');
   await writeFile(hold, '');
-  // The redirected directory makes the import run the shell a second time once the first run ends.
+  // The redirect makes the shell run a second time after the first ends.
   await redirectStartup(fixture, `echo $$ >> "${pids}"\nwhile [ -e "${hold}" ]; do sleep 0.02; done\n`);
   refreshEnvironment();
   const loading = fixture.load();

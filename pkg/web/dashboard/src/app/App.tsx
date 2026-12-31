@@ -62,7 +62,6 @@ import { useIsEditing } from '../hooks/use-is-editing'
 import { useFeedFocus } from '../hooks/use-feed-focus'
 import { runsNoAgent } from '../types'
 
-// Подписи контекстной вкладки воркспейса по виду attention (Approval/Question/…).
 const ATTENTION_TAB_LABEL: Record<AttentionKind, string> = {
   approval: 'Approval',
   question: 'Question',
@@ -72,7 +71,6 @@ const ATTENTION_TAB_LABEL: Record<AttentionKind, string> = {
   assistants: 'Helpers',
 }
 
-// Подпись ждущего действия в шапке файлового оверлея.
 const ATTENTION_SHORTCUT_LABEL: Record<AttentionKind, string> = {
   approval: 'Approval waiting',
   question: 'Question waiting',
@@ -82,17 +80,13 @@ const ATTENTION_SHORTCUT_LABEL: Record<AttentionKind, string> = {
   assistants: 'Helper decision needed',
 }
 
-// REVISE_STATUSES — the statuses POST /api/stages/{id}/revise accepts (pkg/server handleRevise).
+// Statuses POST /api/stages/{id}/revise accepts.
 const REVISE_STATUSES: ReadonlySet<string> = new Set(['running', 'awaiting_approval', 'awaiting_assistants', 'awaiting_pre_completion'])
-// NO_DELIVERIES — no delivery receipts (the stage Feed's mesh UI is off).
 const NO_DELIVERIES: ReadonlySet<string> = new Set()
-// NO_PARTICIPANTS — no locally added run agents in the current run.
 const NO_PARTICIPANTS: MeshParticipant[] = []
-// NO_SUMMARIES — no thread summaries (the roster has not reported any).
 const NO_SUMMARIES: MeshThreadSummaries = {}
 const NO_THREADS: MeshThread[] = []
 
-// Корневая композиция: шапка, список стадий, панель деталей, лента событий, футер.
 export function App(): ReactElement {
   const {
     flowName, stages: allStages, startedAt, endedAt, elapsedAccumulatedMs, elapsedSince,
@@ -101,35 +95,31 @@ export function App(): ReactElement {
     runOverheadCost, coverageIssues, accounting, usageAnalytics, statusAvailable, refresh, runStatus,
     timeZone, utcOffsetMinutes, unknownCommandName, hideAttachHelpers, statusTick,
   } = useStatus()
-  // Скрытой стадии нет нигде на экране; о конце флоу уведомления судят по всем стадиям.
+  // О конце флоу уведомления судят по всем стадиям, включая скрытые.
   const stages = useMemo(() => allStages.filter((stage) => !stage.hidden), [allStages])
   const runEpoch = useRunEpoch(runId)
   const stageActions = useMemo(createStageActions, [runEpoch])
 
-  // Модалка ревью-раунда — открывается по клику ReviewBanner's "Send notes".
   const [reviewModalOpen, setReviewModalOpen] = useState(false)
 
   const [attachHelperStageId, setAttachHelperStageId] = useState<string | null>(null)
-  // Скрытие кнопок приходит со статусом: уже открытый диалог закрываем, чтобы он не вернулся после обратного переключения.
+  // Иначе открытый диалог вернулся бы после обратного переключения.
   useEffect(() => {
     if (hideAttachHelpers) setAttachHelperStageId(null)
   }, [hideAttachHelpers])
   const [addStageOpen, setAddStageOpen] = useState(false)
 
-  // «Pause on focus» — при включённом toggle фокус поля заметки ставит running- стадию на паузу, а
-  // отправка сперва снимает паузу, затем доставляет заметку.
+  // Отправка сперва снимает паузу, потом доставляет заметку.
   const pauseOnFocus = usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpoch })
 
   const reviewNoteCount = useReviewNoteCount(flowPauseState === 'paused')
 
-  // Отмена ревью не требует целевой стадии; fire-and-forget вызов обязательно обрабатывает reject.
   function handleReviewCancel(): void {
     cancelNotes().catch((err: unknown) => {
       console.error('Failed to cancel review notes:', err)
     })
   }
 
-  // Открываем ReviewNotesModal для выбора целевой стадии перед injectNotes.
   function handleReviewSend(): void {
     setReviewModalOpen(true)
   }
@@ -137,25 +127,20 @@ export function App(): ReactElement {
   const wsUrl = buildWebSocketUrl()
   const { events, arrivals, connected, activity: liveActivity, significantVersion } = useEventFeed(wsUrl, runId)
 
-  // Бюджеты: список обновляется в такт опросу статуса и сразу по budget_*-событию; окно — одно на приложение.
+  // Список обновляется с опросом статуса и сразу по budget_*-событию.
   const budgets = useBudgets({ enabled: capabilities.budgets, runId, tick: statusTick, eventKey: lastBudgetEventKey(events) })
   const [budgetDialog, setBudgetDialog] = useState<{ scope: string; opener: HTMLElement | null } | null>(null)
   const openBudgetDialog = useCallback((scope: string, opener: HTMLElement | null) => setBudgetDialog({ scope, opener }), [])
   const closeBudgetDialog = useCallback(() => setBudgetDialog(null), [])
-  // Окно принадлежит рану и capability: новый ран или выключенные бюджеты закрывают его.
+  // Новый ран или выключенные бюджеты закрывают окно.
   useEffect(() => {
     setBudgetDialog(null)
   }, [runId, capabilities.budgets])
 
-  // Единый workspace-view-редьюсер — источник истины для того, ЧТО показано справа от рейла: Feed,
-  // контекстный attention или read-only просмотр истории плана/диалога.
   const [filesOpen, setFilesOpen] = useState(false)
-  // sideAgentOpen — видимость «бокового» агента. Входит в anyModalOpen, чтобы attention других стадий не
-  // авто-открывался за открытой беседой (только сигналил).
+  // Входит в anyModalOpen: attention за открытой беседой только сигналит, не открывается.
   const [sideAgentOpen, setSideAgentOpen] = useState(false)
-  // openDialogs — диалоги внутри видов (New task, Task details, Add run agent), открытые через useModalDialog:
-  // они сообщают о себе через DialogOpenContext и тоже входят в anyModalOpen. openDialogsRef — то же число
-  // сразу, без ожидания render: синк attention того же commit читает его через overlayOpenNow.
+  // Входит в anyModalOpen. Ref читается синком attention того же commit, без ожидания render.
   const [openDialogs, setOpenDialogs] = useState(0)
   const openDialogsRef = useRef(0)
   const reportDialogOpen = useCallback((open: boolean) => {
@@ -165,23 +150,17 @@ export function App(): ReactElement {
   const dialogOpenNow = useCallback(() => openDialogsRef.current > 0, [])
   const otherModalsOpen = filesOpen || reviewModalOpen || attachHelperStageId !== null || addStageOpen || openDialogs > 0
   const anyModalOpen = otherModalsOpen || sideAgentOpen
-  // selfOwnedActive — у какой-то стадии есть незавершённая «Pause on focus»-операция.
   const selfOwnedActive = stages.some((s) => pauseOnFocus.shouldSuppressAttention(s.id))
   const editing = useIsEditing() || anyModalOpen || selfOwnedActive
-  // ownedHandledSigs — подписи НАШИХ же paused-эпизодов: их auto-open подавляется навсегда, а не
-  // откладывается.
+  // Наши paused-эпизоды подавляются навсегда, а не откладываются.
   const ownedHandledSigs = stages
     .filter((s) => s.status === 'paused' && pauseOnFocus.shouldSuppressAttention(s.id))
     .map((s) => sig({ stageId: s.id, kind: 'paused', episode: s.updatedAt }))
   const { state: wsState, activeItem: attnItem, openFeed, openCost, openCostDetails, closeCostDetails, openAttention, openHistory, openAssistant, openTeam, openBoard } = useWorkspaceView(stages, editing, ownedHandledSigs, dialogOpenNow)
 
-  // meshRoster (Agent Mesh, T7.3) — the ONE useMeshRoster poll for the whole dashboard; there is no
-  // status.capabilities.mesh field (unlike collaboration/addStage/sideAgent below), so this hook's own
-  // probe-the-first-fetch result IS the capability signal the Team tab gates on (see use-mesh-roster.ts's own
-  // comment). TeamView receives the SAME roster as a prop rather than polling it a second time.
+  // The one roster poll. There is no capabilities.mesh: its first fetch is the capability signal.
   const meshRoster = useMeshRoster(runId)
-  // teamOpenedRun — the run whose Team was opened in this page; from then on that Team stays mounted (hidden on
-  // other views). A new run mounts its Team only once Team is opened in it.
+  // Once opened in a run, Team stays mounted (hidden on other views).
   const [teamOpenedRun, setTeamOpenedRun] = useState<string | null>(null)
   useEffect(() => {
     if (wsState.view === 'team') setTeamOpenedRun(runId)
@@ -191,22 +170,17 @@ export function App(): ReactElement {
       baselineTeamUnread(runId, meshRoster.summaries ?? {})
     }
   }, [runId, meshRoster])
-  // teamViewsAvailable — Team/Board data is wanted only with a successful mesh probe, a known run and the `team`
-  // collaboration mode. collaborationMode stays at its last resolved value through a status outage (unlike
-  // statusAvailable), so a temporary /api/status failure does not stop the board poll.
+  // collaborationMode survives a status outage, so a failed /api/status does not stop the board poll.
   const teamViewsAvailable = meshRoster.enabled && runId !== '' && collaborationMode === 'team'
-  // meshBoard — the ONE useMeshBoard poll: Team's Board tab and the run-wide Board tab read the same value, so
-  // switching between them never refetches. It starts only once teamViewsAvailable.
+  // One board poll, so switching between the two Board tabs never refetches.
   const meshBoard = useMeshBoard(teamViewsAvailable, runId)
-  // Its open state lives here because the opener sits in the tab strip.
+  // The opener sits in the tab strip, so the state lives here.
   const [runConversationsOpen, setRunConversationsOpen] = useState(false)
   const closeRunConversations = useCallback(() => setRunConversationsOpen(false), [])
-  // The stage Feed's people panel: the wide panel (open by default) and the narrow drawer (closed) keep separate
-  // flags, so resizing never opens the drawer or forgets the wide choice. peoplePick: the last person picked there.
+  // Wide panel and drawer keep separate flags, so resizing never opens the drawer or forgets the wide choice.
   const peopleDrawer = useMediaQuery(STAGE_PEOPLE_DRAWER_QUERY)
   const [peopleShown, setPeopleShown] = useState({ wide: true, drawer: false })
   const peopleOpen = peopleDrawer ? peopleShown.drawer : peopleShown.wide
-  // Changes only the layout in effect now.
   const setPeopleOpen = useCallback(
     (open: boolean) => setPeopleShown((shown) => (peopleDrawer ? { ...shown, drawer: open } : { ...shown, wide: open })),
     [peopleDrawer],
@@ -216,16 +190,12 @@ export function App(): ReactElement {
   const replyJumpRef = useRef<(() => void) | null>(null)
   const [peoplePick, setPeoplePick] = useState<MeshPick | null>(null)
   const closePeople = useCallback(() => setPeopleOpen(false), [setPeopleOpen])
-  // addedParticipants — run agents added from the people panel that the roster poll has not reported yet.
-  // The panel AND the Feed composer use the merged list, so a click on a just-added agent addresses it. They
-  // belong to the run they were added in: another run starts without them.
+  // Run agents the roster poll has not reported yet, scoped to their run. Panel and composer use the merged list.
   const [added, setAdded] = useState<{ runId: string; participants: MeshParticipant[] }>({ runId, participants: [] })
   const addedParticipants = added.runId === runId ? added.participants : NO_PARTICIPANTS
   const meshParticipants = useMemo(() => mergeById(meshRoster.participants, addedParticipants), [meshRoster.participants, addedParticipants])
   const mergedRoster = useMemo(() => ({ ...meshRoster, participants: meshParticipants }), [meshRoster, meshParticipants])
-  // runConversations — the run's conversations with the human. The Run conversations panel (it replaces Team in
-  // `assistants` mode) exists only while there is one; the roster polls without it, so the first one shows up.
-  // runSeen — which of them hold an unseen agent message; App owns it because the opener and the panel share it.
+  // The panel exists only while there is a conversation; the roster polls without it. runSeen is shared with opener.
   const runConversationsMode = meshRoster.enabled && runId !== '' && collaborationMode === 'assistants'
   const runConversations = useMemo(
     () => (runConversationsMode ? runConversationThreads(meshRoster.threads, meshParticipants) : NO_THREADS),
@@ -239,8 +209,7 @@ export function App(): ReactElement {
     [runId],
   )
 
-  // Забываем Pause-on-focus ownership после внешнего Continue или завершения стадии, чтобы Send не вызвал
-  // лишний Continue.
+  // После внешнего Continue или завершения стадии Send не должен вызвать лишний Continue.
   useEffect(() => {
     pauseOnFocus.reconcile(stages.map((s) => ({ id: s.id, status: s.status })))
   }, [stages, pauseOnFocus.reconcile])
@@ -248,17 +217,13 @@ export function App(): ReactElement {
     stages,
     wsState.view === 'attention' ? attnItem?.stageId ?? null : null,
   )
-  // selectedStageId — какая стадия подсвечена активной в рейле, ВНЕ зависимости от того, смотрит ли
-  // пользователь на саму стадию или на один из её помощников (Selection.stageId несёт родителя в обоих
-  // случаях). selectedTaskId — только когда выбран конкретный помощник.
+  // Selection.stageId несёт родителя и для стадии, и для помощника.
   const selectedStageId = selection?.stageId ?? null
   const selectedTaskId = selection?.kind === 'assistant' ? selection.taskId : null
 
-  // assistantsByStage — дерево задач помощников КАЖДОЙ стадии, из ОТДЕЛЬНОГО поллинга (useStageAssistants),
-  // а не из /api/status (AGENTS.md: статус не раздувается). Капабилити выключена → хук не делает запросов.
+  // Отдельный поллинг: /api/status не раздувается. Без capability запросов нет.
   const assistantsByStage = useStageAssistants(stages.map((s) => s.id), capabilities.collaboration)
-  // budgetNames — подписи областей бюджета: помощники и run agents известны по имени, а не по ID задачи. Карта
-  // пересобирается только когда меняются сами подписи, а не на каждый опрос задач: от неё зависит разбор всей ленты.
+  // Карта пересобирается только при смене подписей: от неё зависит разбор всей ленты.
   const budgetNameEntries: [string, string, string][] = []
   for (const [stageId, entry] of Object.entries(assistantsByStage)) {
     for (const task of entry.tasks) budgetNameEntries.push([`task:${task.id}`, `Helper ${task.title !== '' ? task.title : task.profileId} · ${stageId}`, stageId])
@@ -285,41 +250,31 @@ export function App(): ReactElement {
     selection?.kind === 'assistant'
       ? selectedTaskStageTasks.find((t) => t.id === selection.taskId) ?? null
       : null
-  // assistantMaxDepth — the run's effective delegation-depth ceiling (T4a.8's breadcrumb "depth N of max_depth"),
-  // independent of assistantsByStage's own per-stage poll (a run-wide, rarely-changing number).
   const assistantMaxDepth = useAssistantMaxDepth(capabilities.collaboration)
-  // assistantProfiles — configured helper roles at run level (Team, Add run agent). Same collaboration gate as
-  // the rest; empty list when the capability is off (no network calls).
+  // Run-level profiles (Team, Add run agent).
   const assistantProfiles = useAssistantProfiles(capabilities.collaboration)
 
-  // Models & agents: выбор и данные живут здесь, выше условного рендера, поэтому переживают смену вкладок.
-  // Запросов нет, пока детали закрыты: счётчики входа в Cost приходят в /api/status.
+  // Выше условного рендера, поэтому переживает смену вкладок. Пока детали закрыты, запросов нет.
   const usage = useUsageAnalytics({ open: wsState.view === 'cost' && wsState.costView === 'details', status: usageAnalytics, runEpoch, statusAvailable })
   useEffect(() => {
     if (usageAnalytics === null && wsState.costView === 'details') closeCostDetails()
   }, [usageAnalytics === null, wsState.costView])
 
-  // If collaboration is disabled, a previously selected helper view returns to Feed.
   useEffect(() => {
     if (!capabilities.collaboration && wsState.view === 'assistant') openFeed()
   }, [capabilities.collaboration, wsState.view])
 
-  // Защита: мэш-капабилити определяется пробным запросом (meshRoster.enabled), а не статическим полем
-  // статуса — тот же паттерн, что и у collaboration/accounting выше: застрявший на 'team' вид (капабилити
-  // отключили на бэкенде между опросами) уводим в Feed.
+  // Капабилити могли отключить на бэкенде между опросами: уводим с 'team' в Feed.
   useEffect(() => {
     if (meshRoster.probed && !meshRoster.enabled && (wsState.view === 'team' || wsState.view === 'board')) openFeed()
   }, [meshRoster.probed, meshRoster.enabled, wsState.view])
 
-  // Тот же уход в Feed, когда режим сменился на `assistants`: Team/Board там не существуют. Условие на mode, а не
-  // `!teamViewsAvailable` — перепроба мэша временно сбрасывает meshRoster.enabled и не должна выкидывать из Team.
+  // Условие на mode, а не на teamViewsAvailable: перепроба мэша не должна выкидывать из Team.
   useEffect(() => {
     if (collaborationMode === 'assistants' && (wsState.view === 'team' || wsState.view === 'board')) openFeed()
   }, [collaborationMode, wsState.view])
 
-  // Фокус стоял на Team/Board/People-контроле, который пропал при смене режима на `assistants`, — браузер уронил
-  // его на body: возвращаем на вкладку Feed. teamUiShown помнит, что эти контролы действительно были на экране, чтобы
-  // не отбирать фокус на первом же статусе.
+  // Пропавший при смене режима контрол роняет фокус на body: возвращаем на Feed. teamUiShown бережёт первый статус.
   const teamUiShown = useRef(false)
   useEffect(() => {
     if (collaborationMode === 'assistants' && teamUiShown.current && document.activeElement === document.body) {
@@ -328,12 +283,12 @@ export function App(): ReactElement {
     teamUiShown.current = teamViewsAvailable
   }, [collaborationMode, teamViewsAvailable])
 
-  // Без диалогов Conversations исчезает целиком: следующий диалог (или новый ран) начинается с закрытой панели.
+  // Следующий диалог или новый ран начинается с закрытой панели.
   useEffect(() => {
     if (!runConversationsAvailable) setRunConversationsOpen(false)
   }, [runConversationsAvailable])
 
-  // Фокус стоял на пропавшей кнопке/панели Conversations — браузер уронил его на body: возвращаем на текущую вкладку.
+  // Пропавшая кнопка или панель Conversations роняет фокус на body.
   const runConversationsShown = useRef(false)
   useEffect(() => {
     if (!runConversationsAvailable && runConversationsShown.current && document.activeElement === document.body) {
@@ -342,14 +297,13 @@ export function App(): ReactElement {
     runConversationsShown.current = runConversationsAvailable
   }, [runConversationsAvailable])
 
-  // Клик по строке помощника в рейле: выбираем задачу и открываем её ленту.
   function handleSelectAssistantTask(stageId: string, taskId: string): void {
     setSelection({ kind: 'assistant', stageId, taskId })
     setScrollToDialogTarget(null)
     openAssistant()
   }
 
-  // После активации Cost из поповера переносим фокус на вкладку Cost; inline-клик сохраняет свой фокус.
+  // После активации Cost из поповера фокус идёт на вкладку Cost; inline-клик сохраняет свой.
   const [costFocusPending, setCostFocusPending] = useState(false)
   function handleOpenCost(fromPopover: boolean): void {
     openCost()
@@ -361,21 +315,15 @@ export function App(): ReactElement {
     setCostFocusPending(false)
   }, [costFocusPending, wsState.view])
 
-  // Стадия, о которой сейчас говорит воркспейс: в attention-режиме — активный элемент очереди; иначе —
-  // выбранная в рейле стадия.
   const workspaceStageId = wsState.view === 'attention' && attnItem !== null ? attnItem.stageId : selectedStageId
   const workspaceStage = stages.find((stage) => stage.id === workspaceStageId) ?? null
-  // stageProfiles — the same roles resolved in the open stage's context (its executor, availability): the
-  // Feed's attach mention/preview and the "Attach helper…" dialog act on that stage, not on the run. A stage
-  // without an agent takes no helpers and the server answers 400 for it, so it is not asked.
+  // Attach actions act on the open stage, so use its profiles. A stage without an agent gets 400, so it is not asked.
   const stageProfiles = useAssistantProfiles(
     capabilities.collaboration && workspaceStage !== null && !runsNoAgent(workspaceStage),
     workspaceStage?.id,
   )
 
-  // Focus mode is offered on every view of a stage (Feed, Plan / Question history, any attention view) but not on
-  // helpers or global views. Only the user ends it. Overlays, including the Stages drawer DashboardShell reports,
-  // keep F and Escape for themselves.
+  // Only the user ends Feed focus. Overlays, the Stages drawer included, keep F and Escape.
   const contextKind = workspaceStage === null ? null : attentionKindForStatus(workspaceStage)
   const isStageDetailView = wsState.view === 'plan-history' || wsState.view === 'dialog-history'
   const stageFeedShown = wsState.view === 'feed' && selection?.kind === 'stage' && workspaceStage !== null
@@ -385,12 +333,11 @@ export function App(): ReactElement {
     (wsState.view === 'attention' && workspaceStage !== null)
   const [railDrawerOpen, setRailDrawerOpen] = useState(false)
   const feedFocus = useFeedFocus({ available: focusAvailable, blocked: anyModalOpen || railDrawerOpen })
-  // Global views have no stage toolbar to leave focus mode from: a wait that ended over Cost lands on the Feed.
+  // Global views have no stage toolbar to leave focus mode from.
   useLayoutEffect(() => {
     if (feedFocus.active && (wsState.view === 'cost' || wsState.view === 'team' || wsState.view === 'board')) openFeed()
   }, [feedFocus.active, wsState.view])
-  // Focus mode hides People: an open People drawer would stay as an invisible modal, so entering closes it.
-  // The wide panel keeps its choice and comes back on exit.
+  // A People drawer hidden by focus mode would stay an invisible modal, so close it. The wide panel keeps its choice.
   useEffect(() => {
     if (feedFocus.active) setPeopleShown((shown) => (shown.drawer ? { ...shown, drawer: false } : shown))
   }, [feedFocus.active])
@@ -406,8 +353,7 @@ export function App(): ReactElement {
 
   const heldContinue = heldWorkspacePause && workspaceStage !== null ? () => pauseOnFocus.resumeNow(workspaceStage.id) : undefined
 
-  // Стадию на паузе может держать бюджет: тогда Continue не шлёт stage-continue (engine его отклонит), а открывает окно
-  // той области, чей лимит держит стадию.
+  // Паузу может держать бюджет: engine отклонит stage-continue, поэтому Continue открывает окно лимита.
   const stageBudgetView = workspaceStage !== null && workspaceStage.status === 'paused' ? budgets.byScope.get(`stage:${workspaceStage.id}`) : undefined
   const stageBudgetHold = stageBudgetView?.hold ?? null
   const budgetHoldScope = stageBudgetView !== undefined && stageBudgetHold !== null ? (stageBudgetHold.scope !== '' ? stageBudgetHold.scope : stageBudgetView.scope) : null
@@ -416,15 +362,12 @@ export function App(): ReactElement {
     : undefined
   const continueHandler = budgetContinue ?? heldContinue
 
-  // Feed follows the selected stage, using its replayed events as well as live updates.
+  // Replayed events as well as live ones.
   const stageEvents = useStageEvents(workspaceStage?.id ?? null, events, runId)
 
-  // Клик по стадии в рейле: выбираем её и открываем подходящий вид — attention, если стадия ждёт действия;
-  // иначе Feed для завершённых/ещё не начавшихся стадий; историю живой стадии — если есть.
   function handleSelectStage(stageId: string): void {
     setSelection({ kind: 'stage', stageId })
-    // Ручной выбор другой стадии инвалидирует прицельный скролл к Q&A, заданный кликом по элементу ленты —
-    // иначе, если у новой стадии случайно совпадёт phase/id, DialogChannel проскроллит не туда.
+    // Иначе при совпадении phase/id у новой стадии DialogChannel проскроллит не туда.
     setScrollToDialogTarget(null)
     const stage = stages.find((s) => s.id === stageId) ?? null
     const kind = stage === null ? null : attentionKindForStatus(stage)
@@ -432,7 +375,6 @@ export function App(): ReactElement {
       openAttention(stageId)
       return
     }
-    // Нет ожидающего действия.
     if (wsState.view === 'feed' || wsState.view === 'cost' || wsState.view === 'team' || wsState.view === 'board') return
     if (stage?.status === 'done' || stage?.status === 'pending') openFeed()
     else if (stage?.showDialog === true) openHistory('dialog-history')
@@ -440,8 +382,6 @@ export function App(): ReactElement {
     else openFeed()
   }
 
-  // Прицельный переход из ленты по клику на dialog_question/dialog_answer элемент: выбираем стадию,
-  // открываем диалог и запоминаем, к какому именно Q&A прокрутить.
   const [scrollToDialogTarget, setScrollToDialogTarget] = useState<{ stageId: string; phase: string; id: string } | null>(null)
   function handleOpenDialogFromFeed(stageId: string, phase: string, id: string): void {
     setSelection({ kind: 'stage', stageId })
@@ -451,17 +391,14 @@ export function App(): ReactElement {
     setScrollToDialogTarget({ stageId, phase, id })
   }
 
-  // Вызывается DialogChannel'ом сразу после того, как scrollToDialogTarget был успешно применён — родитель
-  // обязан сбросить цель, иначе она переживёт своё назначение.
+  // Цель надо сбросить, иначе она переживёт своё назначение.
   const handleDialogTargetConsumed = useCallback((): void => {
     setScrollToDialogTarget(null)
   }, [])
 
-  // anyAttention (любая стадия прогона ждёт) — пульс favicon (шапочная точка
-  // была убрана в этой ветке — пульс остался единственным глобальным сигналом).
+  // Пульс favicon — единственный глобальный сигнал ожидания.
   const anyAttention = anyAwaiting(stages)
-  // Title flash завязан на ГЛОБАЛЬНОЕ непросмотренное ожидание, а не только на текущую workspace-стадию:
-  // мигаем, когда в очереди есть ожидание, но воркспейс сейчас НЕ в attention-виде.
+  // Глобальное ожидание, а не только текущей стадии, пока воркспейс не в attention.
   useTitleFlash(wsState.items.length > 0 && wsState.view !== 'attention')
   useFaviconPulse(anyAttention)
   const {
@@ -471,20 +408,15 @@ export function App(): ReactElement {
     disable: onDisableNotifications,
   } = useDesktopNotifications(allStages, handleSelectStage, flowName)
 
-  // Заголовок вкладки берём из description флоу, иначе имя флоу, иначе дефолт.
   useEffect(() => {
     document.title = (description ?? '').trim() || flowName || 'afm Dashboard'
   }, [description, flowName])
 
-  // showPlan/showDialog capabilities are computed server-side per stage — the client only adds the
-  // "nothing selected → show both, neutral state" rule on top.
+  // showPlan/showDialog come from the server; the client only adds "nothing selected: show both".
   const showPlan = workspaceStage === null || workspaceStage.showPlan
   const showDialog = workspaceStage === null || workspaceStage.showDialog
 
-  // noteTarget — стадия, живому агенту которой можно послать заметку из messenger-поля ленты: running И
-  // с агентом, ЛИБО есть незавершённая Pause-on-focus операция (hasActiveOp) — композер остаётся
-  // смонтированным на всём цикле pause→набор→send→resume, иначе поле и черновик исчезли бы, когда стадия
-  // мигнула в paused/resuming. Прочие статусы/скрипты и flowPauseState!=='none' → null (поле не показываем).
+  // hasActiveOp держит композер на всём цикле pause→send→resume, иначе черновик пропал бы.
   const legacyNoteTarget =
     workspaceStage !== null &&
     flowPauseState === 'none' &&
@@ -493,30 +425,25 @@ export function App(): ReactElement {
       ? workspaceStage.id
       : null
 
-  // stageMesh — the stage Feed's mesh UI (People panel, its conversations, the Message composer mode). It needs
-  // both the mesh and collaboration: with collaboration off the stage Feed is the plain pre-mesh Feed. (The
-  // Team tab keeps its own gate, the mesh probe alone.)
+  // Needs mesh and collaboration; the Team tab gates on the mesh probe alone.
   const stageMesh = meshRoster.enabled && capabilities.collaboration
-  // commentRoster — the roster the file-comment recipient picker reads: the same poll as the Feed, with the same
-  // gate; without the mesh only the Assistant (side-agent capability alone) can receive comments.
+  // Without the mesh only the Assistant can receive comments.
   const commentRoster = useMemo(
     () => ({ runId, participants: stageMesh ? meshParticipants : NO_PARTICIPANTS, stages }),
     [runId, stageMesh, meshParticipants, stages],
   )
-  // composerDrafts — every stage's Feed composer draft for this page session. A new run starts with a new store:
-  // the same stage ID in the next run is another conversation, and a late send of the old run lands in the old one.
+  // New store per run: the same stage ID is another conversation, and a late send of the old run lands in the old one.
   const composerDrafts = useRef({ runEpoch, store: createComposerDraftStore() })
   if (composerDrafts.current.runEpoch !== runEpoch) composerDrafts.current = { runEpoch, store: createComposerDraftStore() }
   const draftStore = composerDrafts.current.store
-  // The previous run's previews are released only when the run really changed (StrictMode re-runs effects).
+  // Release previews only on a real run change (StrictMode re-runs effects).
   const previousDraftStore = useRef(draftStore)
   useEffect(() => {
     if (previousDraftStore.current === draftStore) return
     previousDraftStore.current.revokeAll()
     previousDraftStore.current = draftStore
   }, [draftStore])
-  // stageNoteDrafts — each stage's unsaved Stage note text for this page session. Separate from the composer drafts:
-  // it is another input with another destination. A new run starts without them. Typing only writes the ref.
+  // Separate from composer drafts: another input, another destination. Typing only writes the ref.
   const stageNoteDrafts = useRef({ runEpoch, drafts: new Map<string, string>() })
   if (stageNoteDrafts.current.runEpoch !== runEpoch) stageNoteDrafts.current = { runEpoch, drafts: new Map() }
   const updateStageNoteDraft = useCallback((stageId: string, text: string | null) => {
@@ -526,8 +453,7 @@ export function App(): ReactElement {
     else drafts.set(stageId, text)
     stageNoteDrafts.current = { runEpoch, drafts }
   }, [runEpoch])
-  // stageNotePreferences — each stage's note presentation (card or row), kept only to restore the choice after the
-  // note unmounts on a stage or tab switch. The live state belongs to StageNote; a new run starts without it.
+  // Restores card or row after the note remounts; the live state belongs to StageNote.
   const stageNotePreferences = useRef({ runEpoch, preferences: new Map<string, StageNotePreference>() })
   if (stageNotePreferences.current.runEpoch !== runEpoch) stageNotePreferences.current = { runEpoch, preferences: new Map() }
   const updateStageNotePreference = useCallback((stageId: string, preference: StageNotePreference) => {
@@ -536,11 +462,9 @@ export function App(): ReactElement {
     preferences.set(stageId, preference)
     stageNotePreferences.current = { runEpoch, preferences }
   }, [runEpoch])
-  // meshDeliveryReceipts — the run's real per-recipient delivery receipts, for the composer's "Delivered".
   const meshDeliveryReceipts = useMemo(() => (stageMesh ? meshDeliveries(events) : NO_DELIVERIES), [stageMesh, events])
   const meshSideFailures = useMemo(() => (stageMesh ? sideAgentFailures(events) : NO_DELIVERIES), [stageMesh, events])
-  // With the mesh the gate is split: Message — any stage with an agent while the run is alive; Revise — only the
-  // statuses the Revise API accepts (or a Pause-on-focus operation still in flight), outside a review pause.
+  // Message: any stage with an agent while the run is alive. Revise: statuses the API accepts or a pause in flight.
   const runAlive = runStatus !== 'finished' && runStatus !== 'failed' && runStatus !== 'interrupted'
   const reviseAvailable =
     workspaceStage !== null &&
@@ -551,14 +475,12 @@ export function App(): ReactElement {
       ? workspaceStage.id
       : null
     : legacyNoteTarget
-  // showPeople — the stage Feed shows who this stage can talk to.
   const showPeople = stageMesh && collaborationMode === 'team' && workspaceStage !== null && wsState.view === 'feed'
-  // canAttachToWorkspaceStage — обе кнопки «Attach helper» (шапка и People) показываются по одному условию.
   const canAttachToWorkspaceStage =
     workspaceStage !== null && !hideAttachHelpers && canAttachHelper(workspaceStage, capabilities.collaboration)
 
   const stageNowMs = useStageClock(statusAvailable && runAlive && hasOpenTiming(stages))
-  // A stale status freezes the clock, preserving the last displayed open interval in both views.
+  // A stale status freezes the clock.
   const times = stageTimes(stages, stageNowMs, runAlive)
   const statusLive = statusAvailable
   const elapsedMs = useElapsed(startedAt, endedAt, statusLive, elapsedAccumulatedMs, elapsedSince)
@@ -567,7 +489,6 @@ export function App(): ReactElement {
 
   const lastRefreshedVersion = useRef(0)
 
-  // WebSocket как канал обновления: значимое событие → ре-запрос состояния флоу.
   useEffect(() => {
     if (significantVersion === lastRefreshedVersion.current) return
 
@@ -575,8 +496,6 @@ export function App(): ReactElement {
     refresh()
   }, [significantVersion, refresh])
 
-  // Очередь attention и позиция активного элемента — для навигации prev/next между несколькими стадиями,
-  // ждущими действия. Очередь ведёт сам редьюсер (wsState.items).
   const attnItems = wsState.items
   const attnIndex = attnItem === null ? -1 : attnItems.findIndex((it) => it.stageId === attnItem.stageId)
   function goAttention(delta: number): void {
@@ -591,11 +510,8 @@ export function App(): ReactElement {
 
   const inAttention = wsState.view === 'attention'
 
-  // Первый нерешённый элемент очереди (для маяка/шортката). В attention-виде это
-  // активный элемент; иначе — голова очереди.
   const attentionTabItem = attnItem ?? attnItems[0] ?? null
 
-  // Клик по первому нерешённому ожиданию закрывает Files и открывает attention.
   const attentionShortcut = attentionTabItem !== null
     ? {
         label: ATTENTION_SHORTCUT_LABEL[attentionTabItem.kind],
@@ -606,21 +522,17 @@ export function App(): ReactElement {
       }
     : null
 
-  // Вкладки: Feed + контекстная detail-вкладка + отдельный маяк ожидания.
   const isGlobalView = wsState.view === 'feed' || wsState.view === 'cost' || wsState.view === 'team' || wsState.view === 'board'
-  // В глобальном виде detail-таб выбранной стадии дублирует glow-маяк, если оба ведут в ОДНО и то же
-  // ожидание — т.е. у стадии есть своё ожидание и маяк указывает на неё же.
+  // В глобальном виде detail-таб дублировал бы маяк, если оба ведут в одно ожидание.
   const duplicatesBeacon =
     isGlobalView &&
     contextKind !== null &&
     workspaceStage !== null &&
     attentionTabItem?.stageId === workspaceStage.id
-  // Cost — постоянная вкладка: глобальный отчёт по затратам, не привязанный к выбранной стадии. Никогда не
-  // auto-open'ится (в отличие от контекстных attention-вкладок ниже).
+  // Никогда не auto-open.
   const tabs: WorkspaceTabDescriptor[] = [{ id: 'feed', label: 'Feed' }]
   if (workspaceStage !== null) {
     if (inAttention && contextKind !== null) {
-      // Тело показывает attention самой стадии → detail = attention (active, glow).
       tabs.push({
         id: 'detail',
         label: ATTENTION_TAB_LABEL[contextKind],
@@ -629,16 +541,14 @@ export function App(): ReactElement {
         glow: true,
       })
     } else if (!isGlobalView || (wsState.view === 'feed' && workspaceStage.status !== 'pending' && !duplicatesBeacon && (workspaceStage.showPlan || workspaceStage.showDialog))) {
-      // Тело показывает историю/детали выбранной стадии — вкладка это и отражает. В history-виде
-      // (!isGlobalView) таб нужен всегда — он и есть активная вкладка истории.
+      // В history-виде это активная вкладка истории.
       tabs.push({
         id: 'detail',
         label: workspaceStage.id,
       })
     }
   }
-  // Отдельный маяк ожидания, никогда не active — вне attention-вида (там ожидание показывает detail-вкладка).
-  // В фокусе Feed полоса вкладок скрыта, и то же ожидание с тем же действием показывает кнопка в шапке стадии.
+  // Маяк не бывает active. В фокусе Feed полоса вкладок скрыта, то же действие показывает кнопка в шапке стадии.
   const beacon = !inAttention && attentionTabItem !== null
     ? {
         label: ATTENTION_TAB_LABEL[attentionTabItem.kind],
@@ -650,15 +560,11 @@ export function App(): ReactElement {
   if (beacon !== null) {
     tabs.push({ id: 'beacon', label: beacon.label, kind: beacon.kind, count: beacon.count, glow: true })
   }
-  // Team — ГЛОБАЛЬНАЯ вкладка ростера/бесед Agent Mesh (T7.3), не привязана к выбранной стадии (как Cost
-  // ниже), видна когда meshRoster.enabled (пробный запрос — см. его комментарий, у мэша нет своего поля в
-  // status.capabilities).
-  // Team and Board also wait for the run id: it keys their state, so a first status arriving after the mesh
-  // probe must not recreate an already opened Team.
+  // Team and Board wait for the run id: it keys their state, so a late first status must not recreate an opened Team.
   if (teamViewsAvailable) {
     tabs.push({ id: 'team', label: 'Team' }, { id: 'board', label: 'Board' })
   }
-  // Cost всегда последней — после detail/beacon, а не второй вкладкой сразу после Feed.
+  // Cost всегда последняя.
   tabs.push({ id: 'cost', label: 'Cost' })
   const activeTabId = wsState.view === 'feed' ? 'feed' : wsState.view === 'cost' ? 'cost' : wsState.view === 'team' ? 'team' : wsState.view === 'board' ? 'board' : 'detail'
   function onSelectTab(id: string): void {
@@ -667,15 +573,13 @@ export function App(): ReactElement {
     if (id === 'team') { openTeam(); return }
     if (id === 'board') { openBoard(); return }
     if (id === 'beacon') {
-      // Явный переход к ждущему действию.
       if (attentionTabItem !== null) {
         setSelection({ kind: 'stage', stageId: attentionTabItem.stageId })
         openAttention(attentionTabItem.stageId)
       }
       return
     }
-    // detail — контекст выбранной стадии. Помощник — ручной read-only вид (как history), переоткрываем его
-    // же, а не теряем выбор клика по уже активной вкладке.
+    // Повторный клик по вкладке помощника не должен терять выбор.
     if (selection?.kind === 'assistant') { openAssistant(); return }
     if (workspaceStage === null) return
     if (contextKind !== null) openAttention(workspaceStage.id)
@@ -684,9 +588,8 @@ export function App(): ReactElement {
     else openFeed()
   }
 
-  // Единственная панель детали — по одной за раз, на всю доступную высоту.
   const budgetBanner = stageBudgetView !== undefined && stageBudgetHold !== null ? { title: holdTitle(stageBudgetView), subtitle: holdText(stageBudgetView, budgetScopes.names) } : undefined
-  // Явный выбор стадии: Feed берёт её из рейла, а очередь могла показать не ту, что выбрана.
+  // Feed берёт стадию из рейла, а очередь могла показать другую.
   function handleViewFailedFeed(): void {
     if (workspaceStage === null) return
     setSelection({ kind: 'stage', stageId: workspaceStage.id })
@@ -717,16 +620,12 @@ export function App(): ReactElement {
   }
 
   return (
-    // MessageTimeZoneProvider стоит СНАРУЖИ SideAgentProvider: Feed, Team и история бокового агента
-    // должны видеть одну и ту же хост-зону для времени сообщений.
+    // Снаружи SideAgentProvider: Feed, Team и боковой агент должны видеть одну хост-зону.
     <UnknownCommandNameContext.Provider value={unknownCommandName}>
     <MessageTimeZoneProvider timeZone={timeZone} utcOffsetMinutes={utcOffsetMinutes}>
     <DialogOpenContext.Provider value={reportDialogOpen}>
     <BudgetUiContext.Provider value={budgetUi}>
-    {/* SideAgentProvider MUST wrap FileBrowserProvider, not the other way around: FileBrowserProvider calls
-        useSideAgentContext() (file-browser → side-agent, via its "Send to assistant" no-pause flow) and
-        needs a real provider above it in the tree. Reversing this order silently breaks that flow — no
-        compile error, no runtime error, just a default/no-op context. */}
+    {/* SideAgentProvider MUST wrap FileBrowserProvider: it calls useSideAgentContext(), and reversing the order silently gives it a no-op context. */}
     <SideAgentProvider
       runId={runId}
       enabled={capabilities.sideAgent}
@@ -737,8 +636,7 @@ export function App(): ReactElement {
       stages={stages.map((s) => ({ id: s.id, title: s.id }))}
       mentionsEnabled={capabilities.collaboration}
     >
-      {/* CommentProvider выше FileBrowserProvider, PlanPanel и DialogChannel: черновики и отправка
-          живут весь ран и переживают размонтирование Files. */}
+      {/* Выше FileBrowserProvider: черновики и отправка живут весь ран и переживают размонтирование Files. */}
       <StageActionsContext.Provider value={stageActions}>
       <CommentProvider runId={runId}>
       <CommentRecipientsContext.Provider value={commentRoster}>
@@ -812,7 +710,7 @@ export function App(): ReactElement {
                     <span className="run-conversations-toggle-label" aria-hidden="true">Conversations</span>
                     {runUnreadCount > 0 && <span className="run-conversations-toggle-count" aria-hidden="true">{runUnreadCount}</span>}
                   </button>
-                  {/* The button's name is not announced when it changes; this live region announces a new message. */}
+                  {/* The button's name change is not announced. */}
                   <span className="run-conversations-announce" role="status">
                     {runUnreadCount > 0 ? `${runUnreadCount} ${runUnreadCount === 1 ? 'conversation' : 'conversations'} with new messages` : ''}
                   </span>
@@ -821,16 +719,10 @@ export function App(): ReactElement {
               </>
             }
             workspace={
-              // The split and its primary column only lay out in `assistants` (Run conversations beside the
-              // views); elsewhere both are `display: contents`, so Team and the views keep their layout. They
-              // are always rendered, so toggling the mode never remounts the views.
+              // Always rendered, so toggling the mode never remounts the views.
               <div className={`workspace-split${runConversationsAvailable ? ' with-run-conversations' : ''}`}>
               <div className="workspace-primary">
-                {/* Контекст стадии воркспейса (имя + статус) — общая шапка и для
-                    Feed, и для деталей (мокап показывает контекст стадии над
-                    лентой). Cost/Team — глобальные виды, не привязанные к стадии:
-                    оставлять над ними имя/статус последней выбранной стадии
-                    подразумевало бы несуществующий пер-стейдж фильтр. */}
+                {/* Над глобальными видами имя стадии подразумевало бы несуществующий фильтр. */}
                 {workspaceStage !== null && wsState.view !== 'cost' && wsState.view !== 'team' && wsState.view !== 'board' && (
                   <WorkspaceHeader
                     stage={workspaceStage}
@@ -867,7 +759,7 @@ export function App(): ReactElement {
                           <span>People</span>
                         </button>
                       ) : canAttachToWorkspaceStage ? (
-                        // Без People-панели (assistants, collaboration без mesh) это единственное место прикрепить helper.
+                        // Без People-панели это единственное место прикрепить helper.
                         <button type="button" className="workspace-action" onClick={() => setAttachHelperStageId(workspaceStage.id)}>
                           Attach helper…
                         </button>
@@ -890,14 +782,10 @@ export function App(): ReactElement {
                     usageCounts={usageAnalytics?.counts ?? undefined}
                   />
                 ) : wsState.view === 'team' ? (
-                  // Team is global, like Cost: must be checked BEFORE the
-                  // `workspaceStage === null` Feed fallback below, since Team has no selected-stage
-                  // dependency at all (a never-selected stage must still show Team, not Feed).
-                  // Rendered below, outside this chain: Team stays mounted once opened (see teamOpenedRun).
+                  // Rendered below: Team stays mounted once opened.
                   null
                 ) : wsState.view === 'board' && teamViewsAvailable ? (
-                  // Board — global like Team, fed by the same meshBoard; BoardLoadState separates loading, unavailable
-                  // and stale data from "no tasks".
+                  // BoardLoadState separates loading, unavailable and stale data from "no tasks".
                   <BoardLoadState board={meshBoard}>
                     <BoardView key={runId} board={meshBoard} participants={meshParticipants} stages={teamStagesOf(stages)} />
                   </BoardLoadState>
@@ -930,9 +818,7 @@ export function App(): ReactElement {
                       onComposerResumeNow={() =>
                         workspaceStage !== null && pauseOnFocus.resumeNow(workspaceStage.id)
                       }
-                      // mesh (Agent Mesh Phase 7, T7.4) — same roster/profiles App.tsx already owns for Team,
-                      // only with stageMesh: undefined gives the plain Feed (no conversations, no poll of them)
-                      // and the plain Restart-with-note composer (no Chat).
+                      // Without stageMesh: plain Feed (no conversation poll) and the plain Restart-with-note composer.
                       mesh={stageMesh ? { roster: mergedRoster, profiles: stageProfiles, stages, pick: peoplePick, deliveries: meshDeliveryReceipts, sideFailures: meshSideFailures } : undefined}
                       reviseAvailable={reviseAvailable}
                       paused={workspaceStage?.status === 'paused' || flowPauseState !== 'none'}
@@ -964,7 +850,7 @@ export function App(): ReactElement {
                         open={peopleOpen}
                         drawer={peopleDrawer}
                         onClose={closePeople}
-                        // The click adds a recipient in the Feed composer, which exists only while noteTarget is set.
+                        // The composer exists only while noteTarget is set.
                         onPick={
                           noteTarget !== null
                             ? (p) => setPeoplePick((prev) => ({ participantId: p.id, seq: (prev?.seq ?? 0) + 1 }))
@@ -986,16 +872,7 @@ export function App(): ReactElement {
                   <div className="detail-empty empty-hint">Nothing to show for this stage</div>
                 ) : (
                   <div className="detail-panels">
-                    {/* Шапка-баннер контекстной вкладки («Plan needs your
-                        approval» / «Agent needs your input») теперь рендерится
-                        ВНУТРИ скролл-области панели (см. проп banner у
-                        PlanPanel/DialogChannel), а не здесь над ней — чтобы она
-                        уезжала со скроллом и не занимала высоту постоянно. */}
-                    {/* Переключатель истории (Finding #2 второго раунда): у стадии,
-                        задававшей вопрос во время planning/implementation, есть и
-                        план, и диалог — иначе план стал бы недоступен навсегда
-                        (клик всегда открывал dialog-history). Показываем сегмент
-                        Plan | Dialog только в history-виде, когда доступны оба. */}
+                    {/* Без переключателя план стал бы недоступен: клик всегда открывает dialog-history. */}
                     {!inAttention && showPlan && showDialog && (
                       <div className="history-switch" role="group" aria-label="History view">
                         <button
@@ -1019,16 +896,14 @@ export function App(): ReactElement {
                     {detailPanel}
                   </div>
                 )}
-                {/* Team stays mounted after it is first opened and is only hidden on other views: its drafts,
-                    in-flight sends (with their idempotency keys), selection and reading position live in it. */}
+                {/* Kept mounted: drafts, in-flight sends with their idempotency keys and reading position live in it. */}
                 {teamOpenedRun === runId && teamViewsAvailable && (
                   <div style={{ display: wsState.view === 'team' ? 'contents' : 'none' }}>
                     <TeamView key={runId} runId={runId} active={wsState.view === 'team'} roster={mergedRoster} onParticipantAdded={addParticipant} board={meshBoard} stages={stages} events={events} meshArrivals={arrivals.mesh} profiles={assistantProfiles} />
                   </div>
                 )}
               </div>
-              {/* Stays mounted while closed (slid out and inert): its conversation and draft survive view and
-                  stage changes, and usePanelResize keeps measuring a stable parent. */}
+              {/* Stays mounted while closed: conversation and draft survive, and usePanelResize keeps a stable parent. */}
               {runConversationsAvailable && (
                 <RunConversationsPanel
                   key={runId}

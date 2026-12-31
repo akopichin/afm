@@ -32,8 +32,6 @@ func TestRegistry_DuplicateIdsWithinLayerRejected(t *testing.T) {
 	}
 }
 
-// TestRegistry_BuiltinDefaultIsARoleWithoutCommand — the builtin "default" profile is always there, carries
-// general instructions and names no command: the executor comes from where the task runs (ResolveExecution).
 func TestRegistry_BuiltinDefaultIsARoleWithoutCommand(t *testing.T) {
 	reg, err := assistants.BuildRegistry(assistants.BuiltinProfiles(), nil, nil)
 	if err != nil {
@@ -48,7 +46,6 @@ func TestRegistry_BuiltinDefaultIsARoleWithoutCommand(t *testing.T) {
 	}
 }
 
-// A configured profile keeps exactly what it names: no layer fills in a command it left out.
 func TestRegistry_ProfilesKeepTheirOwnCommand(t *testing.T) {
 	global := []assistants.Profile{{ID: "x"}, {ID: "y", Command: "codex-as-claude"}}
 	reg, err := assistants.BuildRegistry(assistants.BuiltinProfiles(), global, nil)
@@ -63,7 +60,6 @@ func TestRegistry_ProfilesKeepTheirOwnCommand(t *testing.T) {
 	}
 }
 
-// A global or project "default" replaces the builtin one as a whole, like any other profile id.
 func TestRegistry_ConfiguredDefaultReplacesBuiltin(t *testing.T) {
 	project := []assistants.Profile{{ID: assistants.DefaultProfileID, Title: "Mine", Command: "codex-as-claude"}}
 	reg, err := assistants.BuildRegistry(assistants.BuiltinProfiles(), nil, project)
@@ -76,9 +72,7 @@ func TestRegistry_ConfiguredDefaultReplacesBuiltin(t *testing.T) {
 	}
 }
 
-// A configured profile whose id differs from the builtin default's only in case replaces it, as before the builtin
-// existed: the user never wrote the builtin, so it must not make their config ambiguous. Two configured ids that
-// collide that way still do.
+// A configured id differing from builtin default only in case replaces it; two configured ids still collide.
 func TestRegistry_ConfiguredIDInAnotherCaseReplacesBuiltin(t *testing.T) {
 	for _, layers := range [][2][]assistants.Profile{
 		{{{ID: "Default", Command: "my-cli"}}, nil},
@@ -152,10 +146,6 @@ func TestRegistry_GetUnknownIDReturnsFalse(t *testing.T) {
 	}
 }
 
-// TestMentionNormalize_CaseInsensitiveUniqueIds — T4.1: a mention addresses a ROLE by id, and the match must
-// be case-insensitive (`@QAEngineer` and `@qaengineer` both reach the one profile "QAEngineer"). Two
-// DIFFERENT ids that collide once lowercased is a registry build error, not a silent pick of one of them —
-// such a config is ambiguous for every future `@mention` and must fail loudly at startup, not at mention time.
 func TestMentionNormalize_CaseInsensitiveUniqueIds(t *testing.T) {
 	global := []assistants.Profile{{ID: "QAEngineer", Command: "claude"}}
 	reg, err := assistants.BuildRegistry(nil, global, nil)
@@ -174,9 +164,7 @@ func TestMentionNormalize_CaseInsensitiveUniqueIds(t *testing.T) {
 		t.Fatal("expected an error for two ids colliding once lowercased within one layer")
 	}
 
-	// Collision can also span configured layers: a later layer does not exactly match the earlier id (different
-	// case), so it does NOT replace it — it silently introduces an ambiguous second entry unless rejected. Only a
-	// builtin id is replaced that way (TestRegistry_ConfiguredIDInAnotherCaseReplacesBuiltin).
+	// A case-only clash across configured layers does not replace, so it must be rejected.
 	global = []assistants.Profile{{ID: "QAEngineer", Command: "claude"}}
 	project := []assistants.Profile{{ID: "qaengineer", Command: "claude"}}
 	if _, err := assistants.BuildRegistry(nil, global, project); err == nil {
@@ -184,8 +172,6 @@ func TestMentionNormalize_CaseInsensitiveUniqueIds(t *testing.T) {
 	}
 }
 
-// TestRegistry_ResolveNilSafe — a nil *Registry (collaboration off) must not panic: Resolve always reports
-// "not found" instead, matching the codebase's "nil-receiver → capability off" convention.
 func TestRegistry_ResolveNilSafe(t *testing.T) {
 	var reg *assistants.Registry
 	if id, ok := reg.Resolve("anything"); ok {
@@ -193,8 +179,6 @@ func TestRegistry_ResolveNilSafe(t *testing.T) {
 	}
 }
 
-// TestMentionNormalize_UnknownMentionIsNotAnError — an unrecognized `@word` is not an error anywhere in the
-// mention path: it stays plain text and never triggers anything (dev-plan.md §4.1 acceptance).
 func TestMentionNormalize_UnknownMentionIsNotAnError(t *testing.T) {
 	reg, err := assistants.BuildRegistry(nil, []assistants.Profile{{ID: "frontendDeveloper", Command: "claude"}}, nil)
 	if err != nil {

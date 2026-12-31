@@ -1,11 +1,6 @@
-/* pkg/web/dashboard/public/chat-composer.css — единая строка ввода всех чат-композеров (лента: Message и
-   Revise, обсуждение стадии, Team, боковой агент): pill-поле [поле … ✈] в стиле Telegram, кнопка отправки
-   внутри поля. Компонент кнопки — ChatSendButton. Подключается ПОСТОЯННОЙ ссылкой, как side-agent.css: skin_dir
-   заменяет основной stylesheet, а композеры (включая боковой агент) должны оставаться свёрстанными. Только
-   семантические токены, которые даёт любой скин. */
+/* Ссылка на этот файл постоянная: skin_dir заменяет основной stylesheet, а композеры должны оставаться свёрстанными. */
 
 .chat-composer-row {
-  /* Якорь для всплывающего меню `@` (.assistant-mention-menu). */
   position: relative;
   display: flex;
   align-items: flex-end;
@@ -13,15 +8,13 @@
   padding: 3px 5px;
   background: var(--surface-tool);
   border: 1px solid var(--control-border);
-  /* Фикс px (не %/pill): при росте поля радиус углов НЕ меняется — иначе 999px/50% превращает высокое
-     поле в «капсулу» с растущими полукружиями. */
+  /* px, не % и не pill: при росте поля радиус углов не должен меняться. */
   border-radius: 12px;
 }
 .chat-composer-row:focus-within {
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
-/* Стадия на паузе: янтарная рамка вместо акцентной. */
 .chat-composer-row.paused {
   border-color: var(--attention);
   box-shadow: 0 0 0 2px rgba(var(--attention-rgb), 0.28);
@@ -33,7 +26,7 @@
   width: 100%;
   box-sizing: border-box;
   resize: none;
-  /* min-height == высота кнопки: одна строка читается по центру, при росте кнопка прибита к низу. */
+  /* min-height равен высоте кнопки: одна строка по центру, при росте кнопка прибита к низу. */
   min-height: 38px;
   padding: 8px 6px;
   font: inherit;
@@ -51,7 +44,6 @@
   box-shadow: none;
 }
 
-/* Кнопка отправки — акцентный круг внутри поля, прибит к низу. */
 .chat-send,
 .chat-stop {
   flex-shrink: 0;
@@ -166,7 +158,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* Variants repeat the card prefix: they must outrank the base chip rule above, not rely on source order. */
+/* Repeating the card prefix outranks the base chip rule without relying on source order. */
 .chat-composer-card .chat-composer-recipient.is-default {
   padding: 1px 6px;
   border: 1px dashed var(--separator-subtle);
@@ -220,15 +212,13 @@
   .chat-composer-hint > span:last-child { display: none; }
 }
 
-/* Stop (боковой агент, пока идёт turn) — тот же круг, но нейтральный. */
 .chat-stop {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
 
-/* MentionMenu anchors to the composer and clamps its fixed coordinates to the viewport. */
 .assistant-mention-menu {
-  /* Ширину и позицию задаёт AssistantMentionMenu.tsx (по якорю и вьюпорту). */
+  /* Ширину и позицию задаёт AssistantMentionMenu.tsx. */
   position: fixed;
   z-index: 200;
   max-height: min(560px, calc(100dvh - 120px));

@@ -88,7 +88,6 @@ func TestDashboardColorEnabled(t *testing.T) {
 	})
 }
 
-// The run's config reaches the dashboard: configured names label the roster and the fallback prefix is sent.
 func TestStartDashboard_PassesCommandNamesToServer(t *testing.T) {
 	cfg := config.Default()
 	cfg.CommandNames = map[string]string{"claude": "House Claude"}
@@ -138,8 +137,7 @@ func decodeDashboardJSON(t *testing.T, url string, into any) {
 	}
 }
 
-// TestStartDashboard_HideAttachHelpersInStatus: startServerOn resolves config and env once and the result reaches
-// /api/status; an explicit env overrides the config value in both directions.
+// An explicit env overrides the config value in both directions.
 func TestStartDashboard_HideAttachHelpersInStatus(t *testing.T) {
 	hide, show := true, false
 	tests := []struct {
@@ -181,7 +179,7 @@ func TestStartDashboard_HideAttachHelpersInStatus(t *testing.T) {
 	}
 }
 
-// The dashboard launcher mounts the Web UI; the API server alone does not serve it.
+// The API server alone does not serve the UI.
 func TestStartDashboard_ServesWebUI(t *testing.T) {
 	base := startGraphTestDashboard(t, config.Default())
 
@@ -217,7 +215,6 @@ func TestOpensHostBrowser(t *testing.T) {
 	}
 }
 
-// Core runs the same composition without a page: the API answers, the UI path does not, and nothing opens a tab.
 func TestExecuteFlow_CoreServesAPIWithoutUI(t *testing.T) {
 	fx := newExitOnFailFixture(t)
 	fx.write("flow.yaml", interactiveFlow)
@@ -245,7 +242,7 @@ func TestExecuteFlow_CoreServesAPIWithoutUI(t *testing.T) {
 	stdout, _ := captureOutput(t, func() {
 		flowRun := startBackgroundFlow(ctx, f, cfg, runOptions{launch: launchCore, runName: f.Name})
 		defer flowRun.stop(t, cancel)
-		// An interactive stage waits for the user's answer: the policies come from the API, not from a page.
+		// Policies come from the API, not from a page.
 		waitFor(t, "the plan to wait for approval", func() bool {
 			dirs := fx.runDirs()
 			return len(dirs) == 1 && slices.Contains(stageEventsSoFar(filepath.Join(fx.root, ".afm", "runs", dirs[0])), "plan_ready:awaiting_approval")
@@ -291,7 +288,7 @@ func TestStartServer_CoreStartFailureNamesTheAPI(t *testing.T) {
 	}
 }
 
-// stageEventsSoFar — stageEvents для журнала, который ран ещё пишет: пустой или оборванный хвост не ошибка.
+// Пустой или оборванный хвост не ошибка: ран ещё пишет.
 func stageEventsSoFar(runDir string) []string {
 	var out []string
 	for _, tr := range eventsSoFar(runDir) {

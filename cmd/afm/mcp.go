@@ -34,15 +34,13 @@ const (
 	mcpMaxEventBytes          = 1 << 20
 	mcpErrorBodyBytes         = 1 << 10
 	mcpMethodCancelled        = "notifications/cancelled"
-	// A cancelled call may never be answered, so only the latest ones keep their IDs. MCP forbids reusing an ID
-	// within a session, so only a client that breaks this rule can reuse an ID that a late answer may still carry.
+	// A cancelled call may never be answered, so only the latest keep their IDs (MCP forbids reusing an ID).
 	mcpCancelledCallsKept = 256
-	// mcpBridgeIDPrefix starts the IDs of the bridge's own pings, whose answers the client never sees. A client ID
-	// with this prefix gets it once more on the endpoint side, so a client call never takes a ping's ID.
+	// A client ID with this prefix gets it once more on the endpoint side, so it never takes a ping's ID.
 	mcpBridgeIDPrefix = "afm-bridge-"
 )
 
-// mcpKeepAliveEvery spaces the bridge's pings inside the endpoint's idle timeout; tests shorten it.
+// Inside the endpoint's idle timeout; tests shorten it.
 var mcpKeepAliveEvery = mcpserver.KeepAliveEvery
 
 func newMCPCmd() *cobra.Command {
@@ -70,7 +68,7 @@ func newMCPServeCmd() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(commandContext(cmd), os.Interrupt)
 			defer stop()
-			// stdout carries protocol messages only; diagnostics go to stderr.
+			// stdout carries protocol messages only.
 			if err := serveMCPBridge(ctx, endpoint, http.DefaultTransport, os.Stdin, os.Stdout, os.Stderr); err != nil {
 				fmt.Fprintf(os.Stderr, "afm mcp: %v\n", err)
 				return &host.ExitError{Code: 1, Silent: true}
@@ -84,8 +82,7 @@ func newMCPServeCmd() *cobra.Command {
 	return cmd
 }
 
-// parseMCPConnect accepts only loopback http: the endpoint has no authentication, so the bridge must never
-// carry a session to a remote host. A bare host:port URL means the default /mcp path.
+// The endpoint has no authentication, so only loopback http is accepted; bare host:port means /mcp.
 func parseMCPConnect(raw string) (string, error) {
 	u, err := serve.ParseLoopbackURL(raw)
 	if err != nil {
@@ -97,14 +94,13 @@ func parseMCPConnect(raw string) (string, error) {
 	return u.String(), nil
 }
 
-// serveMCPBridge forwards JSON-RPC messages between stdio and the Streamable HTTP endpoint until stdin ends
-// (nil, the session is deleted) or the session breaks (error). base carries the HTTP requests.
+// Returns nil when stdin ends (session deleted), an error when the session breaks.
 func serveMCPBridge(ctx context.Context, endpoint string, base http.RoundTripper, stdin io.ReadCloser, stdout io.WriteCloser, stderr io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	b := &mcpBridge{endpoint: endpoint, stderr: stderr, keepAliveEvery: mcpKeepAliveEvery}
-	// A redirect would carry the JSON-RPC body and session headers off the validated loopback endpoint.
+	// A redirect would carry the body and session headers off the validated loopback endpoint.
 	b.client = &http.Client{
 		Transport:     &bridgeRoundTripper{bridge: b, base: base},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -118,8 +114,7 @@ func serveMCPBridge(ctx context.Context, endpoint string, base http.RoundTripper
 		return err
 	}
 
-	// The pumps, the forwards and the notification stream report here. Only the first report ends the bridge, so the
-	// later ones are dropped instead of blocking their sender.
+	// Only the first report ends the bridge; later ones are dropped instead of blocking their sender.
 	errs := make(chan error, 1)
 	b.fail = func(err error) {
 		select {
@@ -136,9 +131,9 @@ func serveMCPBridge(ctx context.Context, endpoint string, base http.RoundTripper
 	if result != nil && !errors.Is(result, io.EOF) {
 		b.awaitForwards()
 	}
-	// On stdin EOF cancel straight away: a parked request must not delay the session cleanup.
+	// A parked request must not delay the session cleanup.
 	cancel()
-	// Closing the remote connection deletes the session; closing stdio unblocks its reader.
+	// Closing remote deletes the session; closing stdio unblocks its reader.
 	_ = remote.Close()
 	_ = stdio.Close()
 	wg.Wait()
@@ -161,33 +156,29 @@ type mcpBridge struct {
 	fail           func(error)
 	keepAliveEvery time.Duration
 
-	// forwards tracks messages being sent on; each runs on its own goroutine so a parked call blocks nothing.
+	// Each send has its own goroutine so a parked call blocks nothing.
 	forwards sync.WaitGroup
 
-	mu       sync.Mutex
-	initID   jsonrpc.ID
-	version  string
-	rejected string // last non-2xx answer of the endpoint, for the exit message
-	// initialized starts the session's notification stream and keepalive once the client initialized it.
+	mu          sync.Mutex
+	initID      jsonrpc.ID
+	version     string
+	rejected    string // last non-2xx answer of the endpoint, for the exit message
 	initialized sync.Once
-	// calls are the calls sent on and not answered yet, the bridge's pings among them, by their endpoint-side ID. A
-	// cancelled call stays here too: its late answer carries only the ID, which no other call may take before it.
+	// Unanswered calls and pings by endpoint-side ID; cancelled ones stay, as a late answer carries only the ID.
 	calls map[jsonrpc.ID]*bridgeCall
-	// cancelled lists cancelled calls, oldest first and at most mcpCancelledCallsKept; the oldest gives up its ID first.
+	// Oldest first; the oldest gives up its ID first.
 	cancelled []*bridgeCall
 }
 
-// bridgeCall owns the HTTP exchange of one call: cancelling its context stops the call from being sent, or stops
-// reading an SSE answer, without touching other calls.
+// Cancelling its context stops this call's send or SSE read without touching other calls.
 type bridgeCall struct {
-	id        jsonrpc.ID // on the endpoint side, see endpointID
+	id        jsonrpc.ID // see endpointID
 	ctx       context.Context
 	cancel    context.CancelFunc
 	cancelled bool // guarded by mcpBridge.mu
 }
 
-// awaitForwards lets a refusal being written to stdio finish before the bridge closes it: the SDK connection
-// reports the failed request from Read as well, and that error can win the race against the refusal.
+// The SDK also reports the failed request from Read, which could close stdio before the refusal is written.
 func (b *mcpBridge) awaitForwards() {
 	settled := make(chan struct{})
 	go func() {
@@ -200,8 +191,7 @@ func (b *mcpBridge) awaitForwards() {
 	}
 }
 
-// disabled reports that the endpoint answered mcp_disabled; stdout then stays empty so the client sees EOF
-// and the reason goes to stderr.
+// On mcp_disabled stdout stays empty, so the client sees EOF and the reason goes to stderr.
 func (b *mcpBridge) disabled() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -214,9 +204,7 @@ func (b *mcpBridge) protocolVersion() string {
 	return b.version
 }
 
-// toServer sends stdio messages to the endpoint without waiting for the answers, so stdin EOF and
-// cancellations are seen while a call is parked. A call is registered here, before its own goroutine starts, so
-// a cancellation read next always finds it, even while the call is still queued.
+// Not waiting for answers: EOF and cancels are seen while a call is parked. Registered before its goroutine starts.
 func (b *mcpBridge) toServer(ctx context.Context) error {
 	for {
 		msg, err := b.stdio.Read(ctx)
@@ -239,14 +227,12 @@ func (b *mcpBridge) toServer(ctx context.Context) error {
 		case isRequest && req.Method == mcpMethodCancelled:
 			msg = b.cancelCall(req)
 		default:
-			// Other notifications and the client's responses are forwarded as they are.
 		}
 		b.forwards.Go(func() { b.forward(ctx, msg, call) })
 	}
 }
 
-// register makes req the owner of its ID until its answer or failed send; nil means an earlier call, pending or
-// cancelled, still owns the ID. MCP forbids reusing an ID within a session, so a compliant client loses nothing.
+// nil means an earlier pending or cancelled call still owns the ID; MCP forbids reusing IDs.
 func (b *mcpBridge) register(ctx context.Context, req *jsonrpc.Request) *bridgeCall {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -265,7 +251,7 @@ func (b *mcpBridge) register(ctx context.Context, req *jsonrpc.Request) *bridgeC
 	return call
 }
 
-// retire ends call's registration and its HTTP exchange; a later call that reused the ID is left alone.
+// A later call that reused the ID is left alone.
 func (b *mcpBridge) retire(call *bridgeCall) {
 	b.mu.Lock()
 	if b.calls[call.id] == call {
@@ -281,8 +267,7 @@ func (b *mcpBridge) callFor(id jsonrpc.ID) *bridgeCall {
 	return b.calls[id]
 }
 
-// cancelCall stops the exchange of a call the client cancelled, so a queued call is never sent, and returns the
-// notification for a call the server already runs, under the call's endpoint-side ID. The call keeps its ID.
+// A queued call is never sent; returns the notification for one the server already runs. The call keeps its ID.
 func (b *mcpBridge) cancelCall(req *jsonrpc.Request) *jsonrpc.Request {
 	var p sdkmcp.CancelledParams
 	if json.Unmarshal(req.Params, &p) != nil {
@@ -309,8 +294,6 @@ func (b *mcpBridge) cancelCall(req *jsonrpc.Request) *jsonrpc.Request {
 	return &sent
 }
 
-// markCancelled returns the call with id and counts its first cancellation; past mcpCancelledCallsKept cancelled
-// calls the oldest one leaves the registry.
 func (b *mcpBridge) markCancelled(id jsonrpc.ID) *bridgeCall {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -330,8 +313,7 @@ func (b *mcpBridge) markCancelled(id jsonrpc.ID) *bridgeCall {
 	return call
 }
 
-// forward sends one stdio message on; call is its registration when the message is a call. A call whose send
-// fails is answered on stdio unless it was cancelled; other failures end the bridge.
+// A failed send of a call is answered on stdio unless cancelled; other failures end the bridge.
 func (b *mcpBridge) forward(ctx context.Context, msg jsonrpc.Message, call *bridgeCall) {
 	sendCtx := ctx
 	if call != nil {
@@ -339,7 +321,7 @@ func (b *mcpBridge) forward(ctx context.Context, msg jsonrpc.Message, call *brid
 	}
 	err := b.remote.Write(sendCtx, msg)
 	if err == nil {
-		// Writing returns with the answer's headers: the call stays registered until fromServer sees its answer.
+		// Write returns with the answer's headers: the call stays registered until fromServer sees the answer.
 		if req, ok := msg.(*jsonrpc.Request); ok && req.Method == "notifications/initialized" {
 			b.initialized.Do(func() {
 				go b.listen(ctx)
@@ -348,7 +330,7 @@ func (b *mcpBridge) forward(ctx context.Context, msg jsonrpc.Message, call *brid
 		}
 		return
 	}
-	// A failed write reads no answer, so even a cancelled call can give up its ID here.
+	// A failed write reads no answer, so even a cancelled call can give up its ID.
 	if call != nil {
 		cancelled := call.ctx.Err() != nil
 		b.retire(call)
@@ -364,15 +346,14 @@ func (b *mcpBridge) forward(ctx context.Context, msg jsonrpc.Message, call *brid
 	b.answerLocally(ctx, id, jsonrpc.CodeInternalError, b.describe(err).Error())
 }
 
-// answerLocally answers a call on stdio that the endpoint will not answer, so the client does not wait forever.
+// So the client does not wait forever.
 func (b *mcpBridge) answerLocally(ctx context.Context, id jsonrpc.ID, code int64, message string) {
 	if err := b.stdio.Write(ctx, &jsonrpc.Response{ID: id, Error: &jsonrpc.Error{Code: code, Message: message}}); err != nil {
 		b.fail(err)
 	}
 }
 
-// fromServer sends endpoint messages to stdio and learns the negotiated protocol version from the initialize
-// result: the SDK connection only knows it when driven by its own client.
+// The protocol version is read here: the SDK connection knows it only when driven by its own client.
 func (b *mcpBridge) fromServer(ctx context.Context) error {
 	for {
 		msg, err := b.remote.Read(ctx)
@@ -414,8 +395,7 @@ func (b *mcpBridge) noteInitializeResult(resp *jsonrpc.Response) {
 	}
 }
 
-// keepAlive pings the session while the bridge runs: the endpoint closes a session no POST reached for 30 minutes,
-// and the open notification stream does not count. One ping is in flight at a time.
+// The endpoint closes a session after 30 minutes without POST; the notification stream does not count.
 func (b *mcpBridge) keepAlive(ctx context.Context) {
 	if b.remote.SessionID() == "" {
 		return
@@ -436,8 +416,7 @@ func (b *mcpBridge) keepAlive(ctx context.Context) {
 	}
 }
 
-// ping sends the n-th keepalive ping and returns its registration, or nil when it was not sent. A failed send
-// that broke the connection ends the bridge through fromServer.
+// nil when not sent. A send that broke the connection ends the bridge through fromServer.
 func (b *mcpBridge) ping(ctx context.Context, n int) *bridgeCall {
 	req := &jsonrpc.Request{ID: stringID(mcpBridgeIDPrefix + "keepalive-" + strconv.Itoa(n)), Method: "ping"}
 	call := b.register(ctx, req)
@@ -451,7 +430,7 @@ func (b *mcpBridge) ping(ctx context.Context, n int) *bridgeCall {
 	return call
 }
 
-// endpointID is the ID a client call carries to the endpoint: its own, unless it lies in the bridge's namespace.
+// Its own ID unless it lies in the bridge's namespace.
 func endpointID(id jsonrpc.ID) jsonrpc.ID {
 	if s, ok := id.Raw().(string); ok && strings.HasPrefix(s, mcpBridgeIDPrefix) {
 		return stringID(mcpBridgeIDPrefix + s)
@@ -459,7 +438,7 @@ func endpointID(id jsonrpc.ID) jsonrpc.ID {
 	return id
 }
 
-// clientID undoes endpointID; false means the ID is the bridge's own ping.
+// false means the bridge's own ping.
 func clientID(id jsonrpc.ID) (jsonrpc.ID, bool) {
 	s, _ := id.Raw().(string)
 	rest, inBridgeNamespace := strings.CutPrefix(s, mcpBridgeIDPrefix)
@@ -478,8 +457,7 @@ func stringID(s string) jsonrpc.ID {
 	return id
 }
 
-// listen opens the session's standalone GET stream, the only path for server notifications such as
-// resources/updated. The SDK opens it only for its own client, so the bridge does it itself.
+// The SDK opens the standalone GET stream (resources/updated etc.) only for its own client.
 func (b *mcpBridge) listen(ctx context.Context) {
 	sessionID := b.remote.SessionID()
 	version := b.protocolVersion()
@@ -511,7 +489,6 @@ func (b *mcpBridge) listen(ctx context.Context) {
 	b.forwardEvents(ctx, resp.Body)
 }
 
-// forwardEvents decodes SSE data events into JSON-RPC messages for stdio.
 func (b *mcpBridge) forwardEvents(ctx context.Context, body io.Reader) {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64<<10), mcpMaxEventBytes)
@@ -539,7 +516,6 @@ func (b *mcpBridge) forwardEvents(ctx context.Context, body io.Reader) {
 		case strings.HasPrefix(line, "data:"):
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
 		default:
-			// Other SSE fields (event, id, comments) carry nothing the bridge forwards.
 		}
 	}
 	flush()
@@ -548,7 +524,6 @@ func (b *mcpBridge) forwardEvents(ctx context.Context, body io.Reader) {
 	}
 }
 
-// describe turns a transport failure into an actionable message.
 func (b *mcpBridge) describe(err error) error {
 	if errors.Is(err, sdkmcp.ErrSessionMissing) {
 		return errors.New("the MCP session is gone: the run ended, moved to a new repeat cycle, or afm restarted; start the bridge again")
@@ -565,8 +540,7 @@ func (b *mcpBridge) describe(err error) error {
 	return err
 }
 
-// bridgeRoundTripper adds the negotiated MCP-Protocol-Version to requests the SDK connection sends without it,
-// and remembers why the endpoint refused a request.
+// Adds MCP-Protocol-Version where the SDK omits it, and remembers why the endpoint refused a request.
 type bridgeRoundTripper struct {
 	bridge *mcpBridge
 	base   http.RoundTripper

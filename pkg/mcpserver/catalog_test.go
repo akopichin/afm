@@ -21,7 +21,7 @@ func listedTools(t *testing.T, h *harness) map[string]*sdkmcp.Tool {
 	return tools
 }
 
-// mustJSON renders v with sorted keys, so a schema compares equal whether it is a struct or a decoded map.
+// Sorted keys: a struct schema compares equal to a decoded map.
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	raw, err := json.Marshal(v)
@@ -39,7 +39,6 @@ func mustJSON(t *testing.T, v any) string {
 	return string(sorted)
 }
 
-// The service registers from the catalog, so a client sees exactly what Catalog() declares.
 func TestToolsListMatchesCatalog(t *testing.T) {
 	h := newHarness(t, "reply,stages,approve,budget")
 	listed := listedTools(t, h)
@@ -119,7 +118,7 @@ func TestCatalogGroupsAndRunBinding(t *testing.T) {
 		if spec.Group != w.group || spec.AltGroup != w.altGroup || spec.RunBound != w.runBound {
 			t.Errorf("%s = group %q alt %q run-bound %v, want %+v", spec.Name, spec.Group, spec.AltGroup, spec.RunBound, w)
 		}
-		// RunBound must say whether the schema really asks for run_id: the host strips it otherwise.
+		// The host strips run_id unless RunBound.
 		schema := mustJSON(t, spec.InputSchema)
 		var parsed struct {
 			Properties map[string]json.RawMessage `json:"properties"`

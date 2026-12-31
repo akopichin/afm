@@ -65,7 +65,7 @@ func TestServer_Shutdown_ClosesWebSocketClients(t *testing.T) {
 		t.Fatalf("shutdown: %v", err)
 	}
 
-	// Клиент сам сокет не закрывает: сервер обязан прислать close frame.
+	// Клиент сокет не закрывает: сервер обязан прислать close frame.
 	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	_, _, err = conn.ReadMessage()
 	if !websocket.IsCloseError(err, websocket.CloseGoingAway) {

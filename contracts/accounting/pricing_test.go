@@ -3,7 +3,7 @@ package accounting
 import "testing"
 
 func TestResolvePrecedenceAndCost(t *testing.T) {
-	r := NewResolver(PricingConfig{}) // builtins only
+	r := NewResolver(PricingConfig{})
 	rr, ok := r.Resolve("", "claude-opus-4-8")
 	if !ok {
 		t.Fatal("opus should be priced by builtin")
@@ -36,7 +36,7 @@ func TestResolveUnknownIsUnpriced(t *testing.T) {
 func TestResolvePartialOverrideMergesOntoBuiltin(t *testing.T) {
 	six := Rate(6.0)
 	cfg := PricingConfig{Models: map[string]RateCard{
-		"claude-opus-4-8": {Input: &six}, // only input overridden
+		"claude-opus-4-8": {Input: &six},
 	}}
 	r := NewResolver(cfg)
 	rr, ok := r.Resolve("", "claude-opus-4-8")
@@ -46,8 +46,7 @@ func TestResolvePartialOverrideMergesOntoBuiltin(t *testing.T) {
 	if rr.card.Input == nil || *rr.card.Input != six {
 		t.Fatalf("expected overridden input rate 6.0, got %v", rr.card.Input)
 	}
-	// Same token shape as TestResolvePrecedenceAndCost, but now input is 6.0 (config) while
-	// cache_read/cache_write_1h/output stay at the builtin's 0.50/10.00/25.00.
+	// input comes from config, the other rates stay builtin
 	tok := Tokens{UncachedInput: 2, CacheRead: 15940, CacheWrite1h: 18551, Output: 345}
 	got := rr.cost(tok)
 	want := costUSD(tok.UncachedInput, 6.0) +
@@ -62,7 +61,7 @@ func TestResolvePartialOverrideMergesOntoBuiltin(t *testing.T) {
 func TestResolveUnknownModelPartialOverrideMissingCategory(t *testing.T) {
 	four := Rate(4.0)
 	cfg := PricingConfig{Models: map[string]RateCard{
-		"my-custom-model": {Input: &four}, // output rate never set, no builtin either
+		"my-custom-model": {Input: &four},
 	}}
 	r := NewResolver(cfg)
 	rr, ok := r.Resolve("", "my-custom-model")

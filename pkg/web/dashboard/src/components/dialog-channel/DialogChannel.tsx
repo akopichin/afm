@@ -21,11 +21,10 @@ import { useStickToBottom } from '../../hooks/use-stick-to-bottom'
 type DialogChannelProps = {
   stage: Stage | null
   attention?: boolean
-  // banner прокручивается с вопросами внутри #dialog-scroll; панель ответа остаётся sticky.
+  // Прокручивается внутри #dialog-scroll; панель ответа остаётся sticky.
   banner?: ReactNode
-  // scrollTarget — переход из ленты: к какому именно Q&A прокрутить канал при открытии.
   scrollTarget?: { stageId: string; phase: string; id: string } | null
-  // onTargetConsumed — вызывается ровно один раз, сразу после того как scrollTarget был успешно применён.
+  // Ровно один раз после применения scrollTarget.
   onTargetConsumed?: () => void
 }
 
@@ -40,57 +39,45 @@ type DialogEntry = {
   auto_answered?: boolean
 }
 
-// questionKey — составной ключ вопроса: id уникален только В ПРЕДЕЛАХ фазы, поэтому сравнение «сменился ли
-// pending-вопрос» по одному id путало planning/q1 и implementation/q1.
+// id уникален только в пределах фазы.
 function questionKey(e: { phase?: string; id?: string } | null | undefined): string | undefined {
   return e == null ? undefined : `${e.phase ?? ''}/${e.id ?? ''}`
 }
 
-// R2: сколько ждём, что якорь прицельного скролла появится в DOM, прежде чем сдаться.
+// Сколько ждём якорь прицельного скролла.
 const TARGET_GIVE_UP_MS = 4000
 
-// Диалоговый канал стадии: история вопросов/ответов по фазам, текущий вопрос, отмена. Поведение перенесено
-// из loadDialog / renderDialog / renderPendingQuestion в текущем app.js.
 export function DialogChannel({ stage, attention = false, banner, scrollTarget = null, onTargetConsumed }: DialogChannelProps): ReactElement {
   const stageId = stage?.id ?? ''
   const [entries, setEntries] = useState<DialogEntry[]>([])
-  // loadedStageId — стадия, чей диалог уже получен: до этого текущего вопроса не знаем, и живые черновики
-  // нельзя выдавать за комментарии к закрытому вопросу.
+  // До получения диалога живые черновики нельзя выдавать за комментарии к закрытому вопросу.
   const [loadedStageId, setLoadedStageId] = useState<string | null>(null)
   const { comments: allComments, open, edit, discard, acknowledge } = useComments()
   const [selectedOption, setSelectedOption] = useState<string | null>(null)
-  // Пока есть активный вопрос, сначала показываем только его. Если вопрос
-  // исчез (ответили/история открыта), история раскрывается автоматически.
+  // Пока есть активный вопрос, история свёрнута.
   const [historyCollapsed, setHistoryCollapsed] = useState(false)
 
-  // Построчные комментарии и свободный ответ хранит run-scoped CommentProvider: они переживают смену вкладки,
-  // стадии и вопроса.
+  // Черновики в CommentProvider переживают смену вкладки, стадии и вопроса.
   const [clickedSend, setClickedSend] = useState(false)
-  // submitting блокирует повторную отправку; submitError показывает отказ POST вместо ложного Sent.
+  // submitError показывает отказ POST вместо ложного Sent.
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  // submittedIdentityRef — стадия и вопрос, которые сейчас показаны; сверяем с ним ответ запоздалого POST.
+  // Сверяем с ним ответ запоздалого POST.
   const submittedIdentityRef = useRef('')
   const [flash, setFlash] = useState(false)
 
-  // Автоскролл канала к хвосту при появлении новых сообщений/вопросов, пока пользователь сам не уехал
-  // вверх.
   const feed = useStickToBottom<HTMLDivElement>()
 
-  // Признак «панель dialog развёрнута на весь экран» берём прямо из контекста Maximizable — расширять
-  // Maximizable не нужно.
   const { maximizedKey } = useMaximize()
   const maximized = maximizedKey === 'dialog'
 
-  // requestGenRef/lastPendingKeyRef — поколение живёт на уровне компонента, потому что reload — ОТДЕЛЬНАЯ
-  // точка входа, применяющая тот же /dialog поверх того же состояния.
+  // Поколение на уровне компонента: reload — отдельная точка входа в то же состояние.
   const requestGenRef = useRef(0)
   const lastPendingKeyRef = useRef<string | undefined>(undefined)
 
-  // currentStageIdRef — какая стадия сейчас смонтирована в этой панели.
   const currentStageIdRef = useRef<string | null>(null)
 
-  // applyDialog сбрасывает выбранную опцию только при смене pending (phase,id), сохраняя ввод между poll/reload.
+  // Выбор сбрасывается только при смене pending (phase,id), ввод переживает poll/reload.
   const applyDialog = useCallback((data: DialogEntry[]) => {
     setEntries(data)
     setLoadedStageId(currentStageIdRef.current)
@@ -102,18 +89,15 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     }
   }, [])
 
-  // Грузим диалог при открытии стадии и опрашиваем каждые 2 c — агент может дописать новый вопрос/answer в
-  // любой момент, и канал должен обновляться live.
+  // Агент может дописать вопрос или ответ в любой момент.
   useEffect(() => {
-    // stage === null: панель смонтирована для стабильности лейаута, но
-    // реальной стадии нет — не гоняем пустые опросы GET /api/stages//dialog.
+    // Без стадии не гоняем пустые опросы.
     const current = stage
     if (current === null) return
 
     let cancelled = false
 
-    // Смена стадии инвалидирует любой ещё не резолвнувшийся запрос предыдущей стадии и сбрасывает
-    // lastPendingKeyRef, чтобы первый ответ новой стадии не сравнивался с ключом чужого pending-вопроса.
+    // Смена стадии инвалидирует её запросы и ключ pending-вопроса.
     requestGenRef.current++
     lastPendingKeyRef.current = undefined
     currentStageIdRef.current = current.id
@@ -123,12 +107,12 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     setSelectedOption(null)
 
     const refresh = (): void => {
-      // Опрос issue независимые fetch каждые 2 c; ответы приходят не обязательно в порядке отправки.
+      // Ответы опросов могут прийти не по порядку.
       const requestId = ++requestGenRef.current
       void loadDialog(current.id).then((data) => {
         if (cancelled) return
-        if (requestId !== requestGenRef.current) return // более свежий запрос уже применён
-        if (data === null) return // транзиентная ошибка — сохраняем последнее успешное состояние
+        if (requestId !== requestGenRef.current) return
+        if (data === null) return // транзиентная ошибка: держим последнее успешное состояние
         applyDialog(data)
       })
     }
@@ -139,20 +123,19 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     return () => {
       cancelled = true
       window.clearInterval(interval)
-      // Панель переключается на другую стадию (или размонтируется) — reload(), замкнувшийся на текущей
-      // стадии, больше не должен применять свой результат сюда.
+      // reload() прежней стадии не должен применять результат после переключения.
       currentStageIdRef.current = null
     }
   }, [stage?.id, applyDialog])
 
   const pending = useMemo(() => findPending(entries), [entries])
   submittedIdentityRef.current = `${stage?.id}|${questionKey(pending)}`
-  // Ошибка и отметка Sent относятся к конкретному вопросу и не переносятся на другой.
+  // Ошибка и Sent относятся к конкретному вопросу.
   useEffect(() => {
     setSubmitError(null)
     setClickedSend(false)
   }, [stage?.id, questionKey(pending)])
-  // Свободный ответ — запись вопроса без строки: ключ (стадия, фаза, id вопроса) отделяет его от других вопросов.
+  // Ключ (стадия, фаза, id вопроса) отделяет свободный ответ от других вопросов.
   const questionScope: Extract<DocumentScope, { kind: 'question' }> | null =
     pending === null ? null : { kind: 'question', phase: pending.phase ?? '', questionId: pending.id ?? '' }
   const answerAnchor: CommentAnchor | null =
@@ -160,14 +143,13 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
   const answerKey = answerAnchor === null ? null : commentKey(answerAnchor)
   const answerEntry = answerKey === null ? undefined : allComments.find((entry) => entry.key === answerKey)
   const customText = answerEntry?.text ?? ''
-  // stage.hasDialog сохраняет видимость панели, пока локальный fetch истории не догнал сервер.
+  // hasDialog держит панель видимой, пока fetch истории не догнал сервер.
   const hasContent = stage !== null && (entries.length > 0 || stage.status === 'awaiting_user_input' || stage.hasDialog)
   const hasAnswered = entries.some((entry) => entry.answer !== null && entry.answer !== undefined)
   const jumpToBottom = feed.jumpToBottom
   const releaseStick = feed.release
 
-  // Прицельный скролл к конкретному Q&A. Объявлен ДО эффекта автопрыжка к pending ниже — тому эффекту (F5)
-  // нужно читать retainedTarget, чтобы уступить прицельной навигации.
+  // Объявлен до эффекта автопрыжка к pending: тот читает retainedTarget, чтобы уступить.
   const [retainedTarget, setRetainedTarget] = useState<{ stageId: string; phase: string; id: string } | null>(null)
   useEffect(() => {
     if (scrollTarget !== null && stage !== null && scrollTarget.stageId === stage.id) {
@@ -177,16 +159,14 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     }
   }, [scrollTarget, stage?.id])
 
-  // Читаем цель через ref: её очистка не должна перезапускать pending-эффект и стирать прицельный скролл.
+  // Через ref: очистка цели не должна перезапускать pending-эффект и стирать прицельный скролл.
   const retainedTargetRef = useRef(retainedTarget)
   retainedTargetRef.current = retainedTarget
 
-  // onTargetConsumed читаем через ref по той же причине: таймер отказа не должен перезапускаться из-за
-  // смены идентичности колбэка родителя — только из-за смены самой цели.
+  // Через ref: смена идентичности колбэка не должна перезапускать таймер отказа.
   const onTargetConsumedRef = useRef(onTargetConsumed)
   onTargetConsumedRef.current = onTargetConsumed
 
-  // Ограничиваем поиск отсутствующего якоря по времени, затем освобождаем цель и обычный автоскролл.
   useEffect(() => {
     if (retainedTarget === null) return
     const timeoutId = window.setTimeout(() => {
@@ -196,8 +176,7 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     return () => window.clearTimeout(timeoutId)
   }, [retainedTarget])
 
-  // Ждущий ответа вопрос — всегда в конце истории. rAF — к следующему кадру, после layout (панель могла
-  // только что пересчитать высоту), чтобы scrollHeight был финальным.
+  // rAF: после layout, чтобы scrollHeight был финальным.
   useEffect(() => {
     if (pending === null) return
     const target = retainedTargetRef.current
@@ -206,8 +185,6 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     return () => cancelAnimationFrame(handle)
   }, [questionKey(pending), jumpToBottom])
 
-  // One-shot glow рамки диалога при появлении нового pending-вопроса: класс dialog-flash навешивается на
-  // смену pending.id и снимается через 2.5s.
   useEffect(() => {
     if (pending === null) return
     setFlash(true)
@@ -215,8 +192,7 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     return () => window.clearTimeout(t)
   }, [questionKey(pending)])
 
-  // При разворачивании панели на весь экран канал должен показать хвост диалога, а не то место, на котором
-  // застал скролл в компактном режиме.
+  // Развёрнутая панель должна показать хвост диалога.
   useEffect(() => {
     if (!maximized) return
     const handle = requestAnimationFrame(() => jumpToBottom())
@@ -226,12 +202,9 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
   useEffect(() => {
     if (retainedTarget === null) return
 
-    // Сверяем phase и id: одинаковые id в разных фазах обозначают разные вопросы.
     if (pending !== null && pending.phase === retainedTarget.phase && pending.id === retainedTarget.id) {
       const el = document.getElementById('dialog-pending')
       if (el !== null) {
-        // block:'start' — выравниваем ВЕРХ нужного Q&A к верху контейнера
-        // (переход из ленты к конкретному вопросу/ответу), а не по центру.
         el.scrollIntoView({ block: 'start' })
         setRetainedTarget(null)
         onTargetConsumed?.()
@@ -241,27 +214,24 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
 
     const el = document.getElementById(`qa-${retainedTarget.phase}-${retainedTarget.id}`)
     if (el !== null) {
-      // Отпускаем «прилипание» к низу ПЕРЕД скроллом: цель — исторический Q&A выше pending-вопроса, а
-      // stick-to-bottom на ближайшей мутации вернул бы scrollTop к низу и отменил бы переход.
+      // Отпускаем прилипание к низу до скролла, иначе stick-to-bottom отменил бы переход.
       releaseStick()
       el.scrollIntoView({ block: 'start' })
       setRetainedTarget(null)
       onTargetConsumed?.()
     }
-    // Промах — не очищаем retainedTarget, следующий рендер entries/pending
-    // (очередной опрос /dialog) повторит попытку.
+    // При промахе цель не чистим: следующий опрос /dialog повторит попытку.
   }, [entries, pending, retainedTarget, onTargetConsumed, releaseStick])
 
   if (!hasContent) return <></>
 
   async function reload() {
-    // stageId — стадия, ДЛЯ КОТОРОЙ вызван этот reload. Проверяем и до await (не тратим запрос впустую), и
-    // после (стадия могла смениться, пока fetch летел).
+    // Стадию проверяем и до, и после await.
     const stageId = stage?.id
     if (stageId === undefined || stageId !== currentStageIdRef.current) return
     const requestId = ++requestGenRef.current
     const data = await loadDialog(stageId)
-    if (stageId !== currentStageIdRef.current) return // панель уже переключилась на другую стадию
+    if (stageId !== currentStageIdRef.current) return
     if (requestId !== requestGenRef.current) return // superseded by a newer request
     if (data === null) return // транзиентная ошибка — сохраняем последнее успешное состояние
     applyDialog(data)
@@ -272,7 +242,7 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     const question = pending
     if (question === null || question.id === undefined) return
 
-    // Последнее действие пользователя решает, что уйдёт: выбранная опция или набранный текст (ввод снимает выбор).
+    // Уходит то, что пользователь трогал последним: ввод снимает выбор.
     const trimmed = customText.trim()
     let answer: string | null = null
     let fromOptions = false
@@ -290,7 +260,7 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     await submitAnswer(stage.id, question, answer, fromOptions, sent, 'failed to send answer')
   }
 
-  // Feedback — тоже свободный ответ: AFM принимает его на любой вопрос, поэтому локального запрета нет.
+  // AFM принимает свободный ответ на любой вопрос.
   async function sendFeedback(comments: DocumentComment[]) {
     if (stage === null) return
     const question = pending
@@ -303,8 +273,7 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     await submitAnswer(stage.id, question, feedback, false, sent, 'failed to send feedback')
   }
 
-  // Общий путь отправки. Успех и ошибку показываем, только если панель всё ещё на том же вопросе той же
-  // стадии, что и при отправке: запоздалый ответ чужого вопроса не должен отметить текущий как Sent.
+  // Успех и ошибку показываем, только если панель всё ещё на том же вопросе той же стадии.
   async function submitAnswer(
     stageId: string,
     question: DialogEntry,
@@ -320,7 +289,7 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     setSubmitError(null)
     try {
       await answerDialog(stageId, question.phase ?? '', question.id ?? '', answer, fromOptions)
-      acknowledge(sent) // acknowledge привязан к рану и снимает только отправленные ревизии
+      acknowledge(sent) // снимает только отправленные ревизии этого рана
       if (isCurrent()) {
         setClickedSend(true)
         window.setTimeout(() => setClickedSend(false), 1200)
@@ -329,7 +298,7 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     } catch (e) {
       if (isCurrent()) setSubmitError(e instanceof Error ? e.message : failureText)
       if (e instanceof FlowApiError && e.code === 'answer_out_of_order') {
-        await reload() // stale view — resync to the real current question
+        await reload()
       }
     } finally {
       setSubmitting(false)
@@ -342,7 +311,7 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     void cancelDialog(stage.id)
   }
 
-  // Выбор опции не трогает набранный текст: он остаётся черновиком, пока его не отправят или не сотрут.
+  // Набранный текст остаётся черновиком.
   function selectOption(option: string) {
     setSelectedOption(option)
   }
@@ -358,7 +327,6 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
     setSelectedOption(null)
   }
 
-  // Тело вопроса приходит из LineCommentedDocument, поэтому комментарии к строкам доступны для любого вопроса.
   function renderPending(doc: LineCommentDocumentApi): ReactNode {
     if (pending === null) return null
     const hasFeedback = doc.commentCount > 0
@@ -372,8 +340,7 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
             <div className={`dialog-options${selectedOption !== null ? ' dimmed' : ''}`}>
               {(pending.options ?? []).map((option, index) => {
                 const selected = selectedOption === option
-                // Опция вида "Заголовок — описание" разбивается на жирный заголовок + описание (как в
-                // макете-карточке). Без разделителя — вся строка как заголовок.
+                // "Заголовок — описание"; без разделителя вся строка заголовок.
                 const sep = option.indexOf(' — ')
                 const title = sep >= 0 ? option.slice(0, sep) : option
                 const desc = sep >= 0 ? option.slice(sep + 3) : ''
@@ -403,12 +370,9 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
               placeholder="Or type your own answer…"
               value={customText}
               onChange={onCustomInput}
-              // M3: скрепка на основном поле ответа — прикрепить ссылку на файл проекта + вставленные
-              // скриншоты уже работают через use-image-paste.
               allowFileReferences
               onSubmit={() => {
-                // codex MEDIUM: Enter is a keyboard-submit path that a
-                // disabled SEND button does not intercept — guard it separately.
+                // Enter is a keyboard submit path that a disabled SEND button does not intercept.
                 if (editingComment) return
                 void sendAnswer()
               }}
@@ -506,7 +470,6 @@ export function DialogChannel({ stage, attention = false, banner, scrollTarget =
   )
 }
 
-// Собираем ответ из цитат строк и комментариев, отсортированных по номеру строки.
 function buildFeedback(comments: DocumentComment[], question: string): string {
   const lines = question.split('\n')
 
@@ -517,8 +480,7 @@ function renderHistory(entries: DialogEntry[]): ReactNode[] {
   const nodes: ReactNode[] = []
   let lastPhase = ''
 
-  // Ключ phase/id сохраняет DOM при вставке записей между опросами; index сдвигается и вызывает рывки
-  // скролла.
+  // Ключ phase/id сохраняет DOM при вставке записей: по index прыгал бы скролл.
   entries.forEach((entry) => {
     if (entry.phase !== undefined && entry.phase !== lastPhase) {
       lastPhase = entry.phase
@@ -529,8 +491,7 @@ function renderHistory(entries: DialogEntry[]): ReactNode[] {
       )
     }
 
-    // «Мысли» агента не показываем в диалоге: для GLM это рассуждения вслух, которые дублируют панель log.
-    // Секция диалога — только вопросы/ответы.
+    // «Мысли» агента не показываем: они дублируют панель log.
     if (entry.type === 'agent_text') {
       return
     }
@@ -570,7 +531,7 @@ function findPending(entries: DialogEntry[]): DialogEntry | null {
   return null
 }
 
-// loadDialog возвращает null при временной ошибке, чтобы не затирать историю пустым списком.
+// null при временной ошибке, чтобы не затирать историю пустым списком.
 async function loadDialog(stageId: string): Promise<DialogEntry[] | null> {
   let response: Response
   try {
@@ -581,7 +542,6 @@ async function loadDialog(stageId: string): Promise<DialogEntry[] | null> {
 
   if (!response.ok) return null
 
-  // Единственная точка приведения типа для внешнего JSON.
   const data: unknown = await response.json()
 
   return Array.isArray(data) ? (data as DialogEntry[]) : []

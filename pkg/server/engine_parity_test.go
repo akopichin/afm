@@ -26,9 +26,7 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// Parity between the HTTP commands and engine.StageControl on one real run: a command refused by the engine is
-// refused over HTTP with the status and body writeError gives that error, and an accepted one changes
-// the run the same way through either door.
+// HTTP commands and engine.StageControl must refuse and change a real run the same way.
 
 const parityDeadline = 20 * time.Second
 
@@ -38,7 +36,6 @@ type parityEnv struct {
 	runDir string
 }
 
-// newParityEnv opens a real run of stages and serves it over HTTP the way cmd/afm does. The run is started.
 func newParityEnv(t *testing.T, stages ...flow.Stage) *parityEnv {
 	t.Helper()
 	t.Setenv("AFM_SIDEAGENT", "0")
@@ -65,7 +62,6 @@ func newParityEnv(t *testing.T, stages ...flow.Stage) *parityEnv {
 	}
 	runCtx, stop := context.WithCancel(context.Background())
 	t.Cleanup(func() {
-		// Cancel the run context, wait for the agents, then close the Store (AGENTS.md, clean shutdown).
 		stop()
 		shutdownCtx, done := context.WithTimeout(context.Background(), parityDeadline)
 		defer done()
@@ -104,8 +100,7 @@ func (e *parityEnv) waitStatus(t *testing.T, stageID string, want state.StageSta
 	t.Fatalf("stage %s did not reach %v, last status %v", stageID, want, got)
 }
 
-// waitAgentStarted waits until the stage's agent process has run. The journal says "planning" a moment before the
-// agent owns the stage, and a pause taken in that gap queues the stage instead of owning it.
+// The journal says "planning" before the agent owns the stage; a pause in that gap would only queue it.
 func (e *parityEnv) waitAgentStarted(t *testing.T, runsLog, stageID string) {
 	t.Helper()
 	deadline := time.Now().Add(parityDeadline)
@@ -118,8 +113,7 @@ func (e *parityEnv) waitAgentStarted(t *testing.T, runsLog, stageID string) {
 	t.Fatalf("the agent of stage %s did not start", stageID)
 }
 
-// waitQuestionNotices waits until the stage has published n dialog_question notices. The status stays
-// awaiting_user_input between two questions, so it cannot tell that the next question was already announced.
+// The status stays awaiting_user_input between two questions, so only the notices tell them apart.
 func (e *parityEnv) waitQuestionNotices(t *testing.T, stageID string, n int) {
 	t.Helper()
 	deadline := time.Now().Add(parityDeadline)
@@ -151,7 +145,6 @@ func (e *parityEnv) send(method, path, body string) *httptest.ResponseRecorder {
 	return w
 }
 
-// wantSameRefusal compares an HTTP response with how the engine error is rendered by the HTTP adapter.
 func wantSameRefusal(t *testing.T, what string, got *httptest.ResponseRecorder, engineErr error) {
 	t.Helper()
 	if engineErr == nil {
@@ -273,15 +266,13 @@ func touch(t *testing.T, path string) {
 	}
 }
 
-// footprint is what a command leaves behind for one stage: its status, how many times its agent or script
-// ran and which notices were recorded. Twins that went through different doors must match.
 type footprint struct {
 	Status  state.StageStatus
 	Runs    int
 	Notices []string
 }
 
-// runsLog is where the test fixtures record one line per invocation, "<stage>" or "<stage>:<phase>".
+// One line per invocation: "<stage>" or "<stage>:<phase>".
 func (e *parityEnv) footprint(t *testing.T, runsLog, stageID string) footprint {
 	t.Helper()
 	rs, err := enginestate.LoadRunState(e.runDir)
@@ -321,7 +312,7 @@ func wantSameFootprint(t *testing.T, what string, viaHTTP, viaEngine footprint) 
 	}
 }
 
-// pairStages returns a stage twin for each door: <name>-http is driven over HTTP, <name>-engine directly.
+// <name>-http is driven over HTTP, <name>-engine directly.
 func pairStages(name string, build func(id string) flow.Stage) []flow.Stage {
 	return []flow.Stage{build(name + "-http"), build(name + "-engine")}
 }
@@ -333,8 +324,6 @@ func (e *parityEnv) wantOK(t *testing.T, what, path, body string) {
 	}
 }
 
-// Every stage command that the engine accepts is accepted over HTTP, and the stage ends up the same way:
-// status, agent or script runs and notices.
 func TestEngineParity_AcceptedStageCommands(t *testing.T) {
 	releaseDir := t.TempDir()
 	runsLog := filepath.Join(t.TempDir(), "runs.log")
@@ -374,7 +363,7 @@ func TestEngineParity_AcceptedStageCommands(t *testing.T) {
 	}
 	for _, st := range stages {
 		if !strings.HasPrefix(st.ID, "pause") && !st.IsScript() {
-			touch(t, filepath.Join(releaseDir, st.ID)) // only the pause pair is held
+			touch(t, filepath.Join(releaseDir, st.ID))
 		}
 	}
 	env := newParityEnv(t, stages...)
@@ -428,7 +417,6 @@ func TestEngineParity_AcceptedStageCommands(t *testing.T) {
 		env.waitStatus(t, st.name+"-http", st.want)
 		env.waitStatus(t, st.name+"-engine", st.want)
 	}
-	// The retried scripts failed again after a full second attempt cycle, through either door.
 	for _, name := range []string{"retry-http", "retry-engine"} {
 		want := 2 * runsBeforeRetry[name]
 		deadline := time.Now().Add(parityDeadline)
@@ -441,7 +429,6 @@ func TestEngineParity_AcceptedStageCommands(t *testing.T) {
 		}
 	}
 
-	// A paused stage continues the same way through either door, and finishes once its agent is let go.
 	env.wantOK(t, "continue over HTTP", "/api/stages/pause-http/continue", "")
 	if err := stagesAPI.Continue(ctx, "pause-engine"); err != nil {
 		t.Fatalf("continue through the engine: %v", err)
@@ -456,7 +443,7 @@ func TestEngineParity_AcceptedStageCommands(t *testing.T) {
 
 	for _, st := range steps {
 		if st.name == "retry" {
-			continue // a script stage records no agent runs; its script runs are compared above
+			continue // a script stage records no agent runs
 		}
 		wantSameFootprint(t, st.name, env.footprint(t, runsLog, st.name+"-http"), env.footprint(t, runsLog, st.name+"-engine"))
 	}
@@ -469,8 +456,6 @@ func answerBody(id, answer string, fromOptions bool) string {
 	return fmt.Sprintf(`{"id":%q,"phase":"planning","answer":%q,"from_options":%t}`, id, answer, fromOptions)
 }
 
-// The question with fixed options reaches the dashboard with them, a claimed choice outside them is refused
-// the same way, and a free-text answer to the same question is accepted through both doors.
 func TestEngineParity_OptionQuestionAnswers(t *testing.T) {
 	runsLog := filepath.Join(t.TempDir(), "runs.log")
 	t.Setenv("AFM_IT_RUNS_LOG", runsLog)
@@ -515,13 +500,11 @@ func TestEngineParity_OptionQuestionAnswers(t *testing.T) {
 	}
 	env.wantAnswersAlike(t, runsLog, "ask", map[string]string{"q1": `{"answer":"oracle","from_options":false,"id":"q1"}`, "q2": `{"answer":"redis","from_options":false,"id":"q2"}`})
 
-	// An answered question cannot be answered again.
 	wantSameRefusal(t, "a duplicate answer", env.post(fmt.Sprintf(dialogAnswerFmt, "ask-http"), answerBody("q2", "memcached", false)),
 		stages.Answer("ask-http", "planning", "q2", "memcached", false))
 }
 
-// A chosen option stays a choice, and the same text typed by hand stays free text; neither completes the
-// approval of the stage.
+// Neither completes the approval of the stage.
 func TestEngineParity_OptionChoiceVersusTypedText(t *testing.T) {
 	cases := []struct {
 		name, answer string
@@ -560,8 +543,7 @@ func TestEngineParity_OptionChoiceVersusTypedText(t *testing.T) {
 	}
 }
 
-// wantAnswersAlike checks that both stages of the pair hold the expected answer files, ended in
-// awaiting_approval (an answer never approves) and left the same footprint.
+// awaiting_approval: an answer never approves.
 func (e *parityEnv) wantAnswersAlike(t *testing.T, runsLog, prefix string, wantFiles map[string]string) {
 	t.Helper()
 	e.waitStatus(t, prefix+"-http", state.StatusAwaitingApproval)
@@ -583,8 +565,6 @@ func (e *parityEnv) wantAnswersAlike(t *testing.T, runsLog, prefix string, wantF
 	wantSameFootprint(t, "answers", viaHTTP, viaEngine)
 }
 
-// While the flow is paused for review, an answer is refused the same way through both doors and writes
-// nothing; after the resume it is accepted.
 func TestEngineParity_AnswerDuringReviewPause(t *testing.T) {
 	env := newParityEnv(t, parityAgent(t, "ask", "dialog_options_agent.sh"))
 	env.waitStatus(t, "ask", state.StatusAwaitingUserInput)
@@ -602,7 +582,7 @@ func TestEngineParity_AnswerDuringReviewPause(t *testing.T) {
 	if err := env.run.Flow().CancelNotesAndResume(ctx); err != nil {
 		t.Fatalf("CancelNotesAndResume: %v", err)
 	}
-	// The resume runs in the background: the answer is accepted as soon as it has finished.
+	// The resume runs in the background.
 	deadline := time.Now().Add(parityDeadline)
 	for {
 		w := env.post(fmt.Sprintf(dialogAnswerFmt, "ask"), answerBody("q1", "postgres", true))
@@ -616,8 +596,6 @@ func TestEngineParity_AnswerDuringReviewPause(t *testing.T) {
 	}
 }
 
-// flowRefusal is a refusal of a review-pause or add-stage route: the status and code clients branched on before the
-// engine typed these errors, and the engine call that is refused the same way.
 type flowRefusal struct {
 	name, method, path, body string
 	status                   int
@@ -625,7 +603,6 @@ type flowRefusal struct {
 	engine                   func() error
 }
 
-// wantRefusal checks the status and code the case pins, and that the message is the engine's own text.
 func (c flowRefusal) wantRefusal(t *testing.T, env *parityEnv) {
 	t.Helper()
 	engineErr := c.engine()
@@ -639,7 +616,6 @@ func (c flowRefusal) wantRefusal(t *testing.T, env *parityEnv) {
 	}
 }
 
-// The review pause and the add-stage draft refuse over HTTP as they did when afm typed the engine's sentinels itself.
 func TestEngineParity_FlowAndGraphRefusals(t *testing.T) {
 	releaseDir := t.TempDir()
 	t.Setenv("AFM_IT_RELEASE_DIR", releaseDir)

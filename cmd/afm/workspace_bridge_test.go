@@ -9,8 +9,7 @@ import (
 	"github.com/akopichin/afm/pkg/server/workspace"
 )
 
-// fakeWorkspace is a minimal workspace.FS stub for testing workspaceResolveFile/workspaceCurrentFileSHA in
-// isolation, without a real Linux openat2-backed fsImpl.
+// Avoids the Linux-only openat2-backed fsImpl.
 type fakeWorkspace struct {
 	files map[string]workspace.File // key: rootID+"/"+relPath
 	err   error
@@ -78,14 +77,11 @@ func TestWorkspaceResolveFile_FileNote(t *testing.T) {
 	if rf.ContentSHA != wantSHA {
 		t.Errorf("ContentSHA: got %q, want %q", rf.ContentSHA, wantSHA)
 	}
-	// Не построчная нота — LineText/InRange не выставляются.
 	if rf.LineText != "" || rf.InRange {
 		t.Errorf("LineText/InRange: got (%q, %t), want (\"\", false) for a file-level note", rf.LineText, rf.InRange)
 	}
 }
 
-// TestWorkspaceResolveFile_LineNote_InRange проверяет извлечение конкретной
-// 1-индексированной строки из содержимого файла.
 func TestWorkspaceResolveFile_LineNote_InRange(t *testing.T) {
 	ws := &fakeWorkspace{files: map[string]workspace.File{
 		"project/main.go": {
@@ -110,8 +106,7 @@ func TestWorkspaceResolveFile_LineNote_InRange(t *testing.T) {
 	}
 }
 
-// TestWorkspaceResolveFile_LineNote_OutOfRange покрывает ErrStaleLine-путь
-// AddNote: запрошенная строка не попадает в текущий файл (файл стал короче).
+// ErrStaleLine-путь AddNote: файл стал короче.
 func TestWorkspaceResolveFile_LineNote_OutOfRange(t *testing.T) {
 	ws := &fakeWorkspace{files: map[string]workspace.File{
 		"project/main.go": {
@@ -175,8 +170,6 @@ func TestWorkspaceResolveFile_WorkspaceError(t *testing.T) {
 	}
 }
 
-// TestWorkspaceCurrentFileSHA mirrors the ResolveFile coverage above for the
-// simpler CurrentFileSHA closure used by renderReviewFeedback drift-detection.
 func TestWorkspaceCurrentFileSHA(t *testing.T) {
 	ws := &fakeWorkspace{files: map[string]workspace.File{
 		"project/main.go": {Content: "hello\n"},

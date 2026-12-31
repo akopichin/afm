@@ -9,7 +9,6 @@ const MODEL = /^[A-Za-z0-9][\w.:/@+-]{0,119}$/;
 
 export class SettingsError extends Error {}
 
-// Providers Desktop knows without configuration. Their executables are looked up, never stored.
 export const BUILT_IN = [
   { id: 'claude', name: 'Claude Code', kind: 'claude', executable: 'claude' },
   { id: 'codex', name: 'Codex', kind: 'codex', executable: 'codex' },
@@ -17,7 +16,7 @@ export const BUILT_IN = [
 
 const DEFAULTS = { codexTransport: 'cli', provider: 'claude', model: '', reasoning: 'default', permission: 'ask', providers: [] };
 
-// A credential is only ever a reference: the CLI's own login, an environment variable name or a key file path.
+// A credential is only a reference: CLI login, env variable name or key file path.
 function credential(value) {
   const type = value?.type ?? 'cli';
   if (type === 'stored' && /^custom-[a-f0-9]{8}$/.test(value.ref ?? '')) return { type, ref: value.ref };
@@ -83,7 +82,6 @@ export function validateSelection(changes) {
   return out;
 }
 
-// Assistant choices, stored in Desktop's own directory. Only references to credentials are kept, never their values.
 export class AssistantSettings {
   constructor(home) { this.file = path.join(desktopDir(home), 'assistant.json'); this.lock = new Mutex(); }
 
@@ -110,7 +108,7 @@ export class AssistantSettings {
 
   select(changes) {
     const valid = validateSelection(changes);
-    // A model name belongs to one provider; switching providers drops it unless the caller names one.
+    // A model belongs to one provider; switching drops it unless a new one is given.
     return this.#update(current => {
       const switched = valid.provider && valid.provider !== current.provider;
       const transportChanged = valid.codexTransport && valid.codexTransport !== current.codexTransport

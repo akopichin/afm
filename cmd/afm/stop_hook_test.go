@@ -22,7 +22,6 @@ func runStopHookCmd(t *testing.T, stdin string) (stdout, stderr string, err erro
 	return out.String(), errOut.String(), err
 }
 
-// The hook command is internal: registered on the root, absent from help.
 func TestStopHookCmd_IsHiddenAndRegistered(t *testing.T) {
 	cmd, _, err := newRootCmd().Find([]string{"stop-hook"})
 	if err != nil || cmd.Name() != "stop-hook" {
@@ -33,8 +32,7 @@ func TestStopHookCmd_IsHiddenAndRegistered(t *testing.T) {
 	}
 }
 
-// Whatever is wrong, the CLI gets exactly one JSON object on stdout and a zero exit: a failing hook must never
-// block the CLI's stop, and the cause goes to stderr.
+// A failing hook must never block the CLI's stop: one JSON object on stdout, zero exit, cause on stderr.
 func TestStopHookCmd_FailureAnswersAllowOnStdoutAndReportsOnStderr(t *testing.T) {
 	tests := []struct {
 		name       string

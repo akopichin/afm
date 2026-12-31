@@ -12,7 +12,7 @@ function timeOrNull(value, name) {
   return new Date(at).toISOString();
 }
 
-// Validates a request and returns the stored shape; nothing here trusts the caller.
+// Nothing here trusts the caller.
 export function normalizeTask(request, now) {
   const scope = request.scope ?? { kind: 'all' };
   if (!SCOPES.includes(scope.kind)) throw Error('Scope must be all, project or run.');
@@ -31,13 +31,11 @@ export function normalizeTask(request, now) {
     events, deadline, summaryAt };
 }
 
-// What the window may see of a task: everything but the observer's private cursor.
 export function taskView(task) {
   const { cursor, chatId, ...visible } = structuredClone(task);
   return visible;
 }
 
-// Background watch tasks: persisted definitions, one observer, read-only.
 export class WatchService {
   constructor({ home, now = () => Date.now(), onResult, onSummaryDue = () => {}, onActiveChange = () => {}, onChange = () => {}, onError = () => {} }) {
     this.now = now;
@@ -47,7 +45,6 @@ export class WatchService {
     this.observer = new WatchObserver({ store: this.store, now, onResult, onSummaryDue, onError });
   }
 
-  // A summary that was due when Desktop quit is written once it is back.
   async load() {
     const tasks = await this.store.load();
     for (const task of tasks) if (task.summaryDue && !task.summaryDone && task.status !== 'stopped') this.onSummaryDue(task);
@@ -55,8 +52,7 @@ export class WatchService {
   }
   get active() { return this.observer.active; }
 
-  // Whether the latest poll made a watch announce this kind of event for this run. A silent baseline, a paused task and
-  // an expired one announce nothing, so the notifier keeps those events.
+  // Silent baseline, paused and expired tasks announce nothing, so the notifier keeps those events.
   covers(kind, runKey) { return this.observer.announced.has(`${runKey}|${kind}`); }
   list() { return this.store.tasks.map(task => structuredClone(task)); }
   // Only a connected snapshot can be a baseline; offline polls still reach the timers.
@@ -66,13 +62,12 @@ export class WatchService {
   create(request) {
     const task = { id: randomUUID(), ...normalizeTask(request, this.now()), status: 'active', createdAt: new Date(this.now()).toISOString(),
       cursor: { baselined: false, seen: [] }, results: [], reports: [], unread: 0, summaryDue: false, summaryDone: false };
-    // What is already pending right now is not news; only later changes become results.
     if (this.latest) this.observer.baseline(task, this.latest);
     this.store.add(task);
     return this.#changed(task);
   }
 
-  // Pause, stop and resume keep every result; what happened during a pause is not reported.
+  // What happened during a pause is not reported.
   pause(id) { return this.#move(id, 'active', 'paused'); }
   resume(id) {
     const task = this.#need(id);
@@ -96,8 +91,7 @@ export class WatchService {
     await this.store.save();
   }
 
-  // Stores the planned report id and a "started" mark before the provider is called. False means a report was already
-  // started (Desktop quit during the reply) or the mark could not be stored: the plain report is written, never a second reply.
+  // False: already started (quit mid-reply) or not stored; write the plain report, never a second reply.
   async beginSummary(id) {
     const task = this.#need(id);
     if (task.summaryStarted) return false;
@@ -107,8 +101,7 @@ export class WatchService {
     return true;
   }
 
-  // Takes back the started mark of a summary that stopped before the provider was asked, so a restart asks it normally.
-  // The planned id stays. A failed write rejects and leaves the mark on disk: after a restart the plain report is written.
+  // For a summary stopped before the provider was asked; a failed write rejects and keeps the mark on disk.
   async cancelSummary(id) {
     const task = this.store.get(id);
     if (!task || task.summaryDone || !task.summaryStarted) return;
@@ -116,8 +109,7 @@ export class WatchService {
     await this.store.save();
   }
 
-  // The scheduled report. It counts as unread like a result, and the summary is not asked for again.
-  // A report id that is already stored changes nothing, so a repeated write cannot add a second unread.
+  // Unread like a result; a stored report id changes nothing, so a repeated write adds no second unread.
   addReport(id, report) {
     const task = this.#need(id);
     if (task.reports?.some(item => item.id === report.id)) return structuredClone(task);
@@ -128,7 +120,7 @@ export class WatchService {
     return this.#changed(task);
   }
 
-  // What the assistant's watch tools call: a change is on disk before the model hears that it happened.
+  // A change is on disk before the model hears it happened.
   tools() {
     const stored = async task => { await this.flush(); return task; };
     return {
@@ -161,7 +153,7 @@ export class WatchService {
     return this.#changed(task);
   }
 
-  // Callers that must know the change is stored wait for `flush()`; a failed write is retried on the next poll.
+  // Callers that need it stored await `flush()`; a failed write is retried on the next poll.
   #changed(task) {
     this.store.save().catch(this.observer.onError);
     this.onActiveChange(this.active);

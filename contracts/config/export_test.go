@@ -2,8 +2,6 @@ package config
 
 import "testing"
 
-// SetContainerMarkerPresentForTest substitutes the container-marker detector used by InContainer,
-// restoring the real one when the test ends.
 func SetContainerMarkerPresentForTest(t *testing.T, present bool) {
 	t.Helper()
 	prev := containerMarkerPresent
@@ -11,8 +9,7 @@ func SetContainerMarkerPresentForTest(t *testing.T, present bool) {
 	t.Cleanup(func() { containerMarkerPresent = prev })
 }
 
-// SetContainerMarkerPathsForTest points the real detector at the given paths, restoring the defaults when
-// the test ends.
+// points the real detector at the given paths for one test
 func SetContainerMarkerPathsForTest(t *testing.T, paths []string) {
 	t.Helper()
 	prev := containerMarkerPaths
@@ -20,6 +17,4 @@ func SetContainerMarkerPathsForTest(t *testing.T, paths []string) {
 	t.Cleanup(func() { containerMarkerPaths = prev })
 }
 
-// ProbeContainerMarkersForTest exposes the unexported real detector so a test
-// can verify its filesystem behavior directly.
 func ProbeContainerMarkersForTest() bool { return defaultContainerMarkerPresent() }

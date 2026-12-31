@@ -15,10 +15,9 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// Очистка ранов repeat (S3.T2): удаляются только успешные раны, созданные этим процессом, сверх keep_runs.
-// Решение принимается по журналу events.jsonl, а не по памяти процесса.
+// Решение принимается по events.jsonl, а не по памяти процесса.
 
-// seedRun пишет в base run dir id: стадия s в статусе stage и, если end != "", терминальная запись рана.
+// Пустой end: без терминальной записи рана.
 func seedRun(t *testing.T, base, id string, stage state.StageStatus, end state.RunStatus) {
 	t.Helper()
 	store, err := implstate.Open(filepath.Join(base, id), []string{"s"})
@@ -53,7 +52,7 @@ func seedSuccessful(t *testing.T, base string, n int) []string {
 	return ids
 }
 
-// sameRuns сравнивает наборы run ID: имена ранов одной секунды сортируются по случайному суффиксу.
+// Имена ранов одной секунды сортируются по случайному суффиксу.
 func sameRuns(got, want []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want)))
 }
@@ -173,7 +172,7 @@ func TestPruneRuns_RejectsPathLikeIDs(t *testing.T) {
 	}
 }
 
-// retentionFlow — repeat с keep_runs и счётчиком run dir'ов, которые видит стадия в момент старта.
+// Счётчик run dir'ов, которые видит стадия при старте.
 func (fx *cycleFixture) retentionFlow(repeat string) string {
 	script := fmt.Sprintf("echo tick >> %s\nls %s | wc -l | tr -d ' ' >> %s", fx.tickLog, filepath.Join(fx.root, ".afm", "runs"), filepath.Join(fx.root, "dirs.txt"))
 	return fx.flowYAML(flowSpec{repeat: repeat, script: script})
@@ -223,7 +222,7 @@ func TestRepeatLoop_RetentionRemovesOldRunAfterNextRunExists(t *testing.T) {
 	if got := fx.runDirs(); !sameRuns(got, ids[2:]) {
 		t.Errorf("run dirs after exit = %v, want only the last %v", got, ids[2:])
 	}
-	// Третий ран уже создан, а первый удалён до старта его стадии: 1 (r1), 2 (r1,r2), 2 (r2,r3).
+	// Первый ран удалён до старта стадии третьего: 1 (r1), 2 (r1,r2), 2 (r2,r3).
 	if got := fx.dirsSeenByStage(); got != "1,2,2" {
 		t.Errorf("run dirs seen at each stage start = %s, want 1,2,2", got)
 	}
@@ -360,7 +359,7 @@ func TestRepeatLoop_RetentionPrunesWhenReloadStopsRepeat(t *testing.T) {
 	fx := newCycleFixture(t)
 	script := fmt.Sprintf("echo tick >> %[1]s\n[ $(wc -l < %[1]s) -lt 2 ] || cp %[2]s %[3]s", fx.tickLog, filepath.Join(fx.root, "next.yaml"), fx.flowPath)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{keep_runs: 1}", script: script}))
-	// Второй цикл подменяет flow.yaml: repeat выключен, повторение заканчивается через stopReason.
+	// Второй цикл выключает repeat.
 	fx.write("next.yaml", fx.flowYAML(flowSpec{repeat: "false"}))
 
 	if err := fx.runWithTimeout(testCycleConfig()); err != nil {
@@ -400,8 +399,7 @@ func TestPruneRuns_RemovesTheAssistantConversationOfARemovedRun(t *testing.T) {
 	}
 }
 
-// A run another process still holds is the engine's to refuse: it stays, with its Assistant conversation, and the
-// error names it.
+// A run another process holds is the engine's to refuse: it stays, with its Assistant conversation.
 func TestPruneRuns_KeepsARunAnotherProcessHolds(t *testing.T) {
 	root := t.TempDir()
 	base := filepath.Join(root, "runs")
@@ -432,9 +430,7 @@ func TestPruneRuns_KeepsARunAnotherProcessHolds(t *testing.T) {
 	}
 }
 
-// failRemovalAfterMove подменяет удаление хранилища: первый вызов для id уносит каталог рана в archive и возвращает
-// ошибку, как удаление, упавшее после переноса каталога; остальные вызовы идут к движку. Не зависит от прав
-// пользователя.
+// Как удаление, упавшее после переноса каталога; не зависит от прав пользователя.
 func failRemovalAfterMove(t *testing.T, base, archive, id string) {
 	t.Helper()
 	engineRemoval := removeRunStorage
@@ -455,8 +451,7 @@ func failRemovalAfterMove(t *testing.T, base, archive, id string) {
 	t.Cleanup(func() { removeRunStorage = engineRemoval })
 }
 
-// Выбранный очисткой ран, удаление которого упало после переноса каталога, доводится до конца следующей очисткой, и
-// только он: ран, который убрали из base иначе (в архив), не выбирался и остаётся вместе с беседой Assistant.
+// Убранный из base иначе (в архив) не выбирался и остаётся вместе с беседой Assistant.
 func TestPruneRuns_FinishesOnlyTheRemovalItStarted(t *testing.T) {
 	root := t.TempDir()
 	base := filepath.Join(root, "runs")
@@ -474,7 +469,6 @@ func TestPruneRuns_FinishesOnlyTheRemovalItStarted(t *testing.T) {
 	}
 	failRemovalAfterMove(t, base, filepath.Join(root, "archive"), selected)
 
-	// Первая очистка выбирает самый старый ран; его каталог перенесён, а удаление упало.
 	removed, unfinished, err := pruneRuns(base, ids, nil, 1)
 	if err == nil || len(removed) != 0 {
 		t.Fatalf("first cleanup: removed %v, error %v, want a failure and nothing removed", removed, err)
@@ -485,7 +479,7 @@ func TestPruneRuns_FinishesOnlyTheRemovalItStarted(t *testing.T) {
 
 	removed, unfinished, err = pruneRuns(base, ids, unfinished, 1)
 
-	// Архивный ран остаётся в created и по-прежнему получает предупреждение о журнале, а не удаление.
+	// Архивный ран остаётся в created: предупреждение о журнале, а не удаление.
 	if !slices.Equal(removed, []string{selected}) || len(unfinished) != 0 || err == nil || !strings.Contains(err.Error(), archived) {
 		t.Fatalf("second cleanup: removed %v, unfinished %v, error %v, want %s removed and a journal warning for %s",
 			removed, unfinished, err, selected, archived)
@@ -498,8 +492,7 @@ func TestPruneRuns_FinishesOnlyTheRemovalItStarted(t *testing.T) {
 	}
 }
 
-// Каталог, восстановленный из архива между очистками, — уже не недоудалённый ран: если его журнал не успешный, он
-// остаётся вместе с беседой Assistant, как любой другой такой ран.
+// Восстановленный каталог: уже не недоудалённый ран.
 func TestPruneRuns_KeepsARestoredRunWhoseJournalIsNotSuccessful(t *testing.T) {
 	root := t.TempDir()
 	base := filepath.Join(root, "runs")
@@ -514,7 +507,7 @@ func TestPruneRuns_KeepsARestoredRunWhoseJournalIsNotSuccessful(t *testing.T) {
 	if !slices.Equal(unfinished, []string{selected}) {
 		t.Fatalf("unfinished = %v, want [%s]", unfinished, selected)
 	}
-	// Восстановление из копии, снятой на середине рана: стадия ещё идёт, рана нет в успешных.
+	// Копия снята на середине рана: стадия ещё идёт.
 	seedRun(t, base, selected, state.StatusRunning, "")
 
 	removed, unfinished, err := pruneRuns(base, ids, unfinished, 2)

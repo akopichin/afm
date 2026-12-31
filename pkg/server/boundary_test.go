@@ -9,7 +9,7 @@ import (
 
 const webPkg = "github.com/akopichin/afm/pkg/web"
 
-// API собирается без Web UI: UI подключает launcher, а не сервер.
+// UI подключает launcher, а не сервер.
 func TestBoundary_ServerDoesNotImportWeb(t *testing.T) {
 	for _, dep := range testenv.ListDeps(t, ".") {
 		if dep == webPkg || strings.HasPrefix(dep, webPkg+"/") {
@@ -18,7 +18,6 @@ func TestBoundary_ServerDoesNotImportWeb(t *testing.T) {
 	}
 }
 
-// Бинарник всё равно содержит UI: его подключает cmd/afm.
 func TestBoundary_BinaryImportsWeb(t *testing.T) {
 	for _, dep := range testenv.ListDeps(t, "../../cmd/afm") {
 		if dep == webPkg {

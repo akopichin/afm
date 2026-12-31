@@ -1,5 +1,4 @@
-// Main-process workloads of DS-09: idle inventory, attention bursts, streamed chat and subscriber churn.
-// Each prints one JSON line; budgets are asserted so a regression fails `npm run perf`.
+// Each workload prints one JSON line and asserts budgets so a regression fails `npm run perf`.
 import assert from 'node:assert/strict';
 import { constants, statSync } from 'node:fs';
 import { access, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -28,7 +27,6 @@ function fixture({ projects = 100, runs = 1000, flagged = 0 } = {}) {
   return { overview, calls: { overview: 0 } };
 }
 
-// A run API that always reports one stage waiting for an answer and tracks how many reads are in flight.
 function runApi() {
   const stats = { requests: 0, dialogs: 0, inflight: 0, peak: 0 };
   const request = async url => {
@@ -69,7 +67,6 @@ async function idleInventory() {
     if (i >= 5) samples.push(performance.now() - start);
   }
   assert.equal(updates, first.updates, 'An identical poll notified the renderer');
-  // Ten callers racing share one build.
   const before = data.calls.overview;
   await Promise.all(Array.from({ length: 10 }, () => workspace.refresh()));
   assert.equal(data.calls.overview - before, 1, 'Concurrent refreshes were not single-flight');
@@ -127,7 +124,6 @@ async function subscriberChurn() {
 }
 
 
-// 1,000 observed runs through the Costs collector and its history: per-poll cost, bounded file, and no work while closed.
 async function costsHistoryLoad() {
   const home = await mkdtemp(path.join(os.tmpdir(), 'perf-costs-'));
   try {
@@ -144,7 +140,6 @@ async function costsHistoryLoad() {
     let at = start;
     const history = new CostsHistory(home);
     const costs = new Costs({ request: async () => { requests++; return { ok: true, json: async () => ({}) }; }, now: () => at, history });
-    // Closed: nothing is read and nothing is stored.
     await costs.observe(inventory, new Map(inventory.map(({ run }, i) => [run.key, status(i, 1)])));
     assert.equal(requests, 0, 'Costs made requests while closed');
     assert.equal(history.keys().length, 0, 'Costs stored history while closed');
@@ -159,7 +154,7 @@ async function costsHistoryLoad() {
       if (tick > 5) samples.push(performance.now() - t);
     }
     costs.close();
-    // Followed runs keep accumulating while the ones above the cap wait for a place.
+    // Followed runs keep accumulating while the ones above the cap wait.
     const counts = history.keys().map(key => history.run(key).samples.length);
     assert.equal(history.keys().length, 50, 'History is not at its cap of 50 runs');
     assert.ok(Math.min(...counts) >= 55, 'Followed runs lost history under churn: ' + Math.min(...counts));
@@ -178,9 +173,7 @@ async function costsHistoryLoad() {
   } finally { await rm(home, { recursive: true, force: true }); }
 }
 
-// The retained worst case: 50 runs, each with seven days of snapshots at the documented thinning (30 s for the last hour, 10 minutes before).
-// Seven days of real polling cannot be replayed here, so the file is written directly and its shape is asserted before timing.
-// The ceilings are regression guards set above the measured values, not targets.
+// Seven days of polling cannot be replayed, so the file is written directly; ceilings are guards, not targets.
 async function matureHistory(home, start) {
   const dir = path.join(home, 'mature');
   const end = start + 8 * 24 * 3600000;
@@ -261,8 +254,7 @@ async function streamedChat() {
   } finally { await rm(home, { recursive: true, force: true }); }
 }
 
-// Send → receipt → provider ready → first text, with a shell startup file that takes 300 ms. "Uncached" forces an
-// import per turn, which is what every call did before the snapshot cache; "cached" is the shipped behavior.
+// "Uncached" imports the environment every turn; "cached" is the shipped behavior.
 async function replyLatency() {
   const home = await mkdtemp(path.join(os.tmpdir(), 'perf-latency-'));
   try {

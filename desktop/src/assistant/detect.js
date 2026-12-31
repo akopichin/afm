@@ -7,7 +7,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { PERMISSION_LABELS, REASONING_LEVELS, supportedPermissions } from './modes.js';
 
-// A Finder-launched app gets a minimal PATH, so the usual install locations are searched as well.
+// A Finder-launched app gets a minimal PATH, so usual install locations are searched too.
 export function searchDirs({ home, env = process.env, loginPath = '', systemDirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'] }) {
   const wellKnown = ['.local/bin', '.claude/local', '.npm-global/bin', '.bun/bin', 'homebrew/bin', '.volta/bin', 'bin'].map(dir => path.join(home, dir)).concat(systemDirs);
   const all = [...(env.PATH ?? '').split(path.delimiter), ...loginPath.split(path.delimiter), ...wellKnown].filter(dir => path.isAbsolute(dir));
@@ -24,7 +24,6 @@ export async function findExecutable(name, dirs) {
   return null;
 }
 
-// Runs a short probe such as --help; a hung CLI is killed instead of blocking detection.
 export function probe(executable, args, { env, timeout = 4000 } = {}) {
   return new Promise(resolve => {
     const child = execFile(executable, args, { env, timeout, maxBuffer: 1 << 20, windowsHide: true, killSignal: 'SIGKILL' },
@@ -35,7 +34,6 @@ export function probe(executable, args, { env, timeout = 4000 } = {}) {
 
 const hasFlag = (help, flag) => new RegExp(`(^|[\\s,])${flag}(?=[\\s,=<\\[]|$)`, 'm').test(help);
 
-// The text after a flag up to the next flag, where option choices are listed.
 function flagSection(help, flag) {
   const start = help.search(new RegExp(`(^|[\\s,])${flag}(?=[\\s,=<\\[]|$)`, 'm'));
   if (start < 0) return '';
@@ -44,7 +42,6 @@ function flagSection(help, flag) {
   return end < 0 ? rest : rest.slice(0, end);
 }
 
-// What the installed Claude Code CLI accepts, read from its own help text.
 export function claudeCapabilities(help) {
   const modes = [...flagSection(help, '--permission-mode').matchAll(/"([A-Za-z]+)"/g)].map(match => match[1]);
   const effort = /\(([\w, ]+)\)/.exec(flagSection(help, '--effort'));
@@ -64,7 +61,7 @@ export function claudeCapabilities(help) {
   };
 }
 
-// `resumeHelp` is the help of `codex exec resume`: resuming is offered only if it can still enforce the sandbox.
+// Resume is offered only if `codex exec resume` can still enforce the sandbox.
 export function codexCapabilities(help, resumeHelp = '') {
   return {
     json: hasFlag(help, '--json'),
@@ -75,7 +72,7 @@ export function codexCapabilities(help, resumeHelp = '') {
     skipGitCheck: hasFlag(help, '--skip-git-repo-check'),
     image: hasFlag(help, '--image'),
     resume: hasFlag(resumeHelp, '--json') && hasFlag(resumeHelp, '--sandbox') && (hasFlag(resumeHelp, '--config') || hasFlag(resumeHelp, '-c')),
-    // A resumed session accepts only what its own help lists, which can be fewer flags than a fresh `exec`.
+    // Resume may list fewer flags than a fresh `exec`.
     resumeFlags: {
       config: hasFlag(resumeHelp, '--config') || hasFlag(resumeHelp, '-c'),
       model: hasFlag(resumeHelp, '--model') || hasFlag(resumeHelp, '-m'),
@@ -93,7 +90,7 @@ function catalogAuthError(error) {
 }
 const missing = detail => ({ state: 'missing', via: null, detail });
 
-// Presence of a login is enough: token values are never read into Desktop's own state.
+// Presence of a login is enough: token values are never read into Desktop's state.
 async function cliAuth(provider, executable, env, home) {
   const exists = file => stat(path.join(home, file)).then(() => true, () => false);
   if (provider.kind === 'claude') {
@@ -115,7 +112,6 @@ async function referencedAuth(reference, env) {
   return found ? ready('file', reference.ref) : missing(`Key file ${reference.ref} is missing.`);
 }
 
-// Ask the installed client for the current account's picker; no conversation or model call is started.
 function codexModelCatalog(executable, env) {
   return new Promise(resolve => {
     const child = spawn(executable, ['app-server', '--listen', 'stdio://'], { env, stdio: ['pipe', 'pipe', 'ignore'] });
@@ -174,7 +170,6 @@ function codexModelCatalog(executable, env) {
   });
 }
 
-// One provider as the UI shows it: where it is, what it can do and whether it can sign in.
 export async function detectProvider(provider, { home, env, dirs, secret }) {
   const base = { id: provider.id, name: provider.name, kind: provider.kind, builtIn: !provider.credential, credential: provider.credential ?? { type: 'cli' },
     reasoning: REASONING_LEVELS[provider.kind] ?? [] };
@@ -251,7 +246,6 @@ export async function detectProvider(provider, { home, env, dirs, secret }) {
   ]);
   const capabilities = provider.kind === 'codex' ? codexCapabilities(help.stdout + help.stderr, resumeHelp.stdout + resumeHelp.stderr) : claudeCapabilities(help.stdout + help.stderr);
   const auth = provider.credential && provider.credential.type !== 'cli' ? await referencedAuth(provider.credential, env) : await cliAuth(provider, executable, env, home);
-  // Reasoning is offered only when the CLI has a way to set it.
   const levels = provider.kind === 'claude' ? capabilities.effort ?? [] : capabilities.config ? REASONING_LEVELS.codex : [];
   let models = [], fallback, configuredReasoning;
   if (provider.kind === 'claude') models = ['sonnet', 'opus', 'haiku'].map(id => ({ id, label: id }));
@@ -266,7 +260,7 @@ export async function detectProvider(provider, { home, env, dirs, secret }) {
     permissions: supportedPermissions(provider.kind, capabilities), reasoning: levels, auth };
 }
 
-// The PATH the user's login shell would have, which a Finder-launched app does not inherit. Empty when it cannot be read.
+// A Finder-launched app does not inherit the login shell PATH; empty when unreadable.
 export async function loginShellPath(env = process.env) {
   if (process.platform === 'win32' || !env.SHELL) return '';
   const result = await probe(env.SHELL, ['-ilc', 'printf "%s" "$PATH"'], { env, timeout: 3000 });

@@ -6,9 +6,8 @@ import (
 	"net"
 )
 
-// RemoteError is a failure to talk to a run's endpoint. Its message is a fixed category, never the cause's text:
-// net/http quotes a redirect's Location, credentials included, before CheckRedirect can refuse it. The cause
-// stays reachable through errors.Is and errors.As.
+// The message is a fixed category: net/http quotes a redirect's Location, credentials included.
+// The cause stays reachable through errors.Is/As.
 type RemoteError struct {
 	Op    string
 	cause error
@@ -28,7 +27,7 @@ func (e *RemoteError) Error() string {
 
 func (e *RemoteError) Unwrap() error { return e.cause }
 
-// remoteFailure hides the text of err behind a RemoteError; errors the host itself worded pass unchanged.
+// Errors the host worded itself pass unchanged.
 func remoteFailure(op string, err error) error {
 	var (
 		remote   *RemoteError

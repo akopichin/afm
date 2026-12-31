@@ -16,8 +16,7 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// loopAdapterFixture is the two mesh adapters over one orchestrator, and the run agent ("Standing QA") whose
-// token the agent adapter is called with.
+// qa is the run agent whose token the agent adapter is called with.
 func loopAdapterFixture(t *testing.T) (human meshActions, agent host.MeshActions, qa string) {
 	t.Helper()
 	human, _ = newMeshAdapterTestActions(t, "impl", "docs")
@@ -30,8 +29,7 @@ func loopAdapterFixture(t *testing.T) (human meshActions, agent host.MeshActions
 	return human, host.MeshActions{Mesh: human.orch}, res.ParticipantID
 }
 
-// The human adds a loop for an agent from a Feed; the agent adds its own for itself. Each caller is the loop's
-// creator, an agent's body origin is ignored, and the agent lists only its own loops while the human lists all.
+// Each caller is the creator (an agent's body origin is ignored); an agent lists only its own loops.
 func TestLoopAdapters_BothSurfacesReachOneService(t *testing.T) {
 	human, agent, qa := loopAdapterFixture(t)
 	ctx := context.Background()
@@ -71,8 +69,6 @@ func TestLoopAdapters_BothSurfacesReachOneService(t *testing.T) {
 	}
 }
 
-// An agent cannot stop a loop it did not create; the human can stop anyone's, and a retry of the same request
-// is the same stopped loop.
 func TestLoopAdapters_StopIsTheCreatorsOrTheHumans(t *testing.T) {
 	human, agent, qa := loopAdapterFixture(t)
 	ctx := context.Background()
@@ -95,8 +91,6 @@ func TestLoopAdapters_StopIsTheCreatorsOrTheHumans(t *testing.T) {
 	}
 }
 
-// Over HTTP, on the real adapter: a retry of an add under the same request_id makes one loop and answers the
-// committed view; the list is the run's loops.
 func TestLoopAdapters_RetryOverHTTPMakesOneLoop(t *testing.T) {
 	human, _, qa := loopAdapterFixture(t)
 	handler := server.New(server.Config{RedactSecrets: testenv.RedactSecrets, Mesh: human}).Handler()

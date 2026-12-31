@@ -36,7 +36,6 @@ func TestMapStatus(t *testing.T) {
 }
 
 func TestParseNameStatusZ_Basic(t *testing.T) {
-	// "M<NUL>a.go<NUL>D<NUL>dir/b.go<NUL>" — two complete records.
 	data := []byte("M\x00a.go\x00D\x00dir/b.go\x00")
 	recs, err := parseNameStatusZ(data, false)
 	if err != nil {
@@ -49,7 +48,7 @@ func TestParseNameStatusZ_Basic(t *testing.T) {
 }
 
 func TestParseNameStatusZ_PathWithWhitespace(t *testing.T) {
-	// -z keeps spaces/tabs/newlines literally inside the path field.
+	// -z keeps spaces, tabs and newlines inside the path.
 	data := []byte("M\x00a b\tc\nd.go\x00")
 	recs, err := parseNameStatusZ(data, false)
 	if err != nil || len(recs) != 1 || recs[0].path != "a b\tc\nd.go" {
@@ -154,8 +153,7 @@ func TestRunGitChanges_NonZeroExitIsError(t *testing.T) {
 	dir := t.TempDir()
 	gitInit(t, dir)
 	gitDir := filepath.Join(dir, ".git")
-	// A bogus subcommand exits non-zero → strict runner must surface an error,
-	// never a silent empty success (contrast with diff.go runGit).
+	// The strict runner must not turn a failure into an empty success.
 	if _, _, err := runGitChanges(context.Background(), gitDir, dir, "not-a-command"); err == nil {
 		t.Fatal("expected error for non-zero git exit")
 	}
@@ -170,7 +168,6 @@ func TestAggregateChanges_SortAndDedup(t *testing.T) {
 	if truncated {
 		t.Fatal("unexpected truncation")
 	}
-	// Full-path case-insensitive sort: a/a.go before z/b.go.
 	if got[0].Path != "a/a.go" || got[1].Path != "z/b.go" {
 		t.Fatalf("bad order: %+v", got)
 	}
@@ -183,7 +180,6 @@ func TestAggregateChanges_DeletedPlusUntrackedCollapsesToModified(t *testing.T) 
 	if len(got) != 1 {
 		t.Fatalf("want 1 entry, got %+v", got)
 	}
-	// aggregateChanges collapses the pair to a single "modified"; Selectable is no longer resolved here.
 	if got[0].Status != ChangeModified {
 		t.Fatalf("want modified, got %+v", got[0])
 	}
@@ -234,8 +230,7 @@ func TestHeadState_CorruptHeadIsError(t *testing.T) {
 	gitCommitAll(t, dir, "init")
 	gitDir := filepath.Join(dir, ".git")
 
-	// Delete the loose commit object HEAD points at — the branch ref still
-	// resolves, but the object can no longer be peeled to a commit.
+	// The branch ref still resolves, but HEAD can no longer be peeled.
 	sha := testenv.Git(t, dir, "rev-parse", "HEAD")
 	obj := filepath.Join(gitDir, "objects", sha[:2], sha[2:])
 	if err := os.Remove(obj); err != nil {
@@ -247,8 +242,7 @@ func TestHeadState_CorruptHeadIsError(t *testing.T) {
 		t.Fatalf("corrupt HEAD: ok=%v err=%v, want false,ErrReadFailed", ok, err)
 	}
 
-	// And Changes(head) on a corrupt repo must surface the read error, not the
-	// unborn "everything added" listing.
+	// A corrupt repo must error, not list everything as added.
 	fs := newFS(t, Root{ID: "r", Label: "root", Path: dir})
 	defer fs.Close()
 	if _, cerr := fs.Changes(context.Background(), "r", ChangeModeHead); !errors.Is(cerr, ErrReadFailed) {
@@ -298,9 +292,9 @@ func TestChanges_IgnoresAmbientGitEnv(t *testing.T) {
 	gitInit(t, dir)
 	writeFile(t, dir, "real.go", "package a\n")
 	gitCommitAll(t, dir, "init")
-	writeFile(t, dir, "real.go", "package a\n// edit\n") // a genuine local change
+	writeFile(t, dir, "real.go", "package a\n// edit\n")
 
-	// A separate repo whose index records a file that does NOT exist in dir.
+	// Its index records a file that does not exist in dir.
 	other := t.TempDir()
 	gitInit(t, other)
 	writeFile(t, other, "phantom.go", "package b\n")
@@ -329,11 +323,11 @@ func TestChanges_Matrix(t *testing.T) {
 	writeFile(t, dir, "deleteme.go", "package a\n")
 	gitCommitAll(t, dir, "init")
 
-	writeFile(t, dir, "tracked.go", "package a\n// edit\n") // modified
+	writeFile(t, dir, "tracked.go", "package a\n// edit\n")
 	if err := os.Remove(filepath.Join(dir, "deleteme.go")); err != nil {
-		t.Fatal(err) // deleted
+		t.Fatal(err)
 	}
-	writeFile(t, dir, "brand-new.go", "package a\n") // untracked → added
+	writeFile(t, dir, "brand-new.go", "package a\n")
 	writeFile(t, dir, "ignored.log", "x")
 	writeFile(t, dir, ".gitignore", "*.log\n")
 
@@ -369,7 +363,7 @@ func TestChanges_Matrix(t *testing.T) {
 
 func TestChanges_UnbornRepoHeadMode(t *testing.T) {
 	dir := t.TempDir()
-	gitInit(t, dir) // no commit → unborn HEAD
+	gitInit(t, dir) // unborn HEAD
 	writeFile(t, dir, "a.go", "package a\n")
 
 	fs := newFS(t, Root{ID: "r", Label: "root", Path: dir})
@@ -401,14 +395,13 @@ func TestChanges_Errors(t *testing.T) {
 
 func TestChanges_UnbornRepoExcludesCachedDeleted(t *testing.T) {
 	dir := t.TempDir()
-	gitInit(t, dir) // no commit → unborn HEAD
+	gitInit(t, dir) // unborn HEAD
 	writeFile(t, dir, "staged-then-gone.go", "package a\n")
-	// stage it, then remove it from the worktree before any commit
 	testenv.Git(t, dir, "add", "staged-then-gone.go")
 	if err := os.Remove(filepath.Join(dir, "staged-then-gone.go")); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, dir, "present.go", "package a\n") // untracked, exists
+	writeFile(t, dir, "present.go", "package a\n")
 
 	fs := newFS(t, Root{ID: "r", Label: "root", Path: dir})
 	defer fs.Close()
@@ -422,7 +415,6 @@ func TestChanges_UnbornRepoExcludesCachedDeleted(t *testing.T) {
 			t.Fatalf("cached-but-deleted path must be excluded, got %+v", c)
 		}
 	}
-	// the still-present untracked file must survive as added
 	var found bool
 	for _, c := range got.Entries {
 		if c.Path == "present.go" && c.Status == ChangeAdded && c.Selectable {

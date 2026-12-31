@@ -33,12 +33,10 @@ import (
 )
 
 func init() {
-	// A test run must never write an owner token to the developer's own terminal.
 	controllingTerminal = filepath.Join(os.TempDir(), "afm-test-has-no-terminal")
 }
 
-// inheritedPipe plays the descriptor an operator's launcher passes down: the write end as a plain number
-// without close-on-exec (os.Pipe sets it, a dup does not) and the reader the operator keeps.
+// As a launcher passes it: a plain number without close-on-exec (os.Pipe sets it, a dup does not).
 func inheritedPipe(t *testing.T) (fd int, reader *os.File) {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -54,8 +52,7 @@ func inheritedPipe(t *testing.T) (fd int, reader *os.File) {
 	return fd, r
 }
 
-// closedDescriptorNumber is a number nothing holds open: the shape of an AFM_OWNER_TOKEN_FD that was never
-// inherited.
+// A number that was never inherited.
 func closedDescriptorNumber(t *testing.T) int {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -136,7 +133,7 @@ func TestTakeOwnerTokenFD_RejectsWhatIsNotAnOpenPipeAndLeavesOtherDescriptorsAlo
 		}
 		requireOwnerTokenVariableGone(t)
 	})
-	// An operator typo that lands on one of afm's own files must neither receive the token nor lose the file.
+	// A typo landing on afm's own file must neither receive the token nor lose the file.
 	t.Run("a regular file", func(t *testing.T) {
 		nativeRun(t)
 		journal, err := os.CreateTemp(t.TempDir(), "journal")
@@ -223,7 +220,7 @@ func TestProvisionOwnerToken_NoChannelMeansNoTokenAndANonSecretExplanation(t *te
 	}
 }
 
-// A pipe that cannot be written (closed, or the reader's end) is no reason to fall back to another channel.
+// No fallback to another channel.
 func TestProvisionOwnerToken_ABrokenDescriptorDoesNotFallBackToAnOpenRoute(t *testing.T) {
 	nativeRun(t)
 	tty := filepath.Join(t.TempDir(), "tty")
@@ -234,7 +231,7 @@ func TestProvisionOwnerToken_ABrokenDescriptorDoesNotFallBackToAnOpenRoute(t *te
 		t.Fatal(err)
 	}
 	_ = r.Close()
-	_ = w.Close() // a closed pipe: the shape of a descriptor the operator already took away
+	_ = w.Close() // as a descriptor the operator already took away
 	var notice bytes.Buffer
 
 	if token := provisionOwnerToken(w, &notice); token != "" {
@@ -248,8 +245,7 @@ func TestProvisionOwnerToken_ABrokenDescriptorDoesNotFallBackToAnOpenRoute(t *te
 	}
 }
 
-// Inside afm's own Docker container /dev/tty is the container's stdout, which the host copies into its log and
-// `docker logs`: no token is shown there, the routes stay closed and the notice says why.
+// /dev/tty there is stdout, which the host copies into its log: no token shown, routes stay closed.
 func TestProvisionOwnerToken_InADockerReExecNeverUsesTheTerminal(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "1")
 	tty := filepath.Join(t.TempDir(), "tty")
@@ -270,8 +266,7 @@ func TestProvisionOwnerToken_InADockerReExecNeverUsesTheTerminal(t *testing.T) {
 	}
 }
 
-// The host hands the run to a container: the descriptor channel does not cross that boundary, so it is closed
-// before `docker run` and the operator is told.
+// The descriptor cannot cross into the container.
 func TestReleaseOwnerTokenForDocker_ClosesTheDescriptorAndSaysItIsNotSupported(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -296,13 +291,13 @@ func TestReleaseOwnerTokenForDocker_ClosesTheDescriptorAndSaysItIsNotSupported(t
 	}
 
 	out.Reset()
-	releaseOwnerTokenForDocker(&out) // nothing was given: nothing to say
+	releaseOwnerTokenForDocker(&out)
 	if out.Len() != 0 {
 		t.Errorf("unexpected output without a descriptor: %q", out.String())
 	}
 }
 
-// A run without a dashboard (port <= 0) has nobody to give the token to: the operator's pipe is closed, not held.
+// Nobody could use the token, so the operator's pipe is not held.
 func TestProcessOwnerToken_WithoutAPortClosesTheTokenPipe(t *testing.T) {
 	_, w, err := os.Pipe()
 	if err != nil {
@@ -326,8 +321,6 @@ func TestProcessOwnerToken_WithoutAPortClosesTheTokenPipe(t *testing.T) {
 	}
 }
 
-// The token and the variable that carried the descriptor reach neither the environment nor any process afm
-// starts: a real child sees no variable and cannot write to the pipe.
 func TestProvisionOwnerToken_ReachesNoChildProcess(t *testing.T) {
 	fd, r := inheritedPipe(t)
 	t.Setenv(ownerTokenFDEnv, strconv.Itoa(fd))
@@ -336,7 +329,7 @@ func TestProvisionOwnerToken_ReachesNoChildProcess(t *testing.T) {
 		t.Fatal("the pipe was rejected")
 	}
 
-	// A child started before the dashboard — Chrome, a hook, git — gets the process environment and descriptors.
+	// Chrome, hooks and git get the process environment and descriptors.
 	out, err := exec.Command("sh", "-c", fmt.Sprintf("echo planted >&%d; env", fd)).CombinedOutput() //nolint:gosec // test-built command
 	if err != nil {
 		t.Logf("the child could not write to the descriptor, as intended: %v", err)
@@ -364,7 +357,7 @@ func writeEmpty(t *testing.T, path string) {
 	}
 }
 
-// nativeRun makes the test independent of where it runs: inside afm's own container no terminal channel exists.
+// Inside afm's container no terminal channel exists.
 func nativeRun(t *testing.T) {
 	t.Helper()
 	t.Setenv("AFM_IN_DOCKER", "")
@@ -377,7 +370,6 @@ func pointTerminalAt(t *testing.T, path string) {
 	t.Cleanup(func() { controllingTerminal = old })
 }
 
-// newOwnerWaitAdapter is a real orchestrator and store behind the owner adapter.
 func newOwnerWaitAdapter(t *testing.T) (ownerWaitActions, *implorchestrator.Orchestrator) {
 	t.Helper()
 	a, _, orch := newMeshAdapterTestRun(t, "impl", "docs")
@@ -432,8 +424,7 @@ func TestOwnerWaitActions_ListAndCancelOnlyTheStagesOwnWaits(t *testing.T) {
 	}
 }
 
-// The owner's request id belongs to the stage it was first used for. Without that, repeating a successful
-// request against another stage replays the first result and skips the ownership check.
+// Else repeating it against another stage replays the first result and skips the ownership check.
 func TestOwnerWaitActions_ARequestIdRepeatedAgainstAnotherStageIsNotAReplay(t *testing.T) {
 	a, orch := newOwnerWaitAdapter(t)
 	ctx := context.Background()
@@ -455,11 +446,10 @@ func TestOwnerWaitActions_ARequestIdRepeatedAgainstAnotherStageIsNotAReplay(t *t
 	}
 }
 
-// The owner's request ids are their own namespace: an id that an agent or the UI already used for another
-// operation is still free for a cancellation.
+// Owner request ids are their own namespace.
 func TestOwnerWaitActions_ARequestIdUsedByAnotherOperationDoesNotConflict(t *testing.T) {
 	a, orch := newOwnerWaitAdapter(t)
-	w := registerStageWait(t, orch, "impl", "req-shared", "t-shared") // the Wait operation committed under "req-shared"
+	w := registerStageWait(t, orch, "impl", "req-shared", "t-shared")
 
 	got, err := a.CancelStageWaits(context.Background(), "req-shared", "impl", server.OwnerCancelWaitsRequest{WaitIDs: []string{string(w)}})
 
@@ -468,7 +458,6 @@ func TestOwnerWaitActions_ARequestIdUsedByAnotherOperationDoesNotConflict(t *tes
 	}
 }
 
-// startOwnerTestDashboard starts the real dashboard via startServerOn with the owner token delivered into a pipe.
 func startOwnerTestDashboard(t *testing.T) (baseURL, token string, orch *implorchestrator.Orchestrator) {
 	t.Helper()
 	a, store, orch := newMeshAdapterTestRun(t, "impl")
@@ -534,8 +523,7 @@ func ownerRequest(t *testing.T, method, url, token string, body any) (int, strin
 	return resp.StatusCode, string(raw)
 }
 
-// End to end through the real dashboard: the delivered token opens exactly the two owner routes, and appears
-// nowhere a browser, an agent or a log could read it.
+// The token must appear nowhere a browser, an agent or a log could read it.
 func TestStartDashboard_OwnerTokenOpensTheOwnerRoutesAndLeaksNowhere(t *testing.T) {
 	base, token, orch := startOwnerTestDashboard(t)
 	if len(token) != 64 {
@@ -567,7 +555,7 @@ func TestStartDashboard_OwnerTokenOpensTheOwnerRoutesAndLeaksNowhere(t *testing.
 	}
 }
 
-// With no way to hand the token over the routes do not exist, even for a caller that guesses a bearer.
+// Even for a caller that guesses a bearer.
 func TestStartDashboard_WithoutADeliveryChannelTheOwnerRoutesStayClosed(t *testing.T) {
 	a, store, orch := newMeshAdapterTestRun(t, "impl")
 	listener, _ := net.Listen("tcp", "127.0.0.1:0")
@@ -594,8 +582,7 @@ func TestStartDashboard_WithoutADeliveryChannelTheOwnerRoutesStayClosed(t *testi
 	}
 }
 
-// Повторяемый флоу без терминала получает токен владельца один раз, через дескриптор, и этот же токен открывает
-// маршруты владельца в каждом цикле: второй цикл не может доставить новый токен.
+// Токен выдаётся один раз: второй цикл не может доставить новый.
 func TestCoreChild_RepeatedRunKeepsTheOwnerTokenInEveryCycle(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 2}"}))
@@ -605,9 +592,8 @@ func TestCoreChild_RepeatedRunKeepsTheOwnerTokenInEveryCycle(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	args := []string{"run", fx.flowPath, "--dir", fx.root, "--mode", "core", "--port", strconv.Itoa(fx.port)}
-	// ExtraFiles[0] is descriptor 3 in the child.
 	child := startAfmChildWithFiles(t, fx.root, []string{ownerTokenFDEnv + "=3"}, []*os.File{w}, args...)
-	_ = w.Close() // the child holds its own copy; the reader sees EOF once the child delivered and closed it
+	_ = w.Close() // the child holds its own copy; the reader sees EOF once the child closed it
 	raw, err := io.ReadAll(r)
 	if err != nil {
 		t.Fatal(err)

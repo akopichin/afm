@@ -23,8 +23,7 @@ export function useMaximize(): MaximizeState {
   return useContext(MaximizeContext)
 }
 
-// Максимизация БЕЗ портала: один и тот же <div> всегда монтирован на своей исходной позиции в дереве —
-// meняется только className.
+// Без портала: <div> остаётся на месте в дереве, меняется только className.
 export function Maximizable({ id, children }: { id: string; children: ReactNode }) {
   const { maximizedKey } = useMaximize()
   const maximized = maximizedKey === id

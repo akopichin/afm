@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-// Растит textarea по мере ввода текста до maxHeightPx — дальше работает overflow-y из CSS. Once detected,
-// дальнейший авто-рост блокируется до следующего опустошения поля.
+// Ручной ресайз блокирует авто-рост до следующего опустошения поля.
 export function useAutoGrowTextarea(
   value: string,
   maxHeightPx: number,
@@ -9,13 +8,12 @@ export function useAutoGrowTextarea(
   const [node, setNode] = useState<HTMLTextAreaElement | null>(null)
   const lastAutoHeight = useRef<number | null>(null)
   const locked = useRef(false)
-  // Значение, которое хук УЖЕ обработал для текущего узла. Скроллим ТОЛЬКО когда value реально изменилось
-  // (пользователь печатает).
+  // Уже обработанное значение: скроллим только при реальном изменении.
   const prevValue = useRef<string | null>(null)
-  // needsMeasure — значение сменилось, пока поле было скрыто (display: none): мерить нечего, перемерим при показе.
+  // Значение сменилось в скрытом поле: перемерим при показе.
   const needsMeasure = useRef(false)
 
-  // Новый вызов callback-ref'а — это либо реально новый DOM-узел, либо unmount.
+  // Новый вызов ref это новый DOM-узел или unmount.
   const ref = useCallback((el: HTMLTextAreaElement | null) => {
     lastAutoHeight.current = null
     locked.current = false
@@ -24,8 +22,7 @@ export function useAutoGrowTextarea(
     setNode(el)
   }, [])
 
-  // measure — подгоняет высоту под текст (до maxHeightPx). false — поле скрыто (display: none): мерить нечего,
-  // перемерим при показе (ResizeObserver ниже).
+  // false: поле скрыто, мерить нечего.
   const measure = useCallback((el: HTMLTextAreaElement): boolean => {
     if (el.scrollHeight === 0 && el.clientHeight === 0) {
       needsMeasure.current = true
@@ -49,16 +46,14 @@ export function useAutoGrowTextarea(
 
     const measured = measure(node)
 
-    // Скроллим только при РЕАЛЬНОЙ смене value для этого узла (ввод). На монтировании (prevValue === null)
-    // и на StrictMode-реплее (prevValue === value) — только меряем высоту, без scrollIntoView.
+    // На монтировании и StrictMode-реплее без scrollIntoView.
     const changed = prevValue.current !== null && prevValue.current !== value
     prevValue.current = value
     if (!changed || !measured) {
       return
     }
 
-    // Рост textarea может вытолкнуть то, что лежит под ней, за пределы ближайшего скролл-контейнера без
-    // явного признака, что там есть скролл.
+    // Рост может вытолкнуть то, что под полем, за край скролл-контейнера.
     const scrollTarget = node.nextElementSibling ?? node
     scrollTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [value, node, measure])
@@ -67,7 +62,6 @@ export function useAutoGrowTextarea(
     if (node === null) return
 
     const obs = new ResizeObserver(() => {
-      // Скрытое поле помечаем к перемеру; показанное снова (или изменившее ширину, пока было скрыто) меряем.
       if (node.scrollHeight === 0 && node.clientHeight === 0) {
         needsMeasure.current = true
         return

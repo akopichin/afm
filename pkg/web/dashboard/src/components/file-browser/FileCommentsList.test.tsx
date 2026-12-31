@@ -9,7 +9,6 @@ import { FilesApiMock } from './test-support'
 
 type Seed = { key: string; root: string; path: string; line: number; quote: string; text: string; saved?: boolean; etag?: string }
 
-// Seed кладёт комментарии в run-scoped хранилище так же, как это делает FileViewer.
 function Seeder({ seeds }: { seeds: Seed[] }): null {
   const { open, edit, save, fold } = useComments()
   useEffect(() => {

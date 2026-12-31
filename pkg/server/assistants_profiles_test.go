@@ -13,8 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// fakeAssistantProfiles is a test double for AssistantProfilesService: profiles are the run-level views, byStage
-// those of a stage, and the stage "script" is a script stage.
+// The stage "script" is a script stage.
 type fakeAssistantProfiles struct {
 	profiles       []assistants.ProfileView
 	byStage        map[string][]assistants.ProfileView
@@ -44,7 +43,6 @@ func getProfiles(t *testing.T, svc AssistantProfilesService, query string) *http
 	return w
 }
 
-// The dashboard asks for the profiles of the stage it attaches to; without stage_id it gets the run-level ones.
 func TestProfiles_StageIDSelectsTheStageViews(t *testing.T) {
 	svc := fakeAssistantProfiles{
 		profiles: []assistants.ProfileView{{ID: "reviewer", Command: "claude", CommandSource: assistants.CommandSourceClient, Available: true}},
@@ -100,7 +98,7 @@ func TestProfiles_WireFields(t *testing.T) {
 }
 
 func TestProfiles_404WhenServiceNil(t *testing.T) {
-	srv := newTestServer(t, Config{}) // no AssistantProfiles wired
+	srv := newTestServer(t, Config{})
 	req := httptest.NewRequest(http.MethodGet, "/api/assistant-profiles", nil)
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
@@ -110,7 +108,7 @@ func TestProfiles_404WhenServiceNil(t *testing.T) {
 }
 
 func TestStatus_CollaborationCapabilityFalseWhenDisabled(t *testing.T) {
-	srv := newTestServer(t, Config{}) // no AssistantProfiles wired
+	srv := newTestServer(t, Config{})
 	resp := decodeStatus(t, srv)
 	if resp.Capabilities.Collaboration {
 		t.Error("expected capabilities.collaboration=false when service nil")
@@ -169,9 +167,7 @@ func TestProfiles_ReturnsConfiguredProfiles(t *testing.T) {
 	}
 }
 
-// TestProfiles_UnavailableShownWithReason — T4.1 acceptance: a role without a working provider is still
-// visible in GET /api/assistant-profiles (not dropped from the list), carrying available:false and a
-// non-empty reason — so the `@mention` menu (T4.2) can show it as unavailable instead of silently hiding it.
+// An unavailable role stays listed with a reason, so the @mention menu can show it.
 func TestProfiles_UnavailableShownWithReason(t *testing.T) {
 	svc := fakeAssistantProfiles{
 		profiles: []assistants.ProfileView{

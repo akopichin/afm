@@ -1,5 +1,4 @@
-// Package skills устанавливает embedded-скиллы afm в хранилище ~/.afm/skills и ссылается на них
-// относительными симлинками из папок скиллов Claude и Codex.
+// Package skills ставит embedded-скиллы в ~/.afm/skills и ссылается на них симлинками из папок Claude и Codex.
 package skills
 
 import (
@@ -17,24 +16,22 @@ import (
 	"github.com/akopichin/afm/contracts/progress"
 )
 
-// Report — результат Sync: папки store и агентов, строки об изменениях и предупреждения для пользователя.
+// Report: результат Sync.
 type Report struct {
-	Store     string   // папка store
-	AgentDirs []string // папки скиллов агентов, ссылающиеся на store
+	Store     string
+	AgentDirs []string
 	Installed []string // записанные файлы store и созданные или исправленные ссылки
 	Warnings  []string // пропущенные записи и подсказки
 	Backups   []string // папки, перенесённые в backup при force
 }
 
-// Точки инъекции ошибок для тестов.
 var (
 	rename  = os.Rename
 	symlink = os.Symlink
 )
 
-// Sync записывает embedded-скиллы в ~/.afm/skills и создаёт на них ссылки в ~/.claude/skills и
-// $CODEX_HOME/skills (иначе ~/.codex/skills). Настоящие папки с именами скиллов заменяются ссылками
-// только при force (с backup). Ошибки отдельных скиллов не прерывают остальные и возвращаются вместе.
+// Sync записывает скиллы в store и ссылки на них; настоящие папки заменяются только при force (с backup).
+// Ошибки отдельных скиллов не прерывают остальные и возвращаются вместе.
 func Sync(home string, force bool) (Report, error) {
 	src, err := fs.Sub(assets.SkillsFS, "claude/skills")
 	if err != nil {
@@ -110,9 +107,7 @@ func syncFS(home string, force bool, src fs.FS) (Report, error) {
 	return report, errors.Join(errs...)
 }
 
-// makeAgentDirs создаёт папки агентов до первой ссылки и сверяет каждую физически со store и уже
-// созданными папками: строка видит не все имена, которые ФС считает одной папкой (регистр, NFC/NFD,
-// ſ/s на APFS). Агент, чью папку не удалось создать, пропускается с ошибкой в errs.
+// Папки сверяются физически: ФС может считать одной папкой разные строки (регистр, NFC/NFD, ſ/s на APFS).
 func makeAgentDirs(store string, agents []agent, errs *[]error) ([]agent, error) {
 	created := []string{store}
 	overlap := func(dir string) error {
@@ -141,11 +136,9 @@ func makeAgentDirs(store string, agents []agent, errs *[]error) ([]agent, error)
 	return ready, nil
 }
 
-// agent — агент и папка, из которой он читает скиллы.
 type agent struct{ name, dir string }
 
-// agentDirs — папки скиллов агентов: Claude в ~/.claude/skills, Codex в $CODEX_HOME/skills.
-// Относительный CODEX_HOME — ошибка: иначе папки создались бы в текущей папке (проекте при afm run).
+// Относительный CODEX_HOME: ошибка: папки создались бы в текущей (проекте при afm run).
 func agentDirs(home string) ([]agent, error) {
 	agents := []agent{{"claude", filepath.Join(home, ".claude", "skills")}}
 	codexHome := os.Getenv("CODEX_HOME")
@@ -158,7 +151,7 @@ func agentDirs(home string) ([]agent, error) {
 	return append(agents, agent{"codex", filepath.Join(codexHome, "skills")}), nil
 }
 
-// checkRealDirOrAbsent не даёт писать store через симлинк или поверх не-папки.
+// Не даёт писать store через симлинк или поверх не-папки.
 func checkRealDirOrAbsent(dir string) error {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -173,7 +166,7 @@ func checkRealDirOrAbsent(dir string) error {
 	return nil
 }
 
-// lock берёт межпроцессную блокировку sync. Lock-файл не заменяется и не удаляется.
+// Lock-файл не заменяется и не удаляется.
 func lock(path string) (unlock func(), err error) {
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s must be a regular file, got %v", path, info.Mode().Type())
@@ -188,8 +181,7 @@ func lock(path string) (unlock func(), err error) {
 	return l.Unlock, nil
 }
 
-// writeSkill копирует файлы скилла name из src в store/name. Симлинки внутри store
-// заменяются настоящими записями, файлы с совпадающим содержимым не переписываются.
+// Симлинки в store заменяются настоящими записями, совпадающие файлы не переписываются.
 func writeSkill(store, name string, src fs.FS, report *Report) error {
 	return fs.WalkDir(src, name, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -225,8 +217,7 @@ func ensureRealDir(dir string) error {
 	}
 }
 
-// writeIfChanged атомарно записывает data в path, если содержимое отличается.
-// Содержимое читается только у обычного файла: FIFO и устройства дают ошибку без чтения.
+// Читается только обычный файл: FIFO и устройства дают ошибку без чтения.
 func writeIfChanged(path string, data []byte) (written bool, err error) {
 	info, err := removeSymlink(path)
 	if err != nil {
@@ -240,7 +231,7 @@ func writeIfChanged(path string, data []byte) (written bool, err error) {
 			if info.Mode().Perm() == 0o644 {
 				return false, nil
 			}
-			// Файл с правами 0600 могла оставить прежняя версия afm.
+			// Права 0600 могла оставить прежняя версия afm.
 			return false, os.Chmod(path, 0o644)
 		}
 	}
@@ -251,8 +242,7 @@ func writeIfChanged(path string, data []byte) (written bool, err error) {
 	return true, nil
 }
 
-// removeSymlink удаляет симлинк path, чтобы запись шла в настоящий файл или папку, а не по ссылке.
-// Возвращает сведения о настоящей записи; nil — записи нет (или удалён симлинк).
+// Чтобы запись не шла по ссылке; nil: записи нет или удалён симлинк.
 func removeSymlink(path string) (fs.FileInfo, error) {
 	info, err := os.Lstat(path)
 	switch {
@@ -267,8 +257,7 @@ func removeSymlink(path string) (fs.FileInfo, error) {
 	}
 }
 
-// within сообщает, совпадает ли канонический путь p с root или лежит внутри него, без учёта регистра:
-// ФС macOS и Windows по умолчанию к нему нечувствительны. Нужна для осторожной проверки пересечения корней.
+// Без учёта регистра: ФС macOS и Windows по умолчанию к нему нечувствительны.
 func within(p, root string) bool {
 	p, root = strings.ToLower(p), strings.ToLower(root)
 	if p == root {
@@ -281,8 +270,7 @@ func within(p, root string) bool {
 	return strings.HasPrefix(p, prefix)
 }
 
-// physicallyWithin сообщает, что root существует и p или один из существующих предков p — та же
-// папка. Ловит совпадения, которые не видны по строке: например, NFC- и NFD-имена на APFS.
+// Ловит совпадения, не видные по строке, например NFC и NFD на APFS.
 func physicallyWithin(p, root string) bool {
 	rootInfo, err := os.Stat(root)
 	if err != nil {
@@ -300,8 +288,7 @@ func physicallyWithin(p, root string) bool {
 	}
 }
 
-// checkDisjoint требует, чтобы корни попарно не совпадали и не вкладывались друг в друга:
-// иначе force мог бы унести в backup store или папку другого агента.
+// Иначе force мог бы унести в backup store или папку другого агента.
 func checkDisjoint(roots ...string) error {
 	canon := make([]string, len(roots))
 	for i, root := range roots {
@@ -322,7 +309,6 @@ func checkDisjoint(roots ...string) error {
 	return nil
 }
 
-// linkAgent создаёт в папке агента ссылки на скиллы store.
 func linkAgent(a agent, storeReal string, names []string, force bool, report *Report) error {
 	agentReal, err := filepath.EvalSymlinks(a.dir)
 	if err != nil {
@@ -337,8 +323,7 @@ func linkAgent(a agent, storeReal string, names []string, force bool, report *Re
 	return errors.Join(errs...)
 }
 
-// linkSkill приводит запись agentReal/name к относительной ссылке на store/name, не трогая чужие записи.
-// Пользователю показывается путь через a.dir, а не раскрытый agentReal.
+// Чужие записи не трогаются; пользователю показывается путь через a.dir, а не раскрытый agentReal.
 func linkSkill(a agent, agentReal, storeReal, name string, force bool, report *Report) error {
 	entry := filepath.Join(agentReal, name)
 	rel, err := filepath.Rel(agentReal, filepath.Join(storeReal, name))
@@ -390,8 +375,7 @@ func linkSkill(a agent, agentReal, storeReal, name string, force bool, report *R
 	return nil
 }
 
-// pointsInto сообщает, ведёт ли цель ссылки из папки dir внутрь root (даже если цель не существует).
-// Регистр учитывается: ссылку, ведущую в другой по регистру путь, лучше оставить как чужую, чем заменить.
+// С учётом регистра: ссылку с другим регистром лучше оставить как чужую, чем заменить.
 func pointsInto(dir, target, root string) bool {
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(dir, target)
@@ -400,15 +384,12 @@ func pointsInto(dir, target, root string) bool {
 	if err != nil {
 		return false
 	}
-	// Строка — с учётом регистра, чтобы на Linux не принять соседнюю .AFM за store; физическая
-	// проверка узнаёт store, записанный иначе (регистр на APFS).
+	// С регистром, чтобы на Linux не принять .AFM за store; физическая проверка ловит иную запись (APFS).
 	return resolved == root || strings.HasPrefix(resolved, root+string(filepath.Separator)) ||
 		physicallyWithin(resolved, root)
 }
 
-// replaceWithLink заменяет запись agentReal/name (отсутствующую, afm-ссылку или настоящую папку при moveToBackup)
-// ссылкой на rel. Папка переносится в новый backup рядом с папкой агента и возвращается на место,
-// если подменить запись не удалось. Возвращает путь backup.
+// Переносимая в backup папка возвращается на место, если подменить запись не удалось.
 func replaceWithLink(agentReal, name, rel string, moveToBackup bool) (backup string, err error) {
 	entry := filepath.Join(agentReal, name)
 	tmp := filepath.Join(agentReal, ".afm-tmp-"+name+"-"+rand.Text())
@@ -429,7 +410,7 @@ func replaceWithLink(agentReal, name, rel string, moveToBackup bool) (backup str
 			return "", fmt.Errorf("move to backup: %w", err)
 		}
 	} else if err := os.Remove(entry); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		// Windows не переименовывает поверх ссылки на каталог, поэтому старую afm-ссылку удаляем заранее.
+		// Windows не переименовывает поверх ссылки на каталог, поэтому старую ссылку удаляем заранее.
 		return "", err
 	}
 

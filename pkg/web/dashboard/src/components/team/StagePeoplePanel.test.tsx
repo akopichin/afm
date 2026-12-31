@@ -9,7 +9,6 @@ import { useMediaQuery } from '../../hooks/use-media-query'
 import type { MeshParticipant } from '../../api/mesh-client'
 import type { Stage } from '../../types'
 
-// Resolves the drawer flag from the viewport the way App does, so every test below keeps driving the panel by matchMedia.
 function StagePeoplePanel(props: Omit<Parameters<typeof Panel>[0], 'drawer'>): ReactElement {
   return <Panel {...props} drawer={useMediaQuery(STAGE_PEOPLE_DRAWER_QUERY)} />
 }
@@ -27,7 +26,6 @@ const participants: MeshParticipant[] = [
   { id: 'run:qa', kind: 'run_agent', scope: 'run', alias: 'qa', display_name: 'QA reviewer', reachable: true },
 ]
 
-// Pins the viewport to the wide layout or the drawer layout of the People panel.
 function stubViewport(mode: 'wide' | 'drawer') {
   vi.stubGlobal('matchMedia', (query: string) => ({
     media: query, matches: mode === 'drawer' && query === STAGE_PEOPLE_DRAWER_QUERY,
@@ -55,7 +53,6 @@ function renderPanel(overrides: Partial<Parameters<typeof StagePeoplePanel>[0]> 
   return { onPick, onClose, onAgentAdded }
 }
 
-// Owns the open flag like App does, next to the People toggle that opens the drawer.
 function PeopleHarness({ onPick, onAttachHelper }: { onPick?: () => void; onAttachHelper?: () => void }) {
   const [open, setOpen] = useState(false)
   return (
@@ -70,7 +67,6 @@ function PeopleHarness({ onPick, onAttachHelper }: { onPick?: () => void; onAtta
   )
 }
 
-// Same owner as App: the panel's Attach helper opens the real AttachHelperDialog next to it.
 function PeopleWithAttachDialogHarness() {
   const [open, setOpen] = useState(false)
   const [attachStageId, setAttachStageId] = useState<string | null>(null)
@@ -93,7 +89,6 @@ function PeopleWithAttachDialogHarness() {
   )
 }
 
-// Opens the drawer from the People toggle, with the focus on it, and returns the toggle.
 function openDrawerFromToggle(props: Parameters<typeof PeopleHarness>[0] = {}, Harness: () => ReactElement = () => <PeopleHarness {...props} />): HTMLElement {
   stubViewport('drawer')
   render(<Harness />)
@@ -179,7 +174,6 @@ describe('StagePeoplePanel', () => {
     fireEvent.change(screen.getByPlaceholderText('What should this run agent do?'), { target: { value: 'review' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add run agent' }))
     await waitFor(() => expect(onAgentAdded).toHaveBeenCalledWith(added))
-    // Its first conversation shows in this stage's feed.
     expect(attachSpy).toHaveBeenCalledWith(expect.objectContaining({ originStage: 'impl' }))
   })
 
@@ -311,8 +305,7 @@ describe('StagePeoplePanel', () => {
     expect(screen.getByRole('dialog', { name: 'Add run agent' })).toBeInTheDocument()
   })
 
-  // The dialog opens in the same update that closes the drawer: its opener must be the People toggle, not a
-  // control inside the drawer that is about to be hidden.
+  // The dialog's opener must be the People toggle, not a control in the closing drawer.
   test.each([
     ['Add run agent…', 'Add run agent', 'Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
     ['Add run agent…', 'Add run agent', 'Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
@@ -401,7 +394,6 @@ describe('StagePeoplePanel', () => {
     )
     const view = render(tree(true))
     expect(document.body).toHaveFocus()
-    // App swaps its wide flag for the drawer one on this switch: the panel is open before, closed after.
     act(() => { narrow = true; listeners.forEach((notify) => notify()); view.rerender(tree(false)) })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.body).toHaveFocus()
@@ -432,7 +424,6 @@ describe('StagePeoplePanel', () => {
     const drawer = document.getElementById('stage-people') as HTMLElement
     expect(drawer.contains(document.activeElement)).toBe(true)
 
-    // Tab from the last control wraps to the first one; Shift+Tab from the first goes to the last.
     const focusables = [...drawer.querySelectorAll<HTMLElement>('button:not([disabled])')]
     focusables.at(-1)?.focus()
     fireEvent.keyDown(drawer, { key: 'Tab' })
@@ -631,7 +622,7 @@ describe('StagePeoplePanel', () => {
     const handle = peopleSeparator() as HTMLElement
     handle.focus()
     handle.style.display = 'none'
-    handle.blur() // Chrome drops focus before the matchMedia callback when display becomes none.
+    handle.blur()
     expect(document.activeElement).toBe(document.body)
 
     mobile = true

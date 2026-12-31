@@ -35,7 +35,6 @@ func TestAutoStage_NoPlanningNoImplAgent(t *testing.T) {
 	}
 }
 
-// writeFlow — хелпер: пишет YAML во временный файл и парсит.
 func writeFlow(t *testing.T, yaml string) (*Flow, error) {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "flow.yaml")

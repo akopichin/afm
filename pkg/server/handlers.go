@@ -27,19 +27,15 @@ const (
 	keyStatus  = "status"
 )
 
-// writeStageStatus answers a successful stage command with {"status": status, "stage_id": id}.
 func writeStageStatus(w http.ResponseWriter, status, stageID string) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{keyStatus: status, keyStageID: stageID})
 }
 
-// statusResponse is GET /api/status's wire shape: run-level fields plus one ordered []StageView (see
-// stageview.go) instead of five parallel per-stage maps the frontend used to re-join by id.
 type statusResponse struct {
 	FlowName string `json:"flow_name"`
 	Version  string `json:"version,omitempty"`
-	// RunID — id рана (имя run directory). Им же назван разговор бокового агента, а Team хранит по нему
-	// курсоры непрочитанного, поэтому поле есть и без бокового агента.
+	// Им же назван разговор бокового агента и по нему Team хранит курсоры непрочитанного, поэтому есть и без агента.
 	RunID                string          `json:"run_id,omitempty"`
 	StartedAt            time.Time       `json:"started_at"`
 	RunStatus            state.RunStatus `json:"run_status,omitempty"`
@@ -54,69 +50,54 @@ type statusResponse struct {
 	BackoffAccumulatedMs int64           `json:"backoff_accumulated_ms"`
 	BackoffOpenSince     []time.Time     `json:"backoff_open_since,omitempty"`
 	Capabilities         capabilities    `json:"capabilities"`
-	// CollaborationMode — режим представления collaboration ("team"|"assistants"). Всегда присутствует и не
-	// зависит от capabilities.collaboration: dashboard по нему выбирает разделы, а сервер — доступность Board.
+	// Всегда присутствует и не зависит от capabilities.collaboration: по нему сервер решает, доступен ли Board.
 	CollaborationMode assistants.CollaborationMode `json:"collaboration_mode"`
-	// UnknownCommandName is the label prefix the dashboard numbers commands with when a response has no
-	// command_name; always present so the fallback never needs a client-side default.
+	// Always present so the client fallback needs no default of its own.
 	UnknownCommandName string `json:"unknown_command_name"`
-	// HideAttachHelpers — подсказка dashboard скрыть кнопки ручного attach helper. Всегда присутствует и не
-	// зависит от capabilities.collaboration.
+	// Всегда присутствует и не зависит от capabilities.collaboration.
 	HideAttachHelpers bool `json:"hide_attach_helpers"`
-	// GraphRevision (Этап 9) — the runtime stage registry's current revision; omitted when the add-stage
-	// capability is off. The dashboard compares this against a previously-fetched preview's graph_revision to
-	// detect staleness without a dedicated endpoint.
+	// Omitted when add-stage is off; the dashboard uses it to detect a stale preview.
 	GraphRevision int64 `json:"graph_revision,omitempty"`
-	// FlowPauseState/FlowPausedStages surface the flow-wide review-pause round: "none"|"paused"|"resuming",
-	// plus the ids of stages this round is holding paused.
+	// "none"|"paused"|"resuming", plus the stages this round holds paused.
 	FlowPauseState   string   `json:"flow_pause_state"`
 	FlowPausedStages []string `json:"flow_paused_stages,omitempty"`
-	// TimeZone/UTCOffsetMinutes — host time zone for rendering message times: the IANA name (empty when the
-	// zone is unknown — NOT a silent UTC) and the host's current signed UTC offset. The offset is a snapshot
-	// at status time and only a fallback when the name is unavailable; DST history resolves from the name.
+	// Empty TimeZone means unknown, not UTC; the offset is a current snapshot, used only without a name.
 	TimeZone         string `json:"time_zone"`
 	UTCOffsetMinutes int    `json:"utc_offset_minutes"`
-	// RunCost/RunOverheadCost/CoverageIssues/Accounting — все четыре приходят из одного accounting.CostBundle
-	// и опускаются целиком, когда Server.accounting == nil.
+	// Опускаются все четыре, когда Server.accounting == nil.
 	RunCost         *accounting.CostView       `json:"run_cost,omitempty"`
 	RunOverheadCost *accounting.CostView       `json:"run_overhead_cost,omitempty"`
 	CoverageIssues  []accounting.CoverageIssue `json:"coverage_issues,omitempty"`
 	Accounting      *accountingHealth          `json:"accounting,omitempty"`
-	// Analytics — ревизия, режим и счётчики models/agents для обзора; данные деталей приходят из /api/usage/analytics.
+	// Детали в /api/usage/analytics.
 	Analytics *UsageAnalyticsStatus `json:"analytics,omitempty"`
 }
 
-// accountingHealth forwards provider health and data presence; healthy storage can still have no coverage.
+// Healthy storage can still have no coverage.
 type accountingHealth struct {
 	Health  string `json:"health"`
 	HasData bool   `json:"has_data"`
-	// ShowMoney сообщает фронтенду, показывать ли денежные ($) величины
-	// (accounting.show_money). Токены отображаются всегда.
+	// Только денежные величины; токены показываются всегда.
 	ShowMoney bool `json:"show_money"`
 }
 
-// capabilities advertises optional dashboard features gated by server-side
-// setup (e.g. whether the Docker project file browser is wired up).
 type capabilities struct {
 	FileBrowser   bool `json:"file_browser"`
 	SideAgent     bool `json:"side_agent"`
 	Collaboration bool `json:"collaboration"`
-	// AddStage (Этап 9) — whether POST /api/run/graph/{preview|commit} is wired.
-	AddStage bool `json:"add_stage"`
-	// UsageAnalytics — подключён ли GET /api/usage/analytics (не «есть ли данные»).
+	AddStage      bool `json:"add_stage"`
+	// UsageAnalytics: подключён ли endpoint, а не есть ли данные.
 	UsageAnalytics bool `json:"usage_analytics"`
-	// Budgets — подключён ли /api/budgets*; BudgetExport — можно ли сохранять лимит в flow.yaml.
-	Budgets      bool `json:"budgets"`
-	BudgetExport bool `json:"budget_export"`
-	// ConditionalApproval — подключены ли GET/POST /api/stages/{id}/approval.
+	// BudgetExport: можно ли сохранять лимит в flow.yaml.
+	Budgets             bool `json:"budgets"`
+	BudgetExport        bool `json:"budget_export"`
 	ConditionalApproval bool `json:"conditional_approval"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	rs := s.store.Snapshot()
 
-	// One CostSnapshot call per request feeds both the per-stage views and the run-level fields below — never
-	// two independent snapshots.
+	// One CostSnapshot feeds both stage views and run-level fields.
 	var stageCosts map[string]*accounting.CostView
 	resp := statusResponse{
 		FlowName:             rs.FlowName,
@@ -146,7 +127,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	}
 	resp.Stages = BuildStageViews(rs, s.runDir, s.stageConfigs(), stageCosts)
 	for i := range resp.Stages {
-		// Declarations are part of the collaboration capability, like /api/assistant-profiles.
+		// Declarations are part of the collaboration capability.
 		if s.assistantProfiles == nil {
 			resp.Stages[i].DeclaredAssistants = nil
 		}
@@ -181,8 +162,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	} else {
 		resp.FlowPauseState = reviewStateNone
 	}
-	// Resolve at status time: native runs use the local zone; Docker re-exec uses
-	// the host transport, including its zone file for current fallback offset.
+	// Native runs use the local zone; Docker re-exec uses the host transport.
 	var hostTZ timezone.Info
 	if config.ReExecedIntoContainer() {
 		hostTZ = timezone.FromTransport()
@@ -195,7 +175,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-// maxPlanBytes bounds the plan served to the dashboard, the same bound MCP reads a plan with.
+// Same bound MCP reads a plan with.
 const maxPlanBytes = 4 << 20
 
 func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
@@ -217,8 +197,7 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data) //nolint:gosec // G705: data read from server-side file, not user input
 }
 
-// stageCommandID extracts and validates the stage id of /api/stages/{id}/<action>; on failure it has already
-// written the response.
+// On failure the response is already written.
 func stageCommandID(w http.ResponseWriter, r *http.Request, suffix string) (string, bool) {
 	stageID := extractStageID(r.URL.Path, "/api/stages/", suffix)
 	if !isValidStageID(stageID) {
@@ -269,8 +248,7 @@ type stageNoteRequest struct {
 	Note string `json:"note"`
 }
 
-// handleStageNote прикрепляет pre-note к стадии, которая ещё не стартовала. Пустой текст = удалить
-// заметку.
+// Пустой текст удаляет заметку.
 func (s *Server) handleStageNote(w http.ResponseWriter, r *http.Request) {
 	stageID, ok := stageCommandID(w, r, "/note")
 	if !ok {
@@ -296,7 +274,7 @@ type stageButtonRequest struct {
 	Name string `json:"name"`
 }
 
-// handleStageButton accepts a declared label; prompts are resolved by the engine.
+// The engine resolves the prompt from the label.
 func (s *Server) handleStageButton(w http.ResponseWriter, r *http.Request) {
 	stageID, ok := stageCommandID(w, r, "/button")
 	if !ok {
@@ -354,10 +332,8 @@ func (s *Server) handleContinue(w http.ResponseWriter, r *http.Request) {
 	writeStageStatus(w, "continued", stageID)
 }
 
-// maxLimitResetBodyBytes bounds the body of a limit reset: one provider name.
 const maxLimitResetBodyBytes = 4 << 10
 
-// handleLimitReset continues everything that waits for the usage limit of the provider in the body.
 func (s *Server) handleLimitReset(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Provider string `json:"provider"`
@@ -375,7 +351,6 @@ func (s *Server) handleLimitReset(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]int{"woken": woken})
 }
 
-// handleRetryHook re-runs the retry cycle of a before/after hook currently blocked on a user decision.
 func (s *Server) handleRetryHook(w http.ResponseWriter, r *http.Request) {
 	stageID, ok := stageCommandID(w, r, "/retry-hook")
 	if !ok {
@@ -392,8 +367,7 @@ func (s *Server) handleRetryHook(w http.ResponseWriter, r *http.Request) {
 	writeStageStatus(w, "retried", stageID)
 }
 
-// handleSkipHook skips a before/after hook currently blocked on a user
-// decision. See handleRetryHook's comment on why there is no status check.
+// No status check, see handleRetryHook.
 func (s *Server) handleSkipHook(w http.ResponseWriter, r *http.Request) {
 	stageID, ok := stageCommandID(w, r, "/skip-hook")
 	if !ok {
@@ -422,11 +396,9 @@ func (s *Server) handleDialogGet(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
-// typeAgentText is the dialogUIEntry.Type value for agent text messages.
 const typeAgentText = "agent_text"
 
-// dialogUIEntry — элемент диалоговой ленты для UI. Type == typeAgentText означает текстовое сообщение
-// агента (заполнен Text); пустой Type — вопрос/ответ из ask_user.
+// Пустой Type: вопрос/ответ из ask_user; typeAgentText: заполнен Text.
 type dialogUIEntry struct {
 	Type         string   `json:"type,omitempty"`
 	Text         string   `json:"text,omitempty"`
@@ -442,8 +414,6 @@ type dialogUIEntry struct {
 	AutoAnswered bool     `json:"auto_answered,omitempty"`
 }
 
-// buildDialogEntries собирает диалоговую ленту стейджа: вопросы/ответы из <phase>.dialog.jsonl,
-// перемежённые текстовыми сообщениями агента из stream-json логов.
 func buildDialogEntries(stageDir string, serialize bool) []dialogUIEntry {
 	var out []dialogUIEntry
 	for _, p := range flow.Phases() {
@@ -464,22 +434,20 @@ func buildDialogEntries(stageDir string, serialize bool) []dialogUIEntry {
 				}
 				e, ok := byID[it.AskUserID]
 				if !ok {
-					continue // вопрос ещё не записан в dialog-файл
+					continue
 				}
 				emitted[e.ID] = true
 				out = append(out, questionUIEntry(string(p), e))
 			}
 		}
-		// Вопросы, не найденные в stream-логе (например, лог недоступен),
-		// добавляем в конце фазы — прежнее поведение без текстов агента.
+		// Вопросы, не найденные в stream-логе, добавляем в конце фазы.
 		for _, e := range entries {
 			if !emitted[e.ID] {
 				out = append(out, questionUIEntry(string(p), e))
 			}
 		}
 	}
-	// Гарантия видимости: текущий unanswered вопрос показываем ВСЕГДА, даже если poller ещё не дописал его в
-	// <phase>.dialog.jsonl — читаем *.question.json напрямую.
+	// Unanswered вопрос показываем всегда, даже если poller ещё не дописал его в dialog.jsonl.
 	if pending, perr := mcp.FindUnansweredQuestions(stageDir); perr == nil {
 		haveID := make(map[string]bool, len(out))
 		for _, e := range out {
@@ -491,8 +459,7 @@ func buildDialogEntries(stageDir string, serialize bool) []dialogUIEntry {
 			if haveID[q.ID] {
 				continue
 			}
-			// Malformed question.json is mid-retry: afm is silently nudging the agent to rewrite it, or still
-			// waiting a tick to rule out a torn read.
+			// Malformed question.json is mid-retry or possibly a torn read.
 			if q.Malformed {
 				continue
 			}
@@ -504,11 +471,10 @@ func buildDialogEntries(stageDir string, serialize bool) []dialogUIEntry {
 		}
 	}
 	if !serialize {
-		return out // non-interactive: unchanged behavior (all pending shown)
+		return out
 	}
 
-	// Interactive stages: at most ONE open question — the current (oldest
-	// unanswered) valid one. Determine it once, fail closed on error.
+	// Interactive stages show at most one open question, the oldest unanswered; fail closed on error.
 	cur, hasCur, curErr := mcp.CurrentQuestion(stageDir)
 	if curErr != nil {
 		log.Printf("WARN: dialog current-question lookup failed for %s: %v", stageDir, curErr) //nolint:gosec // G706: stageDir built from a validated stageID (isValidStageID)
@@ -516,8 +482,7 @@ func buildDialogEntries(stageDir string, serialize bool) []dialogUIEntry {
 	}
 	showCur := hasCur && !cur.Malformed
 
-	// Is the current question already present as an UNANSWERED entry? (An
-	// answered entry with a reused id must NOT block adding it.)
+	// An answered entry with a reused id must not block adding it.
 	haveUnansweredCur := false
 	for _, e := range out {
 		if e.Type != typeAgentText && e.Phase == cur.Phase && e.ID == cur.ID && e.Answer == nil {
@@ -532,8 +497,7 @@ func buildDialogEntries(stageDir string, serialize bool) []dialogUIEntry {
 		})
 	}
 
-	// Keep answered history + agent text; among unanswered questions keep exactly ONE — the current valid one
-	// (first occurrence wins, dropping any transcript duplicates).
+	// Drops transcript duplicates of the current question.
 	filtered := out[:0]
 	keptCur := false
 	for _, e := range out {
@@ -603,18 +567,12 @@ func extractStageID(path, prefix, suffix string) string {
 	return path
 }
 
-// isValidStageID rejects path traversal and special characters in stage IDs.
 func isValidStageID(id string) bool { return engine.ValidStageID(id) }
 
-// ValidStageID reports whether id is a safe stage identifier, the check every command applies.
 func ValidStageID(id string) bool { return isValidStageID(id) }
 
-// safeArtifactNameRe restricts artifact filenames to a safe single component:
-// alphanumerics, dash, underscore, dot. Mirrors safeStageIDRe.
 var safeArtifactNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// isValidArtifactName gates the {name} segment of an artifact URL: non-empty, safe charset, no
-// path-traversal ".." sequence.
 func isValidArtifactName(name string) bool {
 	if name == "" || strings.Contains(name, "..") {
 		return false
@@ -622,7 +580,7 @@ func isValidArtifactName(name string) bool {
 	return safeArtifactNameRe.MatchString(name)
 }
 
-// runID — id рана: имя run directory, а при боковом агенте — id его разговора (они совпадают).
+// При боковом агенте совпадает с id его разговора.
 func (s *Server) runID() string {
 	if s.sideAgent != nil {
 		return s.sideAgent.ConversationID()

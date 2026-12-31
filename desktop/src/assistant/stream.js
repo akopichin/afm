@@ -20,9 +20,8 @@ export function collabDelegates({ receivers = [], states = {}, mainIds = [], spa
 
 export const isDelegationTool = name => ['task', 'Task', 'Agent', 'start_async_task'].includes(name);
 
-// Each parser turns one line of provider output into zero or more events:
-// {type:'delta',text} {type:'tool',id,name,input} {type:'tool_result',id,error,text} {type:'result',ok,text,error} {type:'session',id} {type:'activity'} (native work started).
-// Lines that are not JSON or not understood are ignored, so a newer CLI does not break the chat.
+// One line to events: delta, tool, tool_result, result, session, activity (native work started).
+// Unknown lines are ignored, so a newer CLI does not break the chat.
 export class ClaudeParser {
   #streamed = false;
   #session = null;
@@ -40,7 +39,7 @@ export class ClaudeParser {
       }
       return events;
     }
-    // Every stream-json event names the session; the id is reported when it first appears or changes.
+    // Every event names the session; report it on first sight or change.
     if (typeof event.session_id === 'string' && event.session_id !== this.#session) {
       this.#session = event.session_id;
       return [{ type: 'session', id: this.#session }, ...this.#parseEvent(event)];
@@ -93,7 +92,6 @@ export class CodexParser {
     }
     const item = event.item;
     if (event.type === 'item.completed' && item?.type === 'agent_message' && item.text) {
-      // Codex reports whole messages; separate them so they read as paragraphs.
       return [{ type: 'delta', text: (this.#messages++ ? '\n\n' : '') + item.text }];
     }
     if (item?.type === 'collab_tool_call') {
@@ -102,7 +100,7 @@ export class CodexParser {
         states: item.agents_states, spawning: item.tool === 'spawn_agent', failed: item.status === 'failed',
       })];
     }
-    // Commands, file changes and searches have effects of their own; nothing may be replayed once one has started.
+    // These have effects of their own: nothing may be replayed once one has started.
     if (item && !['agent_message', 'reasoning', 'mcp_tool_call'].includes(item.type)) {
       return [{ type: 'activity', ...(item.type === 'command_execution' && item.id ? { command: item.id, active: event.type !== 'item.completed' } : {}) }];
     }

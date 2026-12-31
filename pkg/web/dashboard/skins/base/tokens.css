@@ -1,8 +1,6 @@
-/* pkg/web/dashboard/skins/base/tokens.css — shared semantic-token fallback layer. graphite's own
-   :root[data-theme="…"] blocks have higher specificity and override every one of these natively. */
+/* Fallback tokens: graphite's :root[data-theme] blocks have higher specificity and override them. */
 
 :root {
-  /* surfaces */
   --surface-canvas:        var(--bg);
   --surface-raised:        var(--bg-elev);
   --surface-overlay:       var(--bg-elev);
@@ -12,17 +10,14 @@
   --surface-hover:         rgba(127, 127, 127, 0.06);
   --separator-subtle:      rgba(127, 127, 127, 0.12);
 
-  /* text */
   --text-primary:   var(--ink-hi);
   --text-secondary: var(--ink);
   --text-muted:     var(--ink-dim);
-  /* Placeholder stays AA text; disabled text and form/control borders are dimmer but keep the 3:1 floor for
-     glyphs and UI boundaries. Each skin overrides --text-disabled and --control-border per mode. */
+  /* Placeholder stays AA; disabled text and control borders keep the 3:1 floor. */
   --text-placeholder: var(--text-muted);
   --text-disabled:    var(--text-muted);
   --control-border:   var(--text-muted);
 
-  /* accents (semantic) */
   --accent-primary:     var(--amber);
   --accent-primary-rgb: 95, 120, 255;
   --attention:          var(--amber);
@@ -32,25 +27,18 @@
   --danger:             var(--coral);
   --danger-rgb:         240, 107, 120;
 
-  /* Small text in a tone colour over a tint of that same tone: the tone is pulled toward --text-primary so
-     it keeps AA (4.5:1) in every skin and mode while the hue stays recognisable. Fills and icons keep the
-     pure tone. */
+  /* Tone text is pulled toward --text-primary to keep AA (4.5:1); fills and icons keep the pure tone. */
   --tone-text-mix:  50%;
   --accent-text:    color-mix(in srgb, var(--accent-primary) var(--tone-text-mix), var(--text-primary));
   --attention-text: color-mix(in srgb, var(--attention) var(--tone-text-mix), var(--text-primary));
   --success-text:   color-mix(in srgb, var(--success) var(--tone-text-mix), var(--text-primary));
   --danger-text:    color-mix(in srgb, var(--danger) var(--tone-text-mix), var(--text-primary));
 
-  /* Hover fill of a filled button: the fill moves toward --text-primary, away from the canvas-coloured label, so
-     label contrast grows. A brightness filter would shift the label with the fill and can drop it under AA. */
+  /* Hover moves the fill away from the label; a brightness filter would shift both and can drop under AA. */
   --accent-primary-hover: color-mix(in srgb, var(--accent-primary) 88%, var(--text-primary));
   --success-hover:        color-mix(in srgb, var(--success) 88%, var(--text-primary));
 
-  /* status map — single source of truth for the stage-rail dot color (was copy-pasted in all 4 skins).
-     Resolves against each skin's raw palette (--mint/--amber/…) at use-time, so skins only supply the
-     palette. Rule: success-green (--mint) is reserved for the terminal `done` status ONLY; every active or
-     queued state (planning/ready/running/awaiting/revising/retrying/paused) is the active amber family, so
-     a stage's dot no longer flips green↔amber during forward progress. */
+  /* Status map, the single source for rail dot colors. --mint is reserved for `done`; active and queued are amber. */
   --c-pending:       var(--ink-dim);
   --c-planning:      var(--amber);
   --c-awaiting:      var(--amber);
@@ -63,47 +51,35 @@
   --c-awaiting-user: var(--violet);
   --c-hook-failed:   var(--c-failed);
   --c-paused:        var(--amber);
-  /* awaiting_assistants (T7.9) — same active-amber family as retrying/revising while a required helper is
-     still working; the row switches to --c-failed via a separate [data-blocked] modifier once that helper's
-     gate needs a human decision (see stages-list.css/plan-panel.css) rather than a second token here. */
+  /* awaiting_assistants: a blocked gate turns failed via [data-blocked], not a second token. */
   --c-awaiting-assistants: var(--amber);
-  /* awaiting_pre_completion — the review round is machine work (amber); only a needs_decision round turns
-     failed-toned through the same [data-blocked] modifier. */
+  /* Only a needs_decision round turns failed, via [data-blocked]. */
   --c-awaiting-pre-completion: var(--amber);
-  /* awaiting_quota — стадия ждёт сброса лимита подписки провайдера и продолжит сама: то же активное-amber
-     семейство, это не решение человека (failed/attention остаются для paused по лимиту через --c-paused). */
+  /* awaiting_quota продолжит сама, это не решение человека. */
   --c-awaiting-quota: var(--amber);
 
-  /* chrome */
   --focus-ring:     rgba(95, 120, 255, 0.5);
   --overlay-scrim:  rgba(0, 0, 0, 0.55);
   --shadow-overlay: 0 24px 60px rgba(0, 0, 0, 0.45);
 
-  /* radii */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
 
-  /* typography */
   --font-ui:   system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 
-  /* Per-stage cost figure in the rail: quiet at rest, intensifies to a stronger-but-still-muted tone on
-     row hover/active. */
   --cost-rail:        var(--text-muted);
   --cost-rail-strong: var(--text-secondary);
   --cost-warning:     var(--attention);
 
-  /* === motion === Shared, theme-agnostic entrance motion. --motion-fast is pinned to 120ms (already used
-     as var(--motion-fast, 120ms)). */
   --motion-fast:  120ms;
   --motion-base:  240ms;
   --motion-slow:  420ms;
   --ease-out:     cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring:  cubic-bezier(0.34, 1.56, 0.64, 1);
 
-  /* === board task status === gray Todo, blue In progress, green Done: text/icon, card fill, border. Fixed
-     hues on purpose (not the skin accent, which is amber in some skins); the light set is below. */
+  /* Fixed hues, not the skin accent (amber in some skins). */
   --task-todo:             #9ca7b8;
   --task-todo-bg:          #17202d;
   --task-todo-line:        #374252;
@@ -114,9 +90,7 @@
   --task-done-bg:          #102b27;
   --task-done-line:        #2c6b55;
 
-  /* === model colours === Marks of a model in Models & agents: bars, dots, timeline jobs. 12 fixed slots, then
-     the generated extension (src/lib/model-colors.ts). Every mark has a text label, so these are graphics
-     (3:1 on the surfaces, measured per skin x mode in model-palette.test.ts). */
+  /* Model colours: 12 fixed slots, then generated (src/lib/model-colors.ts). Each mark also has a text label. */
   --model-color-0:  #b0bacb;
   --model-color-1:  #98a7ff;
   --model-color-2:  #64cfa3;
@@ -134,7 +108,7 @@
   --model-extra-chroma:    0.13;
 }
 
-/* Light theme: darker foregrounds for AA contrast on the pale fills. No skin sets these tokens. */
+/* Darker foregrounds for AA on the pale fills. */
 :root[data-theme="light"] {
   --task-todo:             #606c7d;
   --task-todo-bg:          #edf0f4;
@@ -162,8 +136,6 @@
   --model-extra-chroma:    0.12;
 }
 
-/* Quote chip entrance: a bright accent glow that flashes on appear and eases down to rest, while the chip
-   rises a hair. box-shadow ends at none (no lingering glow). */
 @keyframes quoteChipIn {
   0% {
     opacity: 0;
@@ -175,15 +147,13 @@
   100% { opacity: 1; transform: translateY(0); box-shadow: 0 0 0 0 transparent; }
 }
 
-/* Spring the quote mark from a rotated scale, briefly overshoot, then settle. */
 @keyframes quoteMarkPop {
   0%   { transform: scale(0.4) rotate(-14deg); }
   60%  { transform: scale(1.12) rotate(3deg); }
   100% { transform: scale(1) rotate(0); }
 }
 
-/* Feed item entrance — slide+fade plus a short accent glow. The glow carries the visibility: the slide
-   competes with the feed autoscroll, so it stays small. Ends fully transparent — no lingering halo. */
+/* The slide stays small because it competes with feed autoscroll. */
 @keyframes feedItemIn {
   0% {
     opacity: 0;
@@ -195,10 +165,7 @@
   100% { opacity: 1; transform: none; box-shadow: 0 0 0 0 transparent; }
 }
 
-/* reset.css already zeroes durations under reduced motion, which STILL fires animationend. Name the pure
-   mount-animation surfaces off explicitly (house convention) so they collapse to rest.
-   .feed-item--enter is deliberately NOT listed here: it relies on animationend firing to self-clear the
-   class (see feed-workspace.css), and reset.css's zeroed duration already makes it imperceptible. */
+/* Zeroed durations still fire animationend. .feed-item--enter is omitted: it needs that event to clear itself. */
 @media (prefers-reduced-motion: reduce) {
   .feed-reply-chip,
   .feed-reply-chip-label,

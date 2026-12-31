@@ -9,18 +9,15 @@ import (
 	"strings"
 )
 
-// scoredEntry pairs a matched file Entry with its rank tier (lower = better).
+// Lower rank is better.
 type scoredEntry struct {
 	entry Entry
 	score int
 }
 
-// toLowerASCII lowercases for case-insensitive matching. strings.ToLower is
-// fine for our filenames; a dedicated name documents intent at call sites.
 func toLowerASCII(s string) string { return strings.ToLower(s) }
 
-// rankMatch ranks case-insensitive matches: exact basename, basename prefix, basename substring, then path
-// substring.
+// Ranks: exact basename, basename prefix, basename substring, path substring.
 func rankMatch(needle, name, fullPath string) (int, bool) {
 	ln := strings.ToLower(name)
 	switch {
@@ -37,7 +34,6 @@ func rankMatch(needle, name, fullPath string) (int, bool) {
 	}
 }
 
-// sortScored orders by match tier, shorter path, then lexical path for deterministic results.
 func sortScored(rs []scoredEntry) {
 	slices.SortFunc(rs, func(a, b scoredEntry) int {
 		if a.score != b.score {
@@ -50,11 +46,9 @@ func sortScored(rs []scoredEntry) {
 	})
 }
 
-// Search bounds and the search-only heavy-dir skip set.
 const maxSearchQueryBytes = 256
 
-// maxSearchScan bounds how many directory entries one Search walks before giving up; maxSearchResults caps
-// the ranked window returned.
+// maxSearchScan caps entries walked, maxSearchResults the ranked window.
 var (
 	maxSearchScan    = 100_000
 	maxSearchResults = 200
@@ -69,8 +63,6 @@ var searchSkipDirs = map[string]bool{
 	"target":       true,
 }
 
-// Search walks rootID iteratively, matching query case-insensitively against each file's full relative
-// path. Ranking is rankMatch/sortScored (see above).
 func (fs *fsImpl) Search(ctx context.Context, rootID, query string) (SearchResult, error) {
 	if err := ctx.Err(); err != nil {
 		return SearchResult{}, err
@@ -99,19 +91,16 @@ func (fs *fsImpl) Search(ctx context.Context, rootID, query string) (SearchResul
 
 		fd, err := rh.openat(dirRel, openDirReadOnly)
 		if err != nil {
-			// A dir that vanished / turned into a symlink mid-walk is skipped,
-			// not fatal — search is best-effort over a live working tree.
+			// Best-effort over a live tree: a vanished or symlinked dir is skipped.
 			continue
 		}
 		f := os.NewFile(uintptr(fd), dirRel)
 		remaining := maxSearchScan - scanned
-		// readDirBounded reads at most `remaining` entries and checks ctx between batches; dirTruncated means
-		// this directory had MORE entries than the remaining budget allowed.
+		// dirTruncated: more entries than the remaining budget.
 		dirents, dirTruncated, rerr := readDirBounded(ctx, f, remaining)
 		_ = f.Close()
 		if rerr != nil {
-			// A cancelled context aborts the whole search; any other read error
-			// just skips this one directory.
+			// Only cancellation aborts; other read errors skip this directory.
 			if ctx.Err() != nil {
 				return SearchResult{}, ctx.Err()
 			}
@@ -119,8 +108,7 @@ func (fs *fsImpl) Search(ctx context.Context, rootID, query string) (SearchResul
 		}
 
 		for i, d := range dirents {
-			// Honor cancellation periodically while processing a large batch —
-			// the frontend aborts on every keystroke and root switch.
+			// The frontend aborts on every keystroke and root switch.
 			if i%1024 == 0 {
 				if err := ctx.Err(); err != nil {
 					return SearchResult{}, err
@@ -137,22 +125,20 @@ func (fs *fsImpl) Search(ctx context.Context, rootID, query string) (SearchResul
 				}
 				continue
 			}
-			// Rank on name/path BEFORE buildEntry, so buildEntry's per-file stat (DirEntry.Info for size) runs only
-			// for actual matches, not for every scanned file.
+			// Rank before buildEntry so only matches pay for its stat.
 			relPath := path.Join(dirRel, name)
 			score, ok := rankMatch(needle, name, relPath)
 			if !ok {
 				continue
 			}
 			e := buildEntry(dirRel, d, name)
-			if !e.Selectable { // symlink / FIFO / socket / device
+			if !e.Selectable {
 				continue
 			}
 			results = append(results, scoredEntry{entry: e, score: score})
 		}
 
-		// The budget is checked AFTER fully processing the directory, so an entry landing exactly on the
-		// boundary is still ranked — no off-by-one.
+		// Checked after processing, so an entry exactly on the boundary is still ranked.
 		if dirTruncated {
 			truncated = true
 			break
@@ -166,7 +152,7 @@ func (fs *fsImpl) Search(ctx context.Context, rootID, query string) (SearchResul
 	sortScored(results)
 	if len(results) > maxSearchResults {
 		results = results[:maxSearchResults]
-		truncated = true // more matches existed than we return
+		truncated = true
 	}
 	entries := make([]Entry, len(results))
 	for i, r := range results {

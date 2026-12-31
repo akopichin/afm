@@ -15,7 +15,6 @@ func TestNew_NilRoots(t *testing.T) {
 	}
 }
 
-// TestNew_EmptyRoots is the same, with an explicit empty slice.
 func TestNew_EmptyRoots(t *testing.T) {
 	fs, err := New([]Root{})
 	if err != nil {

@@ -42,7 +42,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if(navigate){e.preventDefault();send({navigate})}
       return;
     }
-    // Command on a Mac, Control elsewhere; the other key keeps its text-editing meaning.
+    // The other key keeps its text-editing meaning.
     const primary=/Mac/i.test(navigator.platform)?e.metaKey&&!e.ctrlKey:e.ctrlKey&&!e.metaKey;
     if(!primary||e.altKey)return;
     if(e.shiftKey){

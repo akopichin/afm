@@ -105,7 +105,7 @@ func TestDeleteBinding(t *testing.T) {
 	}
 }
 
-// A binding only carries selectors and digests; the JSON must not grow a place for secret values.
+// The JSON must not grow a place for secret values.
 func TestBindingCarriesNoSecretFields(t *testing.T) {
 	data, err := json.Marshal(sampleBinding("x", "", time.Now()))
 	if err != nil {

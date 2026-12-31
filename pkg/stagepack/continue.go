@@ -24,52 +24,42 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// ProvenanceFile is where a run directory keeps the stage packs its flow was expanded with.
 const ProvenanceFile = "stage-packs.json"
 
 const provenanceVersion = 1
 
-// provenance is what a run keeps to continue on its stage packs: the packs, the libraries they came from and every stage
-// and template as the flow wrote it.
 type provenance struct {
 	Version   int             `json:"version"`
 	Packs     []PackRecord    `json:"packs"`
 	Stages    []StageRecord   `json:"stages"`
 	Libraries []LibraryRecord `json:"libraries,omitempty"`
-	// AuthRefs are the auth.from references (never values) of the packs' agent recipes by recipe name: afm report
-	// masks what they name even when the snapshots are gone.
+	// auth.from references, never values: afm report masks them even when the snapshots are gone.
 	AuthRefs map[string]string `json:"auth_refs,omitempty"`
 }
 
-// ErrSnapshotMissing marks a continued run whose pack snapshot is gone and cannot be put back here; afm run adds the
-// command that continues the run once it is restored.
+// afm run adds the command that continues the run once it is restored.
 var ErrSnapshotMissing = errors.New("the snapshot this run started on is missing")
 
-// newRunHint is how a user starts a run on the current pack versions instead of continuing one.
 const newRunHint = "or start a new run on the current version instead: add --worktree <new name> to run beside this run, or --worktree-clear to replace it"
 
-// continuation is a run the flow was expanded to continue.
 type continuation struct {
 	runDir string
-	// recorded are the packs as the run recorded them; records name the snapshots this process reads them from, and
-	// packs what those hold.
+	// records name the snapshots this process reads; recorded are the run's own.
 	recorded, records []PackRecord
 	packs             []Pack
 	stages            []StageRecord
 	libraries         []LibraryRecord
-	// flow is the flow file as read and within the pipeline snapshot it lies in ("" for any other flow), which
-	// Changes compares with the record.
+	// within is the pipeline snapshot the flow lies in, "" otherwise.
 	flow   []byte
 	within string
-	// unrecorded marks a run without a record of its stage packs: Record writes it.
+	// Record writes the record for it.
 	unrecorded bool
-	// takenOver marks a continuation the host handed over: Changes gives the host's changes (handed) and looks at no
-	// source, which the container may not reach.
+	// Handed over by the host: no source is looked at, the container may not reach it.
 	takenOver bool
 	handed    []Change
 }
 
-// openContinuation reads the record of the run in runDir and the snapshots it names; nil for a run without one.
+// nil for a run without a record.
 func openContinuation(ctx context.Context, runDir string, opts Options) (*continuation, error) {
 	rec, found, err := readProvenance(runDir)
 	if err != nil || !found {
@@ -90,8 +80,7 @@ func openContinuation(ctx context.Context, runDir string, opts Options) (*contin
 	return c, nil
 }
 
-// expand expands the flow file for the run c continues (known as in expandDoc), with the recipes of every recorded
-// pack: the run's frozen stages still run the packs of stages the flow no longer uses.
+// Recipes of every recorded pack: frozen stages still run packs the flow no longer uses.
 func (c *continuation) expand(flowPath string, data []byte, doc *yaml.Node, known []StageRecord) (Resolved, error) {
 	r, err := expandDoc(flowPath, data, doc, sources{pack: c.load}, c, known)
 	if err != nil {
@@ -105,9 +94,7 @@ func (c *continuation) expand(flowPath string, data []byte, doc *yaml.Node, know
 	return r, nil
 }
 
-// continueUnrecorded expands the flow for a run without a record of its stage packs; those of the flow now become its
-// record, which Changes compares and Record writes. start is nil for a pipeline run, whose binding pinned the packs,
-// and an empty record for a run that started without packs: it leaves the flow no pack template.
+// start is nil for a pipeline run (the binding pinned the packs); an empty record leaves the flow no pack template.
 func continueUnrecorded(ctx context.Context, runDir, flowPath string, data []byte, doc *yaml.Node, opts Options, start *continuation) (Resolved, error) {
 	loaded := map[pipeline.Source]Pack{}
 	from := opts.sources(ctx)
@@ -129,15 +116,14 @@ func continueUnrecorded(ctx context.Context, runDir, flowPath string, data []byt
 	return r, nil
 }
 
-// keepTemplates gives the flow the pack templates the run recorded and no other: what a stage of the run may still add
-// is fixed when the run starts. It reports whether the flow changed.
+// What a stage may still add is fixed when the run starts. Reports whether the flow changed.
 func (c *continuation) keepTemplates(doc *yaml.Node) (bool, error) {
 	f, ok := decodeFlow(doc)
 	root := rootMapping(doc)
 	if !ok || root == nil || !f.takesPackTemplates() && !slices.ContainsFunc(c.stages, isTemplate) {
 		return false, nil
 	}
-	// An alias elsewhere in the flow may refer to an anchor in a template left out here.
+	// An alias elsewhere may refer to an anchor in a template left out here.
 	if whole := withAliasesExpanded(root); whole != nil {
 		*root = *whole
 	}
@@ -148,7 +134,7 @@ func (c *continuation) keepTemplates(doc *yaml.Node) (bool, error) {
 	if err := doc.Decode(&written); err != nil {
 		return false, err
 	}
-	// The mapping is written anew: templates that came through a merge key cannot be taken out of it one by one.
+	// Written anew: templates that came through a merge key cannot be removed one by one.
 	templates := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	for _, name := range slices.Sorted(maps.Keys(f.Templates)) {
 		if node := written.Templates[name]; !usesPack(f.Templates[name]) {
@@ -176,8 +162,7 @@ func (c *continuation) load(src pipeline.Source) (Pack, error) {
 	return c.packs[i], nil
 }
 
-// record checks that dir is the run c continues and that its stages find their packs where they were frozen with
-// them, then adds changes to the run's feed. Nothing is written into any other run.
+// Writes nothing into any other run.
 func (c *continuation) record(dir string, r Resolved, changes []Change) error {
 	if filepath.Base(dir) != filepath.Base(c.runDir) {
 		return fmt.Errorf("afm expected to continue run %s, but run %s was opened; nothing was started, run the command again", filepath.Base(c.runDir), filepath.Base(dir))
@@ -196,7 +181,7 @@ func (c *continuation) record(dir string, r Resolved, changes []Change) error {
 	return recordChanges(dir, changes)
 }
 
-// joinLayers joins the recipes and profiles of packs, once per pack name.
+// Once per pack name.
 func joinLayers(packs []Pack) (pipeline.Layer, error) {
 	x := &expander{}
 	joined := map[string]bool{}
@@ -212,8 +197,7 @@ func joinLayers(packs []Pack) (pipeline.Layer, error) {
 	return x.out.layer, nil
 }
 
-// Recorded is what the stopped run in runDir recorded of its stage packs, for a reader such as afm report: the packs
-// and, for MergeConfig, their agent recipes with the secret references afm report masks, read from the record alone.
+// Read from the record alone, for readers such as afm report.
 func Recorded(runDir string) Resolved {
 	rec, found, err := readProvenance(runDir)
 	if err != nil || !found {
@@ -226,7 +210,7 @@ func Recorded(runDir string) Resolved {
 	return Resolved{Packs: rec.Packs, layer: pipeline.Layer{Origin: pipeline.OriginPackage, Agents: agents}}
 }
 
-// readProvenance reads the record of the run in runDir; false for a run that recorded none.
+// false for a run that recorded none.
 func readProvenance(runDir string) (provenance, bool, error) {
 	path := filepath.Join(runDir, ProvenanceFile)
 	data, err := os.ReadFile(path)
@@ -251,8 +235,7 @@ func readProvenance(runDir string) (provenance, bool, error) {
 	return rec, true, nil
 }
 
-// writeProvenance records the stage packs of r in the run directory dir, replacing the file whole: a record cut short
-// would stop every later start of the run.
+// Replaced whole: a record cut short would stop every later start of the run.
 func writeProvenance(dir string, r Resolved) error {
 	rec := provenance{Version: provenanceVersion, Packs: r.Packs, Stages: r.Stages, Libraries: r.Libraries}
 	for name, recipe := range r.layer.Agents {
@@ -272,7 +255,7 @@ func writeProvenance(dir string, r Resolved) error {
 
 var snapshotHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// recordedPack reads the snapshot rec names (see snapshotOf); a missing one is rebuilt from the same content.
+// A missing snapshot is rebuilt from the same content.
 func recordedPack(ctx context.Context, rec PackRecord, cacheRoot string) (Pack, error) {
 	p, err := snapshotOf(rec, cacheRoot)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -287,7 +270,7 @@ func recordedPack(ctx context.Context, rec PackRecord, cacheRoot string) (Pack, 
 	return p, nil
 }
 
-// pinnedPack reads a pack a binding pinned: its recorded snapshot while there, else the recorded commit.
+// Else the recorded commit.
 func pinnedPack(ctx context.Context, rec PackRecord, cacheRoot string) (Pack, error) {
 	p, err := snapshotOf(rec, cacheRoot)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -296,8 +279,7 @@ func pinnedPack(ctx context.Context, rec PackRecord, cacheRoot string) (Pack, er
 	return p, err
 }
 
-// snapshotOf reads the snapshot rec names from the directory the run's stages were frozen with while it holds the
-// recorded content, else from the cache at cacheRoot by its hash; fs.ErrNotExist when neither has it.
+// From the directory the stages were frozen with, else the cache by hash; fs.ErrNotExist when neither has it.
 func snapshotOf(rec PackRecord, cacheRoot string) (Pack, error) {
 	if !snapshotHash.MatchString(rec.Snapshot.SHA256) {
 		return Pack{}, errors.New("no valid snapshot hash was recorded")
@@ -310,8 +292,7 @@ func snapshotOf(rec PackRecord, cacheRoot string) (Pack, error) {
 	return p, err
 }
 
-// sameContent loads rec's pack from its source with the content rec recorded: a Git pack at the recorded commit,
-// never at its ref, which may have moved, and fetched only when the cache lacks it; a local pack from its folder.
+// A Git pack is taken at the recorded commit, never the ref, which may have moved.
 func sameContent(ctx context.Context, rec PackRecord, cacheRoot string) (Pack, error) {
 	src := rec.Source
 	if src.Kind == pipeline.SourceGit {
@@ -333,7 +314,6 @@ func sameContent(ctx context.Context, rec PackRecord, cacheRoot string) (Pack, e
 	}
 }
 
-// missingSnapshot says how to get back the snapshot the run started on.
 func missingSnapshot(rec PackRecord, cause error) error {
 	how := "put the pack folder back as it was when the run started"
 	if rec.Source.Kind == pipeline.SourceGit {
@@ -342,11 +322,10 @@ func missingSnapshot(rec PackRecord, cause error) error {
 	return fmt.Errorf("stage pack %s: %w and cannot be rebuilt: %v; %s, %s", describePack(rec), ErrSnapshotMissing, cause, how, newRunHint)
 }
 
-// flowSiteKeys are the fields a continued run takes from the flow as it is now, not from its record: the links to
-// other stages and the budget, which the engine itself reads from the flow file when a run continues.
+// The engine reads these from the flow file when a run continues, so they are not taken from the record.
 var flowSiteKeys = []string{"depends_on", "inputs", "budget"}
 
-// flowKeys are the flowSiteKeys of a stage; the engine keeps a template whole, its budget included.
+// The engine keeps a template whole, its budget included.
 func (u packUse) flowKeys() []string {
 	if u.template != "" {
 		return nil
@@ -354,8 +333,7 @@ func (u packUse) flowKeys() []string {
 	return flowSiteKeys
 }
 
-// matchSites gives each use of a pack written now the index of its recorded stage, -1 for none: first by the id it
-// expands to, so stages of one id template keep their records wherever they move, then by the id as written, in order.
+// Index of the recorded stage, -1 for none: by expanded id first, so moved stages keep records, then by written id.
 func (c *continuation) matchSites(written []packUse) []int {
 	stages := c.stages
 	match := slices.Repeat([]int{-1}, len(written))
@@ -378,8 +356,7 @@ func (c *continuation) matchSites(written []packUse) []int {
 	return match
 }
 
-// expandedID is the id the stage written as w expands to on the pack of rec, its parameters bound as in the first
-// expansion; "" when its use names another pack or the id is not a text.
+// "" when its use names another pack or the id is not text.
 func (c *continuation) expandedID(w *yaml.Node, rec StageRecord) string {
 	id := valueOf(w, keyID)
 	recorded, err := rec.siteNode()
@@ -402,7 +379,6 @@ func (c *continuation) expandedID(w *yaml.Node, rec StageRecord) string {
 	return v.Value
 }
 
-// writtenID is the id a stage declares as written, before parameters.
 func writtenID(m *yaml.Node) string {
 	if v := valueOf(m, keyID); v != nil && resolveAlias(v).Kind == yaml.ScalarNode {
 		return resolveAlias(v).Value
@@ -410,7 +386,6 @@ func writtenID(m *yaml.Node) string {
 	return ""
 }
 
-// valueOf is the value of key in the mapping m as written, nil without one.
 func valueOf(m *yaml.Node, key string) *yaml.Node {
 	for j := 0; j+1 < len(m.Content); j += 2 {
 		if m.Content[j].Value == key {
@@ -420,7 +395,6 @@ func valueOf(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// siteNode is the stage as the run recorded it.
 func (s StageRecord) siteNode() (*yaml.Node, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(s.Site), &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
@@ -429,8 +403,7 @@ func (s StageRecord) siteNode() (*yaml.Node, error) {
 	return doc.Content[0], nil
 }
 
-// continuedSite is the recorded stage with the fields flowKeys taken from the stage written now. A recorded field the
-// flow still writes the same way is the flow's own node, so its anchors keep serving the aliases after it.
+// A field written the same way stays the flow's node, so its anchors keep serving later aliases.
 func continuedSite(recorded, written *yaml.Node, flowKeys []string) *yaml.Node {
 	site := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", HeadComment: written.HeadComment, LineComment: written.LineComment, FootComment: written.FootComment}
 	for j := 0; j+1 < len(recorded.Content); j += 2 {
@@ -451,7 +424,6 @@ func continuedSite(recorded, written *yaml.Node, flowKeys []string) *yaml.Node {
 	return site
 }
 
-// sameValue tells whether two YAML values, both present, are written the same, as plain sees them.
 func sameValue(a, b *yaml.Node) bool {
 	if a == nil || b == nil {
 		return false
@@ -460,7 +432,6 @@ func sameValue(a, b *yaml.Node) bool {
 	return av != nil && bv != nil && reflect.DeepEqual(av, bv)
 }
 
-// sameUse tells whether two use sites name the same pack with the same parameters and overrides, flowKeys left out.
 func sameUse(a, b *yaml.Node, flowKeys []string) bool {
 	av, aok := plain(a).(map[string]any)
 	bv, bok := plain(b).(map[string]any)
@@ -471,8 +442,7 @@ func sameUse(a, b *yaml.Node, flowKeys []string) bool {
 	return aok && bok && reflect.DeepEqual(av, bv)
 }
 
-// plain is n for a comparison: a scalar is its tag and text, since a pack takes the text (tags 1.1 and 1.10 decode to
-// one number), and a mapping does not keep its order. nil once its aliases expand past maxExpandedNodes.
+// A scalar is tag and text (tags 1.1 and 1.10 decode alike); nil once aliases expand past maxExpandedNodes.
 func plain(n *yaml.Node) any {
 	n = withAliasesExpanded(n)
 	if n == nil {
@@ -500,7 +470,7 @@ func plain(n *yaml.Node) any {
 	return walk(n)
 }
 
-// siteText is the stage as the flow wrote it, aliases expanded and comments left out, for the run's record.
+// Aliases expanded, comments left out.
 func siteText(m *yaml.Node) (string, error) {
 	c := withAliasesExpanded(m)
 	if c == nil {
@@ -518,18 +488,15 @@ func dropComments(n *yaml.Node) {
 	}
 }
 
-// siteState is what became of a recorded stage in the flow file now.
 type siteState int
 
 const (
-	siteGone   siteState = iota // no stage of the flow continues it
-	siteKept                    // written as the run recorded it
-	siteEdited                  // its use, with or a field next to use changed
+	siteGone siteState = iota // no stage of the flow continues it
+	siteKept
+	siteEdited
 )
 
-// siteStates tells, per recorded stage or template, what became of it in the flow file data in flowDir and its use
-// there now (nil for none), then the changes that are about none of them. Stages that cannot be read count as unchanged,
-// and so do templates.
+// Stages and templates that cannot be read count as unchanged.
 func (c *continuation) siteStates(data []byte, flowDir string, read libraryReader) ([]siteState, []*yaml.Node, []Change) {
 	states, sites := slices.Repeat([]siteState{siteKept}, len(c.stages)), make([]*yaml.Node, len(c.stages))
 	doc, ok := parseDoc(data)
@@ -576,7 +543,7 @@ func (c *continuation) siteStates(data []byte, flowDir string, read libraryReade
 
 func isTemplate(s StageRecord) bool { return strings.HasPrefix(s.ID, flow.TemplateID("")) }
 
-// librariesNow lists a library as it is now, and as the run recorded it as far as it cannot be reached.
+// As it is now, falling back to the record for what cannot be reached.
 func (c *continuation) librariesNow(ctx context.Context, cacheRoot string, commits refCommits) libraryReader {
 	return func(use *yaml.Node, flowDir string) (LibraryRecord, error) {
 		src, err := ParseSource(use, flowDir)
@@ -595,15 +562,14 @@ func (c *continuation) librariesNow(ctx context.Context, cacheRoot string, commi
 	}
 }
 
-// Change is a stage of a continued run whose pack or use changed since the run started.
 type Change struct {
-	// StageID of a template is its flow.TemplateID; "" for an error about the templates of the flow as a whole.
+	// A template's is flow.TemplateID; "" for an error about the flow's templates as a whole.
 	StageID string `json:"stage_id"`
-	// Text says what changed and that the run keeps its recorded version.
+	// Says the run keeps its recorded version.
 	Text string `json:"text"`
 }
 
-// String names what changed; an error about no single stage names its place in the flow itself.
+// An error about no single stage names its place itself.
 func (c Change) String() string {
 	if c.StageID == "" {
 		return c.Text
@@ -611,11 +577,10 @@ func (c Change) String() string {
 	return fmt.Sprintf("stage %q: %s", c.StageID, c.Text)
 }
 
-// changeCheckWait bounds the look at the packs' sources: a source that does not answer in time is not reported.
+// A source that does not answer in time is not reported.
 const changeCheckWait = 30 * time.Second
 
-// Changes lists the pack stages of a continued run whose use or source (an edited folder, a moved tag) changed since it
-// started; sourceDir is a pipeline's local directory, which the user edits. A handed-over flow has the host's changes.
+// sourceDir is a pipeline's local directory, which the user edits. A handed-over flow has the host's changes.
 func Changes(ctx context.Context, r Resolved, cacheRoot, sourceDir string) []Change {
 	c := r.continued
 	if c == nil {
@@ -671,7 +636,7 @@ func Changes(ctx context.Context, r Resolved, cacheRoot, sourceDir string) []Cha
 	return append(out, others...)
 }
 
-// inSource is the pipeline's flow file in sourceDir: its path and its content, nil when it cannot be read.
+// Content is nil when it cannot be read.
 func (c *continuation) inSource(flowPath, sourceDir string) (string, []byte) {
 	rel, err := filepath.Rel(c.within, flowPath)
 	if err != nil || !inside(c.within, flowPath) {
@@ -682,8 +647,7 @@ func (c *continuation) inSource(flowPath, sourceDir string) (string, []byte) {
 	return path, data
 }
 
-// currentSource is the pack the stage written as site in the flow file in flowDir names now, as a new run would read
-// it: a relative use is taken from where the file is now. recorded serves when the flow cannot be read.
+// A relative use is taken from where the file is now; recorded serves when the flow cannot be read.
 func currentSource(site *yaml.Node, flowDir string, recorded pipeline.Source) pipeline.Source {
 	if site == nil || valueOf(site, keyUse) == nil {
 		return recorded
@@ -695,9 +659,7 @@ func currentSource(site *yaml.Node, flowDir string, recorded pipeline.Source) pi
 	return src
 }
 
-// sourceChange says what the source src of the recorded pack rec holds now that differs from it, "" when nothing
-// differs or the source cannot be reached. A source that changed into something that no longer loads is a change, but
-// a folder of a library closed to this user is only out of reach, as the whole library may be.
+// "" when same or unreachable. No longer loading is a change, but a closed library folder is only out of reach.
 func sourceChange(ctx context.Context, rec PackRecord, src pipeline.Source, fromLibrary bool, cacheRoot string, commits refCommits) string {
 	if src.Kind == pipeline.SourceGit {
 		commit, err := commits.resolve(ctx, src, cacheRoot)
@@ -725,7 +687,6 @@ func sourceChange(ctx context.Context, rec PackRecord, src pipeline.Source, from
 	return contentChange(p, rec)
 }
 
-// contentChange names the content p holds now when it differs from the recorded rec, "" when it is the same.
 func contentChange(p Pack, rec PackRecord) string {
 	if p.Snapshot.SHA256 == rec.Snapshot.SHA256 {
 		return ""
@@ -737,11 +698,9 @@ func contentChange(p Pack, rec PackRecord) string {
 	return text + fmt.Sprintf(", sha256:%.12s", p.Snapshot.SHA256)
 }
 
-// NoticeChanged is the type of the feed notice of a Change.
 const NoticeChanged = "stage_pack_changed"
 
-// recordChanges adds every change to the feed of the run in runDir: notices.jsonl, which the dashboard replays to each
-// client that connects. The engine publishes no notice for afm, so it is written when the run is opened.
+// notices.jsonl is replayed to each client; the engine publishes no notice for afm.
 func recordChanges(runDir string, changes []Change) error {
 	if len(changes) == 0 {
 		return nil
@@ -762,7 +721,6 @@ func recordChanges(runDir string, changes []Change) error {
 	return errors.Join(err, f.Close())
 }
 
-// notice is one line of a run's notices.jsonl.
 type notice struct {
 	Time    time.Time `json:"time"`
 	Type    string    `json:"type"`

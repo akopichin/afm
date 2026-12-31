@@ -14,7 +14,6 @@ import (
 	"github.com/akopichin/afm/contracts/budget"
 )
 
-// fakeBudgets records every call; err and updateErr script the failures.
 type fakeBudgets struct {
 	mu        sync.Mutex
 	calls     []string

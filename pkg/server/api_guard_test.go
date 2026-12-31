@@ -17,7 +17,6 @@ import (
 
 const foreignOrigin = "http://evil.example"
 
-// postFromForeignOrigin posts body as a page on another site would.
 func postFromForeignOrigin(t *testing.T, srv *Server, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	raw, err := json.Marshal(body)
@@ -31,8 +30,7 @@ func postFromForeignOrigin(t *testing.T, srv *Server, path string, body any) *ht
 	return w
 }
 
-// Any web page the user has open can send a simple POST to the loopback API without a preflight; the server must
-// refuse it before a handler runs, on the routes that check nothing themselves.
+// A web page can send a simple POST to the loopback API without a preflight.
 func TestAPIGuard_RefusesForeignOriginOnStageAndFlowMutations(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	flow := &fakeFlowActions{reviewState: reviewStatePaused}
@@ -72,8 +70,7 @@ func TestAPIGuard_RefusesForeignOriginOnStageAndFlowMutations(t *testing.T) {
 	}
 }
 
-// Non-browser clients (agents, the SDK, Desktop's main process) send no Origin, and the dashboard sends its own;
-// both keep working, and a foreign page may still read through GET, which CORS keeps it from seeing.
+// Non-browser clients send no Origin; a foreign page may still GET, which CORS keeps it from seeing.
 func TestAPIGuard_AdmitsRequestsWithoutOriginOrFromTheSameOrigin(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	var feedbacks []string
@@ -105,7 +102,7 @@ func TestAPIGuard_AdmitsRequestsWithoutOriginOrFromTheSameOrigin(t *testing.T) {
 	}
 }
 
-// A foreign page must not read the run's event stream: WebSocket handshakes are not subject to CORS.
+// WebSocket handshakes are not subject to CORS.
 func TestAPIGuard_RefusesForeignOriginOnTheWebSocket(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	ts := httptest.NewServer(srv.Handler())
@@ -132,7 +129,6 @@ func TestAPIGuard_RefusesForeignOriginOnTheWebSocket(t *testing.T) {
 	}
 }
 
-// A multi-megabyte feedback must not be buffered and written to the journal.
 func TestAPIGuard_CapsRequestBodies(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	reached := 0
@@ -161,7 +157,7 @@ func TestAPIGuard_CapsRequestBodies(t *testing.T) {
 	}
 }
 
-// The attachment upload keeps its own, larger limit: a pasted screenshot is bigger than a command.
+// A pasted screenshot is bigger than a command.
 func TestAPIGuard_AttachmentUploadKeepsItsLargerLimit(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/stages/"+testStageID+"/attachments", bytes.NewReader(make([]byte, 2<<20)))
@@ -173,7 +169,6 @@ func TestAPIGuard_AttachmentUploadKeepsItsLargerLimit(t *testing.T) {
 	}
 }
 
-// The dashboard sends no data frames; a client streaming a huge one must lose the connection, not be read forever.
 func TestWebSocket_DropsAClientThatSendsAnOversizedFrame(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	ts := httptest.NewServer(srv.Handler())
@@ -191,8 +186,7 @@ func TestWebSocket_DropsAClientThatSendsAnOversizedFrame(t *testing.T) {
 	waitForCondition(t, func() bool { return srv.ConnectedClients() == 0 })
 }
 
-// When the writer gives up on a client (here: the event queue overflowed), the connection ends at once instead of
-// waiting for the client's pong deadline, so the dashboard hold at exit does not count it.
+// The connection must not wait for the pong deadline, or the dashboard hold at exit counts it.
 func TestWebSocket_WriterExitEndsTheConnection(t *testing.T) {
 	events := &pushedEvents{events: make(chan bus.Event), unsubscribed: make(chan struct{}), dropped: 11}
 	srv := New(Config{RedactSecrets: testenv.RedactSecrets, UIBus: events})

@@ -10,11 +10,9 @@ import (
 	"time"
 )
 
-// usageFileName is the fixed name of a run's durable usage ledger, always
-// directly under the run directory (like events.jsonl / state.json).
 const usageFileName = "usage.jsonl"
 
-// ErrCorruptUsage is returned when a complete line in usage.jsonl fails to parse as a UsageRecord.
+// ErrCorruptUsage: a complete line in usage.jsonl did not parse.
 var ErrCorruptUsage = errors.New("accounting: corrupt usage.jsonl")
 
 // Store is the single live writer of a run's usage.jsonl.
@@ -26,15 +24,13 @@ type Store struct {
 	unavailable bool
 	lastErr     error
 
-	// revision counts every change that can affect a CostSnapshot result: a successful Append, or the store
-	// latching unavailable.
+	// counts changes that affect CostSnapshot: an Append or latching unavailable
 	revision       uint64
 	cachedRevision uint64
 	cachedBundle   *CostBundle
 }
 
-// Open opens <runDir>/usage.jsonl for append and replays any existing content into an in-memory Ledger, so
-// a resumed run's Snapshot reflects everything recorded before the restart.
+// Open replays usage.jsonl, so a resumed run keeps earlier usage.
 func Open(runDir string, r *Resolver) (*Store, error) {
 	path := filepath.Join(runDir, usageFileName)
 
@@ -53,8 +49,7 @@ func Open(runDir string, r *Resolver) (*Store, error) {
 		s.ledger = *ledger
 	}
 	if loadErr != nil {
-		// Corrupt on load: keep the file open (never blocks resume) but stop
-		// trusting/extending it.
+		// Corrupt: do not block resume, but stop extending the file.
 		s.unavailable = true
 		s.lastErr = loadErr
 		return s, loadErr
@@ -62,8 +57,7 @@ func Open(runDir string, r *Resolver) (*Store, error) {
 	return s, nil
 }
 
-// Load reads a run's usage.jsonl read-only and returns the Ledger it describes. A complete-but-unparseable
-// interior line returns ErrCorruptUsage; the file itself is never touched.
+// Load reads a run's usage.jsonl read-only; a bad interior line is ErrCorruptUsage.
 func Load(runDir string) (*Ledger, error) {
 	l, err := loadLedger(filepath.Join(runDir, usageFileName))
 	if err != nil {
@@ -72,8 +66,6 @@ func Load(runDir string) (*Ledger, error) {
 	return l, nil
 }
 
-// loadLedger is the single parser shared by Load (read-only) and Open
-// (replay-on-resume). It never writes to disk.
 func loadLedger(path string) (*Ledger, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -90,12 +82,10 @@ func loadLedger(path string) (*Ledger, error) {
 		isLast := i == len(lines)-1
 		if isLast {
 			if !endsWithNewline {
-				// Torn tail: an incomplete final line, never committed with
-				// its trailing \n. Benign — ignore it, not corruption.
+				// Torn tail without "\n" was never committed: not corruption.
 				break
 			}
 			if len(line) == 0 {
-				// The empty element bytes.Split leaves after a trailing \n.
 				continue
 			}
 		}
@@ -111,24 +101,17 @@ func loadLedger(path string) (*Ledger, error) {
 	return l, nil
 }
 
-// Append writes and fsyncs usage before updating the ledger. Write failures disable accounting and must
-// not fail the stage.
+// Append fsyncs before updating the ledger. A write failure disables accounting, it must not fail the stage.
 func (s *Store) Append(obs Observation, stageID, phase, scope string) error {
 	return s.appendRecord(BuildRecord(s.r, obs, stageID, phase, scope))
 }
 
-// AppendTask is Append plus task-cost attribution (T3.8): the SAME pricing logic (BuildRecord), with
-// task_id/root_stage_id/parent_task_id/profile_id folded on afterward via BuildTaskRecord. A task's usage
-// lands in the SAME flat ledger as every other record — there is no separate "task ledger" to keep in sync,
-// which is what lets RunSummary/SummaryByStage keep counting every invocation exactly once without any
-// task-specific special-casing.
+// AppendTask is Append with task attribution, into the same ledger so every call is counted once.
 func (s *Store) AppendTask(obs Observation, meta TaskMeta, phase, scope string) error {
 	return s.appendRecord(BuildTaskRecord(s.r, obs, meta, phase, scope))
 }
 
-// appendRecord is the single writer both Append and AppendTask funnel through: stamp timestamps, marshal,
-// write+fsync, then update the in-memory ledger. Write failures disable accounting and must not fail the
-// stage/task that triggered them.
+// A write failure disables accounting, it must not fail the stage or task.
 func (s *Store) appendRecord(rec UsageRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -166,30 +149,28 @@ func (s *Store) appendRecord(rec UsageRecord) error {
 	return nil
 }
 
-// markUnavailable must be called with mu held.
+// call with mu held
 func (s *Store) markUnavailable(err error) {
 	s.unavailable = true
 	s.lastErr = err
 	s.revision++
 }
 
-// Snapshot returns a point-in-time copy of the ledger accumulated so far —
-// safe for the caller to read/aggregate without racing further Appends.
+// Snapshot returns a copy of the ledger, safe against further Appends.
 func (s *Store) Snapshot() *Ledger {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return &Ledger{recs: append([]UsageRecord(nil), s.ledger.recs...)}
 }
 
-// Unavailable reports whether a write/fsync (or a corrupt file found at
-// Open) has permanently disabled further writes for this Store.
+// Unavailable: a write failure or a corrupt file disabled writes for good.
 func (s *Store) Unavailable() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.unavailable
 }
 
-// Close closes the underlying file handle.
+// Close closes the file.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

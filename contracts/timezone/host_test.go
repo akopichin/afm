@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// setLocaltimePath подменяет путь к /etc/localtime на время теста.
 func setLocaltimePath(t *testing.T, path string) {
 	t.Helper()
 	prev := localtimePath
@@ -15,7 +14,6 @@ func setLocaltimePath(t *testing.T, path string) {
 	t.Cleanup(func() { localtimePath = prev })
 }
 
-// unsetTZ убирает $TZ, регистрируя восстановление исходного значения.
 func unsetTZ(t *testing.T) {
 	t.Helper()
 	t.Setenv("TZ", "")
@@ -115,8 +113,7 @@ func TestHost_CustomAbsoluteTZEnvKeepsRuntimeOffset(t *testing.T) {
 	t.Setenv("TZ", zoneFile)
 	_, offSec := time.Now().Zone()
 
-	// A custom zone file has no IANA name. /etc/localtime must not replace
-	// the explicit TZ override, even when its symlink has a known name.
+	// /etc/localtime must not replace an explicit TZ override.
 	otherZone := "Asia/Tokyo"
 	if offSec/60 == 540 {
 		otherZone = "Pacific/Kiritimati"
@@ -309,8 +306,7 @@ func TestHostZoneFile_ValidatedCopyKeepsDSTRules(t *testing.T) {
 }
 
 func TestFromTransport_IANAShapedNameWithoutTzdata(t *testing.T) {
-	// Имя синтаксически корректно, но отсутствует в tzdata: контейнер не обязан
-	// иметь базу зон, чтобы передать имя дальше в браузер.
+	// Контейнер не обязан иметь базу зон, чтобы передать имя в браузер.
 	t.Setenv(EnvHostTimeZone, "Mars/Olympus_Mons")
 	t.Setenv(EnvHostUTCOffsetMinutes, "-330")
 

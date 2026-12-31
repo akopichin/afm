@@ -15,12 +15,10 @@ function BrowseHarness() {
   )
 }
 
-// Files внутри читают комментарии из run-scoped CommentProvider, как в App.
 function render(ui: React.ReactElement): RenderResult {
   return rtlRender(ui, { wrapper: ({ children }) => <CommentProvider runId="r1">{children}</CommentProvider> })
 }
 
-// filesUnderRun — для теста смены рана: runId задаёт сам тест.
 function filesUnderRun(runId: string, startedAt: string) {
   return (
     <CommentProvider runId={runId}>
@@ -152,14 +150,12 @@ describe('FileBrowserProvider', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: /a\.go/ }))
     await waitFor(() => expect(screen.getByRole('button', { name: /insert references/i })).not.toBeDisabled())
 
-    // New run starts — the flow footer would report a different startedAt.
     rerender(
       <FileBrowserProvider flowName="flow1" startedAt="t2">
         <PickHarness onInsert={() => {}} />
       </FileBrowserProvider>,
     )
 
-    // The run change also closes the modal (freshly opened next time, empty selection).
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Pick files' }))
     await screen.findByRole('button', { name: 'afm' })
@@ -181,8 +177,7 @@ describe('FileBrowserProvider', () => {
     fireEvent.click(opener)
     expect(await screen.findByRole('dialog', { name: /browse project files/i })).toBeInTheDocument()
 
-    // Закрываем крестиком — фокус обязан вернуться на кнопку-открыватель, а не
-    // «упасть» на body (иначе клавиатурный пользователь теряет место).
+    // Фокус обязан вернуться на открыватель, а не на body.
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(document.activeElement).toBe(opener)
@@ -238,8 +233,7 @@ describe('FileBrowserProvider', () => {
     expect(screen.getByRole('button', { name: /insert references/i })).toBeDisabled()
   })
 
-  // Finding 5: capabilities.file_browser=false must gate the provider itself, not just the header button —
-  // a defensive no-op in case something still calls openBrowser/pickFiles while disabled.
+  // enabled=false must gate the provider itself, not just the header button.
   test('enabled=false: openBrowser and pickFiles are no-ops — the modal never opens and the files API is never called', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     const onInsert = vi.fn()
@@ -258,7 +252,6 @@ describe('FileBrowserProvider', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  // A late getReference must not restore selection after the run changes.
   test('stale getReference: resolving after a run change does not resurrect the selection', async () => {
     let resolveReference: ((response: Response) => void) | undefined
     let referenceCalls = 0
@@ -291,22 +284,17 @@ describe('FileBrowserProvider', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: /a\.go/ }))
     expect(referenceCalls).toBe(1)
 
-    // The run changes WHILE the getReference call for a.go is still in flight
-    // (the flow footer would report a new startedAt for a fresh run).
     rerender(
       <FileBrowserProvider flowName="flow1" startedAt="t2">
         <PickHarness onInsert={() => {}} />
       </FileBrowserProvider>,
     )
 
-    // Now the stale request finally resolves.
     await act(async () => {
       resolveReference?.(jsonResponse({ path: 'a.go', display_path: 'afm/a.go', reference: '[AFM file: "/w/afm/a.go"]' }))
       await Promise.resolve()
     })
 
-    // Reopen the picker for the new run — selection must still be empty,
-    // not resurrected by the stale resolve.
     fireEvent.click(screen.getByRole('button', { name: 'Pick files' }))
     await screen.findByRole('button', { name: 'afm' })
     expect(screen.getByRole('button', { name: /insert references/i })).toBeDisabled()
@@ -350,7 +338,6 @@ describe('FileBrowserProvider', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Pick files' }))
     fireEvent.click(await screen.findByRole('button', { name: 'afm' }))
-    // a.go's getReference stays pending; b.go's resolves immediately.
     fireEvent.click(await screen.findByRole('checkbox', { name: /a\.go/ }))
     fireEvent.click(await screen.findByRole('checkbox', { name: /b\.go/ }))
 
@@ -358,18 +345,13 @@ describe('FileBrowserProvider', () => {
     await waitFor(() => expect(insertButton).not.toBeDisabled())
     fireEvent.click(insertButton)
 
-    // Only b.go's resolved reference was inserted — the picker session ended
-    // (and its selection cleared) while a.go was still in flight.
     expect(inserted).toEqual([['[AFM file: "/w/afm/b.go"]']])
 
-    // The stale a.go request resolves only now, after submit.
     await act(async () => {
       resolveSlowReference?.(jsonResponse({ path: 'a.go', display_path: 'afm/a.go', reference: '[AFM file: "/w/afm/a.go"]' }))
       await Promise.resolve()
     })
 
-    // A brand new pick session must start with an empty selection, not with
-    // a.go resurrected by the stale resolve from the previous session.
     fireEvent.click(screen.getByRole('button', { name: 'Pick files' }))
     await screen.findByRole('button', { name: 'afm' })
     expect(screen.getByRole('button', { name: /insert references/i })).toBeDisabled()
@@ -520,7 +502,6 @@ describe('FileBrowserProvider', () => {
       fireEvent.click(send)
       await waitFor(() => expect(sendExactMessage).toHaveBeenCalledTimes(1))
 
-      // Files закрыт до ответа сервера.
       fireEvent.click(screen.getByRole('button', { name: 'Close send dialog' }))
       fireEvent.click(screen.getByRole('button', { name: 'Close' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

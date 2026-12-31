@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react'
 
 const TICK_INTERVAL_MS = 1000
 
-// Секундомер накопленного Idle-времени: accumulatedMs плюс живая дельта с since, пока флоу простаивает
-// прямо сейчас.
 export function useIdleMs(accumulatedMs: number, since: string | null, statusLive: boolean): number {
   const [displayMs, setDisplayMs] = useState(accumulatedMs)
 

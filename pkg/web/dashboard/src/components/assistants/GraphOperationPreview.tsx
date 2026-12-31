@@ -1,13 +1,10 @@
 import type { ReactElement } from 'react'
 import { ExecutorBadge } from '../ExecutorBadge'
 
-// GraphStagePreview — the app-facing (camelCase) shape of one resolved graph.InsertionPlan, decoupled from
-// the wire's AddStagePreviewView (src/api/run-client.ts) so this component stays reusable outside the specific
-// fetch flow AddStageDialog drives it with.
+// Decoupled from the wire type so the component is reusable.
 export type GraphStagePreview = {
   id: string
   dependsOn: string[]
-  // command/commandName — the new stage's raw executor command and the server's readable name for it.
   command?: string
   commandName?: string
   extraDeps?: Record<string, string[]>
@@ -16,8 +13,7 @@ export type GraphStagePreview = {
 
 export type GraphOperationPreviewProps = {
   kind: 'insert_before' | 'append'
-  // targetId — insert_before only: the stage the new one is inserted before, and the key into
-  // preview.extraDeps for the dependency it gains.
+  // insert_before only; key into preview.extraDeps.
   targetId?: string
   preview: GraphStagePreview
 }
@@ -59,12 +55,7 @@ function Warnings({ warnings }: { warnings?: string[] }): ReactElement | null {
   )
 }
 
-// GraphOperationPreview is the read-only summary of what POST /api/run/graph/{preview|commit} will actually
-// change (dev-plan.md §11.3): for insert_before this is the dependency DIFF of the target stage — what it
-// depended on BEFORE the new stage existed vs. AFTER — not merely "a new row will appear in the list"
-// (TestDialog_ShowsDependencyDiffNotJustPosition). For append it is the explicit list of stages the new one
-// will wait for, with any non-fatal warnings (e.g. a failed/blocked dependency) flagged visibly rather than
-// buried in prose (TestDialog_ShowsWhatNewStageWillWaitFor). Pure presentational: props in, JSX out.
+// For insert_before show the target's dependency diff, not just that a row appears.
 export function GraphOperationPreview({ kind, targetId, preview }: GraphOperationPreviewProps): ReactElement {
   if (kind === 'insert_before') {
     const before = preview.dependsOn

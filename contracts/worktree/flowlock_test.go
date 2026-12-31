@@ -14,7 +14,6 @@ func TestTryLockFlow_ExclusiveAcrossFlows(t *testing.T) {
 	}
 	defer a.Close()
 
-	// A different flow name must not be blocked by flow-a's lock.
 	b, err := TryLockFlow(dir, "flow-b")
 	if err != nil {
 		t.Fatalf("TryLockFlow(flow-b): %v", err)

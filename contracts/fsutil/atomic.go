@@ -7,10 +7,7 @@ import (
 	"runtime"
 )
 
-// AtomicWriteFile atomically replaces path with data: it writes and fsyncs a same-directory temp file with
-// permissions perm (set before the rename, regardless of umask), renames it over path, then fsyncs the parent
-// directory (skipped on Windows, where a directory cannot be fsynced). Missing parent directories are created
-// with 0755.
+// AtomicWriteFile atomically replaces path (temp file, fsync, rename); perm ignores umask, parents get 0755.
 func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	dirName := filepath.Dir(path)
 	if err := os.MkdirAll(dirName, 0755); err != nil {
@@ -40,8 +37,7 @@ func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("rename temp: %w", err)
 	}
-	// На Windows fsync папки невозможен: FlushFileBuffers требует права записи, а os.Open открывает
-	// папку только на чтение.
+	// На Windows fsync папки невозможен: нужны права записи, а os.Open открывает папку только на чтение.
 	if runtime.GOOS == "windows" { //nolint:goconst // второе вхождение — в тесте, константа не нужна
 		return nil
 	}

@@ -11,15 +11,14 @@ import (
 type HealthStatus string
 
 const (
-	// HealthOK: every line was understood.
+	// All lines understood.
 	HealthOK HealthStatus = "ok"
-	// HealthDegraded: records are readable but some facts were skipped or refused.
+	// Readable, but some facts were skipped or refused.
 	HealthDegraded HealthStatus = "degraded"
-	// HealthUnavailable: the journal is missing, unreadable or no longer writable.
+	// Missing, unreadable or no longer writable.
 	HealthUnavailable HealthStatus = "unavailable"
 )
 
-// Machine reasons behind a Health status.
 const (
 	ReasonNoJournal          = "no_journal"
 	ReasonMissingHeader      = "missing_header"
@@ -35,26 +34,26 @@ var unavailableReasons = map[string]bool{
 	ReasonUnsupportedVersion: true, ReasonIOFailed: true,
 }
 
-// Health is a journal's status with the sorted machine reasons behind it.
+// Health is a status with its sorted reasons.
 type Health struct {
 	Status  HealthStatus
 	Reasons []string
 }
 
-// Snapshot is an immutable view of the journal. Records are in file order, without the header.
+// Snapshot is an immutable view; records are in file order, without the header.
 type Snapshot struct {
 	Header  Header
 	Records []Record
-	// Revision grows with every accepted record and every new health reason, never otherwise.
+	// Grows only with a new record or health reason.
 	Revision uint64
 	Health   Health
 }
 
-// journal is the in-memory image of the file. Replay and Append share its rules.
+// Replay and Append share its rules.
 type journal struct {
 	header  Header
 	records []Record
-	// facts holds the stored form of each accepted fact, to tell repeats from conflicts.
+	// stored form of accepted facts, to tell repeats from conflicts
 	facts   map[factKey]string
 	reasons map[string]bool
 }
@@ -76,7 +75,6 @@ func newJournal() *journal {
 	return &journal{facts: map[factKey]string{}, reasons: map[string]bool{}}
 }
 
-// classify compares rec (in stored form line) with what is already accepted.
 // A job either started or failed to start, never both.
 func (j *journal) classify(rec Record, line string) verdict {
 	if prev, ok := j.facts[factKey{rec.Type, rec.JobID}]; ok {
@@ -117,8 +115,7 @@ func (j *journal) health() Health {
 	return Health{Status: status, Reasons: reasons}
 }
 
-// snapshot shares the append-only records without copying: capping the capacity makes a
-// later append (here or by the caller) write outside the snapshot's window.
+// Capped capacity makes a later append write outside the snapshot's window.
 func (j *journal) snapshot() Snapshot {
 	n := len(j.records)
 	return Snapshot{
@@ -129,8 +126,7 @@ func (j *journal) snapshot() Snapshot {
 	}
 }
 
-// replay rebuilds the journal from file content and returns the offset just past the last
-// complete line. A final line without "\n" was never committed and is ignored. It never writes.
+// A final line without "\n" was never committed and is ignored. Never writes.
 func replay(data []byte) (*journal, int) {
 	j := newJournal()
 	pos, sawHeader := 0, false
@@ -160,7 +156,7 @@ func replay(data []byte) (*journal, int) {
 	return j, pos
 }
 
-// readHeader parses the first line and returns the reason it is unusable, or "".
+// returns why the header is unusable, or ""
 func (j *journal) readHeader(line []byte) string {
 	var h Header
 	if err := json.Unmarshal(line, &h); err != nil {

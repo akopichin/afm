@@ -23,7 +23,6 @@ function TestComponent({ value, maxHeight }: { value: string; maxHeight: number 
   return <textarea ref={ref} data-testid="textarea" defaultValue={value} />
 }
 
-// Model conditional textarea mounting with a trailing action button, as PlanPanel/DialogChannel do.
 function TestComponentWithSibling({ value, maxHeight }: { value: string; maxHeight: number }) {
   const ref = useAutoGrowTextarea(value, maxHeight)
   return (
@@ -75,12 +74,10 @@ describe('useAutoGrowTextarea', () => {
     rerender(<TestComponent value="three lines and more" maxHeight={400} />)
     expect(textarea.style.height).toBe('90px')
 
-    // display: none — no layout. A send that completes meanwhile trims the draft.
     Object.assign(layout, { scrollHeight: 0, clientHeight: 0 })
     rerender(<TestComponent value="more" maxHeight={400} />)
     expect(textarea.style.height).toBe('90px')
 
-    // Shown again: the remaining draft is measured.
     Object.assign(layout, { scrollHeight: 40, clientHeight: 40 })
     lastObserver?.trigger()
     expect(textarea.style.height).toBe('40px')
@@ -97,7 +94,7 @@ describe('useAutoGrowTextarea', () => {
 
     Object.assign(layout, { scrollHeight: 0, clientHeight: 0 })
     lastObserver?.trigger()
-    // A narrower window wraps the same text onto more lines.
+    // A narrower window wraps onto more lines.
     Object.assign(layout, { scrollHeight: 210, clientHeight: 90 })
     lastObserver?.trigger()
     expect(textarea.style.height).toBe('210px')
@@ -107,7 +104,6 @@ describe('useAutoGrowTextarea', () => {
     const { rerender } = render(<TestComponent value="" maxHeight={400} />)
     const textarea = screen.getByTestId('textarea') as HTMLTextAreaElement
 
-    // Mock scrollHeight
     Object.defineProperty(textarea, 'scrollHeight', { value: 120, configurable: true })
 
     rerender(<TestComponent value="some text" maxHeight={400} />)
@@ -120,10 +116,9 @@ describe('useAutoGrowTextarea', () => {
     try {
       const { rerender } = render(<TestComponent value="" maxHeight={400} />)
       const textarea = screen.getByTestId('textarea') as HTMLTextAreaElement
-      // Mount ran the layout effect once — it must NOT have scrolled the page.
+      // Mount must not scroll the page.
       expect(spy).not.toHaveBeenCalled()
 
-      // A subsequent value change (the user typing) DOES keep the field visible.
       Object.defineProperty(textarea, 'scrollHeight', { value: 120, configurable: true })
       rerender(<TestComponent value="typed" maxHeight={400} />)
       expect(spy).toHaveBeenCalled()
@@ -133,8 +128,7 @@ describe('useAutoGrowTextarea', () => {
   })
 
   it('does NOT scrollIntoView on mount even under StrictMode (layout effect replay)', () => {
-    // StrictMode double-invokes layout effects in dev; a "first effect run" counter would flip on the
-    // first pass and let the replay scroll.
+    // A "first effect run" counter would flip under StrictMode and let the replay scroll.
     const spy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
     try {
       render(
@@ -152,7 +146,6 @@ describe('useAutoGrowTextarea', () => {
     const { rerender } = render(<TestComponent value="" maxHeight={400} />)
     const textarea = screen.getByTestId('textarea') as HTMLTextAreaElement
 
-    // Mock scrollHeight to exceed maxHeight
     Object.defineProperty(textarea, 'scrollHeight', { value: 999, configurable: true })
 
     rerender(<TestComponent value="a very long comment" maxHeight={400} />)
@@ -164,19 +157,15 @@ describe('useAutoGrowTextarea', () => {
     const { rerender } = render(<TestComponent value="" maxHeight={400} />)
     const textarea = screen.getByTestId('textarea') as HTMLTextAreaElement
 
-    // First render: hook sets height based on scrollHeight
     Object.defineProperty(textarea, 'scrollHeight', { value: 120, configurable: true })
     rerender(<TestComponent value="first draft" maxHeight={400} />)
     expect(textarea.style.height).toBe('120px')
 
-    // Simulate user dragging the resize handle
     textarea.style.height = '250px'
     lastObserver?.trigger()
 
-    // Change scrollHeight (simulating more content would create more scroll)
     Object.defineProperty(textarea, 'scrollHeight', { value: 500, configurable: true })
 
-    // Rerender with different value — height should stay locked at 250px
     rerender(<TestComponent value="first draft, now much longer" maxHeight={400} />)
 
     expect(textarea.style.height).toBe('250px')
@@ -186,25 +175,19 @@ describe('useAutoGrowTextarea', () => {
     const { rerender } = render(<TestComponent value="" maxHeight={400} />)
     const textarea = screen.getByTestId('textarea') as HTMLTextAreaElement
 
-    // First value: hook sets height
     Object.defineProperty(textarea, 'scrollHeight', { value: 120, configurable: true })
     rerender(<TestComponent value="first draft" maxHeight={400} />)
 
-    // Simulate manual resize
     textarea.style.height = '250px'
     lastObserver?.trigger()
 
-    // Further value change — should stay locked
     rerender(<TestComponent value="first draft, locked" maxHeight={400} />)
     expect(textarea.style.height).toBe('250px')
 
-    // Change scrollHeight
     Object.defineProperty(textarea, 'scrollHeight', { value: 90, configurable: true })
 
-    // Clear value — should reset lock
     rerender(<TestComponent value="" maxHeight={400} />)
 
-    // New value — lock should be released, hook should grow again
     rerender(<TestComponent value="a fresh comment" maxHeight={400} />)
 
     expect(textarea.style.height).toBe('90px')
@@ -237,13 +220,10 @@ describe('useAutoGrowTextarea', () => {
   })
 
   it('engages the manual-resize lock even when the textarea mounts after the hook first runs', () => {
-    // Comment form starts closed — the hook runs (at the parent's top level)
-    // before the textarea exists at all.
     const { rerender } = render(<ConditionalTestComponent show={false} value="" maxHeight={400} />)
     expect(screen.queryByTestId('textarea')).toBeNull()
 
-    // Comment form "opens" — the textarea mounts well after the hook's first
-    // render. This is exactly the late-mount scenario from PlanPanel/DialogChannel.
+    // Late mount, as in PlanPanel/DialogChannel.
     rerender(<ConditionalTestComponent show={true} value="" maxHeight={400} />)
     const textarea = screen.getByTestId('textarea') as HTMLTextAreaElement
 
@@ -251,14 +231,11 @@ describe('useAutoGrowTextarea', () => {
     rerender(<ConditionalTestComponent show={true} value="first draft" maxHeight={400} />)
     expect(textarea.style.height).toBe('120px')
 
-    // Simulate the user dragging the resize handle on the late-mounted textarea.
     textarea.style.height = '250px'
     lastObserver?.trigger()
 
-    // Change scrollHeight (simulating more content would create more scroll).
     Object.defineProperty(textarea, 'scrollHeight', { value: 500, configurable: true })
 
-    // Rerender with a different value — height should stay locked at 250px.
     rerender(<ConditionalTestComponent show={true} value="first draft, now much longer" maxHeight={400} />)
     expect(textarea.style.height).toBe('250px')
   })

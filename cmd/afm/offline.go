@@ -16,7 +16,6 @@ import (
 
 const runIDFlag = "run-id"
 
-// offlineRunChoice is the part of the help of approve, retry and revise that tells which run they change.
 const offlineRunChoice = `The command changes a stopped run. Without --run-id the stage picks it: the newest run that
 holds the stage, when all the runs that hold it have one run name and the newest two of them
 did not start in the same second. The run name is the part of the run ID before its start
@@ -29,13 +28,12 @@ func addRunIDFlag(cmd *cobra.Command, runID *string) {
 	cmd.Flags().StringVar(runID, runIDFlag, "", "change only this run: the name of its directory in .afm/runs")
 }
 
-// runIDGiven tells the two ways of addressing apart: an empty --run-id is an invalid run ID, not the stage alone.
+// An empty --run-id is an invalid run ID, not the stage alone.
 func runIDGiven(cmd *cobra.Command) bool {
 	return cmd.Flags().Changed(runIDFlag)
 }
 
-// offlineCLIError words the errors of an offline command for the CLI. A refusal, and a stage that does not tell
-// which run is meant (with the commands that name it), print why and exit without the usage text.
+// Refusals and an ambiguous stage print why and exit without usage.
 func offlineCLIError(cmd *cobra.Command, err error) error {
 	var status *engine.StatusError
 	switch {
@@ -71,8 +69,7 @@ func offlineCLIError(cmd *cobra.Command, err error) error {
 	return refuseOffline(cmd, strings.Join(withStdinNote(cmd, lines), "\n"))
 }
 
-// activeRunMessage names the run another process holds. Without --run-id the stage picked that run, so the message
-// also prints the command that changes a stopped run instead.
+// Without --run-id the stage picked the run, so also print the command that changes a stopped one.
 func activeRunMessage(cmd *cobra.Command, err error) string {
 	subject := "run"
 	var active *engine.RunActiveError
@@ -89,7 +86,7 @@ func activeRunMessage(cmd *cobra.Command, err error) string {
 	return strings.Join(withStdinNote(cmd, lines), "\n")
 }
 
-// withStdinNote adds the last line of a printed repeat: revise read its feedback from stdin, and the repeat does too.
+// revise read feedback from stdin, and the repeat does too.
 func withStdinNote(cmd *cobra.Command, lines []string) []string {
 	if readsFeedbackFromStdin(cmd) {
 		lines = append(lines, "Pass the feedback on stdin again, as before.")
@@ -97,25 +94,22 @@ func withStdinNote(cmd *cobra.Command, lines []string) []string {
 	return lines
 }
 
-// refuseOffline prints the reason the command changed nothing and exits without the usage text.
 func refuseOffline(cmd *cobra.Command, reason string) error {
 	cmd.PrintErrln(cmd.ErrPrefix(), reason)
 	return &host.ExitError{Code: 1, Silent: true}
 }
 
-// invalidRunIDGiven: --run-id was given and cannot name a run directory, so the engine refused it.
+// The engine refused it.
 func invalidRunIDGiven(cmd *cobra.Command) bool {
 	id, _ := cmd.Flags().GetString(runIDFlag)
 	_, ok := runStartTime(id)
 	return runIDGiven(cmd) && !ok
 }
 
-// runIDPlaceholder stands for a run ID in a printed command. It is quoted, so an ID with a space replaces the text
-// between the quotes and stays one argument.
+// Quoted, so an ID with a space stays one argument.
 const runIDPlaceholder = "'<run-id>'"
 
-// commandForRun is the command line that repeats cmd for one run: the afm root, the other flags given, --run-id and
-// the stage. runID is already a shell word: a quoted run ID or a placeholder.
+// runID is already a shell word.
 func commandForRun(cmd *cobra.Command, runID, stageID string) string {
 	words := append(commandWords(cmd), "--"+runIDFlag+"="+runID)
 	if strings.HasPrefix(stageID, "-") {
@@ -124,12 +118,11 @@ func commandForRun(cmd *cobra.Command, runID, stageID string) string {
 	return strings.Join(append(words, shellQuote(stageID)), " ")
 }
 
-// commandWords begins the command line that repeats cmd: afm, the command, the afm root and the other flags given,
-// internal (hidden) ones left out.
+// Hidden flags are left out.
 func commandWords(cmd *cobra.Command) []string {
 	words := []string{"afm", cmd.Name()}
 	if cmd.Flags().Changed(rootDirFlag) || os.Getenv(rootDirEnv) != "" {
-		// A root given by AFM_DIR is written out too: the repeat may run without the variable.
+		// Written out even if it came from AFM_DIR: the repeat may run without the variable.
 		words = append(words, "--"+rootDirFlag+"="+shellQuote(rootDir))
 	}
 	cmd.Flags().Visit(func(flag *pflag.Flag) {
@@ -140,7 +133,6 @@ func commandWords(cmd *cobra.Command) []string {
 	return words
 }
 
-// readsFeedbackFromStdin: revise with an empty or no --feedback read the feedback from stdin, and so does its repeat.
 func readsFeedbackFromStdin(cmd *cobra.Command) bool {
 	flag := cmd.Flags().Lookup(feedbackFlag)
 	return flag != nil && flag.Value.String() == ""
@@ -148,7 +140,7 @@ func readsFeedbackFromStdin(cmd *cobra.Command) bool {
 
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
-// shellQuote quotes s for a POSIX shell, unless a shell takes it as one word as it is.
+// For a POSIX shell.
 func shellQuote(s string) string {
 	if shellSafe.MatchString(s) {
 		return s

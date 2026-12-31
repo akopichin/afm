@@ -4,7 +4,7 @@ package main
 
 import "os"
 
-// Windows has no access(2); the mode bits are what the read-only attribute maps to.
+// Windows has no access(2); the read-only attribute maps to the mode bits.
 func writable(_ string, info os.FileInfo) bool { return info.Mode().Perm()&0o200 != 0 }
 
 func writableDir(dir string) bool {

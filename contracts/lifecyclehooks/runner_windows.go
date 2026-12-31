@@ -7,8 +7,7 @@ import (
 	"syscall"
 )
 
-// killProcessGroup: на Windows нет аналога отрицательного PID, поэтому сигналим только прямому потомку.
-// Реальные цели деплоя afm (Docker/macOS/Linux) идут через runner_unix.go.
+// На Windows нет аналога отрицательного PID: сигналим только прямому потомку.
 func killProcessGroup(cmd *exec.Cmd, sig syscall.Signal) {
 	if cmd.Process == nil {
 		return
@@ -16,5 +15,4 @@ func killProcessGroup(cmd *exec.Cmd, sig syscall.Signal) {
 	_ = cmd.Process.Signal(sig)
 }
 
-// setProcessGroup — no-op на Windows: эквивалент не настроен.
 func setProcessGroup(cmd *exec.Cmd) {}

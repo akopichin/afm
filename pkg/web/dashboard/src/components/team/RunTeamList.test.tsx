@@ -10,7 +10,7 @@ const participants: MeshParticipant[] = [
   { id: 'user', kind: 'user', scope: 'run', reachable: true },
   { id: 'run:qa', kind: 'run_agent', scope: 'run', display_name: 'QA reviewer', reachable: true },
   { id: 'side:run-1', kind: 'side_agent', scope: 'run', alias: 'assistant', display_name: 'claude', reachable: true },
-  // Сервер отдаёт участников, отсортированных по id: commit < implement < plan.
+  // Сервер отдаёт участников по id: commit < implement < plan.
   { id: 'stage:commit', kind: 'stage_agent', scope: 'stage', stage_id: 'commit', display_name: 'Commit & cleanup', reachable: true },
   { id: 'stage:implement', kind: 'stage_agent', scope: 'stage', stage_id: 'implement', display_name: 'Implement feature', reachable: true },
   { id: 'helper:h1', kind: 'helper', scope: 'stage', stage_id: 'implement', display_name: 'Correctness helper', reachable: false, unreachable_reason: 'task h1 has reached a terminal status' },
@@ -22,7 +22,6 @@ const threads: MeshThread[] = [
   { id: 'mt-e95e00425b9b4640a0bc', title: '', scope: 'run', members: ['user', 'stage:commit'], status: 'open' },
 ]
 
-// Порядок флоу: plan → implement → commit.
 const stages = [
   { id: 'plan', status: 'done' },
   { id: 'implement', status: 'running' },
@@ -246,7 +245,6 @@ describe('RunTeamList', () => {
   })
 })
 
-// The stage Feed's people panel: the same roster, focused on one stage.
 describe('RunTeamList with focusStageId', () => {
   const focusParticipants: MeshParticipant[] = [
     ...participants,
@@ -294,7 +292,7 @@ describe('RunTeamList with focusStageId', () => {
     expect(rowNames('This stage')).toEqual(['implement', 'Correctness helper', 'Docs helper'])
     expect(rowNames('Run agents')).toEqual(['QA reviewer', 'Security'])
     expect(rowNames('Assistant')).toEqual(['claude'])
-    // Flow order (plan → commit), each stage's helpers right under it; the focused stage is not repeated.
+    // Flow order, helpers under their stage; the focused stage is not repeated.
     expect(rowNames('Other stages')).toEqual(['plan', 'commit', 'Commit helper'])
     expect(screen.queryByRole('region', { name: 'Conversations' })).toBeNull()
   })
@@ -352,7 +350,6 @@ describe('RunTeamList with focusStageId', () => {
     const badge = within(screen.getByText('Security').closest('button') as HTMLElement).getByText('no sandbox')
     expect(badge).toHaveAttribute('data-enforcement', 'none')
     expect(badge.getAttribute('title')).toMatch(/^No OS read-only sandbox.*When it was added: read-only, enforced by an OS sandbox$/)
-    // Same value at admission and now: no history note.
     const docs = within(screen.getByText('Docs helper').closest('button') as HTMLElement).getByText('no sandbox')
     expect(docs.getAttribute('title')).not.toMatch(/When it was added/)
   })
@@ -365,7 +362,6 @@ describe('RunTeamList with focusStageId', () => {
     const docs = screen.getByText('Docs helper').closest('button') as HTMLElement
     expect(within(docs).getByText('Claude Code')).toHaveClass('team-person-chip')
     expect(within(docs).getByText('no sandbox')).toHaveAttribute('data-enforcement', 'none')
-    // Nothing guessed: a row without the fields has no chips.
     const qa = screen.getByText('QA reviewer').closest('button') as HTMLElement
     expect(qa.querySelector('.team-person-chip')).toBeNull()
   })
@@ -453,7 +449,7 @@ describe('RunTeamList without focusStageId (the Team tab)', () => {
     expect(nav).not.toHaveClass('team-roster-embedded')
     expect(document.getElementById('team-roster-run')).not.toBeNull()
     expect(nav.querySelector('.team-person-sandbox')).toBeNull()
-    expect(nav.querySelector('.team-person-chip')).toBeNull() // the only side agent here has no command, and Security (a run agent) gets no badge
+    expect(nav.querySelector('.team-person-chip')).toBeNull()
     expect(within(nav).getAllByRole('button').every((b) => !(b as HTMLButtonElement).disabled)).toBe(true)
     expect(screen.getByText('task h1 has reached a terminal status')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add run agent' })).toBeInTheDocument()

@@ -12,7 +12,7 @@ import (
 	"github.com/akopichin/afm/contracts/jsonstrict"
 )
 
-// originalFinding is a finding as the model wrote it, with the extra field normalization folds into the detail.
+// as the model wrote it, with the extra field normalization folds into detail
 type originalFinding struct {
 	assistants.Finding
 	SuggestedChange string `json:"suggested_change"`
@@ -123,14 +123,12 @@ func TestResultRecoveryProvenanceAndIssues(t *testing.T) {
 	}
 }
 
-// rawFinding keeps a finding's detail in the shape the model wrote it.
 type rawFinding struct {
 	ID     string          `json:"id"`
 	Detail json.RawMessage `json:"detail"`
 }
 
-// A live consultation answered three of its findings' detail as a list of lines; the whole 29 KB review was
-// rejected and a formatter had to rewrite it. The decoder takes it as written.
+// From a live run: list-of-lines detail rejected a whole review.
 func TestDecodeResult_FindingDetailLinesFromLiveRun(t *testing.T) {
 	raw, err := os.ReadFile("testdata/detail-lines-result.json")
 	if err != nil {

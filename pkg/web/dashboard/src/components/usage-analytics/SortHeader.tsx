@@ -10,8 +10,6 @@ type SortHeaderProps = {
   numeric?: boolean
 }
 
-// SortHeader — заголовок колонки со своей сортировкой: aria-sort у активной, none у остальных. Повторный
-// клик меняет направление (это решает controller.sortBy).
 export function SortHeader({ label, sortKey, current, onSort, numeric = false }: SortHeaderProps): ReactElement {
   const active = current?.key === sortKey
   const ariaSort = active ? (current.dir === 'asc' ? 'ascending' : 'descending') : 'none'

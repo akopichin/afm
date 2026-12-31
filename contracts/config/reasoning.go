@@ -6,22 +6,17 @@ import (
 	"strings"
 )
 
-// Mechanism identifies the effort-control transport family an adapter uses.
+// Mechanism is the effort-control family of an adapter.
 const (
 	MechanismCodex  = "codex"
 	MechanismClaude = "claude"
 	MechanismOpenAI = "openai"
 )
 
-// CanonicalReasoningLevels is the union dictionary of reasoning levels afm
-// understands, in ascending order. A value outside this set is forwarded
-// verbatim with a warning (forward-compat; the backend may reject it).
+// CanonicalReasoningLevels, ascending. Other values are forwarded verbatim with a warning.
 var CanonicalReasoningLevels = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
 
-// reasoningClamp maps each mechanism to the concrete value it should receive for
-// a given canonical level. A canonical level that a mechanism does not support
-// natively is clamped to the nearest valid level for that mechanism (see the
-// table below — it is the single source of truth).
+// Single source of truth for clamping a canonical level per mechanism.
 var reasoningClamp = map[string]map[string]string{
 	MechanismCodex: {
 		"minimal": "minimal", "low": "low", "medium": "medium",
@@ -37,11 +32,7 @@ var reasoningClamp = map[string]map[string]string{
 	},
 }
 
-// ResolveReasoning maps a canonical-or-raw reasoning level to the concrete value
-// for a mechanism. A canonical value is clamped per the table and returns
-// warn=false; a non-canonical value is returned verbatim with warn=true so the
-// caller can emit a preflight warning (the run never fails on reasoning). Empty
-// raw returns ("", false) — callers skip it.
+// ResolveReasoning clamps canonical values; others pass through with warn=true. Empty raw gives ("", false).
 func ResolveReasoning(mechanism, raw string) (value string, warn bool) {
 	if raw == "" {
 		return "", false
@@ -56,10 +47,7 @@ func ResolveReasoning(mechanism, raw string) (value string, warn bool) {
 	return raw, true
 }
 
-// ReasoningWarnings returns human-readable preflight warnings for a config: one
-// per non-canonical client/recipe reasoning value (forwarded as-is), and one per
-// cursor-recipe that sets reasoning (ignored: cursor-agent has no such setting). Empty slice = no warnings.
-// reasoning is NEVER a hard error, so this never returns an error.
+// ReasoningWarnings lists non-canonical values and ignored cursor reasoning; never an error.
 func (c Config) ReasoningWarnings() []string {
 	var out []string
 	known := strings.Join(CanonicalReasoningLevels, ", ")
@@ -92,9 +80,7 @@ func (c Config) ReasoningWarnings() []string {
 	return out
 }
 
-// MechanismForRecipeType maps an AgentRecipe.Type to its reasoning mechanism.
-// ok=false means the type has no reasoning mechanism (cursor / unknown); the
-// caller should warn and skip.
+// MechanismForRecipeType: ok=false means no reasoning mechanism; warn and skip.
 func MechanismForRecipeType(recipeType string) (mechanism string, ok bool) {
 	switch recipeType {
 	case "", ClaudeCommand:

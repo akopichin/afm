@@ -1,7 +1,5 @@
-/* pkg/web/dashboard/skins/base/agent-note-modal.css Общие стили центрированных модалок поверх всего
-   (overlay, content, actions, attention-shortcut). */
 
-/* === Центрированная модалка === */
+/* Центрированная модалка */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -23,8 +21,7 @@
   width: 100%;
 }
 
-/* Attention shortcut row inside a modal: a glowing pill that closes the modal and jumps to the waiting
-   action, so a pending question/approval is never lost behind a modal. */
+/* Attention pill inside a modal, so a pending question is never lost behind it. */
 .modal-attention-row {
   display: flex;
   justify-content: flex-end;

@@ -36,21 +36,18 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// rebuildOptions — параметры `afm memory rebuild`, собранные из флагов команды.
 type rebuildOptions struct {
 	FlowArg, RunID, Worktree string
 	DryRun, ForceReflect     bool
 	CommitSet, Commit        bool
 }
 
-// newRebuildPipeline — seam over memorypipeline.New: тесты подменяют её на memorypipeline.New(p, a,
-// memorypipeline.WithRunner(stub)), чтобы не запускать реального агента.
+// Тесты подменяют, чтобы не запускать реального агента.
 var newRebuildPipeline = func(p implmemorypipeline.Prompts, a implmemorypipeline.AgentConfig) *implmemorypipeline.Pipeline {
 	return implmemorypipeline.New(p, a)
 }
 
-// rebuildHandler выполняет preflight, capture и finalize, соблюдая порядок run-lock → memory-lock и
-// lifecycle манифеста.
+// Порядок локов: run, затем memory.
 var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -64,7 +61,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	var flowArgs []string
 	if o.FlowArg != "" {
 		flowArgs = []string{o.FlowArg}
-	} // nil -> resolveFlowPath сканирует flowsDir()
+	} // nil: resolveFlowPath сканирует flowsDir()
 	flowPath, err := resolveFlowPath(flowArgs)
 	if err != nil {
 		return err
@@ -81,15 +78,12 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 		return errors.New("no writable memory target (need a stage with reflect.mode w|rw)")
 	}
 
-	// rebuild нужен стабильный АБСОЛЮТНЫЙ корень — в отличие от `afm run`, который может отдать агентам
-	// унаследованный CWD процесса при пустом root_dir.
+	// Корень нужен абсолютный, хотя `afm run` при пустом root_dir оставляет агентам CWD процесса.
 	agentRoot, err := engine.AbsoluteAgentRoot(rootDir, f)
 	if err != nil {
 		return err
 	}
-	// --worktree переносит и агентский корень, и поиск рана внутрь ворктри — без флага rebuild искал бы раны
-	// по имени флоу (нашёл бы `<flow>-...` в основном чекауте, не `<worktree>-...`) и считал бы memory.path от
-	// основного agentRoot, а не от ворктри, где эта память реально писалась.
+	// --worktree переносит и агентский корень, и поиск рана внутрь ворктри, где память реально писалась.
 	if o.Worktree != "" {
 		base, err := engine.WorktreeBase(rootDir, f) // тот же анкор, что у `afm run`
 		if err != nil {
@@ -128,8 +122,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 		return err
 	}
 
-	// Docker self-re-exec: если включён Docker-режим и мы не внутри контейнера — перезапускаем себя в Docker
-	// ДО захвата любого лока.
+	// Re-exec в Docker до захвата любого лока.
 	absFlowPath, err := filepath.Abs(flowPath)
 	if err != nil {
 		return fmt.Errorf("resolve flow path: %w", err)
@@ -151,8 +144,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	if err != nil {
 		return err
 	}
-	// Явный --run не фильтруется резолвером завершённых ранов, поэтому полнота (AllDone) и точное множество
-	// стадий (checkStageSetMatchesExact) проверяются НЕЗАВИСИМО — это ортогональные условия.
+	// Явный --run не фильтруется резолвером, поэтому AllDone и набор стадий проверяются независимо.
 	if !rs.AllDone() {
 		return fmt.Errorf("run %s is not completed (some stages are not done)", filepath.Base(runDir))
 	}
@@ -160,8 +152,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 		return err
 	}
 
-	// Fail-fast commit preflight ДО дорогостоящего capture, когда коммит
-	// включён — не тратить время конвейера, если коммит заведомо невозможен.
+	// Commit preflight до дорогого capture.
 	commit := effectiveCommit(o, f)
 	if commit {
 		if err := commitPreflight(memDir); err != nil {
@@ -178,11 +169,10 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 		return err
 	}
 
-	// Generated wrapper'ы доступны только внутри собственного Docker re-exec, где есть afm-транспорт.
+	// Wrapper'ы доступны только внутри собственного Docker re-exec с afm-транспортом.
 	var wrapperSpecs []docker.WrapperSpec
 	generatedAgents := map[string]bool{}
-	// Job A: врапперы зависят от транспорта docker.ReExec — только собственный
-	// re-exec afm, не чужой контейнер (см. run.go).
+	// Врапперы зависят от транспорта docker.ReExec: только собственный re-exec afm, не чужой контейнер.
 	if config.ReExecedIntoContainer() && cfg.Docker.IsAutoShim() {
 		if err := cfg.Docker.ValidateAgents(); err != nil {
 			return err
@@ -217,7 +207,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	if err != nil {
 		return err
 	}
-	agentCfg.RunDir = work // debug.log остаётся внутри рабочей директории попытки
+	agentCfg.RunDir = work // debug.log остаётся в рабочей директории попытки
 	pipe := newRebuildPipeline(
 		implmemorypipeline.Prompts{Reflect: prompts.Reflect, Aggregate: prompts.Aggregate, Prioritize: prompts.Prioritize, Update: prompts.Update},
 		agentCfg)
@@ -226,15 +216,14 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	manifestPath := filepath.Join(work, "manifest.json")
 	meta := buildOperationMeta(cfg, f, flowPath, runDir, agentRoot, memDir, prompts, commit)
 
-	// CLI создаёт манифест (статус "running", полные метаданные) и центральным defer'ом переводит любой ещё
-	// нетерминальный манифест в failed/cancelled при любом раннем возврате.
+	// Манифест "running"; defer переводит нетерминальный в failed/cancelled при раннем возврате.
 	if err := implmemorypipeline.WriteManifest(manifestPath, implmemorypipeline.NewRunningManifest(meta)); err != nil {
 		return err
 	}
 	var finalErr error
 	defer implmemorypipeline.FinalizeManifestOnExit(manifestPath, &finalErr, ctx)
 
-	// Фаза 1: capture (без лока памяти).
+	// Capture идёт без лока памяти.
 	datasets, err := pipe.CaptureAll(ctx, implmemorypipeline.CaptureRequest{
 		RunDir: runDir, WorkDir: work, Stages: f.Stages, ForceReflect: o.ForceReflect, ManifestPath: manifestPath})
 	if err != nil {
@@ -242,8 +231,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 		return fmt.Errorf("capture failed (see %s): %w", work, err)
 	}
 
-	// Фаза 2: лок памяти -> повторный commit-preflight -> finalize -> коммит
-	// (всё под локом).
+	// Под локом памяти: повторный commit-preflight, finalize, коммит.
 	memLock, err := implmemorypipeline.AcquireMemoryLock(ctx, memDir)
 	if err != nil {
 		finalErr = err
@@ -251,7 +239,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	}
 	defer memLock.Close() //nolint:errcheck
 	if commit {
-		if err := commitPreflight(memDir); err != nil { // повторная проверка ПОД локом
+		if err := commitPreflight(memDir); err != nil {
 			finalErr = err
 			return err
 		}
@@ -267,7 +255,7 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 	printReport(report, o.DryRun)
 
 	if o.DryRun {
-		return nil // манифест уже "dry_run" из Finalize; defer увидит терминальный статус, no-op
+		return nil // манифест уже "dry_run" из Finalize, defer его не тронет
 	}
 	if commit {
 		if err := maybeCommit(memDir, report, manifestPath); err != nil {
@@ -275,11 +263,10 @@ var rebuildHandler = func(ctx context.Context, o rebuildOptions) error {
 			return err
 		}
 	}
-	return implmemorypipeline.MarkManifestCompleted(manifestPath) // CLI пишет ФИНАЛЬНЫЙ "completed"
+	return implmemorypipeline.MarkManifestCompleted(manifestPath)
 }
 
-// hasWritableTarget проверяет наличие non-script стадии с write-reflect; одного memory.mode:w
-// недостаточно.
+// Нужна не-script стадия с write-reflect; одного memory.mode:w недостаточно.
 func hasWritableTarget(f *flow.Flow) bool {
 	for _, s := range f.Stages {
 		if s.Reflect != nil && s.Reflect.CanWrite() && !s.IsScript() {
@@ -289,7 +276,6 @@ func hasWritableTarget(f *flow.Flow) bool {
 	return false
 }
 
-// stageIDsOf возвращает id всех стадий флоу в порядке объявления.
 func stageIDsOf(f *flow.Flow) []string {
 	ids := make([]string, len(f.Stages))
 	for i, s := range f.Stages {
@@ -298,8 +284,6 @@ func stageIDsOf(f *flow.Flow) []string {
 	return ids
 }
 
-// checkStageSetMatchesExact проверяет совпадение стадий рана и флоу; ошибка содержит отсортированные
-// missing/extra.
 func checkStageSetMatchesExact(rs state.RunState, stageIDs []string) error {
 	want := make(map[string]bool, len(stageIDs))
 	for _, id := range stageIDs {
@@ -324,8 +308,6 @@ func checkStageSetMatchesExact(rs state.RunState, stageIDs []string) error {
 	return fmt.Errorf("run stage set does not match current flow: missing %v, extra %v", missing, extra)
 }
 
-// newAttemptID строит id попытки memory-rebuild: <YYYYMMDD-HHMMSS>-<2 hex>.
-// Таймстемп и случайность берутся здесь, в CLI, а не в пакете конвейера.
 func newAttemptID() string {
 	ts := time.Now().UTC().Format("20060102-150405")
 	b := make([]byte, 1)
@@ -333,15 +315,11 @@ func newAttemptID() string {
 	return ts + "-" + hex.EncodeToString(b)
 }
 
-// sha256Hex — hex-encoded SHA-256 data, общий хелпер для FlowSHA256/
-// PromptSHA256 в buildOperationMeta.
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-// buildOperationMeta собирает OperationMeta для манифеста этой попытки: хэширование содержимого флоу и
-// промптов — забота CLI, не пакета конвейера.
 func buildOperationMeta(cfg config.Config, f *flow.Flow, flowPath, runDir, agentRoot, memDir string, prompts orchestrator.Prompts, effectiveCommit bool) implmemorypipeline.OperationMeta {
 	flowSHA := ""
 	if data, err := os.ReadFile(flowPath); err == nil {
@@ -368,8 +346,7 @@ func buildOperationMeta(cfg config.Config, f *flow.Flow, flowPath, runDir, agent
 	}
 }
 
-// printReport печатает сводку прогона: счётчики плюс unified diff для изменённых целей. НИКОГДА не
-// печатает stdout агента/промпты/диалог — Report их и не содержит, только пути/хэши/diff.
+// Никогда не печатает stdout агента, промпты или диалог.
 func printReport(report implmemorypipeline.Report, dryRun bool) {
 	changed := 0
 	for _, t := range report.Targets {
@@ -397,8 +374,7 @@ func printReport(report implmemorypipeline.Report, dryRun bool) {
 	}
 }
 
-// effectiveCommit разрешает итоговое решение "коммитить ли": явный флаг --commit/--no-commit важнее
-// flow.yaml; --dry-run всегда выключает коммит (нечего коммитить, ничего не опубликовано).
+// --commit/--no-commit важнее flow.yaml; --dry-run всегда выключает коммит.
 func effectiveCommit(o rebuildOptions, f *flow.Flow) bool {
 	if o.DryRun {
 		return false
@@ -409,12 +385,11 @@ func effectiveCommit(o rebuildOptions, f *flow.Flow) bool {
 	return f.Memory.Commit
 }
 
-// commitPreflight ищет git от существующего предка memDir и запрещает чужие staged-изменения до запуска
-// конвейера.
+// Запрещает чужие staged-изменения до запуска конвейера.
 func commitPreflight(memDir string) error {
 	ancestor := nearestExistingAncestor(memDir)
 	if err := gitInRepo(ancestor, "rev-parse", "--show-toplevel").Run(); err != nil {
-		return nil // не git-репозиторий — коммит позже даст свою явную ошибку
+		return nil // не git-репозиторий: коммит позже даст свою ошибку
 	}
 	diffCmd := gitInRepo(ancestor, "diff", "--cached", "--quiet", "--", memDir)
 	if err := diffCmd.Run(); err != nil {
@@ -427,16 +402,14 @@ func commitPreflight(memDir string) error {
 	return nil
 }
 
-// gitInRepo готовит git для репозитория вокруг dir с тем же окружением, что у коммита памяти: без GIT_*
-// (afm, запущенный из git-хука, иначе смотрел бы в чужой репозиторий) и без transport-секретов.
+// Без GIT_* (afm из git-хука смотрел бы в чужой репозиторий) и без transport-секретов.
 func gitInRepo(dir string, args ...string) *exec.Cmd {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = childenv.StripTransport(gitcmd.SanitizeEnv(os.Environ()))
 	return cmd
 }
 
-// nearestExistingAncestor walks up from p until it finds a path that exists on disk (p itself, if it
-// exists) — memDir may not have been created yet (a fresh memory.path).
+// memDir may not exist yet.
 func nearestExistingAncestor(p string) string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -455,8 +428,7 @@ func nearestExistingAncestor(p string) string {
 	}
 }
 
-// maybeCommit коммитит ТОЛЬКО опубликованные изменённые цели — явным списком путей через
-// memory.CommitPaths, а не весь memDir целиком. На успехе патчит манифест CommitCreated/CommitSHA.
+// Коммитит только изменённые цели явным списком путей, не весь memDir.
 func maybeCommit(memDir string, report implmemorypipeline.Report, manifestPath string) error {
 	var paths []string
 	for _, t := range report.Targets {
@@ -472,8 +444,7 @@ func maybeCommit(memDir string, report implmemorypipeline.Report, manifestPath s
 
 	m, lerr := implmemorypipeline.LoadManifest(manifestPath)
 	if lerr != nil {
-		// Манифест нечитаем — сама попытка коммита уже произошла (или провалилась) независимо от этого; сообщаем
-		// об исходной ошибке коммита, если она есть, иначе о невозможности записать исход.
+		// Манифест нечитаем: ошибка коммита, если есть, важнее.
 		if commitErr != nil {
 			return fmt.Errorf("memory files updated but commit failed: %w", commitErr)
 		}
@@ -495,8 +466,7 @@ func maybeCommit(memDir string, report implmemorypipeline.Report, manifestPath s
 	return nil
 }
 
-// parseCommitFlags resolves --commit/--no-commit symmetrically: EACH flag only actually forces its side
-// when it was both passed AND its value is true — mirroring how --commit already behaved.
+// A flag forces its side only when passed with value true.
 func parseCommitFlags(cmd *cobra.Command) (commitSet, commit bool, err error) {
 	var commitForced, noCommitForced bool
 	if cmd.Flags().Changed("commit") {
@@ -549,8 +519,7 @@ func newMemoryRebuildCmd() *cobra.Command {
 	return cmd
 }
 
-// resolveExplicitRunDir проверяет id, явно переданный через --run, и возвращает путь к его run-директории
-// под runsBase. name — тот же runName, что ищет resolveRun: имя флоу по умолчанию, либо значение --worktree.
+// name: имя флоу или значение --worktree, как в resolveRun.
 func resolveExplicitRunDir(runsBase, name, id string) (string, error) {
 	if id == "" || filepath.Base(id) != id || id == "." || id == parentDir ||
 		strings.ContainsAny(id, `/\`) {
@@ -560,7 +529,7 @@ func resolveExplicitRunDir(runsBase, name, id string) (string, error) {
 		return "", fmt.Errorf("run id %q does not belong to %q", id, name)
 	}
 	dir := filepath.Join(runsBase, id)
-	info, err := os.Lstat(dir) // Отклоняем симлинкованную run-директорию.
+	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("run %q not found (or not a real directory) under %s", id, runsBase)
 	}

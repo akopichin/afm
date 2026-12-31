@@ -67,9 +67,9 @@ async function main() {
       !deliveryStages.every(stage => doneStages.has(stage)) || report.stages.some(stage => stage.status !== 'done'))
     throw Error('Desktop delivery is incomplete. Inspect run ' + created[0]);
   run('npm', ['ci', '--no-audit', '--no-fund'], desktop);
-  // The sidecar is rebuilt natively from the final worktree, so the app never carries a stale or foreign AFM.
+  // Rebuilt from the final worktree, so the app never carries a stale or foreign AFM.
   run('npm', ['run', 'sidecar'], desktop);
-  // One verified AFM for the tests, the package build and the package check; the hash is compared at the end.
+  // One verified AFM for tests, build and package check; the hash is compared at the end.
   process.env.AFM_DESKTOP_BINARY = path.join(desktop, 'dist', 'sidecars', 'darwin-' + process.arch, 'afm');
   for (const command of ['check', 'build']) run('npm', ['run', command], desktop);
   const bundle = path.join(desktop, 'dist', 'AFM Desktop-darwin-' + process.arch, 'AFM Desktop.app');

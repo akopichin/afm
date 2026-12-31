@@ -13,13 +13,11 @@ import (
 	"testing"
 )
 
-// realHome is HOME before Isolate; the probes are variables Isolate must remove.
 var realHome = os.Getenv("HOME")
 
-// isolatedRoot is the directory Isolate made for this test binary; HOME, PATH stubs and temp files live in it.
 func isolatedRoot() string { return filepath.Dir(os.Getenv("HOME")) }
 
-// childEnv switches the test binary into isolateReport mode; AFM_ and GIT_ names would be cleared by Isolate.
+// AFM_ and GIT_ names would be cleared by Isolate.
 const childEnv = "TESTENV_CHILD"
 
 func TestMain(m *testing.M) {
@@ -34,13 +32,11 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-// isolateReportData is what a child test binary tells its parent about the environment Isolate gave it.
 type isolateReportData struct {
 	Home, CacheDir, GoEnv string
 	GitFoundRepository    bool
 }
 
-// isolateReport runs the real Isolate in the environment the parent chose and prints what it did.
 func isolateReport() {
 	cleanup := Isolate()
 	defer cleanup()
@@ -57,7 +53,6 @@ func isolateReport() {
 	}
 }
 
-// isolateInChild runs Isolate in a fresh test binary whose environment is the test's own plus env.
 func isolateInChild(t *testing.T, env ...string) isolateReportData {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^$") //nolint:gosec // G702: os.Args[0] here is the test binary itself
@@ -111,7 +106,6 @@ func TestIsolate_StubsExternalTools(t *testing.T) {
 	}
 }
 
-// A per-test PATH prepend still wins over the stubs.
 func TestIsolate_TestStubsComeFirst(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho fake\n"), 0o755); err != nil {
@@ -126,7 +120,6 @@ func TestIsolate_TestStubsComeFirst(t *testing.T) {
 	}
 }
 
-// Temp files and the user cache and config directories of the test and of its child processes stay inside the root.
 func TestIsolate_TempFilesStayInside(t *testing.T) {
 	root := isolatedRoot() + string(filepath.Separator)
 	if tmp := os.TempDir(); !strings.HasPrefix(tmp+string(filepath.Separator), root) {
@@ -149,7 +142,6 @@ func TestIsolate_TempFilesStayInside(t *testing.T) {
 	}
 }
 
-// Nested go commands keep the module cache: HOME no longer leads to it, and private modules cannot be downloaded.
 func TestIsolate_GoModuleCacheSurvives(t *testing.T) {
 	cmd := exec.Command(GoTool(), "list", "-mod=readonly", "-find", "github.com/akopichin/afm-engine/engine")
 	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
@@ -158,7 +150,6 @@ func TestIsolate_GoModuleCacheSurvives(t *testing.T) {
 	}
 }
 
-// A go first on PATH is not the toolchain that built the test.
 func TestListDeps_IgnoresGoOnPath(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
@@ -171,7 +162,6 @@ func TestListDeps_IgnoresGoOnPath(t *testing.T) {
 	}
 }
 
-// The helper must not trust the process environment: a hook's GIT_DIR would redirect it to another repository.
 func TestGit_IgnoresAmbientGitVariables(t *testing.T) {
 	other := t.TempDir()
 	Git(t, other, "init", "-q")
@@ -195,7 +185,6 @@ func TestGit_IgnoresAmbientGitVariables(t *testing.T) {
 	}
 }
 
-// The packages whose tests start processes: git, go, the test binary as a fake afm, agent or anchor.
 var processStartingPackages = []string{
 	"cmd/afm", "pkg/server", "pkg/server/workspace", "pkg/serve", "pkg/pipeline", "pkg/mcpserver", "pkg/runregistry",
 	"pkg/schemacheck", "pkg/stagepack",
@@ -221,8 +210,6 @@ func TestProcessStartingPackagesAreIsolated(t *testing.T) {
 	}
 }
 
-// The isolated HOME sits in the temp root, so a temp root made inside a repository must not expose it to that
-// repository.
 func TestIsolate_HomeIsHiddenFromEnclosingRepository(t *testing.T) {
 	repo := t.TempDir()
 	Git(t, repo, "init", "-q")
@@ -241,7 +228,6 @@ func TestIsolate_HomeIsHiddenFromEnclosingRepository(t *testing.T) {
 	}
 }
 
-// A user cache directory set before Isolate must not receive what tests write to their cache directory.
 func TestIsolate_UserCacheIsNotTheOuterOne(t *testing.T) {
 	outer := t.TempDir()
 
@@ -255,8 +241,6 @@ func TestIsolate_UserCacheIsNotTheOuterOne(t *testing.T) {
 	}
 }
 
-// The go command run before isolation must leave the user's home and config directory alone and keep the go
-// env file they point to.
 func TestIsolate_FirstGoCommandLeavesUserDirectoriesUntouched(t *testing.T) {
 	userHome, userConfig := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", userHome)
@@ -280,7 +264,6 @@ func TestIsolate_FirstGoCommandLeavesUserDirectoriesUntouched(t *testing.T) {
 	}
 }
 
-// A temp root inside a repository (TMPDIR in a checkout) must not make a test directory part of that repository.
 func TestGitCommand_StopsAtTempRoot(t *testing.T) {
 	repo := t.TempDir()
 	Git(t, repo, "init", "-q")

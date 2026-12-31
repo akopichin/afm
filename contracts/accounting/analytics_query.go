@@ -38,8 +38,7 @@ const (
 	SortStarted SortKey = "started"
 )
 
-// Filter selects entries. The zero value selects everything. Agent is an agent ID and Model a model key
-// (UnknownModelKey for work without one); an ID nothing carries selects nothing.
+// Filter selects entries, zero means all. Agent is an ID, Model a key (UnknownModelKey for none).
 type Filter struct {
 	Scope   FilterScope
 	StageID string
@@ -47,7 +46,7 @@ type Filter struct {
 	Model   string
 }
 
-// Metrics are the numbers of a group of entries: a row, a filtered set or the run.
+// Metrics are the numbers of a row, a filtered set or the run.
 type Metrics struct {
 	Jobs       int
 	ActiveJobs int
@@ -56,16 +55,14 @@ type Metrics struct {
 	Money      MoneyMetrics
 }
 
-// TimeMetrics sums measured durations; a running job counts with its elapsed time at as_of.
-// DurationMS is nil when no job has a measured duration.
+// TimeMetrics sums durations, running jobs as elapsed at as_of; DurationMS is nil when none is measured.
 type TimeMetrics struct {
 	DurationMS *int64
 	Measured   int
 	Unknown    int
 }
 
-// TokenMetrics sums the tokens of metered entries; Counts is nil when none is metered. For usage that has
-// no job the counters count usage records.
+// TokenMetrics sums metered entries, Counts nil when none. For usage without a job, counters count records.
 type TokenMetrics struct {
 	Counts    *Tokens
 	Metered   int
@@ -73,15 +70,14 @@ type TokenMetrics struct {
 	Pending   int // running job, usage not reported yet
 }
 
-// MoneyMetrics sums the price of priced entries; EstimatedCostUSD is nil when none is priced.
+// MoneyMetrics sums priced entries; EstimatedCostUSD is nil when none is priced.
 type MoneyMetrics struct {
 	EstimatedCostUSD *float64
 	Priced           int
 	Unpriced         int
 }
 
-// Row is a breakdown or comparison row: one model or one agent with all its jobs. Agent is set in agent
-// rows. Model is set in model rows and in agent rows with a single model.
+// Row is a model or agent row. Agent is set in agent rows; Model in model rows and single-model agent rows.
 type Row struct {
 	Key         string
 	Label       string
@@ -93,8 +89,7 @@ type Row struct {
 	Metrics
 }
 
-// JobItem is one job. DurationMS is nil when the end is unknown and, for a running job, the elapsed time at
-// as_of. RunOffsetMS is nil when the job has no place on the run timeline.
+// JobItem is one job. DurationMS nil: end unknown (running: elapsed). RunOffsetMS nil: not on the timeline.
 type JobItem struct {
 	ID          string
 	Title       string
@@ -110,7 +105,7 @@ type JobItem struct {
 	Money       MoneyMetrics
 }
 
-// Timeline lists the placed jobs; Unplaced counts those with no place on the run timeline.
+// Timeline lists the placed jobs; Unplaced counts the rest.
 type Timeline struct {
 	RangeStartMS int64
 	RangeEndMS   int64
@@ -141,7 +136,7 @@ const (
 	CompletenessUnknown CompletenessStatus = "unknown"
 )
 
-// KnownCount counts entries with a known and an unknown value; Reasons are machine codes.
+// KnownCount counts entries with known and unknown values; Reasons are machine codes.
 type KnownCount struct {
 	Status  CompletenessStatus
 	Known   int
@@ -156,8 +151,7 @@ type Completeness struct {
 	Price  KnownCount
 }
 
-// Selection is the filtered view of one Facts at one as_of. The totals leave out agents that sit outside the
-// run total (the Assistant), so unfiltered totals equal the run's own.
+// Selection is a filtered view at one as_of. Totals omit the Assistant, so unfiltered they equal the run's.
 type Selection struct {
 	f       *Facts
 	asOf    time.Time
@@ -165,7 +159,7 @@ type Selection struct {
 	entries []*entry
 }
 
-// Select applies the filter. as_of fixes the elapsed time of running jobs.
+// Select applies the filter; as_of fixes the elapsed time of running jobs.
 func (f *Facts) Select(flt Filter, asOf time.Time) *Selection {
 	s := &Selection{f: f, asOf: asOf, scope: flt}
 	for i := range f.entries {
@@ -179,7 +173,7 @@ func (f *Facts) Select(flt Filter, asOf time.Time) *Selection {
 
 func (f *Facts) matches(e *entry, flt Filter) bool {
 	if e.unseen() {
-		// It still takes part in the filter so the completeness reason can be scoped to it.
+		// Still filtered, so the completeness reason can be scoped to it.
 		return f.scopeMatches(e, flt) && flt.Agent == "" && flt.Model == ""
 	}
 	if !f.scopeMatches(e, flt) {
@@ -214,7 +208,6 @@ func modelKeyOrUnknown(e *entry) string {
 	return e.model
 }
 
-// durationAt is the job's duration at asOf: measured, or the elapsed time of a running job.
 func (e *entry) durationAt(asOf time.Time) *int64 {
 	switch {
 	case e.running:
@@ -231,7 +224,7 @@ func (e *entry) durationAt(asOf time.Time) *int64 {
 type tokenState int
 
 const (
-	tokensNone tokenState = iota // nothing to count (an attempt that never ran left no usage)
+	tokensNone tokenState = iota // nothing to count: an attempt that never ran left no usage
 	tokensMetered
 	tokensUnmetered
 	tokensPending
@@ -288,7 +281,7 @@ func (a *accumulator) add(e *entry) {
 		a.m.Tokens.Unmetered++
 	case tokensPending:
 		a.m.Tokens.Pending++
-	default: // tokensNone: an attempt that never ran has nothing to count
+	default: // tokensNone: an attempt that never ran
 	}
 }
 
@@ -317,7 +310,6 @@ func (s *Selection) metricsOf(entries []*entry) Metrics {
 	return acc.result()
 }
 
-// split separates the selection at the Assistant's namespace.
 func (s *Selection) split() (inside, outside []*entry) {
 	for _, e := range s.entries {
 		if e.outside(s.f) {
@@ -329,13 +321,13 @@ func (s *Selection) split() (inside, outside []*entry) {
 	return inside, outside
 }
 
-// Totals are the metrics of the selection without the agents outside the run total.
+// Totals are the metrics without the agents outside the run total.
 func (s *Selection) Totals() Metrics {
 	inside, _ := s.split()
 	return s.metricsOf(inside)
 }
 
-// Outside sums the agents that sit outside the run total; nil when the selection has none.
+// Outside sums the agents outside the run total; nil when there are none.
 func (s *Selection) Outside() *Metrics {
 	_, outside := s.split()
 	if len(outside) == 0 {
@@ -345,8 +337,7 @@ func (s *Selection) Outside() *Metrics {
 	return &m
 }
 
-// Rows groups the selection. Model rows leave out the Assistant, so they add up to Totals; agent rows list
-// it, flagged.
+// Rows groups the selection. Model rows omit the Assistant (they add up to Totals); agent rows flag it.
 func (s *Selection) Rows(group Group, sortBy SortKey, desc bool) []Row {
 	type bucket struct {
 		row     Row
@@ -388,7 +379,6 @@ func (s *Selection) Rows(group Group, sortBy SortKey, desc bool) []Row {
 	return rows
 }
 
-// unknownModelLabel is the row label for work without a model.
 const unknownModelLabel = "Unknown"
 
 func (s *Selection) rowIdentity(e *entry, group Group) (key, label string) {
@@ -401,7 +391,6 @@ func (s *Selection) rowIdentity(e *entry, group Group) (key, label string) {
 	return e.model, s.f.models[e.model].Model
 }
 
-// describeModels fills the model columns of a row from the entries behind it.
 func (s *Selection) describeModels(row *Row, entries []*entry, group Group) {
 	keys := map[string]bool{}
 	sources := map[string]bool{}
@@ -490,7 +479,7 @@ func (s *Selection) jobItem(e *entry) JobItem {
 	return item
 }
 
-// Timeline draws the placed jobs oldest first and keeps at most limit of them.
+// Timeline lists placed jobs oldest first, at most limit.
 func (s *Selection) Timeline(limit int) Timeline {
 	tl := Timeline{Limit: limit, Intervals: []Interval{}}
 	var placed []*entry
@@ -528,7 +517,7 @@ func (s *Selection) Timeline(limit int) Timeline {
 	return tl
 }
 
-// Machine reasons why a figure is not complete; journal gaps use the agentjobs codes.
+// Reasons a figure is not complete; journal gaps use the agentjobs codes.
 const (
 	ReasonInterruptedJob   = "interrupted_job"
 	ReasonStartFailed      = "start_failed"
@@ -541,7 +530,7 @@ const (
 	ReasonPendingStart     = "pending_start"
 )
 
-// Completeness judges the selection without the agents outside the run total, like Totals.
+// Completeness leaves out the agents outside the run total, like Totals.
 func (s *Selection) Completeness() Completeness {
 	inside, _ := s.split()
 	m := s.metricsOf(inside)
@@ -580,7 +569,7 @@ func (s *Selection) Completeness() Completeness {
 	}
 }
 
-// stagesInScope are the stages whose start can predate the journal for this selection.
+// Stages whose start can predate the journal.
 func (s *Selection) stagesInScope() []StageMeta {
 	if s.scope.Scope == FilterStage {
 		if st, ok := s.f.stageByID[s.scope.StageID]; ok {
@@ -591,8 +580,7 @@ func (s *Selection) stagesInScope() []StageMeta {
 	return s.f.stages
 }
 
-// knownCount judges a measurement: complete when nothing is unknown and nothing is unproven, unknown when
-// nothing is known, partial in between. A run that was recorded and has nothing yet is a proven zero.
+// A recorded run with nothing yet is a proven zero.
 func knownCount(known, unknown int, reasons []string) KnownCount {
 	switch {
 	case unknown == 0 && len(reasons) == 0:
@@ -604,7 +592,6 @@ func knownCount(known, unknown int, reasons []string) KnownCount {
 	}
 }
 
-// journalReasons lists why the recorded time cannot be taken as the whole picture.
 func (f *Facts) journalReasons(stages []StageMeta) []string {
 	var reasons []string
 	switch {
@@ -615,7 +602,7 @@ func (f *Facts) journalReasons(stages []StageMeta) []string {
 	case f.journal.Health.Status == agentjobs.HealthDegraded:
 		reasons = append(reasons, f.journal.Health.Reasons...)
 	default:
-		// A healthy journal adds no reason of its own.
+		// A healthy journal adds no reason.
 	}
 	for _, st := range stages {
 		if slices.Contains(f.coverageGaps(st), agentjobs.GapStartedBeforeRecording) {

@@ -8,8 +8,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-// CommandNames — единый перечень команд для монтирования и сравнения Docker-проекции: отсортирован, без
-// повторов, без пустых имён и встроенного claude.
+// один перечень для монтирования и сравнения Docker-проекции
 func TestCommandNames(t *testing.T) {
 	f := &flow.Flow{Stages: []flow.Stage{
 		{ID: "a", Command: "zeta"},

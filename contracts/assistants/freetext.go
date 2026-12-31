@@ -7,12 +7,9 @@ import (
 	"github.com/akopichin/afm/contracts/jsonstrict"
 )
 
-// Models write the free-text fields of an answer either as one string or as a list of lines (limitations,
-// evidence and summary have all come back in both shapes). Rejecting a whole review for the shape of its prose
-// throws away a correct answer, so these fields accept both and store the field's own type. Anything else —
-// a number, an object, null, a list holding a non-string — is still a protocol error.
+// Models write free-text fields as a string or a list of lines; both are accepted, other shapes are errors.
 
-// textField is a string field that also accepts a list of strings, joined with newlines.
+// textField also accepts a list, joined with newlines.
 type textField string
 
 func (f *textField) UnmarshalJSON(data []byte) error {
@@ -24,7 +21,7 @@ func (f *textField) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// textListField is a list-of-strings field that also accepts a single string.
+// textListField also accepts a single string.
 type textListField []string
 
 func (f *textListField) UnmarshalJSON(data []byte) error {

@@ -43,7 +43,7 @@ func readBindingOf(t *testing.T, b *pipelineBinder, runID string) pipeline.Bindi
 	return got
 }
 
-// A newer run of another pipeline can appear between preflight and Open; its binding must survive the mismatch.
+// A newer run of another pipeline can appear between preflight and Open.
 func TestBinderKeepsForeignBindingWhenPredictedResumeOpensAnotherRun(t *testing.T) {
 	predicted := foreignBinding("pkgflow-predicted")
 	predicted.Source = pipeline.Source{Kind: pipeline.SourceLocal, Location: "/mine"}
@@ -105,8 +105,7 @@ func TestBinderRefusesCorruptExistingBinding(t *testing.T) {
 	}
 }
 
-// A run with progress but no binding (a plain `afm run` of the same flow) is not this pipeline's: binding it would
-// make the next start continue it as this pipeline's run.
+// Binding a plain `afm run` of the same flow would make the next start continue it as this pipeline's.
 func TestBinderRefusesUnboundRunWithProgressOfNewStart(t *testing.T) {
 	pf, b := binderFixture(t, "/mine", nil)
 	b.dir = pipeline.BindingsDir(pf.root)
@@ -128,8 +127,7 @@ func TestBinderRefusesUnboundRunWithProgressOfNewStart(t *testing.T) {
 	}
 }
 
-// The engine opens a newer unbound run with progress instead of the predicted one: it stays unbound, nothing
-// starts, the predicted run is untouched, and the next start refuses the unbound run instead of continuing it.
+// The next start refuses the unbound run instead of continuing it.
 func TestPipelineResumeLeavesUnboundRunWithProgressUnbound(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", nil)
@@ -167,8 +165,7 @@ func TestPipelineResumeLeavesUnboundRunWithProgressUnbound(t *testing.T) {
 	}
 }
 
-// The engine opens a run other than the one preflight predicted: the original binding stays, the new run gets a
-// truthful binding, the error is returned and no stage starts.
+// The new run gets a truthful binding and no stage starts.
 func TestPipelineUnexpectedRunIDKeepsOriginalBindingAndStartsNothing(t *testing.T) {
 	predicted := foreignBinding("pkgflow-19700101-000000-aaaa")
 	predicted.Source = pipeline.Source{Kind: pipeline.SourceLocal, Location: "/mine"}
@@ -199,7 +196,7 @@ func TestPipelineUnexpectedRunIDKeepsOriginalBindingAndStartsNothing(t *testing.
 	}
 }
 
-// A live afm process holding the run makes preflight refuse before the engine could open a different run.
+// Preflight refuses before the engine could open a different run.
 func TestPipelineResumeRefusesRunHeldByAnotherProcess(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", nil)
@@ -225,8 +222,7 @@ func TestPipelineResumeRefusesRunHeldByAnotherProcess(t *testing.T) {
 	}
 }
 
-// A start with a task is a new run: preflight must not predict the continuation of the recorded run, or the binder
-// would reject the new run the engine opens.
+// A predicted continuation would make the binder reject the new run a task starts.
 func TestPipelinePlanWithTaskStartsNewRun(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", nil)

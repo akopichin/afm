@@ -112,7 +112,6 @@ func TestBudget_FlowMarshalRoundTrips(t *testing.T) {
 	}
 }
 
-// Файлы без budget сериализуются как раньше: ключа нет ни в одном контейнере.
 func TestBudget_AbsentFromMarshalWhenUnset(t *testing.T) {
 	f, err := flow.ParseFile(writeTemp(t, "name: b\nteam:\n  - id: a\n    profile: p\n    title: T\nstages:\n  - id: s1\n    agents: [auto]\n    assistants: [qa]\n"))
 	if err != nil {
@@ -139,7 +138,7 @@ func TestBudget_StageCopyKeepsField(t *testing.T) {
 	}
 }
 
-// Null that arrives through a << merge or an alias is still null: yaml.v3 would decode it as an absent key.
+// yaml.v3 would decode it as an absent key
 func TestBudget_RejectsNullThroughMerge(t *testing.T) {
 	docs := map[string]string{
 		"flow merge":      "name: b\nx: &n {budget: null}\n<<: *n\nstages:\n  - id: s1\n    agents: [auto]\n",
@@ -170,7 +169,6 @@ func TestBudget_MergedValueAndOverrides(t *testing.T) {
 	}
 }
 
-// Budget and stages keys count as yaml.v3 decodes them: through key aliases, tags and << merges.
 func TestBudget_YAMLKeyIdentity(t *testing.T) {
 	const stage = "stages: [{id: s1, agents: [auto]}]\n"
 	rejected := map[string]string{
@@ -229,7 +227,7 @@ func tokensOf(spec *budget.Spec) uint64 {
 	return spec.Tokens
 }
 
-// Team members and helpers match their keys by decoded name: an anchor called budget is not a budget key.
+// keys match by decoded name: an anchor called budget is not a budget key
 func TestBudget_TeamAndAssistantKeysAreDecoded(t *testing.T) {
 	const stage = "stages: [{id: s1, agents: [auto]}]\n"
 	docs := map[string]string{

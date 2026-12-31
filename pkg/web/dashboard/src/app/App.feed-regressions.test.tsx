@@ -40,12 +40,11 @@ function refresh() {
 async function refreshStatus() {
   const statusCalls = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/api/status')).length
   const before = statusCalls()
-  // Consecutive identical status events are deduplicated; revised also triggers a status refresh.
+  // Identical consecutive status events are deduplicated; revised also refreshes status.
   await act(async () => Socket.last.onmessage?.({ data: JSON.stringify({ type: 'revised', stage_id: 's1' }) }))
   expect(statusCalls()).toBeGreaterThan(before)
 }
 const composer = () => screen.getByRole('combobox', { name: 'Message the mesh' }) as HTMLTextAreaElement
-// field — the composer's one textarea in any mode; modeButton — a "Send as" choice; sendIn — the toolbar's Send.
 const field = () => document.querySelector<HTMLTextAreaElement>('textarea.chat-composer-input')!
 const modeButton = (name: 'Chat' | 'Restart with note') => within(screen.getByRole('group', { name: 'Send as' })).getByRole('button', { name })
 const findModeButton = async (name: 'Chat' | 'Restart with note') => within(await screen.findByRole('group', { name: 'Send as' })).getByRole('button', { name })
@@ -110,7 +109,6 @@ it('persists the one draft — text, image, reply and mode — through People, v
   expect(screen.getByRole('button', { name: 'Remove reply in conversation' })).toBeInTheDocument()
   expect(screen.getByAltText('Pasted screenshot')).toHaveAttribute('src', 'blob:app-image')
   expect(within(screen.getByRole('group', { name: 'Recipients' })).getByText('@qa')).toBeInTheDocument()
-  // Restart writes into the same field: one text, not a second draft.
   fireEvent.click(modeButton('Restart with note'))
   expect(field()).toBe(input)
   fireEvent.change(input, { target: { value: `${text}and more` } })

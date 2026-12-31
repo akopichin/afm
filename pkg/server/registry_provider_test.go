@@ -11,11 +11,7 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// The server resolves stage configuration through the live registry.
-
-// versionedStageProvider's StageConfigs() reflects whatever revision is currently stored — exactly the shape
-// an orchestrator-registry-backed provider has (its answer can change between two calls, unlike a frozen
-// map), without needing a real orchestrator/registry in this package's tests.
+// The answer can change between two calls, like a registry-backed provider.
 type versionedStageProvider struct {
 	mu      sync.Mutex
 	configs map[string]StageConfig
@@ -37,9 +33,6 @@ func (p *versionedStageProvider) set(configs map[string]StageConfig) {
 	p.configs = configs
 }
 
-// TestStageView_BuiltFromRegistryProvider: /api/status reflects whatever the provider CURRENTLY returns, not
-// a value captured once at server construction — proving the dashboard reads a live provider, not a frozen
-// map (the pre-T8.3 shape).
 func TestStageView_BuiltFromRegistryProvider(t *testing.T) {
 	provider := &versionedStageProvider{configs: map[string]StageConfig{testStageID: {Buttons: []string{"v1"}}}}
 	srv := newTestServer(t, Config{Stages: provider})
@@ -49,8 +42,6 @@ func TestStageView_BuiltFromRegistryProvider(t *testing.T) {
 		t.Fatalf("first read: Stages = %+v, want buttons [v1]", first.Stages)
 	}
 
-	// Simulate a registry revision bump (Этап 9 will drive this from a real Replace; here we just mutate the
-	// provider's backing data) BETWEEN the two requests — the second /api/status call must see it.
 	provider.set(map[string]StageConfig{testStageID: {Buttons: []string{"v2"}}})
 
 	second := decodeStatus(t, srv)
@@ -59,10 +50,7 @@ func TestStageView_BuiltFromRegistryProvider(t *testing.T) {
 	}
 }
 
-// TestTopoOrder_StableAcrossRevisions: the display-only DisplayOrder must produce the SAME order for the SAME
-// dependency shape regardless of which "registry revision" the StageConfig map came from, and must never
-// mutate/reorder the authoritative ids slice it was given (state.RunState.StageOrder stand-in) — only ever
-// return a new slice.
+// DisplayOrder must not reorder the ids slice it was given.
 func TestTopoOrder_StableAcrossRevisions(t *testing.T) {
 	ids := []string{"a", "b", "c"}
 	idsCopy := append([]string(nil), ids...)
@@ -72,8 +60,7 @@ func TestTopoOrder_StableAcrossRevisions(t *testing.T) {
 		"b": {DependsOn: []string{"a"}},
 		"c": {DependsOn: []string{"b"}},
 	}
-	// "revision 2" differs only in fields DisplayOrder does not consult (Buttons) — the DAG shape (DependsOn) is
-	// unchanged, so the display order must be identical.
+	// DisplayOrder does not consult Buttons.
 	revision2 := map[string]StageConfig{
 		"a": {Buttons: []string{"extra"}},
 		"b": {DependsOn: []string{"a"}, AutoApprove: true},
@@ -90,7 +77,6 @@ func TestTopoOrder_StableAcrossRevisions(t *testing.T) {
 			t.Fatalf("DisplayOrder not stable across revisions: order1 = %v, order2 = %v", order1, order2)
 		}
 	}
-	// The authoritative ids slice (state.RunState.StageOrder stand-in) must not have been touched.
 	for i := range ids {
 		if ids[i] != idsCopy[i] {
 			t.Fatalf("DisplayOrder mutated its ids input: got %v, want %v", ids, idsCopy)
@@ -98,10 +84,7 @@ func TestTopoOrder_StableAcrossRevisions(t *testing.T) {
 	}
 }
 
-// TestStatusRead_NeverMixesTwoGraphVersions: a single /api/status response must be built from ONE call to
-// the provider — every stage in that one response must carry the SAME "version tag", never a mix of an old
-// and a new registry revision, even while a concurrent goroutine keeps bumping the provider's version. This
-// pins the "call StageConfigs() exactly once per response" contract documented on RuntimeStageProvider.
+// One response must come from one StageConfigs() call, even while the version keeps changing.
 func TestStatusRead_NeverMixesTwoGraphVersions(t *testing.T) {
 	const stageCount = 12
 	ids := make([]string, stageCount)
@@ -160,9 +143,7 @@ func TestStatusRead_NeverMixesTwoGraphVersions(t *testing.T) {
 	}
 }
 
-// versionTaggedProvider tags every stage's single Button with the version counter's value AT THE MOMENT
-// StageConfigs() is called — if a caller read the provider once per stage instead of once per response, a
-// concurrently-incrementing version could leak two different tags into the same response.
+// Reading once per stage would leak two version tags into one response.
 type versionTaggedProvider struct {
 	ids     []string
 	version *atomic.Int64

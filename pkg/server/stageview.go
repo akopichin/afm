@@ -15,8 +15,7 @@ import (
 	"github.com/akopichin/afm/internal/stagestatus"
 )
 
-// StageView joins event-log state, StageConfig and on-disk artifacts for
-// GET /api/status. ShowPlan and ShowDialog define dashboard panel visibility.
+// ShowPlan and ShowDialog define dashboard panel visibility.
 type StageView struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name,omitempty"`
@@ -26,52 +25,39 @@ type StageView struct {
 	Autonomous  bool              `json:"autonomous"`
 	AutoApprove bool              `json:"auto_approve"`
 	HasDialog   bool              `json:"has_dialog"`
-	// IsScript — статический конфиг флоу: нужен фронту, чтобы скрывать пункт "Pause" в кебаб-меню, пока
-	// скриптовая стадия реально выполняется.
+	// Фронт по нему скрывает Pause, пока выполняется скрипт.
 	IsScript bool `json:"is_script"`
-	// PausedFrom заполняется только когда Status == paused — панель паузы в дашборде решает по нему, какой
-	// текст показать.
-	PausedFrom state.StageStatus `json:"paused_from,omitempty"`
-	ShowPlan   bool              `json:"show_plan"`
-	ShowDialog bool              `json:"show_dialog"`
-	// PreNote — текст заметки, прикреплённой к стадии до её старта. Даёт фронту и текст для префилла модалки
-	// редактирования, и сигнал для индикатора 📝 «к стадии прикреплена заметка».
-	PreNote string `json:"pre_note,omitempty"`
-	// Buttons — подписи предопределённых кнопок кебаб-меню этой стадии. Пусто, если кнопок нет.
-	Buttons []string `json:"buttons,omitempty"`
-	// Cost — снапшот стоимости/токенов этой стадии (accounting.CostBundle. Stages[id]).
-	Cost *accounting.CostView `json:"cost,omitempty"`
-	// Verify — последний durable verify-индикатор из полного notices.jsonl; nil, если verify-событий не было.
+	// Только при Status == paused.
+	PausedFrom state.StageStatus    `json:"paused_from,omitempty"`
+	ShowPlan   bool                 `json:"show_plan"`
+	ShowDialog bool                 `json:"show_dialog"`
+	PreNote    string               `json:"pre_note,omitempty"`
+	Buttons    []string             `json:"buttons,omitempty"`
+	Cost       *accounting.CostView `json:"cost,omitempty"`
+	// Из полного notices.jsonl; nil, если verify-событий не было.
 	Verify *VerifyView `json:"verify,omitempty"`
-	// AwaitingAssistantsBlocked (Этап 7, T7.9) — только при Status == awaiting_assistants: true, если текущий
-	// блокирующий required-гейт требует решения человека (needs_changes/failed/cancelled/held помощник), а не
-	// просто ждёт, пока помощник доработает (state.AssistantsState.NeedsHumanDecision, T7.7's же
-	// классификация). Фронт рисует needs_changes как actionable attention только когда это true.
+	// Только при awaiting_assistants: гейт ждёт решения человека, а не доработки помощника.
 	AwaitingAssistantsBlocked bool `json:"awaiting_assistants_blocked,omitempty"`
-	// Quota — usage-limit wait: only while the stage is awaiting_quota or paused out of such a wait (an unwaitable
-	// limit or a manual Pause), the same after a restart because it is read from the journal state.
-	Quota *QuotaView `json:"quota,omitempty"`
-	// PreCompletion is the recorded pre-completion review round; absent when the stage has none.
+	// Only while awaiting_quota or paused out of that wait; read from the journal, so it survives a restart.
+	Quota         *QuotaView         `json:"quota,omitempty"`
 	PreCompletion *PreCompletionView `json:"pre_completion,omitempty"`
-	// PreCompletionBlocked is true only while the round waits for a person (awaiting_pre_completion + needs_decision).
+	// True only while the round waits for a person (awaiting_pre_completion + needs_decision).
 	PreCompletionBlocked bool `json:"pre_completion_blocked,omitempty"`
-	// Timing is the stage's time ledger; it does not depend on accounting.
+	// Does not depend on accounting.
 	Timing *StageTimingView `json:"timing,omitempty"`
-	// DeclaredAssistants are the helpers flow.yaml declares for the stage; absent while collaboration is off.
+	// Absent while collaboration is off.
 	DeclaredAssistants []DeclaredAssistant `json:"declared_assistants,omitempty"`
-	// StagesFrom marks an insertion point: the plan file whose stages it adds. It runs no agent.
+	// The plan file whose stages the insertion point adds; it runs no agent.
 	StagesFrom string `json:"stages_from,omitempty"`
-	// Hidden stages are neither shown nor counted for a person; only an insertion point can be hidden.
+	// Hidden stages are neither shown nor counted; only an insertion point can be hidden.
 	Hidden bool `json:"hidden,omitempty"`
-	// FailureReason is why an insertion point failed: it has no agent whose log or feed would tell.
+	// An insertion point has no agent log or feed to say why it failed.
 	FailureReason string `json:"failure_reason,omitempty"`
 }
 
-// PreCompletionView is the client form of state.PreCompletionRound.
 type PreCompletionView = stagestatus.PreCompletionView
 
-// StageTimingView is the client form of state.StageTiming. The sums are present only for a started stage with
-// complete data (Complete); Open is the stored open interval, the client adds its live part.
+// Sums only for a started stage with Complete data; Open is the stored interval, the client adds the live part.
 type StageTimingView struct {
 	Started  bool `json:"started"`
 	Complete bool `json:"complete"`
@@ -79,7 +65,7 @@ type StageTimingView struct {
 	Open *StageTimeOpen `json:"open,omitempty"`
 }
 
-// StageTimeSums are the closed intervals per kind in milliseconds; zeros are kept to tell "0" from "unknown".
+// Milliseconds; zeros are kept to tell "0" from "unknown".
 type StageTimeSums struct {
 	WorkMs       int64 `json:"work_ms"`
 	ApprovalMs   int64 `json:"approval_ms"`
@@ -89,14 +75,13 @@ type StageTimeSums struct {
 	PausedMs     int64 `json:"paused_ms"`
 }
 
-// StageTimeOpen is the interval still running since Since (RFC3339 UTC).
+// Since is RFC3339 UTC.
 type StageTimeOpen struct {
 	Kind  string    `json:"kind"`
 	Since time.Time `json:"since"`
 }
 
-// newStageTimingView projects the ledger without reclassifying: a stage is never "open" unless the journal state
-// stored an open interval for it.
+// Never "open" unless the journal stored an open interval.
 func newStageTimingView(tm state.StageTiming) *StageTimingView {
 	switch {
 	case !tm.Started:
@@ -122,27 +107,23 @@ func newStageTimingView(tm state.StageTiming) *StageTimingView {
 	return view
 }
 
-// QuotaView is the shared dashboard view of a usage-limit wait, for a stage and for a parked helper task.
 type QuotaView = stagestatus.QuotaView
 
-// NewQuotaView projects a park for clients; nil for no park or a quota that no longer describes a wait.
+// nil for no park or a quota that no longer describes a wait.
 func NewQuotaView(q *state.QuotaWait) *QuotaView { return stagestatus.NewQuotaView(q) }
 
-// VerifyView отражает последний verify_started как running, verify_result как verdict либо error; новый
-// проход снова даёт running.
+// verify_started даёт running, verify_result даёт verdict или error; новый проход снова running.
 type VerifyView struct {
 	Step    int    `json:"step"`
 	Kind    string `json:"kind,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Command string `json:"command"`
-	// CommandName names the executor of an AI step; a shell step has none.
+	// Empty for a shell step.
 	CommandName string `json:"command_name,omitempty"`
-	// Phase ∈ {"running","pass","needs_changes","inconclusive","error"}.
-	Phase string `json:"phase"`
+	Phase       string `json:"phase"`
 }
 
-// BuildStageViews joins event-log state, static configuration and on-disk artifacts. Ordering is
-// display-only: rs.StageOrder remains unchanged.
+// Ordering is display-only: rs.StageOrder is not changed.
 func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageConfig, stageCosts map[string]*accounting.CostView) []StageView {
 	order := DisplayOrder(rs.StageOrder, stages)
 	views := make([]StageView, 0, len(order))
@@ -153,12 +134,10 @@ func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageCo
 		hasDialog := stageHasDialog(runDir, id)
 		cfg := stages[id]
 		isScript := cfg.IsScript
-		// PlanPanel нужен failed/paused стадиям ради Retry/Continue, а awaiting_quota — ради причины ожидания и
-		// Pause → Continue, включая autonomous и script без plan.md.
+		// failed/paused нужна панель ради Retry/Continue, awaiting_quota ради причины и Pause, даже без plan.md.
 		showPlan := (st.Status != state.StatusPending && !isScript && !autonomous && cfg.StagesFrom == "") ||
 			st.Status == state.StatusFailed || st.Status == state.StatusPaused || st.Status == state.StatusAwaitingQuota
-		// ShowDialog резервирует строку под DialogChannel в лейауте. interactive/autonomous сами по себе панель
-		// БОЛЬШЕ не открывают — раньше это и порождало пустую дыру.
+		// interactive/autonomous сами по себе панель не открывают, иначе остаётся пустая дыра.
 		showDialog := hasDialog || st.Status == state.StatusAwaitingUserInput
 		facts := stagestatus.Project(rs, id, stagestatus.Settings{
 			Name:                     cfg.Name,
@@ -195,7 +174,6 @@ func BuildStageViews(rs state.RunState, runDir string, stages map[string]StageCo
 	return views
 }
 
-// hiddenPoints are the insertion points left out of every list of stages, as in the status.
 func (s *Server) hiddenPoints() map[string]bool {
 	hidden := map[string]bool{}
 	rs := s.store.Snapshot()
@@ -207,10 +185,9 @@ func (s *Server) hiddenPoints() map[string]bool {
 	return hidden
 }
 
-// lastFailure is the reason the journal gives for the last failure of the stage in rs, without secrets. The journal is
-// read after rs and may hold a later one.
+// Without secrets. The journal is read after rs and may hold a later failure.
 func (s *Server) lastFailure(rs state.RunState, stageID string) string {
-	history, _ := s.store.History() // without it the stage is shown as failed for no named reason
+	history, _ := s.store.History() // without it the failure is shown with no reason
 	for _, t := range slices.Backward(history) {
 		if t.Seq <= rs.LastSeq && t.StageID == stageID && t.To == state.StatusFailed {
 			return s.redact(t.Reason)
@@ -219,8 +196,7 @@ func (s *Server) lastFailure(rs state.RunState, stageID string) string {
 	return ""
 }
 
-// DisplayOrder is the order both transports show the stages in: every stage after its depends_on. The run lists the
-// stages of an insertion point right after it, so a flow with one keeps to that list: no other branch splits them.
+// Every stage follows its depends_on; a flow with insertion points keeps the run's list so no branch splits them.
 func DisplayOrder(ids []string, stages map[string]StageConfig) []string {
 	dependsOn := make(map[string][]string, len(stages))
 	hasPoint := false
@@ -245,7 +221,6 @@ func stageHasDialog(runDir, stageID string) bool {
 	return false
 }
 
-// latestVerifyByStage adds the HTTP-only fields to the shared verify read.
 func latestVerifyByStage(runDir string) map[string]*VerifyView {
 	shared := stagestatus.LatestVerify(runDir)
 	views := make(map[string]*VerifyView, len(shared))
@@ -255,7 +230,6 @@ func latestVerifyByStage(runDir string) map[string]*VerifyView {
 	return views
 }
 
-// VerifyView.Phase values.
 const (
 	VerifyPhaseRunning           = stagestatus.VerifyPhaseRunning
 	VerifyPhasePass              = stagestatus.VerifyPhasePass

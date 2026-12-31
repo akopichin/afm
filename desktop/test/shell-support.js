@@ -4,7 +4,7 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 
 const files = new URL('../renderer/', import.meta.url);
 
-// jsdom cannot move native focus between windows; every other page error is collected and fails the test.
+// jsdom cannot move native focus between windows; other page errors fail the test.
 function pageErrors() {
   const virtualConsole = new VirtualConsole(), errors = [];
   virtualConsole.on('jsdomError', error => { if (!/Not implemented/.test(error.message)) errors.push(error.detail ?? error); });
@@ -13,8 +13,7 @@ function pageErrors() {
 
 export const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms));
 
-// The real shell page and scripts in jsdom. Demo mode loads the approved sample app; production
-// mode also loads the code that follows the main process snapshot, driven by the given nativeAFM.
+// Demo mode loads the sample app; production mode also follows snapshots from nativeAFM.
 export async function loadShell(t, { demo = true, platform = 'MacIntel', native = {}, windowControls = false } = {}) {
   const { virtualConsole, errors } = pageErrors();
   const dom = new JSDOM(await readFile(new URL('index.html', files), 'utf8'), { url: 'http://desktop.test/' + (demo ? '?demo=1' : ''), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole });
@@ -27,7 +26,7 @@ export async function loadShell(t, { demo = true, platform = 'MacIntel', native 
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event('close')); };
   const scripts = demo ? ['store', 'run-report', 'project-path', 'run-changes', 'desktop', 'library', 'tasks', 'report', 'mcp', 'controls', 'attention', 'costs'] : ['store', 'run-report', 'project-path', 'run-changes', 'desktop', 'library', 'assistant', 'tasks', 'report', 'mcp', 'controls', 'attention', 'inventory', 'costs', 'native'];
-  // Classic scripts in page order, so a name used before its script has loaded fails here as it would in a browser.
+  // Classic scripts in page order, so use-before-load fails as in a browser.
   const addScript = text => { const script = w.document.createElement('script'); script.textContent = text; w.document.body.append(script); };
   for (const name of scripts) addScript(await readFile(new URL(name + '.js', files), 'utf8'));
   addScript('window.shell={projects,openProject,openLauncher,chooseWorkflow:index=>{choice=index;updateWorkflows()}};');
@@ -41,10 +40,8 @@ export async function loadShell(t, { demo = true, platform = 'MacIntel', native 
   return { w, d, get, key };
 }
 
-// What Command (Mac) or Control (elsewhere) looks like to the page.
 export const primaryMods = platform => platform.startsWith('Mac') ? { metaKey: true } : { ctrlKey: true };
 
-// A snapshot like the main process sends.
 export const runRow = (id, extra = {}) => ({ key: `i-${id}:${id}`, runId: id, instanceId: 'i-' + id, name: 'flow-' + id, projectRoot: '/work/' + id,
   mode: 'dashboard', apiUrl: 'http://127.0.0.1:9', ownership: 'managed', origin: 'desktop', state: 'running', attention: false,
   can: { open: true, cancel: true, release: false, attach: false, report: true }, ...extra });
@@ -53,7 +50,6 @@ export const notice = (runKey, stageId, seq, kind = 'approval') => ({ id: `${run
   text: kind === 'approval' ? 'Approve plan' : 'Answer question', seq });
 export const snapshotOf = (projects, attention = [], extra = {}) => ({ host: { state: 'connected', error: null }, projects, unassigned: [], candidates: [], attention, ...extra });
 
-// A nativeAFM stub that follows snapshots the test publishes and counts every request.
 export function fakeNative(initial) {
   const native = { snapshot: initial, listeners: new Set(), calls: { dashboard: 0, settled: 0, cancel: [] }, opened: [], selections: [], prefChanges: [],
     notifications: { enabled: true, kinds: { question: true, approval: true, decision: true, failed: false } } };
@@ -96,8 +92,7 @@ export const providerInfo = (id, extra = {}) => ({ id, name: id === 'claude' ? '
   auth: { state: 'ready', via: 'cli-login', detail: 'Existing login' }, permissions: ['ask', 'read', 'edit', 'yolo'], reasoning: ['low', 'medium', 'high'],
   modes: { ask: `--${id}-ask`, read: `--${id}-read`, edit: `--${id}-edit`, yolo: `--${id}-yolo` }, ...extra });
 
-// The assistant API of the main process, recording calls; tests push events with emit().
-// Objects built in the page belong to another realm; a JSON copy compares by value.
+// Page objects belong to another realm; a JSON copy compares by value.
 const plain = value => JSON.parse(JSON.stringify(value ?? null));
 export function fakeAssistant() {
   const fake = { listeners: new Set(), saved: [], calls: { scan: 0, send: [], followUp: [], cancel: 0, approve: [], configure: [], add: [], test: [], remove: [], clear: 0 },
@@ -123,7 +118,6 @@ export function fakeAssistant() {
   return fake;
 }
 
-// The watch API of the main process: a list the test controls, the calls it receives and pushed changes.
 export function fakeWatch(tasks = []) {
   const fake = { tasks, listeners: new Set(), calls: { pause: [], resume: [], stop: [], remove: [], markRead: [] } };
   const change = (name, apply) => async id => {

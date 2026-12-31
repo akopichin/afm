@@ -1,10 +1,7 @@
-/* pkg/web/dashboard/skins/base/header.css Global header: compact one-row bar with three zones — brand +
-   flow name, run metrics, actions + connection state. */
 
 .global-header {
   display: grid;
-  /* The flow name/description shrinks first (ellipsis); the metrics never get less than their own width —
-     with a plain `auto` first column a long description pushed the metrics into each other. */
+  /* With a plain `auto` first column a long description pushed the metrics into each other. */
   grid-template-columns: minmax(0, max-content) minmax(max-content, 1fr) auto;
   align-items: center;
   gap: 24px;
@@ -14,7 +11,7 @@
   border-bottom: 1px solid var(--separator-subtle);
 }
 
-/* === Left zone: brand + flow identity === */
+/* Left zone */
 .gh-left {
   display: flex;
   align-items: center;
@@ -44,7 +41,6 @@
   flex-shrink: 0;
 }
 
-/* Thin separator between the wordmark and the flow name. */
 .gh-flow {
   display: flex;
   flex-direction: column;
@@ -74,7 +70,7 @@
   text-overflow: ellipsis;
 }
 
-/* === Center zone: run metrics === */
+/* Center zone */
 .gh-center {
   display: flex;
   justify-content: center;
@@ -82,7 +78,7 @@
   min-width: 0;
 }
 
-/* === Right zone: actions === */
+/* Right zone */
 .gh-right {
   justify-self: end;
 }
@@ -92,7 +88,6 @@
   gap: 8px;
 }
 
-/* Assistant / Files — quiet buttons: icon + label, no outline until hover. */
 .header-actions .icon-btn.gh-files-btn,
 .header-actions .icon-btn.gh-side-agent-btn {
   border-color: transparent;
@@ -120,8 +115,7 @@
   align-items: center;
 }
 
-/* Сегментированный переключатель темы (солнце | луна) — пилюля с двумя
-   сегментами, активный подсвечен приподнятой поверхностью + акцентом. */
+/* Переключатель темы */
 .gh-theme-seg {
   display: inline-flex;
   align-items: center;
@@ -151,11 +145,9 @@
   background: var(--surface-raised);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
-/* Активное солнце — тёплым attention-акцентом, как в макете. */
 .gh-theme-seg-btn[aria-label="Light mode"].active { color: var(--attention-text); }
 .gh-theme-seg-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
-/* Иконки-кнопки шапки (уведомления и т.п.) держат SVG по центру. */
 .header-actions .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -172,7 +164,7 @@
 }
 .header-actions .icon-btn.icon-btn-on { color: var(--accent-text); }
 
-/* === Connection indicator (was .ws-status boxy pill → calm dot + text) === */
+/* Connection indicator */
 .gh-connection {
   display: inline-flex;
   align-items: center;
@@ -180,7 +172,6 @@
   padding: 4px 0 4px 8px;
   font-size: 12px;
   color: var(--text-muted);
-  /* Neutralize the legacy .ws-status pill (border/uppercase/tracking). */
   border: 0;
   text-transform: none;
 }
@@ -198,8 +189,7 @@
 .gh-connection.connected .gh-connection-dot {
   background: var(--success);
 }
-/* Offline — красный во всех темах: и текст, и точка, чтобы разрыв связи был заметен, а не сливался с
-   приглушённым нейтральным. */
+/* Offline красный во всех темах, чтобы разрыв связи был заметен. */
 .gh-connection.disconnected {
   color: var(--danger-text);
 }
@@ -207,7 +197,7 @@
   background: var(--danger);
   box-shadow: 0 0 0 3px rgba(var(--danger-rgb), 0.16);
 }
-/* Gentle fade while reconnecting: the dot only, so the "Offline" text keeps its AA contrast. */
+/* Only the dot fades, so the "Offline" text keeps its AA contrast. */
 .gh-connection.disconnected .gh-connection-dot { animation: ghConnReconnect 1.2s ease-in-out infinite; }
 @keyframes ghConnReconnect {
   0%, 100% { opacity: 0.55; }
@@ -220,12 +210,10 @@
   }
 }
 
-/* Narrow viewports: drop the flow description, tighten gaps, and collapse the
-   right-hand actions to icons only so they never crowd out the center metrics. */
+/* Narrow viewports */
 @media (max-width: 900px) {
   .gh-flow-desc { display: none; }
-  /* Narrow: brand + actions on the first row, the metrics on their own full-width row below (they wrap
-     there, run-metrics.css) — sharing one row, they overlapped the brand and the action buttons. */
+  /* Metrics get their own row: sharing one, they overlapped the brand and buttons. */
   .global-header {
     gap: 8px 12px;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -234,15 +222,12 @@
   .gh-left { grid-column: 1; grid-row: 1; }
   .gh-right { grid-column: 2; grid-row: 1; }
   .gh-center { grid-column: 1 / -1; grid-row: 2; }
-  /* Files → icon-only square (the label is redundant once space is tight). */
   .gh-files-label { display: none; }
   .gh-files-btn { width: 38px; padding: 0; justify-content: center; }
-  /* Connection → dot only; the word online/offline drops. */
   .gh-connection-text { display: none; }
 }
 
-/* Phone: two compact rows (identity + actions, then metrics), about 100px in total, so the feed starts
-   high on the screen. The wordmark drops — the mark and the flow name identify the app. */
+/* Phone: two compact rows, so the feed starts high on the screen. */
 @media (max-width: 600px) {
   .global-header {
     gap: 4px 8px;
@@ -254,7 +239,7 @@
     width: 28px;
     height: 28px;
   }
-  /* The run name wraps instead of clipping, up to two lines, so a very long name cannot eat the Feed. */
+  /* Wraps to at most two lines, so a long name cannot eat the Feed. */
   .gh-flow-name {
     font-size: 18px;
     white-space: normal;
@@ -271,10 +256,8 @@
     border-left: 0;
   }
   .header-actions { gap: 4px; }
-  /* Assistant → icon-only like Files (aria-label keeps its name), so the flow title gets the room. */
   .gh-side-agent-label { display: none; }
-  /* Touch targets: 44px square icon buttons. The Assistant selector is longer than side-agent.css's own
-     width rule, which loads later and would otherwise keep the label-sized button. */
+  /* This selector must outrank side-agent.css's width rule, which loads later. */
   .header-actions .icon-btn,
   .header-actions .icon-btn.gh-files-btn,
   .global-header .header-actions .icon-btn.gh-side-agent-btn {

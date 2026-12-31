@@ -10,15 +10,13 @@ import (
 	"github.com/akopichin/afm/contracts/secrets"
 )
 
-// homeDir возвращает домашний каталог хоста (best-effort).
-// Используется для раскрытия ~ в путях к секретам и system_prompt на хосте.
+// best-effort, для раскрытия ~ на хосте
 func homeDir() string {
 	h, _ := os.UserHomeDir()
 	return h
 }
 
-// ResolveSystemPrompt читает содержимое ссылки system_prompt вида "file:PATH". Пустая ссылка → ("", nil)
-// (sysprompt не задан). ~ раскрывается относительно домашнего каталога хоста.
+// ResolveSystemPrompt читает "file:PATH"; пустая ссылка даёт ("", nil).
 func ResolveSystemPrompt(ref string) (string, error) {
 	if ref == "" {
 		return "", nil
@@ -34,8 +32,7 @@ func ResolveSystemPrompt(ref string) (string, error) {
 	return string(data), nil
 }
 
-// LoadSecretLayers собирает map секретов из слоёв по умолчанию либо из файла override, если он задан.
-// Вызывается только на хосте.
+// LoadSecretLayers: слои по умолчанию или файл override; только на хосте.
 func LoadSecretLayers(override, projectDir string) (map[string]string, error) {
 	var files []string
 	if override != "" {

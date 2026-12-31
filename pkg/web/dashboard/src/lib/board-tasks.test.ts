@@ -82,7 +82,6 @@ describe('boardTasks', () => {
       'done: a': { key: 'task/csv/dev', author: dev.id },
       'in progress: b': { key: 'task/csv/qa', author: qa.id },
     }
-    // The publish order is the seq order: the second published has the higher seq.
     const entries = order.map((text, i) => ({ ...entry(reports[text as keyof typeof reports].key, text, reports[text as keyof typeof reports].author), seq: 1000 + i }))
     const t = only(boardTasks([task(), ...entries], roster))
     expect(t.status).toBe('in_progress')
@@ -163,7 +162,7 @@ describe('boardTopLevel', () => {
     expect(boardReportsOf(csv, entries).map((e) => e.key)).toEqual(['task/csv/agent'])
   })
 
-  // Team shows one level: an entry is hidden only when it is actually rendered under a visible parent.
+  // An entry is hidden only when rendered under a visible parent.
   test('a fact nested two levels deep stays visible: its parent is itself shown as a report', () => {
     const api = entry('api', 'API', dev.id)
     const ready = entry('api/ready', 'yes', dev.id)
@@ -216,7 +215,6 @@ describe('typed tasks', () => {
     expect(t.status).toBe('todo')
     expect(t.assignees).toEqual([{ id: 'run:gone', state: 'assigned' }])
     expect([t.title, t.description, t.version]).toEqual(['CSV export', 'dump rows', 3])
-    // A typed task is not dressed up as a legacy one: no synthesized entry or text.
     expect([t.entry, t.text]).toEqual([undefined, undefined])
     expect(t.assignments).toEqual([assignment])
     expect(t.reports).toEqual([])
@@ -231,7 +229,7 @@ describe('typed tasks', () => {
   })
 
   test('the note follows the latest report: a later progress beats an earlier result', () => {
-    // B finished at seq 6, then A (started long before) reported progress at seq 7.
+    // B finished at seq 6, then A (started long before) reported at seq 7.
     const a = { id: 'a1', participant_id: dev.id, state: 'in_progress' as const, assigned_by: 'user', assigned_seq: 1, started_seq: 2, reported_seq: 7, progress: 'half way' }
     const b = { id: 'a2', participant_id: qa.id, state: 'done' as const, assigned_by: 'user', assigned_seq: 3, started_seq: 4, completed_seq: 6, reported_seq: 6, result: 'tests pass' }
     expect(taskFromView(view({ assignments: [a, b] })).note).toBe('half way')

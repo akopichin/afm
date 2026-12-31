@@ -6,7 +6,7 @@ import { BudgetUiContext, NO_BUDGET_UI, type BudgetUi } from './budget-context'
 
 type Json = Record<string, unknown>
 
-// Минимальная замена user-event (пакета в проекте нет): клик и ввод поверх fireEvent.
+// Пакета user-event в проекте нет.
 const userEvent = {
   click: async (el: HTMLElement) => {
     fireEvent.click(el)
@@ -37,7 +37,6 @@ const yaml = (over: Json = {}): Json => ({ available: true, file: 'flow.yaml', d
 
 type Handler = (url: string, init?: RequestInit) => { status?: number; body: unknown }
 
-// api — мок fetch: ответы по маршруту; calls хранит разобранные тела POST.
 function mockApi(handler: Handler) {
   const posts: { url: string; body: Json }[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -188,7 +187,7 @@ describe('BudgetDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Limit saved. Work is still stopped: spent 90k of 90k tokens')
     expect(onClose).not.toHaveBeenCalled()
-    // The draft is rebased on the saved view: it is clean now, so the form offers Continue; raising the limit again uses revision 4.
+    // Saving rebases the draft, so it is clean; the next raise uses revision 4.
     expect(screen.getByLabelText('Tokens')).toHaveValue('90k')
     await userEvent.clear(screen.getByLabelText('Tokens'))
     await userEvent.type(screen.getByLabelText('Tokens'), '200k')

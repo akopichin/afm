@@ -5,8 +5,7 @@ import type { BudgetView } from '../../types/budget'
 
 const NO_VIEWS: BudgetView[] = []
 
-// lastBudgetEventKey — ключ последнего budget_*-события окна: меняется на каждое новое событие, даже когда окно
-// вытесняет старые и его длина не растёт.
+// Меняется на каждое новое событие, даже когда окно вытесняет старые и длина не растёт.
 export function lastBudgetEventKey(events: AfmEvent[]): string {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i] as AfmEvent
@@ -18,21 +17,19 @@ export function lastBudgetEventKey(events: AfmEvent[]): string {
 type UseBudgetsOptions = {
   enabled: boolean
   runId: string
-  // tick — счётчик успешных ответов /api/status: список обновляется в такт опросу статуса.
+  // Счётчик успешных ответов /api/status.
   tick: number
-  // eventKey — lastBudgetEventKey: новое budget_*-событие обновляет список сразу.
   eventKey: string
 }
 
 export type BudgetsState = {
   views: BudgetView[]
   byScope: ReadonlyMap<string, BudgetView>
-  // apply кладёт свежий view из ответа update/resume, не дожидаясь следующего опроса.
+  // Без ожидания следующего опроса.
   apply: (view: BudgetView) => void
 }
 
-// useBudgets — список бюджетов рана. Запросов нет без capabilities.budgets; ответ предыдущего рана или
-// устаревший ответ не перезаписывают новое состояние.
+// Без capabilities.budgets запросов нет; ответ прежнего рана или устаревший не перезаписывает.
 export function useBudgets({ enabled, runId, tick, eventKey }: UseBudgetsOptions): BudgetsState {
   const [state, setState] = useState<{ runId: string; views: BudgetView[] }>({ runId, views: NO_VIEWS })
   const latest = useRef(0)
@@ -48,7 +45,7 @@ export function useBudgets({ enabled, runId, tick, eventKey }: UseBudgetsOptions
         if (latest.current === requestId) setState({ runId, views })
       },
       () => {
-        // Сбой одного опроса оставляет прошлый список: следующий тик повторит запрос.
+        // Сбой опроса оставляет прошлый список.
       },
     )
   }, [enabled, runId, tick, eventKey])

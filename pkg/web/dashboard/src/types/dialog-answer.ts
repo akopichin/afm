@@ -1,5 +1,4 @@
-// Ответ пользователя на вопрос диалогового канала — выбор опции или свободный текст.
-// Отправляется POST /api/stages/{id}/dialog/answer.
+// POST /api/stages/{id}/dialog/answer: опция или свободный текст.
 export type DialogAnswer = {
   questionId: string
   value: string

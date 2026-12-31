@@ -56,13 +56,13 @@ func TestLaunchModeValidate(t *testing.T) {
 	}
 }
 
-// A refused mode must stop before anything is created: no run directory and no stage side effects.
+// No run directory and no stage side effects.
 func TestRunMain_RefusedModeCreatesNothing(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
 		cfg  string
-		want string // часть сообщения об отказе режимом, а не любым другим препятствием
+		want string // отказ должен быть именно из-за режима
 	}{
 		{name: "unknown mode", args: []string{"--mode", "bogus"}, want: `--mode "bogus": want dashboard or core`},
 		{name: "core with --port 0", args: []string{"--mode", "core", "--port", "0"}, want: "--mode core needs the HTTP API"},
@@ -72,7 +72,7 @@ func TestRunMain_RefusedModeCreatesNothing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fx := newCycleFixture(t)
 			t.Setenv("HOME", t.TempDir())
-			// Окружение процесса не должно подменить причину отказа: AFM_EXIT_ON_FAIL проверяется раньше режима.
+			// AFM_EXIT_ON_FAIL проверяется раньше режима и подменил бы причину отказа.
 			t.Setenv("AFM_EXIT_ON_FAIL", "")
 			t.Setenv("AFM_DIR", "")
 			t.Setenv("AFM_WORKTREES", "0")

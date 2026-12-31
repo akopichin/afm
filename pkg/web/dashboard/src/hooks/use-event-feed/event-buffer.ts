@@ -2,18 +2,16 @@ import { SIGNIFICANT_EVENT_TYPES, type AfmEvent } from '../../types'
 
 export const MAX_EVENTS = 10000
 
-// Типы, для которых приём дедупит по feedDedupeKey. agent_action/script_output намеренно исключены —
-// легитимные одинаковые повторы не должны схлопываться.
+// agent_action/script_output исключены: легитимные повторы не должны схлопываться.
 const CONTENT_DEDUPE_ON_INGEST = new Set(['agent_note', 'script_failed'])
 
-// dedupeKey — стабильный ключ дедупликации между историей из /api/events и live-событиями WebSocket.
+// Общий для истории /api/events и live-событий WebSocket.
 function dedupeKey(e: AfmEvent): string {
   if (e.seq !== undefined) return `seq:${e.seq}|${e.type}`
   return `${e.type}|${e.stageId}|${JSON.stringify(e.payload)}`
 }
 
-// isDialogContentEvent — событие принадлежит «семейству диалога»: dialog_question, dialog_answer, а также
-// auto_answered ТОЛЬКО когда это настоящий авто-ответ на вопрос.
+// auto_answered входит только как настоящий авто-ответ на вопрос.
 function isDialogContentEvent(e: AfmEvent): boolean {
   if (e.type === 'dialog_question' || e.type === 'dialog_answer') return true
   if (e.type !== 'auto_answered') return false
@@ -21,8 +19,7 @@ function isDialogContentEvent(e: AfmEvent): boolean {
   return typeof p === 'object' && p !== null && (p as { dialog?: unknown }).dialog === true
 }
 
-// dialogContentKey зеркалит серверный ключ из именованных полей; текст различает повторно использованные
-// phase/id, порядок JSON-ключей не важен.
+// Тот же ключ, что на сервере; текст различает повторно использованные phase/id.
 function dialogContentKey(e: AfmEvent): string {
   const p = e.payload
   const obj = typeof p === 'object' && p !== null ? (p as Record<string, unknown>) : {}
@@ -30,11 +27,9 @@ function dialogContentKey(e: AfmEvent): string {
   return `${e.type}|${e.stageId}|${field(obj.phase)}|${field(obj.id)}|${field(obj.title)}|${field(obj.question_title)}|${field(obj.answer)}`
 }
 
-// Ключ считается один раз на объект события: JSON.stringify тысяч payload на каждое слияние дорог.
+// JSON.stringify тысяч payload на каждое слияние дорог.
 const feedKeyCache = new WeakMap<AfmEvent, string>()
 
-// feedDedupeKey — единый дедуп-ключ ленты для приёма и слияния истории: семейство диалога → контент-ключ из
-// именованных полей, всё остальное → dedupeKey.
 function feedDedupeKey(e: AfmEvent): string {
   let key = feedKeyCache.get(e)
   if (key === undefined) {
@@ -44,7 +39,7 @@ function feedDedupeKey(e: AfmEvent): string {
   return key
 }
 
-// ingestKey — ключ событий, которые дедупятся при приёме; для остальных null.
+// null: событие при приёме не дедупится.
 function ingestKey(e: AfmEvent): string | null {
   return isDialogContentEvent(e) || CONTENT_DEDUPE_ON_INGEST.has(e.type) ? feedDedupeKey(e) : null
 }
@@ -58,7 +53,6 @@ function statusOf(event: AfmEvent): string {
   return ''
 }
 
-// Два события — один и тот же переход статуса стадии (та же стадия, тот же целевой статус).
 function isSameStatusEvent(a: AfmEvent, b: AfmEvent): boolean {
   return (
     a.type === 'stage_status_changed' &&
@@ -68,9 +62,7 @@ function isSameStatusEvent(a: AfmEvent, b: AfmEvent): boolean {
   )
 }
 
-// reliableAnchors — индексы live-событий из наибольшей строго возрастающей (по позиции в истории) цепочки
-// якорей. Остальные покрытые события — выбросы: сервер сортирует по времени, и seq-less событие может стоять
-// в двух снимках совсем по-разному.
+// Наибольшая возрастающая цепочка якорей; остальные выбросы: сервер сортирует по времени, seq-less скачут.
 function reliableAnchors(positions: (number | undefined)[]): Set<number> {
   const tails: number[] = [] // tails[k] — live-индекс якоря, заканчивающего лучшую цепочку длины k+1
   const previous = new Map<number, number>()
@@ -96,7 +88,7 @@ function reliableAnchors(positions: (number | undefined)[]): Set<number> {
   return reliable
 }
 
-// Статусы стоят в истории по времени, а не по потоку, поэтому хвост считается по последнему не-статусному событию.
+// Статусы стоят по времени, а не по потоку: хвост по последнему не-статусному событию.
 function lastActionIndex(history: AfmEvent[]): number {
   for (let i = history.length - 1; i >= 0; i--) {
     if (history[i]?.type !== 'stage_status_changed') return i
@@ -104,18 +96,17 @@ function lastActionIndex(history: AfmEvent[]): number {
   return history.length - 1
 }
 
-// mergeCapped сливает историю с live по надёжным якорям (не-статусные live-события, покрытые историей):
-// серия live-only встаёт сразу после позиции предыдущего надёжного якоря, без него — перед первым; серия после
-// последнего якоря (или без якорей вовсе) — в хвост, после восстановленного суффикса истории.
+// Live-only серия встаёт после предыдущего надёжного якоря, без него перед первым; после последнего якоря
+// или без якорей в хвост.
 export function mergeCapped(history: AfmEvent[], live: AfmEvent[], cap: number): AfmEvent[] {
   const historyIndex = new Map<string, number>()
   history.forEach((e, i) => historyIndex.set(feedDedupeKey(e), i))
   const positions = live.map((e) => historyIndex.get(feedDedupeKey(e)))
-  // Сервер ставит stage_status_changed по времени, а не по порядку потока: статус никогда не якорь.
+  // Статус никогда не якорь: сервер ставит его по времени.
   const anchorPositions = live.map((e, i) => (e.type === 'stage_status_changed' ? undefined : positions[i]))
   const reliable = reliableAnchors(anchorPositions)
 
-  // Серии, вставляемые после позиции истории (-1 — в самое начало).
+  // -1: в самое начало.
   const runsAfter = new Map<number, AfmEvent[]>()
   const insertAfter = (position: number, run: AfmEvent[]) =>
     runsAfter.set(position, [...(runsAfter.get(position) ?? []), ...run])
@@ -128,7 +119,7 @@ export function mergeCapped(history: AfmEvent[], live: AfmEvent[], cap: number):
       run.push(e)
       return
     }
-    // Покрытое, но ненадёжное событие уже есть в истории: оно не добавляется в серию и не разделяет её.
+    // Покрытое ненадёжное уже есть в истории и не разделяет серию.
     if (!reliable.has(i)) return
     if (run.length > 0) insertAfter(previousPosition ?? position - 1, run)
     run = []
@@ -143,29 +134,26 @@ export function mergeCapped(history: AfmEvent[], live: AfmEvent[], cap: number):
   return merged.slice(-cap)
 }
 
-// ArrivalCounts — сколько событий принято вживую за ран: по стадиям и отдельно mesh_*. Счётчики только растут:
-// вытеснение с капа и слияние истории их не меняют, поэтому по ним считают «новое с момента X».
+// Счётчики только растут (вытеснение и слияние их не меняют): по ним считают новое с момента X.
 export type ArrivalCounts = { stages: ReadonlyMap<string, number>; mesh: number }
 
 export const NO_ARRIVALS: ArrivalCounts = { stages: new Map(), mesh: 0 }
 
-// EventBuffer хранит окно ленты (≤cap событий) и очередь ещё не опубликованных событий. Публикуемые массивы
-// не мутируются: каждый flush отдаёт новый массив, а индекс дедупа покрывает окно и очередь вместе.
+// Опубликованные массивы не мутируются; индекс дедупа покрывает окно и очередь.
 export class EventBuffer {
   private window: AfmEvent[] = []
   private pending: AfmEvent[] = []
-  // Счётчик по ключу, а не множество: одинаковый ключ может встретиться в окне повторно (после слияния истории).
+  // Счётчик, а не множество: после слияния истории ключ может повторяться.
   private ingestKeys = new Map<string, number>()
-  // Сколько самых старых событий (окно, затем очередь) уже вытеснено из логического окна ≤cap: их ключи
-  // освобождены сразу при приёме, не дожидаясь flush, иначе повтор до flush ошибочно отбрасывается.
+  // Ключи вытесненных освобождаются при приёме, не дожидаясь flush, иначе повтор отбрасывался бы.
   private releasedCount = 0
-  // Map, а не объект: id стадии вроде 'constructor' не должен совпасть с ключом Object.prototype.
+  // Map: id вроде 'constructor' не должен совпасть с Object.prototype.
   private stageArrivals = new Map<string, number>()
   private meshArrivals = 0
 
   constructor(private readonly cap: number = MAX_EVENTS) {}
 
-  // push ставит событие в очередь; false — событие схлопнуто как повтор и в ленту не попадёт.
+  // false: схлопнуто как повтор.
   push(event: AfmEvent): boolean {
     const last = this.pending[this.pending.length - 1] ?? this.window[this.window.length - 1]
     if (last !== undefined && isSameStatusEvent(last, event)) return false
@@ -182,23 +170,22 @@ export class EventBuffer {
     return true
   }
 
-  // arrivals — снимок счётчиков для публикации (после flush/merge); уже отданные снимки не меняются.
+  // Отданные снимки не меняются.
   arrivals(): ArrivalCounts {
     return { stages: new Map(this.stageArrivals), mesh: this.meshArrivals }
   }
 
-  // flush переносит очередь в окно одним новым массивом; null, если очередь пуста.
   flush(): AfmEvent[] | null {
     if (this.pending.length === 0) return null
 
-    // Ключи вытесненных событий уже освобождены в push — здесь только отрезаем их от окна.
+    // Ключи уже освобождены в push.
     this.window = this.window.concat(this.pending).slice(this.releasedCount)
     this.pending = []
     this.releasedCount = 0
     return this.window
   }
 
-  // merge сливает историю с окном и очередью; очередь при этом считается опубликованной.
+  // Очередь после этого считается опубликованной.
   merge(history: AfmEvent[]): { events: AfmEvent[]; hasNewSignificant: boolean } {
     const live = this.pending.length === 0 ? this.window : this.window.concat(this.pending)
     const liveKeys = new Set(live.map(feedDedupeKey))
@@ -210,7 +197,6 @@ export class EventBuffer {
     return { events: this.window, hasNewSignificant }
   }
 
-  // discardPending забывает очередь вместе с её ключами; окно остаётся.
   discardPending(): void {
     this.pending = []
     this.rebuildIndex()
@@ -230,7 +216,7 @@ export class EventBuffer {
     if (event.type.startsWith('mesh_')) this.meshArrivals++
   }
 
-  // Вытесненное событие больше не блокирует повтор: семантика как у проверки по окну.
+  // Вытесненное событие не блокирует повтор.
   private releaseOverflowKeys(): void {
     const overflow = this.window.length + this.pending.length - this.cap
     while (this.releasedCount < overflow) {

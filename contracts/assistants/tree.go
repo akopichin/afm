@@ -5,21 +5,15 @@ import (
 	"fmt"
 )
 
-// Сентинелы инвариантов дерева задач. Оборачиваются через fmt.Errorf("...: %w", ...)
-// в ValidateTree, поэтому проверяй через errors.Is, а не сравнение строк.
+// Инварианты дерева задач; ValidateTree их оборачивает, проверяй через errors.Is.
 var (
-	// ErrCycle — цепочка родителей зацикливается (A -> B -> A).
-	ErrCycle = errors.New("assistants: parent chain forms a cycle")
-	// ErrMissingParent — parent_task_id ссылается на несуществующую задачу.
-	ErrMissingParent = errors.New("assistants: parent task not found")
-	// ErrCrossStageParent — родитель принадлежит другой корневой стадии.
+	ErrCycle            = errors.New("assistants: parent chain forms a cycle")
+	ErrMissingParent    = errors.New("assistants: parent task not found")
 	ErrCrossStageParent = errors.New("assistants: parent belongs to a different root stage")
-	// ErrCrossRunParent — родитель принадлежит другому рану.
-	ErrCrossRunParent = errors.New("assistants: parent belongs to a different run")
+	ErrCrossRunParent   = errors.New("assistants: parent belongs to a different run")
 )
 
-// ComputeDepth вычисляет глубину задачи по её родителю. Задача без родителя —
-// первый уровень (Depth == 1).
+// ComputeDepth: без родителя глубина 1.
 func ComputeDepth(parent *Task) int {
 	if parent == nil {
 		return 1
@@ -27,16 +21,13 @@ func ComputeDepth(parent *Task) int {
 	return parent.Depth + 1
 }
 
-// ValidateParent проверяет одно ребро child -> parent. parent == nil при
-// child.ParentTaskID != nil означает, что вызывающий уже не нашёл родителя —
-// это тоже ErrMissingParent, чтобы у всех вызывающих был один источник этой
-// ошибки.
+// ValidateParent проверяет одно ребро; parent == nil при заданном ParentTaskID это ErrMissingParent.
 func ValidateParent(child, parent *Task, runID string) error {
 	if child == nil {
 		return errors.New("assistants: nil child task")
 	}
 	if child.ParentTaskID == nil {
-		return nil // первый уровень — родителя не требуется
+		return nil
 	}
 	if parent == nil {
 		return ErrMissingParent
@@ -53,11 +44,7 @@ func ValidateParent(child, parent *Task, runID string) error {
 	return nil
 }
 
-// ValidateTree проверяет инварианты целого набора задач одной стадии/рана:
-// каждый parent_task_id существует, принадлежит тому же рану и той же
-// корневой стадии, и цепочка родителей не зацикливается. Используется при
-// восстановлении дерева из журнала, где данные уже не проходят через
-// ValidateParent по одному ребру за раз.
+// ValidateTree проверяет весь набор при восстановлении из журнала, минуя проверку по одному ребру.
 func ValidateTree(tasks []Task, runID string) error {
 	byID := make(map[TaskID]Task, len(tasks))
 	for _, t := range tasks {
@@ -85,11 +72,7 @@ func ValidateTree(tasks []Task, runID string) error {
 	return nil
 }
 
-// BlocksRootCompletion сообщает, блокирует ли задача t завершение корневой
-// стадии. Поднимается по цепочке предков до прямого потомка стадии; true
-// только если КАЖДОЕ ребро по пути — required. Обязательность не повышается
-// при вложении (§4.3): одно advisory-звено где угодно в цепочке размыкает
-// блокировку для всех задач ниже него.
+// BlocksRootCompletion: true, только если все рёбра до стадии required; одно advisory-звено снимает блокировку.
 func BlocksRootCompletion(t Task, lookup func(TaskID) (Task, bool)) bool {
 	cur := t
 	for {
@@ -101,19 +84,14 @@ func BlocksRootCompletion(t Task, lookup func(TaskID) (Task, bool)) bool {
 		}
 		parent, ok := lookup(*cur.ParentTaskID)
 		if !ok {
-			// Защитно: оборванная ссылка на родителя не должна навечно
-			// заблокировать стадию.
+			// оборванная ссылка не должна блокировать стадию навечно
 			return false
 		}
 		cur = parent
 	}
 }
 
-// TaskGateClosed сообщает, закрыла ли задача свой собственный required-гейт: статус обязан быть
-// StatusCompleted (failed/cancelled — никогда не закрывает, см. TestTaskGate_CancelIsNotPass), и последний
-// зафиксированный вердикт обязан быть VerdictPass (hasVerdict=false — для Completed-задачи без
-// зафиксированного результата — fail-closed, т.е. гейт остаётся открытым, а не считается выполненным по
-// умолчанию).
+// TaskGateClosed: только completed и VerdictPass; completed без вердикта гейт не закрывает.
 func TaskGateClosed(status TaskStatus, verdict Verdict, hasVerdict bool) bool {
 	if status != StatusCompleted {
 		return false
@@ -121,12 +99,8 @@ func TaskGateClosed(status TaskStatus, verdict Verdict, hasVerdict bool) bool {
 	return hasVerdict && verdict.ClosesGate()
 }
 
-// RequiredGateOpen обходит ТЕКУЩЕЕ поддерево required-цепочки, начиная с roots (прямые дети стадии текущего
-// поколения — фильтрация по поколению остаётся на вызывающем, у pkg/assistants нет понятия "поколение"), и
-// возвращает первую задачу, чей required-гейт ещё не закрыт. В advisory-ветку обход НЕ заходит (§4.3: одно
-// advisory-звено размыкает блокировку для всего, что ниже) — advisory-узел просто пропускается без рекурсии
-// в его детей. Обход внутри required-узла продолжается НЕЗАВИСИМО от того, закрыт ли сам узел: даже если он
-// уже закрыт, его required-дети могли остаться открытыми и всё ещё блокируют стадию.
+// RequiredGateOpen возвращает первую незакрытую задачу required-цепочки; в advisory не заходит, а под закрытым
+// required-узлом смотрит детей. Фильтр по поколению на вызывающем.
 func RequiredGateOpen(roots []Task, children func(Task) []Task, closed func(Task) bool) (bool, *Task) {
 	for _, t := range roots {
 		if t.Mode != ModeRequired {

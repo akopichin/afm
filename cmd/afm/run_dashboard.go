@@ -56,8 +56,7 @@ func dashboardStageConfig(stages []flow.Stage, profileTitle func(string) string)
 	return configs
 }
 
-// declaredAssistants reduces a stage's flow.yaml helpers to the dashboard DTO. Empty trigger and mode get the
-// defaults Attach applies, which the engine keeps internal.
+// Empty trigger and mode get Attach's defaults, which the engine keeps internal.
 func declaredAssistants(in flow.StageAssistants, profileTitle func(string) string) []server.DeclaredAssistant {
 	if len(in) == 0 {
 		return nil
@@ -83,7 +82,7 @@ func declaredAssistants(in flow.StageAssistants, profileTitle func(string) strin
 	return out
 }
 
-// profileRegistry is the collaboration profile registry, nil when the run has no collaboration setup.
+// nil without a collaboration setup.
 func profileRegistry(c *engine.Collaboration) *assistants.Registry {
 	if c == nil {
 		return nil
@@ -91,7 +90,7 @@ func profileRegistry(c *engine.Collaboration) *assistants.Registry {
 	return c.Registry
 }
 
-// profileTitles resolves a profile's display title, falling back to its ID; a nil registry only has IDs.
+// Falls back to the ID.
 func profileTitles(reg *assistants.Registry) func(string) string {
 	return func(id string) string {
 		if reg != nil {
@@ -103,21 +102,17 @@ func profileTitles(reg *assistants.Registry) func(string) string {
 	}
 }
 
-// registryStageProvider implements server.RuntimeStageProvider by re-deriving the dashboard-facing config
-// from the run's runtime registry on EVERY call, so stages added during the run reach the dashboard without
-// a restart.
+// Re-read from the registry on every call, so stages added during the run show up.
 type registryStageProvider struct {
 	reader   interface{ StageConfigs() []flow.Stage }
 	profiles *assistants.Registry // nil: helper names fall back to the profile ID
 }
 
-// StageConfigs implements server.RuntimeStageProvider.
 func (p registryStageProvider) StageConfigs() map[string]server.StageConfig {
 	return dashboardStageConfig(p.reader.StageConfigs(), profileTitles(p.profiles))
 }
 
-// wireRunActions fills the server config with the run's mesh, graph and review commands. OwnerToken must already
-// be set: the owner-wait routes exist only for a run that has an owner.
+// OwnerToken must already be set: owner-wait routes exist only for a run with an owner.
 func wireRunActions(sc *server.Config, cfg config.Config, mesh engine.Mesh, graph engine.Graph, review engine.FlowReview) {
 	sc.FlowActions = review
 	// Выключенный add_stage: GraphActions остаётся nil-интерфейсом (capability=false, маршруты графа 404).
@@ -131,19 +126,16 @@ func wireRunActions(sc *server.Config, cfg config.Config, mesh engine.Mesh, grap
 	}
 }
 
-// ownerTokenFDEnv names an output descriptor (the write end of a private pipe whose reader is the operator) that
-// receives the run owner's token on a headless launch. Only its number is passed; the token never is.
+// Names the write end of a private pipe for the run owner's token on a headless launch; only the number is passed.
 const ownerTokenFDEnv = "AFM_OWNER_TOKEN_FD" //nolint:gosec // an env var name, not a credential
 
-// ownerTokenPipe is the pipe AFM_OWNER_TOKEN_FD named, checked and secured during package initialization: the
-// variable is gone before afm starts anything, and the descriptor is not inherited by it. nil — no usable pipe.
+// Taken during package init, before afm starts anything, so no child inherits it. nil: no usable pipe.
 var ownerTokenPipe = takeOwnerTokenFD()
 
-// controllingTerminal is where the owner token is shown to an operator at a terminal; tests point it elsewhere.
+// Where an operator sees the token; tests redirect it.
 var controllingTerminal = "/dev/tty"
 
-// takeOwnerTokenFD reads AFM_OWNER_TOKEN_FD and removes it from the environment, valid or not. Descriptors 0-2
-// are stdio, where the token would reach the run log, so they are never accepted.
+// Removed from env even when invalid. Descriptors 0-2 are refused: the token would reach the run log.
 func takeOwnerTokenFD() *os.File {
 	raw, set := os.LookupEnv(ownerTokenFDEnv)
 	if !set {
@@ -163,7 +155,7 @@ func takeOwnerTokenFD() *os.File {
 	return pipe
 }
 
-// releaseOwnerTokenForDocker closes the descriptor before the run moves into a container, which it cannot cross.
+// The descriptor cannot cross into a container.
 func releaseOwnerTokenForDocker(out io.Writer) {
 	if ownerTokenPipe == nil {
 		return
@@ -173,7 +165,7 @@ func releaseOwnerTokenForDocker(out io.Writer) {
 	_, _ = fmt.Fprintf(out, "afm: %s is not supported in Docker mode; owner wait routes need a native run\n", ownerTokenFDEnv)
 }
 
-// newOwnerToken is 256 bits of randomness, hex-encoded.
+// 256 bits, hex.
 func newOwnerToken() (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -182,8 +174,7 @@ func newOwnerToken() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-// processOwnerToken provisions the run owner's token for the whole process: every cycle's server accepts it, since a
-// later cycle has no channel left to hand a new one over. Without an API port nobody could use it.
+// One per process: a later cycle has no channel left to hand a new one over. nil API port: no token.
 func processOwnerToken(cfg config.Config, notice io.Writer) string {
 	pipe := ownerTokenPipe
 	ownerTokenPipe = nil
@@ -196,8 +187,7 @@ func processOwnerToken(cfg config.Config, notice io.Writer) string {
 	return provisionOwnerToken(pipe, notice)
 }
 
-// provisionOwnerToken hands a fresh token over once, through pipe or else the controlling terminal. "" (routes
-// stay closed) when no channel works; notice on stdout says how, never what.
+// "" (routes stay closed) when no channel works; notice says how, never what.
 func provisionOwnerToken(pipe *os.File, notice io.Writer) string {
 	token, err := newOwnerToken()
 	if err != nil {
@@ -213,9 +203,7 @@ func provisionOwnerToken(pipe *os.File, notice io.Writer) string {
 	return token
 }
 
-// deliverOwnerToken writes token to its one channel and closes it. The errors never carry the token. Inside afm's
-// own container /dev/tty is the container's stdout, which the host copies into its log, so there is no terminal
-// channel there.
+// Errors never carry the token. In afm's container /dev/tty is stdout, copied into the host log: no tty channel.
 func deliverOwnerToken(pipe *os.File, token string) (channel string, err error) {
 	if pipe != nil {
 		return "the descriptor in " + ownerTokenFDEnv, writeOnce(pipe, token+"\n")
@@ -235,14 +223,13 @@ func writeOnce(f *os.File, text string) error {
 	return errors.Join(writeErr, f.Close())
 }
 
-// openBrowser — seam для тестов: вкладку открывает только первый цикл процесса.
+// Seam для тестов; вкладку открывает только первый цикл.
 var openBrowser = openBrowserTab
 
-// hostBrowserOpener — seam для тестов: вкладку контейнерного dashboard открывает хост.
+// Seam для тестов; вкладку контейнерного dashboard открывает хост.
 var hostBrowserOpener = launchHostBrowserOpener
 
-// startServerOn returns the server URL, the run's agent API address; core mounts no Web UI. announce — вкладку и URL
-// показывают один раз за процесс (первый цикл). ln — сокет --listen-any-port на весь процесс, nil — порт из cfg.
+// announce: вкладка и URL один раз за процесс. ln: сокет --listen-any-port; nil: порт из cfg.
 func startServerOn(cfg config.Config, sc server.Config, launch launchMode, announce bool, ln *net.TCPListener) (*server.Server, string, error) {
 	if cfg.Server.GetPort() <= 0 {
 		return nil, "", nil
@@ -256,7 +243,7 @@ func startServerOn(cfg config.Config, sc server.Config, launch launchMode, annou
 	sc.UnknownCommandName = cfg.EffectiveUnknownCommandName()
 	sc.ShowMoney = cfg.Accounting.ShowMoneyEnabled()
 	sc.HideAttachHelpers = cfg.Collaboration.ShouldHideAttachHelpers()
-	// The analytics provider does not depend on the cost display gate: with accounting hidden it still serves time.
+	// Analytics ignores the cost display gate: with accounting hidden it still serves time.
 	sc.UsageMode = server.UsageModeFor(cfg.Accounting.IsEnabled(), cfg.Accounting.ShowMoneyEnabled())
 	srv := server.New(sc)
 	addr, err := serveOn(srv, ln)
@@ -267,7 +254,7 @@ func startServerOn(cfg config.Config, sc server.Config, launch launchMode, annou
 		}
 		return nil, "", fmt.Errorf("start dashboard: %w", err)
 	}
-	// Listener addresses such as [::]:port are replaced with a client-facing URL.
+	// Listener addresses such as [::]:port are not client-facing URLs.
 	_, port, _ := net.SplitHostPort(addr)
 	dashURL := fmt.Sprintf("http://localhost:%s", port) //nolint:revive // local server is http
 	mcpLine := ""
@@ -290,14 +277,12 @@ func startServerOn(cfg config.Config, sc server.Config, launch launchMode, annou
 	return srv, dashURL, nil
 }
 
-// dashboardColorEnabled colours the URL block only for a terminal and when NO_COLOR (no-color.org) is unset,
-// so logs, pipes and CI stay free of escape codes.
+// Keeps logs, pipes and CI free of escape codes; honors NO_COLOR.
 func dashboardColorEnabled() bool {
 	return os.Getenv("NO_COLOR") == "" && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
-// printDashboardURL prints the URL as a block set off by blank lines, because it is the first thing the operator
-// needs and otherwise gets lost among the run header and stage logs.
+// Set off by blank lines, or it gets lost among the run header and stage logs.
 func printDashboardURL(w io.Writer, url string, hint, color bool) {
 	arrow, label, link, note := "➜", "dashboard:", url, "open this URL in your browser to follow the run"
 	if color {
@@ -313,8 +298,7 @@ func printDashboardURL(w io.Writer, url string, hint, color bool) {
 	_, _ = fmt.Fprintln(w)
 }
 
-// browserCmd возвращает команду открытия браузера для текущей ОС
-// ("open" на macOS, "xdg-open" на Linux) или "" для неподдерживаемой ОС.
+// "" для неподдерживаемой ОС.
 func browserCmd() string {
 	switch runtime.GOOS {
 	case "darwin":
@@ -335,15 +319,12 @@ func openBrowserTab(url string) {
 	_ = exec.Command(cmd, url).Start()
 }
 
-// launchHostBrowserOpener запускает на хосте фоновый помощник, который ждёт, пока dashboard поднимется на
-// port, и открывает URL в браузере хоста.
 func launchHostBrowserOpener(port int) {
 	openCmd := browserCmd()
 	if openCmd == "" {
 		return
 	}
 	url := fmt.Sprintf("http://localhost:%d", port)
-	// Опрашиваем порт до ~60с; открываем браузер при первом ответе и выходим.
 	script := fmt.Sprintf(`for i in $(seq 1 60); do curl -sf -m 1 %s >/dev/null 2>&1 && %s %s && break; sleep 1; done`, url, openCmd, url)
 	c := exec.Command("sh", "-c", script)
 	c.Stdin = nil
@@ -356,28 +337,23 @@ func launchHostBrowserOpener(port int) {
 const extYAML = ".yaml"
 const extYML = ".yml"
 
-// dashboardExitGraceMinimum — безусловная пауза перед завершением процесса после успеха флоу, если поднят
-// дашборд.
+// Пауза после успеха, чтобы dashboard успел показать результат.
 const dashboardExitGraceMinimum = 5 * time.Second
 
-// dashboardExitGraceMaximum — верхняя граница суммарного ожидания, пока к дашборду подключён хотя бы один
-// WS-клиент.
+// Верхняя граница ожидания, пока подключён хотя бы один WS-клиент.
 const dashboardExitGraceMaximum = 2 * time.Minute
 
-// dashboardDrainPoll — как часто проверять число подключённых WS-клиентов
-// в течение dashboardExitGraceMaximum.
 const dashboardDrainPoll = 2 * time.Second
 
-// waitForDashboardDrain ждёт минимум graceMinimum, затем подключённых клиентов до graceMaximum; Ctrl+C
-// прерывает ожидание.
+// Ctrl+C прерывает ожидание.
 func waitForDashboardDrain(ctx context.Context, connectedClients func() int) {
 	waitForDashboardDrainWithTiming(ctx, connectedClients, dashboardExitGraceMinimum, dashboardExitGraceMaximum, dashboardDrainPoll)
 }
 
-// drainDashboard — seam для тестов: финальное ожидание dashboard после последнего цикла.
+// Seam для тестов.
 var drainDashboard = waitForDashboardDrain
 
-// waitForDashboardGrace держит dashboard открытым ровно grace; Ctrl+C прерывает ожидание.
+// Ctrl+C прерывает ожидание.
 func waitForDashboardGrace(ctx context.Context, grace time.Duration) {
 	select {
 	case <-time.After(grace):
@@ -385,8 +361,7 @@ func waitForDashboardGrace(ctx context.Context, grace time.Duration) {
 	}
 }
 
-// waitForDashboardDrainWithTiming — тело waitForDashboardDrain с параметризованными длительностями (тесты
-// подставляют миллисекунды вместо реальных minGrace/maxGrace/pollInterval).
+// Длительности параметризованы для тестов.
 func waitForDashboardDrainWithTiming(ctx context.Context, connectedClients func() int, minGrace, maxGrace, pollInterval time.Duration) {
 	select {
 	case <-time.After(minGrace):

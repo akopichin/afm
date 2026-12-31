@@ -13,8 +13,7 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// Сокет --listen-any-port живёт весь процесс: каждый цикл repeat служит на нём, а между циклами порт не свободен и не
-// может достаться другому процессу.
+// Между циклами порт не свободен и не достанется другому процессу.
 
 func listenAnyLoopbackPort(t *testing.T) *net.TCPListener {
 	t.Helper()
@@ -57,7 +56,6 @@ func TestCycleLoop_EveryCycleServesTheProcessListener(t *testing.T) {
 	}
 }
 
-// Остановленный сервер цикла оставляет порт за процессом, а сервер следующего цикла отвечает на том же сокете.
 func TestStartServerOn_PortStaysBoundBetweenCycles(t *testing.T) {
 	ln := listenAnyLoopbackPort(t)
 	port := ln.Addr().(*net.TCPAddr).Port

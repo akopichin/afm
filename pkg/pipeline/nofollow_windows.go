@@ -11,8 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// openComponent opens the single path element name inside dir. FILE_OPEN_REPARSE_POINT opens a symlink or junction
-// itself rather than its target, and any reparse point is then refused.
+// A reparse point (symlink or junction) is opened itself and refused.
 func openComponent(dir *os.File, name string) (*os.File, error) {
 	// A separator or stream colon would let one NT name cross path elements without this check.
 	if strings.ContainsAny(name, `\/:`) {

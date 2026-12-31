@@ -19,14 +19,12 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// startGraphTestDashboard поднимает настоящий dashboard через startServerOn и возвращает его базовый URL.
-// Оркестратор не запускается (Run не вызывается): для проверки capability и маршрутов графа агенты не нужны.
+// Оркестратор не запускается: для capability и маршрутов графа агенты не нужны.
 func startGraphTestDashboard(t *testing.T, cfg config.Config) string {
 	t.Helper()
 	return startTestDashboard(t, cfg, nil)
 }
 
-// startTestDashboard is startGraphTestDashboard with a hook that completes the server config before the start.
 func startTestDashboard(t *testing.T, cfg config.Config, extend func(sc *server.Config, runDir string, store *implstate.Store, orch *implorchestrator.Orchestrator)) string {
 	t.Helper()
 	runDir := t.TempDir()

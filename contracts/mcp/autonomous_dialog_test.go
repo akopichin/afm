@@ -9,13 +9,11 @@ import (
 func TestAutonomousDialog_FindAppendRead(t *testing.T) {
 	dir := t.TempDir()
 
-	// 1. Агент пишет вопрос autonomous-фазы.
 	qFile := filepath.Join(dir, "autonomous_execution.q1.question.json")
 	if err := os.WriteFile(qFile, []byte(`{"id":"q1","question":"what feature?","options":["a","b"],"allow_custom":true}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	// 2. Poller: FindUnansweredQuestions находит его (фаза autonomous_execution разрешена).
 	questions, err := FindUnansweredQuestions(dir)
 	if err != nil {
 		t.Fatalf("FindUnansweredQuestions: %v", err)
@@ -30,7 +28,6 @@ func TestAutonomousDialog_FindAppendRead(t *testing.T) {
 		t.Errorf("id: got %q, want q1", questions[0].ID)
 	}
 
-	// 3. Poller: AppendQuestion пишет в <phase>.dialog.jsonl (откуда читает UI).
 	dialogPath := filepath.Join(dir, "autonomous_execution.dialog.jsonl")
 	if err := AppendQuestion(dialogPath, Question{
 		ID: "q1", Question: "what feature?", Options: []string{"a", "b"}, AllowCustom: true,
@@ -38,7 +35,6 @@ func TestAutonomousDialog_FindAppendRead(t *testing.T) {
 		t.Fatalf("AppendQuestion: %v", err)
 	}
 
-	// 4. UI: ReadDialog возвращает запись — вопрос виден в Communication channel.
 	entries, err := ReadDialog(dialogPath)
 	if err != nil {
 		t.Fatalf("ReadDialog: %v", err)

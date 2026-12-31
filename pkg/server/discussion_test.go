@@ -11,7 +11,6 @@ import (
 	"testing"
 )
 
-// fakeDiscussionService backs the discussion HTTP layer for tests.
 type fakeDiscussionService struct {
 	mu        sync.Mutex
 	messages  []DiscussionMessageView
@@ -56,8 +55,7 @@ func (f *fakeDiscussionService) PostMessage(ctx context.Context, stageID string,
 	return id, nil
 }
 
-// reviseSpy counts Revise calls on the server's own StageActions, before any status check can refuse them:
-// the proof that a discussion message never auto-triggers Revise.
+// Counts Revise calls before any status check can refuse them.
 type reviseSpy struct {
 	StageActions
 	calls int
@@ -68,7 +66,6 @@ func (r *reviseSpy) Revise(ctx context.Context, stageID, feedback string) error 
 	return r.StageActions.Revise(ctx, stageID, feedback)
 }
 
-// spyOnRevise wraps the actions installed by newTestServer.
 func spyOnRevise(srv *Server) *reviseSpy {
 	spy := &reviseSpy{StageActions: srv.actions}
 	srv.actions = spy
@@ -96,8 +93,7 @@ func TestDiscussion_UserMessageIsNotAutoRevise(t *testing.T) {
 	}
 }
 
-// TestDiscussion_PostPassesMentionsAndInterrupt: the composer's `@` mentions and its "Interrupt agent" toggle
-// reach the discussion service unchanged; the handler itself never decides about Revise.
+// The handler itself never decides about Revise.
 func TestDiscussion_PostPassesMentionsAndInterrupt(t *testing.T) {
 	fake := &fakeDiscussionService{}
 	srv := newTestServer(t, Config{DiscussionService: fake})
@@ -181,7 +177,7 @@ func itoa(n uint64) string {
 }
 
 func TestDiscussion_404WhenCapabilityOff(t *testing.T) {
-	srv := newTestServer(t, Config{}) // no DiscussionService wired
+	srv := newTestServer(t, Config{})
 	req := httptest.NewRequest(http.MethodGet, "/api/stages/"+testStageID+"/discussion", nil)
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)

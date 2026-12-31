@@ -15,7 +15,7 @@ function rowOf(title: RegExp | string, index = 0): HTMLElement {
   return within(screen.getByRole('table', { name: 'Agent jobs' })).getAllByText(title)[index]!.closest('tr')!
 }
 
-// Meta line of a job row without its flags (status, Outside run total).
+// Without flags (status, Outside run total).
 function metaText(row: HTMLElement): string {
   const meta = row.querySelector('.usage-job-name small')!.cloneNode(true) as HTMLElement
   meta.querySelectorAll('.usage-job-flag').forEach((flag) => flag.remove())

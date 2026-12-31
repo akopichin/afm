@@ -274,8 +274,7 @@ func TestStatusToolOverMCP(t *testing.T) {
 	}
 }
 
-// TestStatusReportsPreCompletionRounds checks the raw JSON, because the keys are the contract: a blocked round
-// carries the blocked flag and one pending action, a running review neither, a stage without a round no key.
+// The raw JSON keys are the contract.
 func TestStatusReportsPreCompletionRounds(t *testing.T) {
 	ds := &declaredStages{configs: map[string]server.StageConfig{
 		"blocked":   {PreCompletionMaxFailures: 2},
@@ -344,7 +343,7 @@ func TestStatusReportsPreCompletionRounds(t *testing.T) {
 	}
 }
 
-// Guards the shared stage facts: HTTP and MCP must agree on order, keys and absence of optional keys.
+// HTTP and MCP must agree on order, keys and absence of optional keys.
 func TestStatusSharedFactsMatchHTTP(t *testing.T) {
 	until := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	round := func(d state.PreCompletionDecision) *state.PreCompletionRound {
@@ -400,7 +399,6 @@ func TestStatusSharedFactsMatchHTTP(t *testing.T) {
 	}
 }
 
-// A stage that only the runtime registry knows is ordered by its depends_on, as the HTTP status orders it.
 func TestStatusOrdersDynamicStageLikeHTTP(t *testing.T) {
 	ds := &declaredStages{configs: map[string]server.StageConfig{
 		"extra": {DependsOn: []string{"base"}},
@@ -422,7 +420,7 @@ func TestStatusOrdersDynamicStageLikeHTTP(t *testing.T) {
 	}
 }
 
-// revisionStages returns a new configuration revision on every read, like a registry that changes between reads.
+// Like a registry that changes between reads.
 type revisionStages struct {
 	mu    sync.Mutex
 	reads int
@@ -444,7 +442,6 @@ func (r *revisionStages) readCount() int {
 	return r.reads
 }
 
-// One status response takes the stage name and its declared artifacts from a single configuration read.
 func TestStatusStageListUsesOneConfigSnapshot(t *testing.T) {
 	rev := &revisionStages{}
 	h := newHarness(t, "", func(c *Config) { c.Stages = rev })
@@ -472,7 +469,7 @@ func TestStatusStageListUsesOneConfigSnapshot(t *testing.T) {
 	}
 }
 
-// An old verify notice has no name; the MCP status still reports its phase.
+// An old verify notice has no name.
 func TestStatusLegacyVerifyNoticeHasPhase(t *testing.T) {
 	h := newHarness(t, "")
 	h.run.setStatus("build", state.StatusRunning)
@@ -484,7 +481,7 @@ func TestStatusLegacyVerifyNoticeHasPhase(t *testing.T) {
 	}
 }
 
-// jsonKeys returns the raw JSON value per key; a missing optional key stays missing.
+// A missing optional key stays missing.
 func jsonKeys(t *testing.T, v any) map[string]json.RawMessage {
 	t.Helper()
 	raw, err := json.Marshal(v)

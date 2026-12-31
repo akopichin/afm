@@ -10,7 +10,6 @@ import (
 	bus "github.com/akopichin/afm/contracts/events"
 )
 
-// writeActivity appends n assistant_activity notices for stageID, as the orchestrator's publisher does.
 func writeActivity(runDir, stageID string, n int) {
 	for i := range n {
 		implstagefiles.AppendNotice(runDir, stageID, string(bus.EventAssistantActivity), map[string]any{
@@ -20,7 +19,7 @@ func writeActivity(runDir, stageID string, n int) {
 	}
 }
 
-// Activity has its own API: it must neither appear in /api/events nor push real notices out of the replay caps.
+// Activity must not push real notices out of the replay caps.
 func TestHandleEvents_ExcludesAssistantActivityBeforeCaps(t *testing.T) {
 	runDir := t.TempDir()
 	implstagefiles.AppendNotice(runDir, "s1", string(bus.EventAgentCompleted), "planning")
@@ -47,8 +46,6 @@ func TestHandleEvents_ExcludesAssistantActivityBeforeCaps(t *testing.T) {
 	}
 }
 
-// A verify notice is found among high-volume activity, and activity text that merely mentions a verify type is
-// never mistaken for one.
 func TestLatestVerifyByStage_IgnoresActivityLines(t *testing.T) {
 	runDir := t.TempDir()
 	appendVerifyNotice(t, runDir, "build", string(bus.EventVerifyResult), map[string]any{"step": 2, "command": "codex", "verdict": "pass"})
@@ -67,8 +64,6 @@ func TestLatestVerifyByStage_IgnoresActivityLines(t *testing.T) {
 	}
 }
 
-// Only a line whose type is assistant_activity is dropped from the replay: a foreign notice that merely quotes
-// the marker in its text is still a real notice.
 func TestHandleEvents_KeepsForeignNoticeQuotingActivityMarker(t *testing.T) {
 	runDir := t.TempDir()
 	implstagefiles.AppendNotice(runDir, "s1", string(bus.EventAgentCompleted), "assistant_activity")

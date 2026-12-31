@@ -9,7 +9,7 @@ import {
   orbitPages, orbitSlotOffsets, orbitTooltip, type OrbitPoint,
 } from './orbit-model'
 
-// Задержки hover-намерения: проход курсора по rail не раскрывает орбиту, короткий увод курсора не закрывает.
+// Проход курсора по rail не раскрывает орбиту, короткий увод не закрывает.
 const HOVER_OPEN_MS = 150
 const HOVER_CLOSE_MS = 250
 const TOOLTIP_MAX_WIDTH = 220
@@ -19,18 +19,17 @@ const VIEWPORT_MARGIN = 8
 type StageOrbitProps = {
   stageId: string
   assistants: DeclaredAssistant[]
-  // selectedStageId — любая смена выбранной стадии закрывает орбиту, чтобы она не «зависала» над другой строкой.
+  // Смена стадии закрывает орбиту, чтобы она не зависла над другой строкой.
   selectedStageId?: string | null
 }
 
 type Anchor = { x: number; y: number }
-// Точка подсказки — середина её края, ближнего к дуге; below — подсказка под дугой.
+// Середина ближнего к дуге края; below: подсказка под дугой.
 type TooltipPlacement = OrbitPoint & { below: boolean }
 
 const HUB_CENTRE: OrbitPoint = { x: 0, y: 0 }
 
-// Хаб с орбитой объявленных помощников. Слой орбиты — DOM-потомок обёртки (не portal): порядок чтения,
-// Tab-trap drawer и inert остаются как у соседних кнопок rail.
+// Слой это DOM-потомок, не portal: порядок чтения, Tab-trap drawer и inert как у соседей.
 export function StageOrbit({ stageId, assistants, selectedStageId = null }: StageOrbitProps): ReactElement {
   const baseId = useId()
   const layerId = `${baseId}-layer`
@@ -48,12 +47,12 @@ export function StageOrbit({ stageId, assistants, selectedStageId = null }: Stag
   const [open, setOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [pageIndex, setPageIndex] = useState(0)
-  // Кнопка «+N» хранится как 'more', а не как позиция: на короткой странице её индекс меняется.
+  // 'more', а не позиция: на короткой странице индекс кнопки «+N» меняется.
   const [activeTarget, setActiveTarget] = useState<number | 'more'>(0)
   const [tipIndex, setTipIndex] = useState<number | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const [anchor, setAnchor] = useState<Anchor | null>(null)
-  // Поправка на предка с transform: он делает его containing block для position: fixed.
+  // Предок с transform становится containing block для position: fixed.
   const [correction, setCorrection] = useState<Anchor>({ x: 0, y: 0 })
 
   const pages = orbitPages(assistants)
@@ -101,7 +100,7 @@ export function StageOrbit({ stageId, assistants, selectedStageId = null }: Stag
     if (Math.abs(dx - correction.x) > 0.5 || Math.abs(dy - correction.y) > 0.5) setCorrection({ x: dx, y: dy })
   }, [open, anchor, correction])
 
-  // Закрытие: внешний pointerdown, resize/смена breakpoint, прокрутка (следуем, пока хаб виден целиком).
+  // За прокруткой следуем, пока хаб виден целиком.
   useEffect(() => {
     if (!open) return
     function onPointerDown(e: globalThis.PointerEvent): void {
@@ -145,7 +144,7 @@ export function StageOrbit({ stageId, assistants, selectedStageId = null }: Stag
     previousSelection.current = selectedStageId
   }, [selectedStageId, close])
 
-  // Хаб исчезает при первом старте стадии: фокус не должен потеряться на body.
+  // Хаб исчезает при первом старте стадии: фокус не должен уйти на body.
   useLayoutEffect(() => {
     const wrap = wrapRef.current
     return () => {
@@ -219,7 +218,7 @@ export function StageOrbit({ stageId, assistants, selectedStageId = null }: Stag
     const nextIndex = (pageIndex + 1) % pages.length
     const nextPage = pages[nextIndex]
     if (nextPage === undefined) return
-    // Фокус переводим на «+N» до смены страницы: кнопка переживает рендер, а сфокусированный помощник — нет.
+    // Фокус на «+N» до смены страницы: кнопка переживает рендер, помощник нет.
     focusSlot(page.helpers.length)
     setPageIndex(nextIndex)
     setAnnouncement(orbitPageAnnouncement(nextPage, assistants.length))
@@ -284,7 +283,7 @@ export function StageOrbit({ stageId, assistants, selectedStageId = null }: Stag
             <span key={i} className="stage-orbit-bridge" style={bridgeStyle(HUB_CENTRE, offset, satSize)} aria-hidden="true" />
           ))}
           {tip !== undefined && tipOffset !== undefined && (
-            // Заходит на 1px внутрь подсказки и лежит под спутниками и подсказкой: путь к подсказке без щели.
+            // Заходит на 1px в подсказку: путь к ней без щели.
             <span
               className="stage-orbit-bridge stage-orbit-tooltip-bridge"
               style={bridgeStyle(tipOffset, { x: tip.x, y: tip.below ? tip.y + 1 : tip.y - 1 }, satSize)}
@@ -332,8 +331,7 @@ export function StageOrbit({ stageId, assistants, selectedStageId = null }: Stag
   )
 }
 
-// Полоса идёт от центра до центра без разрыва, иначе медленный курсор покидает орбиту по пути.
-// Область нажатия хаба остаётся за хабом: открытый хаб лежит над слоем (z-index в stages-list.css).
+// Полоса от центра до центра без разрыва, иначе медленный курсор покинет орбиту. Открытый хаб лежит над слоем.
 function bridgeStyle(from: OrbitPoint, to: OrbitPoint, satSize: number): CSSProperties {
   const [dx, dy] = [to.x - from.x, to.y - from.y]
   return {
@@ -345,7 +343,7 @@ function bridgeStyle(from: OrbitPoint, to: OrbitPoint, satSize: number): CSSProp
   }
 }
 
-// Один расчёт для подсказки и её перемычки: иначе у края окна или при перевороте под дугу они разойдутся.
+// Один расчёт для подсказки и перемычки, иначе у края окна или под дугой они разойдутся.
 function tooltipPlacement(anchor: Anchor, tipOffset: OrbitPoint, offsets: OrbitPoint[], satSize: number): TooltipPlacement {
   const half = TOOLTIP_MAX_WIDTH / 2 + VIEWPORT_MARGIN
   const centerX = Math.min(Math.max(anchor.x + tipOffset.x, half), window.innerWidth - half)

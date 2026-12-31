@@ -9,7 +9,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-// validatePlannedFlow has two insertion points; settings goes above the stages and template is the template work.
+// Two insertion points; settings goes above the stages.
 func validatePlannedFlow(settings, template string) string {
 	return "name: planned\n" + settings + "templates:\n  work: " + template + `
 stages:
@@ -19,7 +19,7 @@ stages:
 `
 }
 
-// Validate refuses the templates engine Open refuses, by the same words, and no others.
+// By the same words, and no others.
 func TestValidateFlowFile_TemplatesMatchEngineOpen(t *testing.T) {
 	const (
 		runMoney = "budget: {money: 5}\n"
@@ -66,7 +66,7 @@ func TestValidateFlowFile_TemplatesMatchEngineOpen(t *testing.T) {
 	}
 }
 
-// A template whose verify command cannot give a verdict is refused as afm run refuses it; a stage is left to the run.
+// A stage is left to the run.
 func TestValidateFlowFile_TemplateVerifyMatchesRun(t *testing.T) {
 	writeValidateConfig(t, `docker:
   agents:
@@ -93,7 +93,7 @@ func TestValidateFlowFile_TemplateVerifyMatchesRun(t *testing.T) {
 	}
 }
 
-// The verdict counts the templates, and helpers of a template are warned about like those of a stage.
+// Template helpers are warned about like stage helpers.
 func TestValidateFlowFile_VerdictOnTemplates(t *testing.T) {
 	writeValidateConfig(t, "collaboration: {enabled: false}\n")
 	path := writeTestFlow(t, validatePlannedFlow("", "{description: Works, agents: [auto], assistants: qa}"))
@@ -116,7 +116,7 @@ func TestValidateFlowFile_PreCompletionHelperOnPlanningOnlyTemplateNamesTrigger(
 	}
 }
 
-// Without templates no stage can be planned, so only an empty plan would ever pass.
+// Without templates only an empty plan would ever pass.
 func TestValidateFlowFile_InsertionPointWithoutTemplatesWarns(t *testing.T) {
 	path := writeTestFlow(t, "name: f\nstages:\n  - {id: pick, script: 'true'}\n  - {id: point, depends_on: [pick], stages_from: pick/s.json}\n")
 	var err error
@@ -126,7 +126,6 @@ func TestValidateFlowFile_InsertionPointWithoutTemplatesWarns(t *testing.T) {
 	}
 }
 
-// runValidate runs afm validate with a stage plan written to file under a directory of its own.
 func runValidate(t *testing.T, flowText, file, plan string, flags ...string) (stdout string, err error) {
 	t.Helper()
 	planPath := filepath.Join(t.TempDir(), file)
@@ -153,7 +152,7 @@ func stagePlanOf(ids ...string) string {
 	return `{"version": 1, "stages": [` + strings.Join(stages, ", ") + `]}`
 }
 
-// The plan is checked for the insertion point that reads a file of this path; with none such it has to fit any point.
+// With no point reading this path, the plan must fit any point.
 func TestValidateStagePlan_LimitOfTheInsertionPoint(t *testing.T) {
 	planned := validatePlannedFlow("", "{description: Works, script: 'true'}")
 	onePoint := strings.Replace(planned, "  - {id: few, depends_on: [pick], stages_from: pick/few.json, max_stages: 1}\n", "", 1)
@@ -187,7 +186,7 @@ func TestValidateStagePlan_LimitOfTheInsertionPoint(t *testing.T) {
 	}
 }
 
-// Of two points whose files end the same, the one with the longer path reads the plan, in either order of the points.
+// The longer path reads the plan, in either order of the points.
 func TestValidateStagePlan_NestedPathsOfInsertionPoints(t *testing.T) {
 	const (
 		outer = "  - {id: outer, depends_on: [build], stages_from: build/plan.json, max_stages: 3}\n"
@@ -205,7 +204,6 @@ func TestValidateStagePlan_NestedPathsOfInsertionPoints(t *testing.T) {
 	}
 }
 
-// A file of any size takes no more memory than the limit.
 func TestReadStagePlan_StopsAtTheLimit(t *testing.T) {
 	file := strings.NewReader(strings.Repeat(" ", 4*flow.MaxStagePlanBytes))
 	if _, err := readStagePlan(file); err == nil || file.Len() < 2*flow.MaxStagePlanBytes {
@@ -213,7 +211,7 @@ func TestReadStagePlan_StopsAtTheLimit(t *testing.T) {
 	}
 }
 
-// Every mistake of the plan is named at once, with the file: ids of the flow are taken, templates are the flow's.
+// ids of the flow are taken, templates are the flow's.
 func TestValidateStagePlan_NamesEveryMistake(t *testing.T) {
 	writeValidateConfig(t, "")
 	planned := validatePlannedFlow("", "{description: Works, script: 'true'}")

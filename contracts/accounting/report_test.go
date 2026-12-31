@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// reportObsA is a realistic metered claude-cli invocation of a known built-in model, used to build a
-// couple of stage-attributed records for the golden report test.
 func reportObsA() Observation {
 	return Observation{
 		Metered: true,
@@ -22,7 +20,6 @@ func reportObsA() Observation {
 	}
 }
 
-// reportObsOverhead stands in for a run-overhead memory-pipeline invocation.
 func reportObsOverhead() Observation {
 	return Observation{
 		Metered: true,
@@ -67,8 +64,6 @@ func TestRenderMarkdown_Golden(t *testing.T) {
 		}
 	}
 
-	// Token/cost math must come straight from the ledger's own summaries —
-	// two identical reportObsA invocations fold to double the tokens.
 	wantUncached := reportObsA().Tokens.UncachedInput * 2
 	if !strings.Contains(got, "20000") {
 		t.Errorf("expected doubled uncached-input tokens (%d) in report; got:\n%s", wantUncached, got)
@@ -81,7 +76,6 @@ func TestRenderMarkdown_ShowMoneyFalse(t *testing.T) {
 	led.Add(BuildRecord(r, reportObsA(), "backend", "implementation", ""))
 	led.Add(BuildRecord(r, reportObsOverhead(), "", "memory_update", ScopeRunOverhead))
 
-	// A mismatch record so the coverage appendix's dollar figures are exercised.
 	obs := reportObsA()
 	rr, ok := r.Resolve(obs.Channel, obs.Model)
 	if !ok {
@@ -95,10 +89,9 @@ func TestRenderMarkdown_ShowMoneyFalse(t *testing.T) {
 
 	got := RenderMarkdown("myflow-20260914-100000", stages, led, RenderNormal, false)
 
-	// Tokens must still be present.
 	for _, want := range []string{
 		"Total Tokens",
-		"10000", // uncached-input tokens of reportObsA
+		"10000",
 		"reported_cost_differs_from_estimate",
 	} {
 		if !strings.Contains(got, want) {
@@ -106,7 +99,6 @@ func TestRenderMarkdown_ShowMoneyFalse(t *testing.T) {
 		}
 	}
 
-	// No money whatsoever.
 	for _, bad := range []string{"$", "Est. Cost", "Estimated cost"} {
 		if strings.Contains(got, bad) {
 			t.Errorf("show_money=false report must not contain %q; got:\n%s", bad, got)

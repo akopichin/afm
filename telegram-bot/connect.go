@@ -106,7 +106,7 @@ func (r *Registry) Resolve(ctx context.Context, key RunKey, write bool) (*afmsdk
 		})
 		return nil, status, ErrStaleRun
 	}
-	// Every write rewrites the whole state file, so the time of the last contact is kept to a few seconds.
+	// Every write rewrites the whole state file.
 	if b.Offline || b.Completed != terminal(status) || time.Since(b.LastSeenAt) > lastSeenPrecision {
 		_ = r.Store.Update(func(st *State) error {
 			x := st.Runs[key]

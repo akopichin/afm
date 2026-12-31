@@ -19,7 +19,7 @@ func TestCoverageOf(t *testing.T) {
 		{"single unpriced", sum(1, 1, 0, 0), CoverageNone}, // metered=1,unpriced=1 → priced=0
 		{"priced+unpriced", sum(2, 1, 0, 0.1), CoveragePartial},
 		{"priced+unmetered", sum(1, 0, 1, 0.1), CoveragePartial},
-		{"zero-rate full", sum(1, 0, 0, 0), CoverageFull}, // priced, $0
+		{"zero-rate full", sum(1, 0, 0, 0), CoverageFull},
 		{"zero-rate partial", sum(2, 1, 0, 0), CoveragePartial},
 		{"nothing", sum(0, 0, 0, 0), CoverageNone},
 	}
@@ -53,8 +53,8 @@ func TestDisplayCost(t *testing.T) {
 
 func TestAttributionIdentityDistinct(t *testing.T) {
 	recs := []UsageRecord{
-		{Metered: true, Priced: false, StageID: "run_overhead", Phase: "planning", Model: "m"}, // a STAGE named run_overhead
-		{Metered: true, Priced: false, Scope: ScopeRunOverhead, Phase: "planning", Model: "m"}, // real overhead
+		{Metered: true, Priced: false, StageID: "run_overhead", Phase: "planning", Model: "m"},
+		{Metered: true, Priced: false, Scope: ScopeRunOverhead, Phase: "planning", Model: "m"},
 	}
 	got := aggregateIssues(recs)
 	if len(got) != 2 {
@@ -71,7 +71,6 @@ func TestAggregateCountsAndStableOrder(t *testing.T) {
 	// stable order: same slice regardless of input order
 	x := aggregateIssues([]UsageRecord{{Metered: true, StageID: "b", Phase: "p"}, {Priced: false, Metered: true, StageID: "a", Phase: "p", Model: "m"}})
 	y := aggregateIssues([]UsageRecord{{Priced: false, Metered: true, StageID: "a", Phase: "p", Model: "m"}, {Metered: true, StageID: "b", Phase: "p"}})
-	// only unpriced/unmetered are issues; assert equal ordering of whatever groups exist
 	if len(x) != len(y) {
 		t.Fatalf("len differ %d vs %d", len(x), len(y))
 	}
@@ -151,28 +150,23 @@ func TestBuildCostView(t *testing.T) {
 
 		view := BuildCostView(s, phases)
 
-		// Check display_cost ends with +
 		if !endsWith(view.DisplayCost, "+") {
 			t.Errorf("DisplayCost = %q, want to end with +", view.DisplayCost)
 		}
 
-		// Check coverage is partial
 		if view.Coverage != string(CoveragePartial) {
 			t.Errorf("Coverage = %q, want %q", view.Coverage, CoveragePartial)
 		}
 
-		// Check priced_invocations = metered - unpriced
 		expectedPriced := s.Metered - s.Unpriced
 		if view.PricedInvocations != expectedPriced {
 			t.Errorf("PricedInvocations = %d, want %d", view.PricedInvocations, expectedPriced)
 		}
 
-		// Check estimated_cost_usd
 		if view.EstimatedCostUSD != s.CostUSD {
 			t.Errorf("EstimatedCostUSD = %v, want %v", view.EstimatedCostUSD, s.CostUSD)
 		}
 
-		// Check metered, unpriced, unmetered
 		if view.Metered != s.Metered {
 			t.Errorf("Metered = %d, want %d", view.Metered, s.Metered)
 		}
@@ -183,7 +177,6 @@ func TestBuildCostView(t *testing.T) {
 			t.Errorf("Unmetered = %d, want %d", view.Unmetered, s.Unmetered)
 		}
 
-		// Check token fields
 		if view.UncachedInput != s.Tokens.UncachedInput {
 			t.Errorf("UncachedInput = %d, want %d", view.UncachedInput, s.Tokens.UncachedInput)
 		}
@@ -194,7 +187,6 @@ func TestBuildCostView(t *testing.T) {
 			t.Errorf("Output = %d, want %d", view.Output, s.Tokens.Output)
 		}
 
-		// Check derived token fields
 		expectedTotal := s.Tokens.Total()
 		if view.TotalTokens != expectedTotal {
 			t.Errorf("TotalTokens = %d, want %d", view.TotalTokens, expectedTotal)
@@ -205,7 +197,6 @@ func TestBuildCostView(t *testing.T) {
 			t.Errorf("CacheWriteTotal = %d, want %d", view.CacheWriteTotal, expectedCacheWriteTotal)
 		}
 
-		// Check phases
 		if len(view.Phases) != len(phases) {
 			t.Errorf("Phases len = %d, want %d", len(view.Phases), len(phases))
 		}
@@ -215,7 +206,6 @@ func TestBuildCostView(t *testing.T) {
 			}
 		}
 
-		// Check models
 		if len(view.Models) != len(s.Models) {
 			t.Errorf("Models len = %d, want %d", len(view.Models), len(s.Models))
 		}
@@ -266,7 +256,6 @@ func TestBuildCostView(t *testing.T) {
 	})
 
 	t.Run("JSON marshaling with snake_case and null cache_hit_ratio", func(t *testing.T) {
-		// Test with nil cache_hit_ratio
 		s1 := Summary{
 			Tokens:   Tokens{UncachedInput: 0},
 			CostUSD:  0.5,
@@ -289,7 +278,6 @@ func TestBuildCostView(t *testing.T) {
 			t.Errorf("JSON missing priced_invocations key: %s", str1)
 		}
 
-		// Test with non-nil cache_hit_ratio
 		s2 := Summary{
 			Tokens:  Tokens{UncachedInput: 100, CacheRead: 50},
 			CostUSD: 0.5,
@@ -304,7 +292,6 @@ func TestBuildCostView(t *testing.T) {
 		if contains(str2, `"cache_hit_ratio":null`) {
 			t.Errorf("JSON should not have null cache_hit_ratio: %s", str2)
 		}
-		// Should have a numeric value
 		if !contains(str2, `"cache_hit_ratio":`) {
 			t.Errorf("JSON missing cache_hit_ratio key: %s", str2)
 		}

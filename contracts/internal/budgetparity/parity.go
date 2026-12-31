@@ -1,5 +1,4 @@
-// Package budgetparity holds the shared test corpora of budget declarations: YAML values the parser and the
-// JSON schemas must agree on, and the JSON container matrix. Test support only, not public contracts API.
+// Package budgetparity holds shared test corpora of budget declarations. Test support only, not public API.
 package budgetparity
 
 import (
@@ -12,21 +11,19 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Case is one budget value (a YAML flow node) and what the parser and the schema must say about it.
+// Case is one budget value and the parser's and schema's verdicts on it.
 type Case struct {
-	Name   string
-	Budget string
-	// ParserOK is the parser's verdict.
+	Name     string
+	Budget   string
 	ParserOK bool
-	// SchemaGap, when set, documents a value the schema accepts but the parser rejects because JSON
-	// Schema cannot express the rule. Every other case must get the same verdict from both.
+	// SchemaGap documents a value the schema accepts only because JSON Schema cannot express the parser's rule.
 	SchemaGap string
 }
 
 // SchemaOK is the verdict the schema must give.
 func (c Case) SchemaOK() bool { return c.ParserOK || c.SchemaGap != "" }
 
-// Cases is the table of budget values shared by the flow and config parity tests.
+// Cases is shared by the flow and config parity tests.
 var Cases = []Case{
 	{Name: "integer tokens", Budget: "{tokens: 500000}", ParserOK: true},
 	{Name: "integer-valued float tokens", Budget: "{tokens: 5.0}", ParserOK: true},
@@ -85,8 +82,7 @@ var Cases = []Case{
 	{Name: "dollar money beyond the maximum", Budget: "{money: 2000000000$}", SchemaGap: "numeric range of a string form"},
 }
 
-// SchemaAccepts reports whether the YAML document validates against the schema file. A document that is
-// not even decodable (a duplicate key) counts as rejected, as it does for the parser.
+// SchemaAccepts validates the YAML document; an undecodable one counts as rejected, as for the parser.
 func SchemaAccepts(t *testing.T, schemaPath, doc string) bool {
 	t.Helper()
 	var decoded any

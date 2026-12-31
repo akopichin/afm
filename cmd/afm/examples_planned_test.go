@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// The planned stages examples are what the documentation shows: each flow is valid and so is the plan beside it.
+// These are the examples the documentation shows.
 func TestPlannedStagesExamples_FlowAndPlanAreValid(t *testing.T) {
 	for _, name := range []string{"planned-research", "planned-code"} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
-			// Registered after the TempDir so it runs first: the snapshots of the packs are read-only.
+			// Registered after TempDir so it runs first: pack snapshots are read-only.
 			t.Cleanup(func() { unlockTree(home) })
 			t.Setenv("HOME", home)
 			useTestTempDir(t)

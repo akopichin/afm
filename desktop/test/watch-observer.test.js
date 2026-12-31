@@ -11,7 +11,7 @@ import { eventually } from './support.js';
 
 const NOW = Date.parse('2026-06-01T08:00:00Z');
 const run = (runId, extra = {}) => ({ key: `i1:${runId}`, runId, instanceId: 'i1', name: `flow-${runId}`, state: 'running', ...extra });
-// Request identities as fetchAttention builds them: opaque strings, never times.
+// Request identities are opaque strings, never times.
 const item = (r, stageId, kind = 'question', requestAt = JSON.stringify(['autonomous_execution', `q-${stageId}`, '2026-06-01T08:00:01Z'])) =>
   ({ id: `${r.key}:${stageId}`, runKey: r.key, stageId, stageName: stageId.toUpperCase(), kind, requestAt });
 const snap = ({ projects = [{ id: 'p', runs: [] }], unassigned = [], attention = [], host = { state: 'connected', error: null } } = {}) =>
@@ -66,7 +66,7 @@ test('restart and host outage re-baseline silently: nothing from the gap is repo
   assert.equal(results.length, 1);
   const restarted = make();
   await restarted.load();
-  // The first poll after the restart shows the old request and one raised while Desktop was closed.
+  // The first poll after restart shows the old request and one raised while Desktop was closed.
   restarted.onSnapshot(snap({ projects, attention: [item(a, 'ask'), item(a, 'closed')] }));
   assert.equal(results.length, 1, 'what happened while Desktop was closed is not reported');
   const later = [item(a, 'ask'), item(a, 'closed'), item(a, 'later')];
@@ -119,7 +119,6 @@ test('a run unreadable at the baseline is unknown, not empty: its first read see
   service.create({});
   service.onSnapshot({ ...snap({ projects }), observed: observed(['i1:x']) });
   assert.deepEqual(results, []);
-  // x answers at last and shows the question it had all along; y raises a new one.
   service.onSnapshot({ ...snap({ projects }), observed: observed([], [item(x, 'old'), item(y, 'fresh')]) });
   assert.deepEqual(results.map(r => [r.runKey, r.stageId]), [['i1:y', 'fresh']]);
   service.onSnapshot({ ...snap({ projects }), observed: observed([], [item(x, 'old'), item(x, 'new'), item(y, 'fresh')]) });
@@ -234,7 +233,6 @@ test('a hidden window with an active task keeps exactly one loop; with nothing t
   assert.equal(workspace.timer, null);
 });
 
-// ---- review round 1 ----
 
 test('a request raised between creation and the first poll is reported; one pending at creation is not', async t => {
   const { service, results, clock } = await setup(t);
@@ -245,8 +243,7 @@ test('a request raised between creation and the first poll is reported; one pend
   clock.now = Date.parse('2026-06-01T08:01:00Z');
   service.onSnapshot(snap({ projects, attention: [item(a, 'new')] }));
   assert.deepEqual(results.map(r => r.stageId), ['new']);
-  // No connected snapshot at creation: the first connected poll is the baseline and reports nothing,
-  // even when a request identity looks like a time after the creation.
+  // The first connected poll is the baseline, even if an identity looks like a later time.
   const other = await setup(t);
   other.service.onSnapshot(snap({ host: { state: 'offline', error: { message: 'down' } } }));
   other.service.create({});
@@ -350,7 +347,6 @@ test('a run failure has one identity: the run outcome first and the failed stage
   await service.flush();
   const restarted = make();
   await restarted.load();
-  // The endpoint recovers and reports the failed stage of the same run.
   restarted.onSnapshot(snap({ projects: [{ id: 'p', runs: [failedRun('a')] }], attention: [item(a, 'build', 'failed')] }));
   assert.deepEqual(results.map(r => r.kind), ['failed']);
 });
@@ -409,10 +405,8 @@ test('650 retained terminal rows: identical polls and a restart report nothing; 
   await restarted.load();
   restarted.onSnapshot(snap({ projects: [{ id: 'p', runs: rows }] }));
   assert.deepEqual(results, []);
-  // 450 rows leave the inventory: at most the horizon of resolved keys stays.
   restarted.onSnapshot(snap({ projects: [{ id: 'p', runs: rows.slice(450) }] }));
   assert.ok(seenOf(restarted).length <= 200 + RESOLVED_HORIZON);
-  // Fresh outcomes after the saturation are all reported once.
   const fresh = finishedRows(650, 700);
   restarted.onSnapshot(snap({ projects: [{ id: 'p', runs: [...rows.slice(450), ...fresh] }] }));
   restarted.onSnapshot(snap({ projects: [{ id: 'p', runs: [...rows.slice(450), ...fresh] }] }));

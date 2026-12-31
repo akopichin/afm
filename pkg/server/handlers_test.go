@@ -33,8 +33,7 @@ func setupTestServer(t *testing.T) (*Server, string) {
 	return setupTestServerWithWS(t, 0, 0)
 }
 
-// setupTestServerWithWS — как setupTestServer, но с явными keepalive-таймаутами
-// вебсокета (нужны websocket-тестам; 0 → дефолты из websocket.go).
+// 0 берёт дефолты из websocket.go.
 func setupTestServerWithWS(t *testing.T, pongWait, pingPeriod time.Duration) (*Server, string) {
 	t.Helper()
 	runDir := t.TempDir()
@@ -72,8 +71,7 @@ func setupTestServerWithWS(t *testing.T, pongWait, pingPeriod time.Duration) (*S
 	return srv, runDir
 }
 
-// fakeStageActions is the StageActions test double — every method is backed by an overridable func field;
-// the zero value succeeds and does nothing, matching what most handler tests need.
+// The zero value succeeds and does nothing.
 type fakeStageActions struct {
 	approve    func(ctx context.Context, stageID string) error
 	revise     func(ctx context.Context, stageID, feedback string) (applied bool, seq uint64, err error)
@@ -133,7 +131,6 @@ func (f fakeStageActions) Button(ctx context.Context, stageID, name string) erro
 	return f.button(ctx, stageID, name)
 }
 
-// fakeSecondaryActions is the SecondaryActions test double.
 type fakeSecondaryActions struct {
 	retryHook    func(stageID string) error
 	skipHook     func(stageID string) error
@@ -239,15 +236,14 @@ func TestHandleStatus_IncludesFlowName(t *testing.T) {
 	}
 }
 
-// hostTimeZoneResponse декодирует только wire-поля зоны, фиксируя их имена в JSON.
+// Фиксирует имена полей зоны в JSON.
 type hostTimeZoneResponse struct {
 	TimeZone         string `json:"time_zone"`
 	UTCOffsetMinutes int    `json:"utc_offset_minutes"`
 }
 
 func TestHandleStatus_HostTimeZoneNativeWinsOverTransport(t *testing.T) {
-	// Нативный хост: transport-env мог остаться в окружении, но без re-exec
-	// в контейнер он игнорируется — побеждает собственная зона хоста.
+	// Без re-exec в контейнер transport-env игнорируется.
 	t.Setenv("AFM_IN_DOCKER", "")
 	t.Setenv("TZ", "Asia/Tokyo")
 	t.Setenv("AFM_HOST_TIME_ZONE", "Europe/Berlin")
@@ -275,8 +271,8 @@ func TestHandleStatus_HostTimeZoneNativeWinsOverTransport(t *testing.T) {
 
 func TestHandleStatus_HostTimeZoneFromTransportInContainer(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "1")
-	t.Setenv("TZ", "Asia/Tokyo") // зона контейнера не должна подменять зону хоста
-	// Зона без DST делает проверку независимой от даты; transport-offset намеренно устарел.
+	t.Setenv("TZ", "Asia/Tokyo")
+	// Зона без DST не зависит от даты; transport-offset намеренно устарел.
 	t.Setenv("AFM_HOST_TIME_ZONE", "Asia/Shanghai")
 	t.Setenv("AFM_HOST_UTC_OFFSET_MINUTES", "120")
 	srv, _ := setupTestServer(t)
@@ -354,7 +350,6 @@ func TestHandleStatus_FlowPauseStateDefaultsToNone(t *testing.T) {
 func TestHandleStatus_IncludesInteractiveAndAutonomous(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	srv.stages = StaticStageConfigs{testStageID: {Interactive: true}}
-	// пометить стадию автономной
 	if err := os.WriteFile(filepath.Join(runDir, testStageID, "autonomous.flag"), nil, 0644); err != nil {
 		t.Fatalf("write flag: %v", err)
 	}
@@ -542,8 +537,7 @@ func TestHandleRevise(t *testing.T) {
 	}
 }
 
-// An author waiting for its helpers (awaiting_assistants) has finished its turn: a note reaches it only as a
-// Revise, which the orchestrator accepts in that status — so the HTTP layer must not refuse it first.
+// Its turn is over, so a note arrives only as a Revise, which HTTP must not refuse first.
 func TestHandleRevise_AwaitingAssistants(t *testing.T) {
 	srv, _ := setupPendingServer(t, false)
 	if err := writableStore(srv).Apply(&state.Transition{StageID: testStageID, From: state.StatusPending, To: state.StatusAwaitingAssistants, Event: "main_done"}); err != nil {
@@ -562,8 +556,6 @@ func TestHandleRevise_AwaitingAssistants(t *testing.T) {
 	}
 }
 
-// setupPendingServer builds a server whose single stage stays pending (no
-// transition applied), for pre-note handler tests. isScript configures the stage type.
 func setupPendingServer(t *testing.T, isScript bool) (*Server, string) {
 	t.Helper()
 	runDir := t.TempDir()
@@ -588,7 +580,6 @@ func TestHandleStageNote_SaveAndClear(t *testing.T) {
 	srv, runDir := setupPendingServer(t, false)
 	notePath := filepath.Join(runDir, testStageID, "prenote.md")
 
-	// Прикрепляем заметку.
 	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/note", strings.NewReader(`{"note":"Учти лимиты API"}`))
 	w := httptest.NewRecorder()
 	srv.handleStageNote(w, req)
@@ -599,7 +590,6 @@ func TestHandleStageNote_SaveAndClear(t *testing.T) {
 		t.Errorf("prenote.md = %q", string(data))
 	}
 
-	// /api/status отдаёт pre_note.
 	sreq := httptest.NewRequest("GET", "/api/status", nil)
 	sw := httptest.NewRecorder()
 	srv.handleStatus(sw, sreq)
@@ -607,7 +597,6 @@ func TestHandleStageNote_SaveAndClear(t *testing.T) {
 		t.Errorf("pre_note missing from /api/status: %s", sw.Body.String())
 	}
 
-	// Пустой текст = удалить.
 	req = httptest.NewRequest("POST", "/api/stages/"+testStageID+"/note", strings.NewReader(`{"note":""}`))
 	w = httptest.NewRecorder()
 	srv.handleStageNote(w, req)
@@ -620,7 +609,7 @@ func TestHandleStageNote_SaveAndClear(t *testing.T) {
 }
 
 func TestHandleStageNote_RejectsNonPending(t *testing.T) {
-	srv, _ := setupTestServer(t) // стадия в awaiting_approval
+	srv, _ := setupTestServer(t)
 	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/note", strings.NewReader(`{"note":"x"}`))
 	w := httptest.NewRecorder()
 	srv.handleStageNote(w, req)
@@ -639,8 +628,7 @@ func TestHandleStageNote_RejectsScriptStage(t *testing.T) {
 	}
 }
 
-// stageStartingAfterReads shows the stage as stored for the first storedReads reads and as running on every
-// later one: it starts between the pending checks and the end of the note write.
+// The stage starts between the pending checks and the end of the note write.
 type stageStartingAfterReads struct {
 	store       *implstate.Store
 	storedReads int
@@ -664,11 +652,10 @@ func (s *stageStartingAfterReads) Snapshot() state.RunState {
 	return rs
 }
 
-// A stage that starts while its note is being saved answers 409, and the note stays for its next prompt.
+// The note stays for the next prompt.
 func TestHandleStageNote_StageStartsDuringSaveConflicts(t *testing.T) {
 	srv, runDir := setupPendingServer(t, false)
 	srv.actions = engine.NewStageControl(engine.StageDeps{
-		// The handler's check and the command's own check both see pending.
 		State:  &stageStartingAfterReads{store: writableStore(srv), storedReads: 2},
 		RunDir: runDir,
 	})
@@ -686,7 +673,7 @@ func TestHandleStageNote_StageStartsDuringSaveConflicts(t *testing.T) {
 
 func TestHandleStageButton_Success(t *testing.T) {
 	var gotStage, gotName string
-	srv, _ := setupTestServer(t) // seeded at awaiting_approval — allowed
+	srv, _ := setupTestServer(t)
 	srv.stages = StaticStageConfigs{testStageID: {Buttons: []string{"Run linter"}}}
 	srv.useFakes(fakeStageActions{button: func(_ context.Context, id, name string) error {
 		gotStage, gotName = id, name
@@ -705,7 +692,7 @@ func TestHandleStageButton_Success(t *testing.T) {
 	}
 }
 
-// A button whose Revise changed nothing (a Pause won the race) is a conflict, not a silent success.
+// Revise changed nothing because a Pause won the race.
 func TestHandleStageButton_NotAppliedIsConflict(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	srv.stages = StaticStageConfigs{testStageID: {Buttons: []string{"Run linter"}}}
@@ -847,7 +834,6 @@ func TestHandlePause(t *testing.T) {
 	}
 }
 
-// A stage parked waiting for a colleague (awaiting_peer) can be paused: team reviews park there routinely.
 func TestHandlePause_AwaitingPeer(t *testing.T) {
 	var pausedID string
 	srv, _ := setupTestServer(t)
@@ -870,7 +856,6 @@ func TestHandlePause_AwaitingPeer(t *testing.T) {
 	}
 }
 
-// A stage waiting for a provider usage limit (awaiting_quota) can be paused; Continue is only for paused.
 func TestHandlePause_AwaitingQuota(t *testing.T) {
 	var pausedID string
 	srv, _ := setupTestServer(t)
@@ -914,7 +899,7 @@ func TestHandleContinue_AwaitingQuotaNeedsPauseFirst(t *testing.T) {
 		t.Fatalf("direct Continue of awaiting_quota: status %d, continued=%v; want it refused (Pause first)", w.Code, continued)
 	}
 
-	// После Pause стадия paused (PausedFrom=awaiting_quota): Continue принимается — это ручная проба.
+	// Continue из paused после awaiting_quota: ручная проба.
 	if err := writableStore(srv).Apply(&state.Transition{StageID: testStageID, From: state.StatusAwaitingQuota, To: state.StatusPaused, Event: "pause"}); err != nil {
 		t.Fatal(err)
 	}
@@ -926,7 +911,7 @@ func TestHandleContinue_AwaitingQuotaNeedsPauseFirst(t *testing.T) {
 }
 
 func TestHandlePause_WrongStatus(t *testing.T) {
-	srv, _ := setupTestServer(t) // seeded at awaiting_approval by setupTestServer itself
+	srv, _ := setupTestServer(t)
 	srv.useFakes(fakeStageActions{}, nil)
 
 	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/pause", nil)
@@ -976,7 +961,7 @@ func TestHandleContinue(t *testing.T) {
 }
 
 func TestHandleContinue_NotPaused(t *testing.T) {
-	srv, _ := setupTestServer(t) // seeded at awaiting_approval, not paused
+	srv, _ := setupTestServer(t)
 	srv.useFakes(fakeStageActions{}, nil)
 
 	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/continue", nil)
@@ -1060,7 +1045,6 @@ func TestHandleSkipHook_FnReturnsError(t *testing.T) {
 
 func TestHandleRetryHook_NotConfigured(t *testing.T) {
 	srv, _ := setupTestServer(t)
-	// secondary intentionally left nil.
 
 	req := httptest.NewRequest(http.MethodPost, "/api/stages/"+testStageID+"/retry-hook", nil)
 	w := httptest.NewRecorder()
@@ -1152,8 +1136,6 @@ func TestDialogGet_SkipsMalformedPendingQuestion(t *testing.T) {
 	}
 }
 
-// TestDialogGetWithTranscript проверяет, что тексты агента из stream-json
-// лога перемежают вопросы диалога в порядке появления.
 func TestDialogGetWithTranscript(t *testing.T) {
 	runDir := t.TempDir()
 	stageDir := filepath.Join(runDir, testStageID)
@@ -1197,8 +1179,7 @@ func TestDialogGetWithTranscript(t *testing.T) {
 	}
 }
 
-// TestDialogGetNoDialogFile проверяет, что без диалога тексты агента
-// не показываются (неинтерактивные стейджи не раздувают панель).
+// Иначе неинтерактивные стейджи раздували бы панель.
 func TestDialogGetNoDialogFile(t *testing.T) {
 	runDir := t.TempDir()
 	stageDir := filepath.Join(runDir, testStageID)
@@ -1298,7 +1279,6 @@ func TestDialogAnswer(t *testing.T) {
 	if err := mcp.AppendQuestion(dialogPath, mcp.Question{ID: testQuestionID, Question: "test?"}); err != nil {
 		t.Fatal(err)
 	}
-	// question.json written by the agent (file-based dialog protocol).
 	qPath := filepath.Join(stageDir, "implementation."+testQuestionID+".question.json")
 	if err := os.WriteFile(qPath, []byte(`{"id":"q1","question":"test?"}`), 0644); err != nil {
 		t.Fatal(err)
@@ -1337,8 +1317,7 @@ func TestDialogAnswer(t *testing.T) {
 		t.Errorf("answerFn called with wrong args: %+v", called)
 	}
 
-	// The answer file must be written so the agent's bash loop can pick it up.
-	// Without this assertion the write could be silently dropped (regression).
+	// Without the answer file the agent's bash loop never sees it.
 	answerPath := filepath.Join(stageDir, "implementation."+testQuestionID+".answer.json")
 	data, err := os.ReadFile(answerPath)
 	if err != nil {
@@ -1356,7 +1335,6 @@ func TestDialogAnswer(t *testing.T) {
 func TestHandleDialogAnswer_InvalidID(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	stageDir := filepath.Join(runDir, testStageID)
-	// A benign question file exists, but the attacker POSTs a traversal id.
 	if err := os.WriteFile(filepath.Join(stageDir, "planning.q1.question.json"),
 		[]byte(`{"id":"q1","question":"x?"}`), 0644); err != nil {
 		t.Fatal(err)
@@ -1375,8 +1353,6 @@ func TestHandleDialogAnswer_InvalidID(t *testing.T) {
 	}
 }
 
-// TestDialogCancelAwaiting verifies the success path: a stage in
-// awaiting_user_input is cancelled and CancelDialog is invoked.
 func TestDialogCancelAwaiting(t *testing.T) {
 	runDir := t.TempDir()
 	store, err := implstate.Open(runDir, []string{testStageID})
@@ -1441,12 +1417,11 @@ func TestHandleDialogAnswer_WritesAnswerFile(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	stageDir := filepath.Join(runDir, testStageID)
 
-	// Write a question file (agent-side).
 	qPath := filepath.Join(stageDir, "planning."+testQuestionID+".question.json")
 	if err := os.WriteFile(qPath, []byte(`{"id":"q1","question":"proceed?","options":["yes"],"allow_custom":false}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	// Pre-populate dialog.jsonl so AppendAnswer has a matching question.
+	// AppendAnswer needs a matching question.
 	dialogPath := filepath.Join(stageDir, "planning.dialog.jsonl")
 	if err := mcp.AppendQuestion(dialogPath, mcp.Question{ID: testQuestionID, Question: "proceed?"}); err != nil {
 		t.Fatal(err)
@@ -1463,7 +1438,6 @@ func TestHandleDialogAnswer_WritesAnswerFile(t *testing.T) {
 		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
 	}
 
-	// answer.json must exist with correct content.
 	answerPath := filepath.Join(stageDir, "planning."+testQuestionID+".answer.json")
 	data, err := os.ReadFile(answerPath)
 	if err != nil {
@@ -1487,13 +1461,11 @@ func TestHandleDialogAnswer_AppendAnswerFailureStillNotifies(t *testing.T) {
 	if err := os.MkdirAll(stageDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	// Agent-side question file exists.
 	qPath := filepath.Join(stageDir, "planning."+testQuestionID+".question.json")
 	if err := os.WriteFile(qPath, []byte(`{"id":"q1","question":"proceed?"}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	// Make AppendAnswer fail: planning.dialog.jsonl is a directory, so opening
-	// it for writing returns an error.
+	// A directory in place of dialog.jsonl makes AppendAnswer fail.
 	if err := os.MkdirAll(filepath.Join(stageDir, "planning.dialog.jsonl"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -1583,7 +1555,6 @@ func TestHandleDialogAnswer_DuplicateAnswer(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	stageDir := filepath.Join(runDir, testStageID)
 
-	// Create question.json + answer.json (already answered).
 	qPath := filepath.Join(stageDir, "planning.q1.question.json")
 	aPath := filepath.Join(stageDir, "planning.q1.answer.json")
 	if err := os.WriteFile(qPath, []byte(`{"id":"q1","question":"x?"}`), 0644); err != nil {
@@ -1646,8 +1617,7 @@ func TestHandleRevise_RunningAllowed(t *testing.T) {
 
 func TestHandleStatus_IncludesIdleSinceWhenIdle(t *testing.T) {
 	srv, _ := setupTestServer(t)
-	// setupTestServer already moved s1 to awaiting_approval — that's a
-	// QUESTION_STATUSES-equivalent, so the flow is idle right now.
+	// awaiting_approval counts as a question status, so the flow is idle here.
 
 	req := httptest.NewRequest("GET", "/api/status", nil)
 	w := httptest.NewRecorder()
@@ -1714,8 +1684,7 @@ func TestHandleStatus_IncludesBackoffOpenSinceWhenRetrying(t *testing.T) {
 	}
 }
 
-// TestHandleStatus_CollaborationMode: collaboration_mode — независимое top-level поле статуса. Оно всегда есть
-// в JSON (без omitempty), нулевой Config даёт "team", а значение не зависит от capabilities.collaboration.
+// Без omitempty; нулевой Config даёт "team", от capabilities.collaboration не зависит.
 func TestHandleStatus_CollaborationMode(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -1766,8 +1735,7 @@ func TestHandleStatus_CollaborationMode(t *testing.T) {
 	}
 }
 
-// TestHandleStatus_HideAttachHelpers: hide_attach_helpers — отдельное поле представления; оно всегда есть в JSON
-// (без omitempty) и не зависит от capabilities.collaboration и collaboration_mode.
+// Без omitempty; не зависит от capabilities.collaboration и collaboration_mode.
 func TestHandleStatus_HideAttachHelpers(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -1820,8 +1788,7 @@ func TestHandleStatus_HideAttachHelpers(t *testing.T) {
 	}
 }
 
-// useFakes puts the real command logic of engine.StageControl over the server's own state, run directory and
-// bus, with fake orchestrator actions beneath it. A nil dialog leaves the hook commands unconfigured.
+// A nil dialog leaves the hook commands unconfigured.
 func (s *Server) useFakes(ops fakeStageActions, dialog *fakeSecondaryActions) {
 	deps := engine.StageDeps{
 		Ops:    ops,

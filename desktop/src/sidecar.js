@@ -1,14 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { open, readFile } from 'node:fs/promises';
 
-// The string AFM compiled in when it learned to launch the stage browser named by this variable. An AFM
-// without it ignores Desktop's companion, so `--version` alone cannot tell a usable sidecar from a stale one.
+// An AFM without this string ignores Desktop's companion, so `--version` cannot tell a stale sidecar.
 export const CAPABILITY = 'AFM_CHROME_EXECUTABLE';
 
 const ELF_MACHINES = { 0x3e: 'x64', 0xb7: 'arm64' };
 const MACHO_CPUS = { 0x01000007: 'x64', 0x0100000c: 'arm64' };
 
-// Operating system and CPU of an executable, from its header. Null for anything this app does not ship.
 export async function executableFormat(file) {
   const handle = await open(file, 'r');
   try {
@@ -22,8 +20,6 @@ export async function executableFormat(file) {
   } finally { await handle.close(); }
 }
 
-// Refuses an executable that is for another OS or CPU, or that lacks the stage browser hook.
-// Runs it for its version only when it can run here. Returns what was verified.
 export async function verifySidecar(file, { platform = process.platform, arch = process.arch, checkVersion = true } = {}) {
   const format = await executableFormat(file);
   if (!format) throw Error(`${file} is not a native executable.`);

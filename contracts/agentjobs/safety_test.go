@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The journal must never grow a field that could carry argv, environment or user text.
+// No field may carry argv, environment or user text.
 func TestRecordFieldsCarryNoArgvEnvOrMessageText(t *testing.T) {
 	forbidden := []string{"argv", "args", "command", "cmd", "env", "secret", "token", "prompt", "message", "text", "content"}
 	for _, typ := range []reflect.Type{reflect.TypeOf(Record{}), reflect.TypeOf(JobMeta{}), reflect.TypeOf(Segment{}), reflect.TypeOf(Header{})} {

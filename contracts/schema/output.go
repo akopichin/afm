@@ -1,4 +1,4 @@
-// Package schema embeds the same output contracts used by decoders and agent prompts.
+// Package schema embeds the output contracts used by decoders and agent prompts.
 package schema
 
 import (
@@ -16,19 +16,18 @@ import (
 type Contract string
 
 const (
-	// AssistantResult is a helper's answer where verdict is optional: a result without one is a neutral report.
+	// AssistantResult is a helper's answer; without a verdict it is a neutral report.
 	AssistantResult Contract = "assistant-result"
 	// AssistantResultOnly is AssistantResult without the delegate form.
 	AssistantResultOnly Contract = "assistant-result-only"
-	// AssistantResultRequired and AssistantResultOnlyRequired are the same answers for a required helper, where
-	// only an explicit verdict can close the gate.
+	// The Required variants are for a required helper, whose gate only an explicit verdict closes.
 	AssistantResultRequired     Contract = "assistant-result-required"
 	AssistantResultOnlyRequired Contract = "assistant-result-only-required"
 	VerifyResult                Contract = "verify-result"
 	Question                    Contract = "question"
 )
 
-// IsAssistantResult reports whether the contract is one of a helper's turn-answer variants.
+// IsAssistantResult reports whether the contract is a helper answer variant.
 func IsAssistantResult(c Contract) bool {
 	switch c {
 	case AssistantResult, AssistantResultOnly, AssistantResultRequired, AssistantResultOnlyRequired:
@@ -41,7 +40,7 @@ func IsAssistantResult(c Contract) bool {
 //go:embed assistant-result.schema.json verify-result.schema.json question.schema.json
 var outputSchemas embed.FS
 
-// JSON supplies the exact asset to prompt and native structured-output callers.
+// JSON returns the schema asset for prompts and native structured output.
 func JSON(contract Contract) string {
 	switch contract {
 	case AssistantResultRequired:
@@ -58,8 +57,6 @@ func JSON(contract Contract) string {
 	return string(raw)
 }
 
-// assistantResultVariant derives a helper answer schema from the embedded one, which has an optional verdict and
-// the delegate form: resultOnly drops delegation, verdictRequired makes the result carry a verdict.
 func assistantResultVariant(resultOnly, verdictRequired bool) string {
 	raw, err := outputSchemas.ReadFile(string(AssistantResult) + ".schema.json")
 	if err != nil {
@@ -124,7 +121,7 @@ var compiledOutputs = sync.OnceValues(func() (map[Contract]*jsonschema.Schema, e
 	return compiled, nil
 })
 
-// Validate checks shape after the caller has rejected duplicate keys and bounded input size.
+// Validate checks shape; the caller must first reject duplicate keys and bound the input size.
 func Validate(contract Contract, raw []byte) error {
 	compiled, err := compiledOutputs()
 	if err != nil {

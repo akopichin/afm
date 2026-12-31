@@ -14,35 +14,29 @@ import {
   type OrderMemory,
 } from './activity-window'
 
-// loading — first page not back yet; unavailable — the server has no activity for this task (404);
-// error — the first page failed and there is nothing to show.
+// unavailable: 404; error: the first page failed, nothing to show.
 export type ActivityStatus = 'loading' | 'ready' | 'unavailable' | 'error'
 
-// Everything the runner publishes; `key` ties it to one (run, task) so a render in between never shows the
-// previous selection's rows.
+// `key` ties it to one (run, task), so a render never shows the previous selection's rows.
 export type ActivityData = {
   key: string
   window: ActivityWindow
   status: ActivityStatus
-  // The last refresh failed but the rows already loaded are kept.
   refreshFailing: boolean
   loadingOlder: boolean
 }
 
 export const initialData = (key: string): ActivityData => ({ key, window: EMPTY_WINDOW, status: 'loading', refreshFailing: false, loadingOlder: false })
 
-// poll is the periodic refresh (silent after a 404); sync is an explicit catch-up that always tries.
+// poll is silent after a 404; sync always tries.
 export type ActivityControls = { poll: () => void; sync: () => void; loadOlder: () => void }
 
 type Operation = 'tail' | 'older' | 'forward'
 
-// A catch-up that is still behind after this many full pages starts over from the tail: the pages in between
-// would be trimmed away anyway.
+// Further behind: restart from the tail, the pages between would be trimmed anyway.
 const MAX_FORWARD_PAGES = MAX_ACTIVITY_ENTRIES / PAGE_SIZE
 
-// startActivityRunner owns the history of ONE (run, task): triggers only record what is wanted, and the pump runs
-// one request at a time (tail, older, forward), applying each response to the window as it is then. stop drops
-// every response still in flight — the stale-response guard for a task or run switch.
+// One request at a time; stop drops in-flight responses (stale guard on task or run switch).
 export function startActivityRunner(
   taskId: string,
   key: string,
@@ -53,7 +47,7 @@ export function startActivityRunner(
   let cancelled = false
   let data: ActivityData = { ...initialData(key), window: windowFrom(memory, liveIds()) }
   let running: Operation | null = null
-  // 404: the periodic poll stays quiet until an explicit sync.
+  // 404: polling stays quiet until an explicit sync.
   let unavailable = false
   let forwardStreak = 0
   const wanted: Record<Operation, boolean> = { tail: true, older: false, forward: false }
@@ -69,7 +63,7 @@ export function startActivityRunner(
   const nextOperation = (): Operation | null => {
     if (wanted.tail) {
       wanted.tail = false
-      wanted.forward = false // the tail read covers it
+      wanted.forward = false
       return 'tail'
     }
     if (wanted.older) {
@@ -79,7 +73,7 @@ export function startActivityRunner(
     }
     if (wanted.forward) {
       wanted.forward = false
-      // No cursor to continue from (the server rejected it): start over from the tail.
+      // No cursor (the server rejected it): start over.
       return data.window.after === null ? 'tail' : 'forward'
     }
     return null
@@ -116,7 +110,7 @@ export function startActivityRunner(
     }
   }
 
-  // A failed read keeps the rows on screen: only 404 says "nothing here", and only 400 says the cursor is stale.
+  // Keep rows: only 404 says "nothing here", only 400 says the cursor is stale.
   const fail = (operation: Operation, error: unknown) => {
     if (error instanceof FlowApiError && error.status === 404) {
       unavailable = true

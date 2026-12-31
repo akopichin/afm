@@ -18,7 +18,7 @@ export const TASK_TOOL = {
   } },
 };
 
-// Background watch tools the provider sees next to the AFM tools. They only observe: nothing here starts, stops or changes a run.
+// Watch tools only observe: nothing here starts, stops or changes a run.
 export const WATCH_TOOLS = [
   { name: 'desktop_watch_create', annotations: readOnly,
     description: 'Watch AFM runs in the background and report when something needs attention or finishes. Observation only. '
@@ -46,8 +46,7 @@ const brief = task => ({ id: task.id, title: task.title, status: task.status, sc
   deadline: task.deadline, summaryAt: task.summaryAt, results: task.results.length, unread: task.unread,
   ...(task.kind === 'repeating' ? { kind: task.kind, everyMinutes: task.everyMs / 60000, nextAt: task.nextAt, delivery: task.delivery } : {}) });
 
-// Whether a stored watch lies inside the conversation's scope: all sees everything, a project its own project and runs,
-// a run only itself. A run watch is placed in its project through `resolveScope`.
+// all sees everything, a project its own project and runs, a run only itself.
 async function visibleTo(turnScope, task, { resolveScope, belongsTo }) {
   if (turnScope.kind === 'all') return true;
   const { kind, projectId, runId, instanceId } = task.scope;
@@ -58,9 +57,7 @@ async function visibleTo(turnScope, task, { resolveScope, belongsTo }) {
   return Boolean(run) && belongsTo(turnScope.projectRoot, run.projectRoot);
 }
 
-// Runs one watch tool for a turn. `resolveScope` turns a requested scope into a known project or run (or throws), and
-// `belongsTo` says whether a project folder holds a run's folder. Everything is checked against the turn's own scope,
-// and `authorized` is asked again right before a change, so a reply stopped meanwhile changes nothing.
+// `authorized` is asked again right before a change, so a stopped reply changes nothing.
 export async function runWatchTool({ watch, tool, args, turnScope, resolveScope, belongsTo, scopeName, authorized, schedule }) {
   const helpers = { resolveScope, belongsTo };
   const stopped = () => Error('This reply was stopped, so nothing was changed.');
@@ -70,7 +67,7 @@ export async function runWatchTool({ watch, tool, args, turnScope, resolveScope,
     return { text: JSON.stringify({ tasks: tasks.map(brief) }) };
   }
   if (tool !== 'desktop_watch_create' && tool !== SCHEDULE_TOOL) {
-    // A watch outside this conversation is reported as unknown, so its existence is not revealed.
+    // Reported as unknown so its existence is not revealed.
     const found = (await watch.list()).find(task => task.id === String(args.id ?? ''));
     if (!found || !await visibleTo(turnScope, found, helpers)) throw Error('That watch task no longer exists.');
     if (!authorized()) throw stopped();

@@ -1,8 +1,6 @@
 import type { ReactElement } from 'react'
 import { useCommentRecipientChoice, CHOOSE_AGENT } from './comment-recipients'
 
-// CommentRecipientSelect — выбор одного адресата: роли видны в списке, занятый Assistant помечен, а причина,
-// по которой отправка пока невозможна, показана рядом.
 export function CommentRecipientSelect({ recipientId, onChange }: { recipientId: string; onChange: (id: string) => void }): ReactElement {
   const { options, recipient, problem } = useCommentRecipientChoice(recipientId)
   return (

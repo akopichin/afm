@@ -34,7 +34,7 @@ func appendFinishedJob(t *testing.T, jobs *agentjobs.Store, meta agentjobs.JobMe
 	}
 }
 
-// startAnalyticsDashboard serves a run with one stage job and one Assistant job, wired the way executeFlow wires them.
+// Wired the way executeFlow wires them.
 func startAnalyticsDashboard(t *testing.T, cfg config.Config) string {
 	t.Helper()
 	return startTestDashboard(t, cfg, func(sc *server.Config, runDir string, store *implstate.Store, orch *implorchestrator.Orchestrator) {
@@ -80,8 +80,7 @@ func getBody(t *testing.T, url string) (int, string) {
 	return resp.StatusCode, string(body)
 }
 
-// The analytics provider does not depend on the cost display gate: the capability stays on and the mode
-// narrows from full to time only.
+// The capability stays on; the mode narrows from full to time only.
 func TestUsageAnalytics_ModeFollowsAccountingDisplaySettings(t *testing.T) {
 	enabled, disabled, money := true, false, true
 	tests := []struct {
@@ -111,7 +110,7 @@ func TestUsageAnalytics_ModeFollowsAccountingDisplaySettings(t *testing.T) {
 			if !status.Capabilities["usage_analytics"] || status.Analytics.Mode != tc.want || status.Analytics.Revision == "" {
 				t.Fatalf("status = %+v, want the capability on in mode %s", status, tc.want)
 			}
-			// One stage job without a model; the Assistant's job counts neither as an agent nor as a model.
+			// The Assistant's job counts neither as an agent nor as a model.
 			if status.Analytics.Agents != 1 || status.Analytics.Models != 0 {
 				t.Fatalf("status counts = %d agents, %d models, want 1 and 0 in mode %s", status.Analytics.Agents, status.Analytics.Models, tc.want)
 			}
@@ -130,7 +129,6 @@ func TestUsageAnalytics_ModeFollowsAccountingDisplaySettings(t *testing.T) {
 	}
 }
 
-// The Assistant's own journal reaches the endpoint as a job outside the run total.
 func TestUsageAnalytics_AssistantJobIsOutsideTheRunTotal(t *testing.T) {
 	t.Setenv("AFM_ACCOUNTING", "")
 	t.Setenv("AFM_ACCOUNTING_SHOW_MONEY", "")
@@ -178,15 +176,14 @@ type durationBody struct {
 	DurationMS *int64 `json:"duration_ms"`
 }
 
-// A usage.jsonl that cannot be opened is reported as unavailable, not as accounting switched off, and the
-// recorded time stays visible.
+// Not reported as accounting switched off; recorded time stays visible.
 func TestUsageAnalytics_UnopenableLedgerIsUnavailableNotDisabled(t *testing.T) {
 	t.Setenv("AFM_ACCOUNTING", "")
 	t.Setenv("AFM_ACCOUNTING_SHOW_MONEY", "")
 	enabled := true
 	cfg := config.Config{Accounting: config.AccountingConfig{Enabled: &enabled}}
 	base := startTestDashboard(t, cfg, func(sc *server.Config, runDir string, store *implstate.Store, orch *implorchestrator.Orchestrator) {
-		// A directory in place of the ledger makes the initial open fail, as an unreadable file would.
+		// A directory in place of the ledger makes the open fail, as an unreadable file would.
 		if err := os.Mkdir(filepath.Join(runDir, "usage.jsonl"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -213,7 +210,7 @@ func TestUsageAnalytics_UnopenableLedgerIsUnavailableNotDisabled(t *testing.T) {
 	}
 }
 
-// newUsageAnalytics builds the read model the way engine.Run.UsageAnalytics does, over a bare orchestrator.
+// As engine.Run.UsageAnalytics does, over a bare orchestrator.
 func newUsageAnalytics(acct *accounting.Store, acctErr error, jobs *agentjobs.Store, orch *implorchestrator.Orchestrator, assistant *accounting.AssistantSources) *accounting.Analytics {
 	return accounting.NewAnalytics(accounting.AnalyticsSources{
 		Usage: acct, UsageOpenFailed: acct == nil && acctErr != nil, Jobs: jobs, Meta: orch.AnalyticsMeta, Assistant: assistant,

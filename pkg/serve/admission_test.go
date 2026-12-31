@@ -24,7 +24,7 @@ func (e *launchEnv) writeFlow(t *testing.T, file, body string) {
 	}
 }
 
-// killLaunched kills every child the host recorded, so a test can wait for their reapers.
+// So a test can wait for the reapers.
 func killLaunched(h *Host) {
 	receipts, _ := h.Receipts()
 	for _, r := range receipts {
@@ -46,8 +46,7 @@ func wantAdmission(t *testing.T, err error, code string) {
 	}
 }
 
-// What a launch reserves is decided when it is accepted: later edits of the flow or of serve.yaml must not let a
-// second run of the same flow into the same checkout.
+// Later edits of the flow or serve.yaml must not let a second run of the flow into the same checkout.
 func TestAdmissionKeepsTheIdentityAcceptedAtLaunch(t *testing.T) {
 	t.Run("flow renamed after acceptance", func(t *testing.T) {
 		e := newLaunchEnv(t, "hold", nil)
@@ -177,8 +176,7 @@ func TestAdmissionTellsCheckoutsApart(t *testing.T) {
 	})
 }
 
-// A start that timed out gives back its starting slot, but a process that ignores the interrupt still runs: it
-// keeps its running slot and its identity until its exit is seen, also across a host restart.
+// A process ignoring the interrupt keeps its running slot until its exit is seen, also across a host restart.
 func TestTimedOutLaunchHoldsItsRunningSlotUntilItsProcessExits(t *testing.T) {
 	e := newLaunchEnv(t, "stubborn", func(c *LauncherConfig) {
 		c.ReadyTimeout = 300 * time.Millisecond
@@ -208,7 +206,6 @@ func TestTimedOutLaunchHoldsItsRunningSlotUntilItsProcessExits(t *testing.T) {
 	_, err = e.Start(third)
 	wantAdmission(t, err, CodeLimitRunning)
 
-	// A new host still counts the live process of the failed launch.
 	e.Close()
 	next := NewLauncher(e.cfg)
 	t.Cleanup(func() {
@@ -238,8 +235,7 @@ func TestTimedOutLaunchHoldsItsRunningSlotUntilItsProcessExits(t *testing.T) {
 	}
 }
 
-// The timeout is decided on the receipt as it is when it is written: a launch that became ready meanwhile is
-// neither failed nor signalled.
+// A launch that became ready meanwhile is neither failed nor signalled.
 func TestTimeoutLeavesALaunchThatBecameReadyAlone(t *testing.T) {
 	e := newLaunchEnv(t, "hold", func(c *LauncherConfig) { c.ReadyTimeout = time.Millisecond })
 	sleeper := exec.Command("sleep", "60")
@@ -268,8 +264,6 @@ func TestTimeoutLeavesALaunchThatBecameReadyAlone(t *testing.T) {
 	}
 }
 
-// A Docker run whose host-side afm exited while its container still answers keeps its slot; it ends once the
-// container is gone too.
 func TestDockerOrphanHoldsItsSlotUntilTheContainerIsGone(t *testing.T) {
 	var answering atomic.Bool
 	answering.Store(true)

@@ -104,7 +104,7 @@ func TestLoadTask_Refusals(t *testing.T) {
 	}
 }
 
-// Nested net/http diagnostics embed the full URL (a malformed Location, a dial error): none of them may reach the error.
+// Nested net/http diagnostics embed the full URL.
 func TestLoadTask_FetchErrorsNeverLeakSecrets(t *testing.T) {
 	badLocation := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "http://user:PASSWORD@host/%zz?token=SECRET")
@@ -145,7 +145,7 @@ func TestLoadTask_FetchErrorsNeverLeakSecrets(t *testing.T) {
 	}
 }
 
-// The query often carries a token: it must not reach error text.
+// The query often carries a token.
 func TestLoadTask_URLErrorsMaskQuery(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL + "/task?token=SECRET"
@@ -205,7 +205,6 @@ func TestPromptWithTask(t *testing.T) {
 
 const promptEndMarker = "--- end ---\n"
 
-// promptsIn returns the prompts recorded so far, one element per agent invocation.
 // A record counts only once the agent wrote its end marker.
 func promptsIn(path string) []string {
 	raw, err := os.ReadFile(path)
@@ -221,7 +220,6 @@ func promptsIn(path string) []string {
 	return prompts
 }
 
-// A refused --task stops before any run directory or stage exists.
 func TestRunTask_RefusalsCreateNothing(t *testing.T) {
 	big := filepath.Join(t.TempDir(), "big.txt")
 	if err := os.WriteFile(big, []byte(strings.Repeat("a", maxTaskBytes+1)), 0o600); err != nil {
@@ -312,7 +310,7 @@ func TestWriteTaskSnapshot_KeepsTextExactly(t *testing.T) {
 	}
 }
 
-// task.md must hold the supplied text byte for byte, not a trimmed copy.
+// Byte for byte, not a trimmed copy.
 func TestRunTask_RunDirKeepsSuppliedText(t *testing.T) {
 	runDir := t.TempDir()
 	const supplied = "  keep\n\n"
@@ -328,15 +326,13 @@ func TestRunTask_RunDirKeepsSuppliedText(t *testing.T) {
 	}
 }
 
-// Сигнал остановки больше не убивает afm, поэтому ожидание задачи на stdin (терминал, в который ничего не вводят)
-// обязано закончиться по нему.
+// Сигнал не убивает afm, поэтому ожидание stdin обязано кончиться по нему.
 func TestLoadTask_StopRequestEndsTheWaitForStdin(t *testing.T) {
 	stdin, writer := io.Pipe()
 	t.Cleanup(func() { _ = writer.Close() })
 	requireStopEndsTaskWait(t, "@-", stdin)
 }
 
-// requireStopEndsTaskWait checks that loadTask(value) gives up its wait for the task on the stop request.
 func requireStopEndsTaskWait(t *testing.T, value string, stdin io.Reader) {
 	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
@@ -358,8 +354,8 @@ func requireStopEndsTaskWait(t *testing.T, value string, stdin io.Reader) {
 	}
 }
 
-// The container works in the project root, the host in wherever afm was started: a relative flow path would name
-// another file there. Only the positional argument is replaced, never a flag value or the command name.
+// The container works in the project root: a relative flow path would name another file there.
+// Only the positional argument is replaced, never a flag value or the command name.
 func TestWithAbsoluteFlowArg(t *testing.T) {
 	cwd := chdirTemp(t)
 	abs := func(p string) string { return filepath.Join(cwd, p) }
@@ -387,8 +383,7 @@ func TestWithAbsoluteFlowArg(t *testing.T) {
 	}
 }
 
-// The flags afm adds for the container go before a "--" that ends the host's flags: after it cobra would read them
-// as positional arguments. A "--" given as a flag's value ends nothing.
+// After "--" cobra would read added flags as positional. A "--" given as a flag's value ends nothing.
 func TestSplitAtDash(t *testing.T) {
 	for name, tc := range map[string]struct{ args, flags, tail string }{
 		"no end of flags":             {"run --debug /p/flow.yaml", "run --debug /p/flow.yaml", ""},

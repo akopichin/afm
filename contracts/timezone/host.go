@@ -1,6 +1,4 @@
-// Package timezone определяет часовой пояс хоста (имя IANA и текущее смещение от UTC),
-// который dashboard использует для отображения времени сообщений. Пакет разделяют
-// docker-транспорт (хост передаёт значения в контейнер) и сервер (/api/status).
+// Package timezone определяет пояс хоста (имя IANA и смещение) для docker-транспорта и dashboard.
 package timezone
 
 import (
@@ -15,16 +13,13 @@ import (
 	"time"
 )
 
-// Info — часовой пояс хоста: имя IANA (пустое, когда зону определить не удалось)
-// и текущее смещение от UTC в минутах со знаком. Пустое имя НЕ означает UTC:
-// смещение остаётся реальным смещением хоста.
+// Info: Name пусто, если зону не определить; это не UTC, смещение в минутах остаётся реальным.
 type Info struct {
 	Name          string
 	OffsetMinutes int
 }
 
-// Env-переменные docker-транспорта: хост кладёт сюда результат Host() при re-exec
-// в контейнер. Значения не секретны и передаются обычным `-e KEY=VALUE`.
+// Env docker-транспорта с результатом Host(); не секретны.
 const (
 	EnvHostTimeZone         = "AFM_HOST_TIME_ZONE"
 	EnvHostUTCOffsetMinutes = "AFM_HOST_UTC_OFFSET_MINUTES"
@@ -32,17 +27,13 @@ const (
 	ContainerZoneFile       = "/tmp/afm-host-zoneinfo"
 )
 
-// localtimePath — тестовый шов: путь к /etc/localtime.
+// Тестовый шов.
 var localtimePath = "/etc/localtime"
 
-// ianaNameRe — синтаксическая форма IANA-имени ("UTC", "Asia/Tokyo", "Etc/GMT+8"):
-// сегменты из букв, цифр, "_", "+", "-", разделённые "/". Проверка формы, не tzdata.
+// Проверка формы IANA-имени, не tzdata.
 var ianaNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$`)
 
-// Host возвращает часовой пояс хоста: явный $TZ имеет приоритет над
-// /etc/localtime. Пустой $TZ означает UTC; без $TZ имя берётся из
-// zoneinfo-симлинка /etc/localtime. Если имя неизвестно, остаётся текущее
-// смещение time.Local.
+// Host: $TZ приоритетнее /etc/localtime, пустой $TZ означает UTC.
 func Host() Info {
 	if tz, set := os.LookupEnv("TZ"); set {
 		tz = strings.TrimPrefix(tz, ":")
@@ -68,9 +59,7 @@ func Host() Info {
 	return currentOffset()
 }
 
-// HostZoneFile сохраняет проверенные правила зоны в отдельной копии, когда
-// имя IANA определить нельзя. Docker монтирует копию, а не исходный TZ-файл:
-// пользовательский путь может указывать на приватный файл произвольного типа.
+// Копия правил зоны без имени IANA: монтировать исходный TZ-файл нельзя, путь может вести на приватный файл.
 func HostZoneFile() string {
 	path := localtimePath
 	if tz, set := os.LookupEnv("TZ"); set {
@@ -140,7 +129,7 @@ func currentOffset() Info {
 	return Info{OffsetMinutes: offSec / 60}
 }
 
-// fromName валидирует IANA-имя по tzdata хоста и снимает текущее смещение зоны.
+// fromName проверяет имя по tzdata хоста и берёт текущее смещение.
 func fromName(name string) (Info, bool) {
 	name = strings.TrimPrefix(name, "posix/")
 	if !ianaNameRe.MatchString(name) || name == "Local" || name == "Factory" ||
@@ -156,10 +145,7 @@ func fromName(name string) (Info, bool) {
 	return Info{Name: name, OffsetMinutes: offSec / 60}, true
 }
 
-// FromTransport читает часовой пояс из env docker-транспорта. Если обе основные
-// переменные отсутствуют, возвращает локальную зону. Имя и смещение независимы:
-// синтаксически корректное IANA-имя принимается без tzdata в контейнере, а
-// валидное смещение сохраняется даже при отсутствующем или битом имени.
+// FromTransport: имя и смещение независимы, имя принимается без tzdata в контейнере.
 func FromTransport() Info {
 	return fromTransportAt(time.Now())
 }
@@ -179,8 +165,7 @@ func fromTransportAt(at time.Time) Info {
 			info.OffsetMinutes = off
 		}
 	}
-	// A named zone can change its offset during a long run. Prefer container
-	// tzdata when available; keep the transported value if rules are absent.
+	// A named zone can change its offset during a long run; without tzdata keep the transported value.
 	if info.Name != "" {
 		if loc, err := time.LoadLocation(info.Name); err == nil {
 			_, offSec := at.In(loc).Zone()

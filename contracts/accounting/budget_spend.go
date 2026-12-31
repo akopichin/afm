@@ -2,8 +2,7 @@ package accounting
 
 import "github.com/akopichin/afm/contracts/budget"
 
-// ScopesFor lists every budget scope one record counts toward: the run, its stage and its task chain.
-// run_overhead belongs to the run only; parentOf maps a task to its parent task.
+// ScopesFor lists the budget scopes of one record; run_overhead belongs to the run only, parentOf maps task to parent.
 func ScopesFor(rec UsageRecord, parentOf map[string]string) []budget.ScopeID {
 	scopes := []budget.ScopeID{budget.RunScope()}
 	if rec.Scope == ScopeRunOverhead {
@@ -12,7 +11,7 @@ func ScopesFor(rec UsageRecord, parentOf map[string]string) []budget.ScopeID {
 	if rec.StageID != "" {
 		scopes = append(scopes, budget.StageScope(rec.StageID))
 	}
-	// The seen set stops a corrupt parent cycle from looping forever.
+	// guards against a corrupt parent cycle
 	seen := map[string]bool{}
 	for id := rec.TaskID; id != "" && !seen[id]; id = parentOf[id] {
 		seen[id] = true
@@ -21,7 +20,7 @@ func ScopesFor(rec UsageRecord, parentOf map[string]string) []budget.ScopeID {
 	return scopes
 }
 
-// SpendByScope folds records into per-scope spend using ScopesFor, so each record is counted once per scope.
+// SpendByScope counts each record once per scope.
 func SpendByScope(records []UsageRecord, parentOf map[string]string) map[budget.ScopeID]budget.Spend {
 	out := map[budget.ScopeID]budget.Spend{}
 	for _, rec := range records {
@@ -33,7 +32,7 @@ func SpendByScope(records []UsageRecord, parentOf map[string]string) map[budget.
 	return out
 }
 
-// recordSpend is the spend of one record; money counts only when priced from explicit rates.
+// Money counts only when priced from explicit rates.
 func recordSpend(rec UsageRecord) budget.Spend {
 	spend := budget.Spend{Records: 1}
 	switch {

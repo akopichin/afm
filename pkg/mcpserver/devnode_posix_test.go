@@ -4,7 +4,7 @@ package mcpserver
 
 import "golang.org/x/sys/unix"
 
-// mknodNull creates a character device with the numbers of /dev/null, so opening it touches no real hardware.
+// Numbers of /dev/null: opening it touches no real hardware.
 func mknodNull(path string) error {
 	var st unix.Stat_t
 	if err := unix.Stat("/dev/null", &st); err != nil {

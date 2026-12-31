@@ -27,7 +27,6 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// runOptions carries per-invocation choices into executeFlow.
 type runOptions struct {
 	requireApproval bool
 	exitOnFail      bool
@@ -35,38 +34,34 @@ type runOptions struct {
 	worktreeDir     string           // "" = agents run in the main checkout
 	forceNewRun     bool             // set by the clear flags: never resume
 	resumeRun       *engine.SavedRun // the only run the engine may resume, as this start read it; nil = any
-	runName         string           // run directory prefix; f.Name when --worktree was not given
-	// cycle — номер прохода с 1; метаданные repeat публикуются только при f.Repeat.Enabled. previousRunID —
-	// ран предыдущего цикла. afterRun вызывается после успешного рана, до паузы dashboard, и оценивает, последует
-	// ли ещё цикл: тогда dashboard держится недолго. Оценка выбирает лишь паузу; цикл стартует по свежему чтению.
+	runName         string           // run directory prefix; f.Name without --worktree
+	// cycle: номер прохода с 1. afterRun зовётся после успешного рана и лишь оценивает, долго ли держать dashboard.
 	cycle         int
 	previousRunID string
 	afterRun      func() (moreCycles bool)
-	// onRunCreated вызывается сразу после создания (или открытия) run dir, до запуска стадий.
+	// Зовётся после создания или открытия run dir, до запуска стадий.
 	onRunCreated func(runID string)
-	flowPath     string // файл флоу, в который «Save to flow.yaml» записывает лимит; "" — сохранение недоступно
-	// packs — флоу этого прохода с развёрнутыми пакетами стадий: его копия ложится в каталог рана. packChanges —
-	// изменения пакетов продолженного рана: их печатают и пишут в ленту, когда движок открыл именно этот ран.
+	flowPath     string // файл для «Save to flow.yaml»; "": сохранение недоступно
+	// packs: копия ложится в каталог рана; packChanges сообщаются, когда движок открыл именно этот ран.
 	packs       stagepack.Resolved
 	packChanges []stagepack.Change
-	// pipeline — binding рана к снимку пакета; nil без --pipeline.
+	// nil без --pipeline.
 	pipeline *pipelineBinder
-	// containerBrowser — дескриптор browser из transport, прочитанный один раз за процесс (только в контейнере).
+	// Читается из transport один раз за процесс, только в контейнере.
 	containerBrowser *browser.Descriptor
 	mcp              mcpSettings
-	// task дописывается к prompt флоу и сохраняется в каталоге каждого рана; пусто — ран берёт задачу из своего
-	// task.md, если он продолжает прежний.
+	// Дописывается к prompt флоу; пусто: продолжающий ран берёт задачу из своего task.md.
 	task string
-	// instanceID отличает этот процесс по /api/runtime; registrar — его запись в реестре (nil без неё).
+	// instanceID отличает процесс по /api/runtime; registrar nil без реестра.
 	instanceID string
 	registrar  *runRegistrar
-	// listener — заранее открытый сокет API (--listen-any-port), на котором служит каждый цикл; nil — порт из конфигурации.
+	// Сокет --listen-any-port, общий для всех циклов; nil: порт из конфигурации.
 	listener *net.TCPListener
-	// ownerToken выдаёт токен владельца, один на процесс; nil — маршруты владельца закрыты.
+	// Один на процесс; nil: маршруты владельца закрыты.
 	ownerToken func() string
 }
 
-// runDeps are the steps of `afm run` a test replaces to stop the command at a known point.
+// Tests replace these to stop the command at a known point.
 type runDeps struct {
 	preparePipeline func(ctx context.Context, pf pipelineFlags, base config.Config, worktreeName string, clearWorktree, clearForce, forceNew bool) (*pipelinePlan, error)
 	readFlow        func(ctx context.Context, path string, opts stagepack.Options) (*flow.Flow, stagepack.Resolved, error)
@@ -103,11 +98,10 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 		Short: "Run a flow (or resume the latest run)",
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() { err = withRerunCommand(err, cmd, args) }()
-			// One stop request for the whole command, its preparation and every repeat cycle: SIGTERM (docker stop,
-			// a supervisor, a CI cancel) stops like Ctrl+C, and every cleanup deferred below still runs.
+			// One stop request for the whole command: SIGTERM stops like Ctrl+C, and every deferred cleanup still runs.
 			ctx, stop := signal.NotifyContext(commandContext(cmd), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			// Before any config, cache or run is touched: a contradictory command line must leave nothing behind.
+			// Before any config, cache or run is touched.
 			if err := pf.validate(args); err != nil {
 				return err
 			}
@@ -118,7 +112,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			if isPrepared && !config.ReExecedIntoContainer() {
 				return errors.New("--prepared-run is internal: only the container side of a Docker run accepts it")
 			}
-			// The host names the instance of every container it starts. One started by hand has no host that prepared it.
+			// A container started by hand has no host that prepared it.
 			isFromHost := config.ReExecedIntoContainer() && instanceIDFlag != ""
 			resolvedExitOnFail, err := resolveExitOnFail(exitOnFail, cmd.Flags().Changed("exit-on-fail"), os.Getenv("AFM_EXIT_ON_FAIL"))
 			if err != nil {
@@ -149,12 +143,11 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				return errors.New("--instance-id must be 32 lowercase hex characters")
 			}
 			if launchID != "" {
-				// A host-started run has nobody at the terminal: a tab would open on every launch.
+				// Nobody is at the terminal of a host-started run.
 				noBrowser := false
 				cfg.Server.OpenBrowser = &noBrowser
 			}
-			// Opened once the command line is accepted: the port is known before the run is prepared and
-			// reaches the API server as is.
+			// The port is known before the run is prepared and reaches the API server as is.
 			var apiListener *net.TCPListener
 			if listenAnyPort {
 				ln, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -170,7 +163,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				cfg.Server.Port = &realPort
 				apiListener = ln
 			}
-			// Before the flow, worktree, Docker re-exec or the run itself: a refused mode must create nothing.
+			// Before flow, worktree, re-exec or run: a refused mode must create nothing.
 			launch, err := parseLaunchMode(modeFlag)
 			if err != nil {
 				return err
@@ -187,7 +180,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Before the flow, worktree or Docker re-exec: a refused task must create nothing.
+			// A refused task must create nothing.
 			var task string
 			if cmd.Flags().Changed("task") {
 				if task, err = loadTask(ctx, taskFlag, cmd.InOrStdin()); err != nil {
@@ -195,14 +188,14 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				}
 			}
 
-			// Before the pipeline or worktree is prepared, so a process that dies there is still discoverable.
+			// Early, so a process that dies during preparation is still discoverable.
 			var registrar *runRegistrar
 			if cfg.Server.GetPort() > 0 && !config.ReExecedIntoContainer() {
 				registrar = openRegistrar(launch, cfg, mcp, instanceID, launchID)
 				defer registrar.Close()
 			}
 
-			// Before the pipeline or flow is read: a contradictory request must create nothing.
+			// A contradictory request must create nothing.
 			if noWorktree && worktreeName != "" {
 				return errors.New("--no-worktree and --worktree cannot be used together")
 			}
@@ -214,7 +207,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					return err
 				}
 				if flowLaunch == "" {
-					// Read once: a pipe such as /dev/stdin has nothing left for a second preparation.
+					// Read once: a pipe such as /dev/stdin is empty for a second preparation.
 					if flowData, err = os.ReadFile(flowPath); err != nil {
 						return preparationError(ctx, fmt.Errorf("parse flow: read flow file: %w", err))
 					}
@@ -227,7 +220,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				var plan *pipelinePlan
 				var packs stagepack.Resolved
 				if pf.active() {
-					// The package's flow and agents are assembled in memory; no config file is read for them or written.
+					// Assembled in memory; no config file is read or written.
 					if plan, err = deps.preparePipeline(ctx, pf, cfg, worktreeName, worktreeClear, worktreeClearForce, task != ""); err != nil {
 						return preparationError(ctx, err)
 					}
@@ -237,21 +230,19 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					opts := stagepack.Options{Data: flowData}
 					switch {
 					case flowLaunch != "":
-						// The container runs the flow as the host expanded it: no pack is resolved here.
+						// The container runs the flow as the host expanded it.
 						if opts.Handed, err = readLaunchRecord(flowLaunch); err != nil {
 							return err
 						}
 					case worktreeClear || worktreeClearForce || task != "":
-						// A clear flag or a task starts a new run.
 					default:
-						// A run that recorded its stage packs is continued on them.
 						opts.Continue = continuedRun(worktreeName, held)
 					}
 					if f, packs, err = deps.readFlow(ctx, flowPath, opts); err != nil {
 						return preparationError(ctx, fmt.Errorf("parse flow: %w", err))
 					}
 				}
-				// The cycles get the configuration without the packs' recipes and add those of their own flow's packs.
+				// Cycles get the config without pack recipes and add those of their own flow's packs.
 				loopCfg := cfg
 				cfg = stagepack.MergeConfig(cfg, packs)
 
@@ -259,9 +250,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					disableWorktrees(f)
 				}
 
-				// Fail fast before anything is created — the name becomes part of a run directory even when
-				// worktrees themselves end up unused in-container (resolveWorktree's ReExecedIntoContainer
-				// branch never reaches worktree.PlanFor to validate it there).
+				// Fail fast: the name becomes part of a run directory, and in-container worktree planning never validates it.
 				if worktreeName != "" {
 					if err := worktree.ValidateName(worktreeName); err != nil {
 						return err
@@ -282,7 +271,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					case cfg.Docker.IsDockerEnabled():
 						return err
 					default:
-						// Without Docker the engine itself decides about a run it cannot read.
+						// Without Docker the engine decides about a run it cannot read.
 						choice.isFinal = false
 					}
 				}
@@ -294,9 +283,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				case choice.isFinal && isFromHost:
 					return errors.New("the flow or the run to continue has got templates since the host prepared the container; nothing was started, run the command again")
 				default:
-					// The host and a container started by hand choose themselves; without templates the engine does.
+					// Without templates the engine chooses the run itself.
 				}
-				// The flow, its packs and its pipeline are read before the run is chosen, for the run there was to continue then.
+				// Flow, packs and pipeline are read before the run is chosen, for the run there was to continue then.
 				readFor := packs.ContinuedRun()
 				if plan != nil && plan.resume != nil {
 					readFor = plan.resume.RunID
@@ -307,40 +296,35 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 				if err := config.ValidateVerifySpecs(choice.flow, cfg); err != nil {
 					return fmt.Errorf("verify: %w", err)
 				}
-				// Combine before re-exec: host and container must use identical secret indices.
+				// Before re-exec: host and container must use identical secret indices.
 				hooks := combineRunHooks(cfg, choice.flow)
 				wtDir, wtLock, err := resolveWorktree(ctx, absRootDir(), f, cfg, mode, worktreeName)
 				if err != nil {
-					return preparationError(ctx, err) // resolveWorktree's own errors already carry a "worktree: " prefix
+					return preparationError(ctx, err) // resolveWorktree errors already carry "worktree: "
 				}
 				registrar.SetProject(runNameFor(worktreeName, f.Name), wtDir)
-				// Held for the entire run, a container's included (docker.ReExec blocks on it), so a concurrent
-				// --worktree-clear always sees it. Only the host has a lock: resolveWorktree returns nil in the container.
+				// Held for the whole run, a container's included, so --worktree-clear sees it. Only the host has a lock.
 				if wtLock != nil {
 					defer wtLock.Close() //nolint:errcheck
 				}
-				// In Docker mode the host process re-execs into the container, which re-runs RunE and
-				// reaches this point a second time (resolveWorktree's ReExecedIntoContainer branch just
-				// reads the transport env) — skip the print there so it isn't shown twice.
+				// The container re-runs RunE and reaches this point again: print only on the host.
 				if wtDir != "" && !config.ReExecedIntoContainer() {
 					fmt.Printf("afm: worktree %s (branch %s)\n", wtDir, runNameFor(worktreeName, f.Name))
 				}
 
-				// The host has already told it before the Docker re-exec.
 				if !config.ReExecedIntoContainer() {
 					warnTokens(os.Stderr, packs)
 				}
 
-				// Skills are synced only on the host (see syncSkillsForRun), so this must run before the Docker re-exec.
+				// Only the host syncs skills, so this must run before the Docker re-exec.
 				syncSkillsForRun(home, os.Stderr)
-				// Looked for before the Docker re-exec: the container gets them with the expanded flow and reaches no pack
-				// source. They are reported once the engine opened the continued run.
+				// Before re-exec: the container reaches no pack source. Reported once the engine opened the continued run.
 				packChanges := packChangesOf(ctx, packs, plan)
 
 				if cfg.Docker.IsDockerEnabled() {
 					releaseOwnerTokenForDocker(os.Stdout)
 					var handed []byte
-					// The container is prepared for the templates read here: an edit of the file made since must not reach it.
+					// An edit of the flow file made since must not reach the container.
 					if packs.HasPacks() || choice.isFinal {
 						if handed, err = stagepack.HandOver(packs, packChanges); err != nil {
 							return err
@@ -363,10 +347,9 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 						defer os.Remove(launchPath) //nolint:errcheck
 						launchArgs = []string{"--flow-launch=" + launchPath}
 					default:
-						// A flow without stage packs and templates: the container reads it as written.
 					}
 					if task != "" {
-						// The container reads the task from a file: the text must not appear in docker's argv.
+						// The task text must not appear in docker's argv.
 						taskPath, err := writeTaskSnapshot(absRootDir(), task)
 						if err != nil {
 							return err
@@ -380,21 +363,19 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 					launchArgs = append(launchArgs, "--instance-id="+instanceID)
 					containerStarted := func() bool { return false }
 					if port := cfg.Server.GetPort(); port > 0 {
-						// Docker publishes the port itself: release it, and keep the container on the same one.
+						// Docker publishes the port itself: release it and keep the same one.
 						if apiListener != nil {
 							_ = apiListener.Close()
 						}
 						launchArgs = append(launchArgs, fmt.Sprintf("--port=%d", port), "--listen-any-port=false")
 						containerStarted = watchContainer(registrar, port)
 					}
-					// The flags above go before a "--" of the host's arguments, which would make them positional.
+					// Flags must go before a "--" of the host's arguments, or they become positional.
 					hostArgs, positionals := splitAtDash(cmd, withAbsoluteFlowArg(cmd, os.Args[1:]))
 					return reexecFlow(ctx, absRootDir(), f, choice, cfg, hooks, wtDir, launch, hostArgs, containerStarted, append(launchArgs, positionals...)...)
 				}
 
-				// reasoning is never a hard error — warn on non-canonical/cursor values and proceed. Emitted
-				// after the Docker re-exec branch so it prints exactly once: on a Docker run the in-container
-				// afm reaches this point, not the host (which returned above).
+				// Warn only, after the re-exec branch, so it prints once on a Docker run.
 				for _, w := range cfg.ReasoningWarnings() {
 					fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 				}
@@ -433,7 +414,7 @@ func newRunCmdWith(deps runDeps) *cobra.Command {
 			}
 			err = prepareAndRun(cfg)
 			if errors.Is(err, engine.ErrRunChanged) && !isFromHost {
-				// Nothing exists yet: prepare again, for the run there is to continue now. The host's container cannot.
+				// Nothing exists yet, so prepare again; the host's container cannot.
 				err = prepareAndRun(cfg)
 			}
 			if errors.Is(err, engine.ErrRunChanged) {
@@ -487,9 +468,7 @@ func resolveExitOnFail(flagValue, flagSet bool, env string) (bool, error) {
 	return enabled, nil
 }
 
-// runBrowser hands the engine the managed browser: in the container the manager runs on the host and the
-// descriptor was rebuilt from transport env once per process (takeContainerTransport); natively we own the
-// manager for the run's lifetime.
+// In the container the manager runs on the host; natively we own it for the run's lifetime.
 func (o runOptions) runBrowser(ctx context.Context, cfg config.Config) (*browser.Descriptor, func(), error) {
 	if config.ReExecedIntoContainer() {
 		return o.containerBrowser, func() {}, nil
@@ -498,7 +477,6 @@ func (o runOptions) runBrowser(ctx context.Context, cfg config.Config) (*browser
 	return desc, cleanup, err
 }
 
-// enginePaths turns the process-wide roots into the explicit paths the engine works with.
 func enginePaths(worktreeDir string) engine.Paths {
 	exe, _ := os.Executable()
 	return engine.Paths{
@@ -510,26 +488,21 @@ func enginePaths(worktreeDir string) engine.Paths {
 	}
 }
 
-// executeFlow runs one pass of the flow under the caller's signal context. The engine owns the run
-// resources; this function only composes the transports around it, in the order the run needs:
-// workspace, Open, dashboard, Start, Wait, hold, then stopRun: Shutdown, dashboard shutdown, Close. The error is
-// the pass's own; the stop's error is in the result, since the exit code is decided by the caller that knows
-// whether the owner interrupted between cycles.
+// Order: workspace, Open, dashboard, Start, Wait, hold, then Shutdown, dashboard shutdown, Close.
+// The returned error is the pass's own; the stop's error is in the result, the caller decides the exit code.
 func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, opts runOptions) (result cycleResult, err error) {
 	humanControl := cfg.Server.GetPort() > 0
 	ws := openWorkspace(humanControl)
 	var files engine.FileResolver
 	if ws != nil {
-		// Deferred before the stop below, so it runs after it: the run reads files through ws until it is closed.
+		// Deferred before the stop below, so it runs after it: the run reads files through ws until closed.
 		defer ws.Close() //nolint:errcheck
 		files = engine.FileResolver{Resolve: workspaceResolveFile(ws), CurrentSHA: workspaceCurrentFileSHA(ws)}
 	}
-	// The task joins the prompt of this pass only: the engine reads Prompt after OnRunCreated, and the caller's
-	// flow stays as the user wrote it.
+	// Copy: the task joins the prompt of this pass only.
 	passFlow := *f
 	var task string
-	// The callback cannot fail Open; the engine asks for the browser next, before it saves the run's definitions, and its
-	// error there leaves the run without them.
+	// The callback cannot fail Open; the browser request comes next, before definitions are saved, and fails it there.
 	var runCreatedErr error
 	onRunCreated := func(runID string) {
 		if opts.pipeline != nil {
@@ -556,7 +529,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		RunName:   opts.runName,
 		ForceNew:  opts.forceNewRun,
 		ResumeRun: opts.resumeRun,
-		// f, hooks and packs are prepared for the run as it was then; without templates the engine still picks the run itself.
+		// Without templates the engine still picks the run itself.
 		MatchTemplates: true,
 		Policies: engine.Policies{
 			HumanControl:       humanControl,
@@ -577,7 +550,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		Stdout: os.Stdout,
 		Stderr: os.Stderr,
 	}
-	// Assigned only when set: a nil *budgetExporter in the interface would look like a configured exporter.
+	// Assigned only when set: a typed nil in the interface would look configured.
 	exporter := budgetExporterFor(opts.flowPath, f, opts.packs)
 	if exporter != nil {
 		engineOpts.BudgetExporter = exporter
@@ -587,15 +560,14 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		return cycleResult{}, err
 	}
 	var srv *server.Server
-	// Every way out from here drains the run while the dashboard is still up, then stops the dashboard, which
-	// reads the stores until then, and closes the run last.
+	// Every exit drains the run with the dashboard still up (it reads the stores), then stops it, then closes the run.
 	defer func() { result.StopErr = stopRun(ctx, run, serverOf(srv), runStopPeriods, os.Stderr) }()
 	if runCreatedErr != nil {
 		return cycleResult{}, runCreatedErr
 	}
 
 	read := run.Read()
-	// The report masks task titles with the hooks' secrets; a plain flow file is the only place that declares them.
+	// The report masks task titles with hook secrets, which only the flow file declares.
 	if err := runreport.WriteHookRefs(read.RunDir(), hooks); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: hook references not recorded, afm report will not mask their secrets: %v\n", err)
 	}
@@ -604,8 +576,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		RunDir:      read.RunDir(),
 		Runtime:     server.RuntimeInfo{Mode: opts.launch.String(), InstanceID: opts.instanceID, Ready: run.Ready},
 		Description: f.Description,
-		// The dashboard reads stage config from the runtime registry on every call, not a map frozen
-		// at startup.
+		// Read from the runtime registry on every call: stages are added mid-run.
 		Stages:            registryStageProvider{reader: read, profiles: profileRegistry(collab)},
 		Store:             read,
 		UIBus:             read.Events(),
@@ -630,7 +601,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	if opts.ownerToken != nil {
 		serverCfg.OwnerToken = opts.ownerToken()
 	}
-	// Assigned only when enabled: a nil *Service in the interface would look like a mounted MCP endpoint.
+	// Assigned only when enabled: a typed nil would look like a mounted MCP endpoint.
 	if opts.mcp.enabled {
 		svc, err := mcpserver.New(mcpserver.Config{
 			RunDir:        serverCfg.RunDir,
@@ -664,13 +635,12 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		return cycleResult{}, err
 	}
 	opts.registrar.SetReady(true)
-	// The run is cancelled through ctx given to Start; Wait itself must outlive that cancellation to report
-	// the interrupted run's error.
+	// Wait must outlive the cancellation of ctx to report the interrupted run's error.
 	res, _ := run.Wait(context.WithoutCancel(ctx))
 	if res.Err != nil {
 		return cycleResult{RunID: res.RunID, Resumed: res.Resumed}, runExitError(ctx, res.Err, res.RunDir)
 	}
-	// Err is nil for a run with a failed stage too; success is the persisted finished state with all done.
+	// Err is nil with a failed stage too; success is the persisted finished state with all done.
 	out := cycleResult{RunID: res.RunID, Resumed: res.Resumed, Completed: res.Completed, Budget: res.Budget, Task: task}
 	if res.Budget != nil && res.Budget.Held {
 		return out, budgetHeldExit(ctx, run, opts.flowPath, opts.pipeline != nil)
@@ -680,7 +650,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	} else {
 		fmt.Printf("afm: flow %q: cycle %d did not complete successfully\n", f.Name, opts.cycle)
 	}
-	// The next cycle estimate is needed before the dashboard hold, to choose its length.
+	// Needed before the dashboard hold, to choose its length.
 	moreCycles := out.Completed && res.Budget == nil && opts.afterRun != nil && opts.afterRun()
 	if srv != nil {
 		holdAfterResult(ctx, srv, opts.launch, moreCycles)
@@ -688,12 +658,11 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	return out, nil
 }
 
-// holdAfterResult keeps the server up after a successful run so a client can read the final state. Dashboard
-// waits a grace for the UI; core has no UI to wait for, so its last hold ends only when the owner interrupts.
+// Dashboard holds for a grace period; core's last hold ends only when the owner interrupts.
 func holdAfterResult(ctx context.Context, srv *server.Server, launch launchMode, moreCycles bool) {
 	switch {
 	case moreCycles:
-		// The next cycle serves on the same port: no need to wait for a tab.
+		// The next cycle serves on the same port.
 		label := modeDashboard
 		if launch == launchCore {
 			label = "api"
@@ -732,8 +701,7 @@ func resolveFlowPath(args []string) (string, error) {
 	return "", fmt.Errorf("multiple flow files found; specify one: %v", yamls)
 }
 
-// budgetExporterFor is nil without a flow file, which leaves saving to the flow unavailable. A typed nil must
-// not reach the engine's interface.
+// nil without a flow file. A typed nil must not reach the engine's interface.
 func budgetExporterFor(flowPath string, f *flow.Flow, packs stagepack.Resolved) *budgetExporter {
 	if flowPath == "" {
 		return nil
@@ -741,8 +709,7 @@ func budgetExporterFor(flowPath string, f *flow.Flow, packs stagepack.Resolved) 
 	return newBudgetExporter(flowPath, absRootDir(), f, packs)
 }
 
-// budgetHeldExit reports the scopes that keep a run without a dashboard from finishing. Nobody can raise a limit
-// there, so the process ends with the hold code; a restarted run reads the flow again and continues by itself.
+// Without a dashboard nobody can raise a limit: exit with the hold code; a restart continues by itself.
 func budgetHeldExit(ctx context.Context, run *engine.Run, flowPath string, packaged bool) error {
 	views, err := run.Budgets().List(context.WithoutCancel(ctx))
 	if err != nil {
@@ -755,7 +722,7 @@ func budgetHeldExit(ctx context.Context, run *engine.Run, flowPath string, packa
 		}
 	}
 	if packaged {
-		// The flow lives in an immutable package snapshot: there is no file to edit here.
+		// A package snapshot is immutable: there is no file to edit.
 		fmt.Println("afm: the limit is part of the pipeline package; run with a dashboard port to raise it and continue")
 		return &host.ExitError{Code: budgetHeldExitCode, Silent: true}
 	}

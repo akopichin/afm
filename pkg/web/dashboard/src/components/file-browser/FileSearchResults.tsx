@@ -3,7 +3,6 @@ import type { SearchResult, TreeEntry } from '../../api/files-client'
 import { FileCommentCount, noComments } from './FileCommentCount'
 
 type FileSearchResultsProps = {
-  // null — поиск ещё не запускался/очищен; result с entries — ответ бэкенда.
   result: SearchResult | null
   loading: boolean
   error: string | null
@@ -11,22 +10,15 @@ type FileSearchResultsProps = {
   onToggleSelect: (entry: TreeEntry) => void
   isSelected: (path: string) => boolean
   activePath: string | null
-  // Чекбоксы выбора: только в режиме attach (см. FileTree.showCheckboxes).
-  // По умолчанию true — изолированные тесты компонента без изменений.
   showCheckboxes?: boolean
-  // Число комментариев к файлу по пути — маркер «● N» в строке.
   commentCount?: (path: string) => number
 }
 
-// dirPrefix возвращает каталог файла с завершающим слэшем ("pkg/server/") или
-// пустую строку для файла в корне — приглушённый префикс перед именем.
 function dirPrefix(path: string): string {
   const slash = path.lastIndexOf('/')
   return slash === -1 ? '' : path.slice(0, slash + 1)
 }
 
-// Плоский список результатов поиска: переиспользует классы дерева ради единого вида. Имя файла — основной
-// текст, каталог — приглушённый префикс.
 export function FileSearchResults({ result, loading, error, onOpenFile, onToggleSelect, isSelected, activePath, showCheckboxes = true, commentCount = noComments }: FileSearchResultsProps): ReactElement {
   if (error !== null) return <div className="file-tree-hint file-tree-error">{error}</div>
   if (loading && result === null) return <div className="file-tree-hint">Searching…</div>

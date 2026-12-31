@@ -51,8 +51,7 @@ func TestRead_And_Reference(t *testing.T) {
 		t.Errorf("bin → ErrBinary, got %v", err)
 	}
 
-	// Reference is still allowed on a big/binary file — it never reads the
-	// content, only opens it securely and builds the marker.
+	// Reference never reads the content, so big or binary is fine.
 	ref, err := fs.Reference(context.Background(), "project", "big.txt")
 	if err != nil {
 		t.Errorf("reference on big must be allowed: %v", err)
@@ -61,7 +60,6 @@ func TestRead_And_Reference(t *testing.T) {
 		t.Errorf("ref.DisplayPath = %q", ref.DisplayPath)
 	}
 
-	// Reference on a directory is rejected.
 	mustMkdirAll(t, filepath.Join(dir, "sub"))
 	if _, err := fs.Reference(context.Background(), "project", "sub"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("reference on dir → ErrNotFound, got %v", err)

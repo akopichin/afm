@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// DialogEntry is either an agent text entry (Type="agent_text") or a
-// question/answer entry. Phase and ID identify the question to answer.
+// DialogEntry is an agent text (Type="agent_text") or a question; Phase and ID identify the question to answer.
 type DialogEntry struct {
 	Type         string   `json:"type,omitempty"`
 	Text         string   `json:"text,omitempty"`

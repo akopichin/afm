@@ -1,11 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import runMetricsCss from '../../../skins/base/run-metrics.css?raw'
 
-// extractMediaBlock — returns the body of the first `@media (<query>) { ... }` block, with braces
-// properly balanced (a naive non-greedy regex would stop at the first NESTED rule's closing brace
-// instead of the media block's own). jsdom does not evaluate @media the way a real browser does,
-// so narrow-viewport assertions here read the stylesheet source directly instead — same pattern
-// as src/skins/skins-contract.test.ts.
+// Braces are balanced to get past nested rules. jsdom does not evaluate @media, so the stylesheet is read.
 function extractMediaBlock(css: string, query: string): string {
   const start = css.indexOf(`@media (${query})`)
   if (start === -1) return ''
@@ -22,10 +18,7 @@ function extractMediaBlock(css: string, query: string): string {
   return ''
 }
 
-// T7.6: at the app's documented narrow-viewport breakpoint (900px — the same value header.css,
-// layout.css and side-agent.css all use for their own narrow-viewport collapse), the five run
-// metrics (Started/Elapsed/Idle/Backoff/Est. tokens) must wrap onto more lines instead of
-// disappearing behind the "..." popover the way the medium (1279px/1079px) tiers do above it.
+// At 900px metrics wrap instead of hiding behind the "..." popover.
 describe('run-metrics.css narrow-viewport contract (T7.6)', () => {
   const narrow = extractMediaBlock(runMetricsCss, 'max-width: 900px')
 
@@ -53,8 +46,7 @@ describe('run-metrics.css narrow-viewport contract (T7.6)', () => {
   })
 })
 
-// F7: on a phone the header keeps one compact metrics row (Elapsed/Idle/tokens/cost); Started and
-// Backoff fold behind the "⋯" popover, which still lists every metric.
+// On a phone Started and Backoff fold behind the "⋯" popover.
 describe('run-metrics.css phone contract (F7)', () => {
   const phone = extractMediaBlock(runMetricsCss, 'max-width: 600px')
 
@@ -82,7 +74,7 @@ describe('run-metrics.css phone contract (F7)', () => {
   })
 })
 
-// Without icons the label is the only name a metric has, so it stays visible at every width.
+// Without icons the label is the only name a metric has.
 describe('run-metrics.css labels', () => {
   it('never hides the metric labels in the medium tier', () => {
     expect(extractMediaBlock(runMetricsCss, 'max-width: 1279px')).not.toMatch(/\.metric-label\s*\{[^}]*display:\s*none/)

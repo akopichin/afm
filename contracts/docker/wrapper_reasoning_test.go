@@ -33,7 +33,7 @@ func TestWrapperReasoning_Codex(t *testing.T) {
 
 func TestWrapperReasoning_CodexClamp(t *testing.T) {
 	stubCodexOnPATH(t)
-	// codex has no "max" — it clamps to "xhigh".
+	// codex has no "max", it clamps to "xhigh".
 	s := wrapperScript(t, WrapperSpec{Type: config.RecipeTypeCodex, Command: "codex", Reasoning: "max"})
 	if !strings.Contains(s, `export CODEX_REASONING='xhigh'`) {
 		t.Errorf("codex wrapper should clamp max→xhigh:\n%s", s)
@@ -56,7 +56,7 @@ func TestWrapperReasoning_OpenAI(t *testing.T) {
 
 func TestWrapperReasoning_OpenAIClamp(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	// openai tops out at "high" — xhigh clamps to high.
+	// openai tops out at "high", so xhigh clamps to high.
 	s := wrapperScript(t, WrapperSpec{
 		Type: config.RecipeTypeOpenAI, Command: "oai", AuthTo: "OPENAI_API_KEY",
 		BaseURL: "http://x", Model: "m", Reasoning: "xhigh",
@@ -90,19 +90,16 @@ func TestWrapperReasoning_ClaudeAgent(t *testing.T) {
 
 func TestWrapperReasoning_ClaudeProxyShim(t *testing.T) {
 	stubClaudeOnPATH(t)
-	// proxy-shim: Model == "" — still honors reasoning via --effort.
+	// proxy-shim still honors reasoning via --effort
 	s := wrapperScript(t, WrapperSpec{Type: "", Command: "glm", BaseURL: "http://x", Reasoning: "high"})
 	if !strings.Contains(s, `--effort 'high'`) {
 		t.Errorf("claude proxy-shim wrapper missing --effort 'high':\n%s", s)
 	}
 }
 
-// A non-canonical value is forwarded VERBATIM: single-quoted so a value with spaces cannot word-split into a
-// stray positional arg, AND so shell metacharacters ($VAR, $(...), backticks) are NOT expanded/executed by
-// the generated wrapper's shell. This is the feature contract ("forwarded verbatim with a warning").
+// Verbatim but single-quoted: no word splitting or shell expansion.
 func TestWrapperReasoning_NonCanonicalForwardedVerbatim(t *testing.T) {
 	stubClaudeOnPATH(t)
-	// Spaced value — must stay one token.
 	s := wrapperScript(t, WrapperSpec{
 		Type: "", Command: "glm", AuthTo: "ANTHROPIC_AUTH_TOKEN",
 		BaseURL: "http://x", Model: "glm-5.1", Reasoning: "ultra high",
@@ -111,8 +108,7 @@ func TestWrapperReasoning_NonCanonicalForwardedVerbatim(t *testing.T) {
 		t.Errorf("non-canonical reasoning must be single-quoted:\n%s", s)
 	}
 
-	// Expansion/command-substitution metacharacters — must appear literally inside single quotes, never in a
-	// double-quoted context where the shell would expand them.
+	// must appear inside single quotes, never double quotes
 	for _, raw := range []string{"$HOME", "$(touch /pwned)", "`id`"} {
 		s := wrapperScript(t, WrapperSpec{
 			Type: "", Command: "glm", AuthTo: "ANTHROPIC_AUTH_TOKEN",
@@ -127,7 +123,6 @@ func TestWrapperReasoning_NonCanonicalForwardedVerbatim(t *testing.T) {
 	}
 }
 
-// Codex/OpenAI export sites also forward verbatim (single-quoted), not double-quoted.
 func TestWrapperReasoning_ExportsForwardedVerbatim(t *testing.T) {
 	stubCodexOnPATH(t)
 	s := wrapperScript(t, WrapperSpec{Type: config.RecipeTypeCodex, Command: "codex", Reasoning: "$HOME"})
@@ -139,7 +134,6 @@ func TestWrapperReasoning_ExportsForwardedVerbatim(t *testing.T) {
 	}
 }
 
-// Embedded single quotes in a raw value are escaped as '\” so the wrapper stays valid shell.
 func TestWrapperReasoning_EmbeddedSingleQuoteEscaped(t *testing.T) {
 	stubCodexOnPATH(t)
 	s := wrapperScript(t, WrapperSpec{Type: config.RecipeTypeCodex, Command: "codex", Reasoning: "a'b"})

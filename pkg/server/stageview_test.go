@@ -24,13 +24,12 @@ func TestBuildStageViews_OrdersAndComputesCapabilities(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// "b" is autonomous and failed → plan panel must still show.
 	if err := os.WriteFile(filepath.Join(runDir, "b", "autonomous.flag"), nil, 0644); err != nil {
 		t.Fatal(err)
 	}
 
 	rs := state.RunState{
-		StageOrder: []string{"b", "a"}, // deliberately not alphabetical — order must be preserved
+		StageOrder: []string{"b", "a"}, // deliberately not alphabetical
 		StageNames: map[string]string{"a": "Stage A"},
 		Stages: map[string]state.StageState{
 			"a": {Status: state.StatusPending},
@@ -52,7 +51,6 @@ func TestBuildStageViews_OrdersAndComputesCapabilities(t *testing.T) {
 	if a.ShowPlan {
 		t.Errorf("stage a (pending): ShowPlan should be false, got %+v", a)
 	}
-	// interactive:true, но pending и без диалоговой истории → строку под диалог НЕ резервируем.
 	if a.ShowDialog {
 		t.Errorf("stage a (interactive, pending, no dialog): ShowDialog should be false, got %+v", a)
 	}
@@ -63,7 +61,6 @@ func TestBuildStageViews_OrdersAndComputesCapabilities(t *testing.T) {
 	if !b.ShowPlan {
 		t.Errorf("stage b (autonomous but failed): ShowPlan should still be true, got %+v", b)
 	}
-	// autonomous, но failed и без диалоговой истории → тоже не резервируем.
 	if b.ShowDialog {
 		t.Errorf("stage b (autonomous, failed, no dialog): ShowDialog should be false, got %+v", b)
 	}
@@ -111,8 +108,7 @@ func TestBuildStageViews_HidesPlanForPendingAndScriptStages(t *testing.T) {
 	}
 }
 
-// showDialog должен резервировать строку под диалог только когда есть что
-// показать: awaiting_user_input (живой вопрос) или уже записанный dialog.jsonl.
+// Строка под диалог резервируется, только когда есть что показать.
 func TestBuildStageViews_ShowDialogOnlyWithContent(t *testing.T) {
 	runDir := t.TempDir()
 	for _, id := range []string{"asking", "answered"} {
@@ -120,7 +116,6 @@ func TestBuildStageViews_ShowDialogOnlyWithContent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// "answered" уже писал диалог на диск → hasDialog=true.
 	if err := os.WriteFile(filepath.Join(runDir, "answered", "planning.dialog.jsonl"), []byte("{}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +151,7 @@ func TestTopoOrder_NoDeps_PreservesDeclarationOrder(t *testing.T) {
 }
 
 func TestTopoOrder_DependencyRendersAfterItsDep(t *testing.T) {
-	// "child" declared BEFORE its dependency "parent" — must be reordered.
+	// Declared before its dependency, so it must be reordered.
 	ids := []string{"child", "parent"}
 	deps := map[string]StageConfig{"child": {DependsOn: []string{"parent"}}}
 	got := DisplayOrder(ids, deps)
@@ -167,8 +162,7 @@ func TestTopoOrder_DependencyRendersAfterItsDep(t *testing.T) {
 }
 
 func TestTopoOrder_UnrelatedSiblingsKeepDeclarationOrderRelativeToEachOther(t *testing.T) {
-	// stage1 depends on stage2; stage3/4/5 have no deps at all; stage6
-	// depends on stage2,3,4,5. Declared as 1,2,3,4,5,6 (1 before its own dep).
+	// stage1 is declared before its own dependency.
 	ids := []string{"stage1", "stage2", "stage3", "stage4", "stage5", "stage6"}
 	deps := map[string]StageConfig{
 		"stage1": {DependsOn: []string{"stage2"}},
@@ -202,7 +196,7 @@ func TestBuildStageViews_IsScriptAndPausedFrom(t *testing.T) {
 		StageOrder: []string{"a", "b"},
 		Stages: map[string]state.StageState{
 			"a": {Status: state.StatusPaused, PausedFrom: state.StatusRunning},
-			"b": {Status: state.StatusRunning}, // never paused — PausedFrom must not leak into the view
+			"b": {Status: state.StatusRunning}, // PausedFrom must not leak into the view
 		},
 	}
 
@@ -246,7 +240,7 @@ func TestBuildStageViews_AutonomousPausedShowsPlan(t *testing.T) {
 	}
 }
 
-// An autonomous stage that hit a usage limit keeps its plan panel: the quota section and Pause → Continue live there.
+// The quota section and Pause → Continue live in the plan panel.
 func TestBuildStageViews_AutonomousQuotaWaitShowsPlan(t *testing.T) {
 	cases := map[string]state.StageState{
 		"awaiting_quota":         {Status: state.StatusAwaitingQuota},
@@ -294,8 +288,7 @@ func TestBuildStageViews_IncludesButtons(t *testing.T) {
 	}
 }
 
-// A stage added during the run is missing from the start-time StageNames; its name comes from the runtime
-// registry's StageConfig, and a flow stage without a registry name keeps its StageNames entry.
+// A stage added during the run is missing from the start-time StageNames.
 func TestBuildStageViews_NameFromRuntimeConfig(t *testing.T) {
 	runDir := t.TempDir()
 	rs := state.RunState{
@@ -437,8 +430,7 @@ func equalSlices(a, b []string) bool {
 	return true
 }
 
-// appendVerifyNotice writes one verify_started/verify_result line to <runDir>/notices.jsonl via the exact
-// production call, so the test fixture matches the real on-disk shape byte-for-byte.
+// Uses the production call so the fixture matches the on-disk shape.
 func appendVerifyNotice(t *testing.T, runDir, stageID, eventType string, data map[string]any) {
 	t.Helper()
 	implstagefiles.AppendNotice(runDir, stageID, eventType, data)
@@ -518,8 +510,6 @@ func TestBuildStageViews_VerifyReRunReturnsRunning(t *testing.T) {
 	}
 }
 
-// TestBuildStageViews_NoVerifyNotices_NilVerify: a stage with no verify
-// notices ⇒ Verify == nil (omitempty on the wire, see the JSON-shape test).
 func TestBuildStageViews_NoVerifyNotices_NilVerify(t *testing.T) {
 	runDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(runDir, "build"), 0755); err != nil {
@@ -545,13 +535,11 @@ func TestBuildStageViews_VerifySurvivesFarPastNoticeHorizon(t *testing.T) {
 		}
 	}
 
-	// The ONLY verify notice for each stage — written FIRST, before the
-	// 2000-notice horizon that a capped per-stage scan would enforce.
+	// Written first, beyond the horizon of a capped per-stage scan.
 	appendVerifyNotice(t, runDir, "build", string(bus.EventVerifyResult), map[string]any{"step": 1, "command": "codex", "verdict": "pass"})
 	appendVerifyNotice(t, runDir, "other", string(bus.EventVerifyResult), map[string]any{"step": 3, "command": "codex", "verdict": "needs_changes"})
 
-	// 2100 later notices for EACH stage — comfortably past maxStageReplayEvents=2000 — so a per-stage
-	// reconstructNotices ring would have evicted the verify_result above from its window by now.
+	// Past maxStageReplayEvents, so a per-stage ring would have evicted the verify_result.
 	writeNotices(t, runDir, "build", 2100)
 	writeNotices(t, runDir, "other", 2100)
 
@@ -574,8 +562,6 @@ func TestBuildStageViews_VerifySurvivesFarPastNoticeHorizon(t *testing.T) {
 		t.Fatalf("other verify view = %+v, want {3 codex needs_changes} — must survive 2100 later notices past the 2000-notice horizon", other)
 	}
 }
-
-// --- usage-limit wait: StageView.quota -----------------------------------------------------------------------
 
 func stageViewsByID(t *testing.T, stages map[string]state.StageState) map[string]StageView {
 	t.Helper()
@@ -604,10 +590,10 @@ func TestBuildStageViews_QuotaVisibleOnlyWhileWaitingOrPausedFromIt(t *testing.T
 		"waiting":       {Status: state.StatusAwaitingQuota, Quota: park},
 		"paused-reason": {Status: state.StatusPaused, PausedFrom: state.StatusAwaitingQuota, Quota: paused},
 		"paused-manual": {Status: state.StatusPaused, PausedFrom: state.StatusAwaitingQuota, Quota: park},
-		"paused-other":  {Status: state.StatusPaused, PausedFrom: state.StatusRunning, Quota: park}, // carried series
+		"paused-other":  {Status: state.StatusPaused, PausedFrom: state.StatusRunning, Quota: park},
 		"running":       {Status: state.StatusRunning, Quota: park},
 		"done":          {Status: state.StatusDone},
-		"legacy":        {Status: state.StatusAwaitingQuota}, // journal without quota metadata
+		"legacy":        {Status: state.StatusAwaitingQuota},
 	})
 
 	w := views["waiting"].Quota
@@ -630,7 +616,7 @@ func TestBuildStageViews_QuotaVisibleOnlyWhileWaitingOrPausedFromIt(t *testing.T
 	}
 }
 
-// The view is a small shared type: RFC3339 UTC, and none of the journal-only bookkeeping.
+// No journal-only bookkeeping on the wire.
 func TestStageView_QuotaJSONShape(t *testing.T) {
 	views := stageViewsByID(t, map[string]state.StageState{"a": {Status: state.StatusAwaitingQuota, Quota: &state.QuotaWait{
 		Provider: "claude", Window: "five_hour", Source: state.QuotaSourceProviderHold,
@@ -662,14 +648,12 @@ func TestStageView_QuotaJSONShape(t *testing.T) {
 			t.Errorf("quota[%s] = %v, want %v", k, quota[k], v)
 		}
 	}
-	// A stage without a wait omits the field entirely.
 	raw, _ = json.Marshal(StageView{ID: "x", Status: state.StatusRunning})
 	if strings.Contains(string(raw), "quota") {
 		t.Errorf("quota must be omitted outside a wait: %s", raw)
 	}
 }
 
-// After a restart the view comes from the journal, not from memory.
 func TestBuildStageViews_QuotaSurvivesReplayFromJournal(t *testing.T) {
 	runDir := t.TempDir()
 	store, err := implstate.Open(runDir, []string{"s1"})
@@ -688,7 +672,7 @@ func TestBuildStageViews_QuotaSurvivesReplayFromJournal(t *testing.T) {
 	}
 	store.Close()
 
-	reopened, err := implstate.Open(runDir, []string{"s1"}) // the restart: nothing but events.jsonl carries over
+	reopened, err := implstate.Open(runDir, []string{"s1"}) // nothing but events.jsonl carries over
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,16 +14,14 @@ import (
 )
 
 const (
-	// coalesceDelay folds a burst of bus events into one recompute.
+	// Folds a burst of bus events into one recompute.
 	coalesceDelay = 250 * time.Millisecond
-	// pollInterval recomputes without any event: questions arrive as files and plan.md edits publish nothing,
-	// and the bus drops events for a slow subscriber.
+	// Questions arrive as files, plan.md edits publish nothing and the bus drops events for slow subscribers.
 	pollInterval = 2 * time.Second
 	notifierBuf  = 64
 )
 
-// ensureNotifier starts the single notifier goroutine on first use and returns once its baseline is taken, so a
-// change after the caller's acknowledgement is never swallowed. It fails once the service is closing.
+// Returns once the baseline is taken, so a change after the caller's acknowledgement is never swallowed.
 func (s *Service) ensureNotifier() error {
 	s.mu.Lock()
 	if s.closed {
@@ -47,16 +45,13 @@ func (s *Service) ensureNotifier() error {
 	}
 }
 
-// changedChan is closed the next time the attention model changes. Take it before reading the model, so a change
-// between the read and the wait still wakes the waiter.
+// Take the channel before reading the model, so a change in between still wakes the waiter.
 func (s *Service) changedChan() <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.changed
 }
 
-// runNotifier recomputes the attention model on a bus impulse, on a dropped-event count that grew, and on a
-// timer tick, then wakes every waiter and tells subscribers.
 func (s *Service) runNotifier() {
 	defer s.wg.Done()
 	var (
@@ -68,7 +63,7 @@ func (s *Service) runNotifier() {
 		id, events = s.cfg.Events.Subscribe(notifierBuf)
 		defer s.cfg.Events.Unsubscribe(id)
 	}
-	// The baseline comes first; readiness is announced only once the ticker is registered too.
+	// Readiness is announced only once the ticker is registered too.
 	s.refresh(s.ctx)
 	ticker := s.clk().NewTicker(pollInterval)
 	defer ticker.Stop()
@@ -91,7 +86,7 @@ func (s *Service) runNotifier() {
 			timer.Stop()
 		}
 	}()
-	// Lost events leave nothing to coalesce, so a grown drop count refreshes at once.
+	// Lost events leave nothing to coalesce: refresh at once.
 	droppedGrew := func() bool {
 		if s.cfg.Events == nil {
 			return false
@@ -127,8 +122,7 @@ func (s *Service) runNotifier() {
 	}
 }
 
-// refresh recomputes the model, broadcasts a change to waiters and notifies resource subscribers. A model that
-// cannot be built (the run shuts down) changes nothing: waiters keep the last one they saw.
+// A model that cannot be built (shutdown) changes nothing: waiters keep the last one.
 func (s *Service) refresh(ctx context.Context) {
 	model, err := s.buildAttention(ctx, s.cfg.Reader.Snapshot(), s.stageConfigs())
 	if err != nil {

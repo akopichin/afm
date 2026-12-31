@@ -13,10 +13,8 @@ import (
 
 const flagFeedback = "--feedback"
 
-// chdirTemp switches the working directory to a temp dir and restores it after the test.
 func chdirTemp(t *testing.T) string {
 	t.Helper()
-	// t.Chdir записывает путь в $PWD, а os.Getwd отдаёт $PWD: переходим по реальному пути (на macOS /var -> /private/var).
 	realDir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -25,8 +23,7 @@ func chdirTemp(t *testing.T) string {
 	return realDir
 }
 
-// chdirTemp keeps os.Getwd and $PWD, which child processes inherit, on the returned real path even when the
-// temp root is a symlink (macOS /var), and restores both after the test.
+// $PWD is inherited by child processes and must match os.Getwd even when the temp root is a symlink (macOS /var).
 func TestChdirTemp_MovesGetwdAndPWDTogetherAndRestores(t *testing.T) {
 	root := t.TempDir()
 	realRoot := filepath.Join(root, "real")
@@ -62,7 +59,6 @@ func TestChdirTemp_MovesGetwdAndPWDTogetherAndRestores(t *testing.T) {
 	}
 }
 
-// makeRunState creates .afm/runs/{runName}/events.jsonl with a single transition into status for stageID.
 func makeRunState(t *testing.T, runName, stageID string, status state.StageStatus) string {
 	t.Helper()
 	runDir := filepath.Join(".afm", "runs", runName)
@@ -88,7 +84,6 @@ func makeRunState(t *testing.T, runName, stageID string, status state.StageStatu
 	return runDir
 }
 
-// loadRunState reads state.json from a run directory.
 func loadRunState(t *testing.T, runDir string) *state.RunState {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(runDir, "state.json"))
@@ -102,14 +97,11 @@ func loadRunState(t *testing.T, runDir string) *state.RunState {
 	return &rs
 }
 
-// TestReviseSavesFeedback verifies that the revise command saves feedback
-// to the stage directory and sets the status to revising.
 func TestReviseSavesFeedback(t *testing.T) {
 	chdirTemp(t)
 
 	runDir := makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusAwaitingApproval)
 
-	// Create stage directory with a plan
 	stageDir := filepath.Join(runDir, cmdInit)
 	if err := os.MkdirAll(stageDir, 0755); err != nil {
 		t.Fatal(err)
@@ -127,7 +119,6 @@ func TestReviseSavesFeedback(t *testing.T) {
 		t.Fatalf("revise: %v", err)
 	}
 
-	// Check feedback file was created
 	data, err := os.ReadFile(filepath.Join(stageDir, "feedback.md"))
 	if err != nil {
 		t.Fatalf("read feedback: %v", err)
@@ -136,15 +127,12 @@ func TestReviseSavesFeedback(t *testing.T) {
 		t.Errorf("feedback file should contain feedback text, got: %s", string(data))
 	}
 
-	// Check status changed to revising
 	rs := loadRunState(t, runDir)
 	if rs.Stages[cmdInit].Status != state.StatusRevising {
 		t.Errorf("expected status revising, got: %v", rs.Stages[cmdInit].Status)
 	}
 }
 
-// TestReviseRequiresAwaitingApproval verifies that revise fails
-// if the stage is not in awaiting_approval status.
 func TestReviseRequiresAwaitingApproval(t *testing.T) {
 	chdirTemp(t)
 
@@ -159,8 +147,6 @@ func TestReviseRequiresAwaitingApproval(t *testing.T) {
 	}
 }
 
-// TestReviseEmptyFeedbackReturnsError verifies that revise fails
-// when no feedback is provided.
 func TestReviseEmptyFeedbackReturnsError(t *testing.T) {
 	chdirTemp(t)
 

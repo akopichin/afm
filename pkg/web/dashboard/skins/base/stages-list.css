@@ -1,11 +1,10 @@
-/* pkg/web/dashboard/skins/base/stages-list.css Stage rail: a calm list of stage rows. Status is never
-   signaled by color alone — the node shape/fill/check plus the status word carry it too. */
+/* Status is never signaled by color alone. */
 
-/* === Rail container === */
+/* Rail container */
 #stages-panel {
   display: flex;
   flex-direction: column;
-  /* Заполняем рейл через flex:1, чтобы панель и divider оставались у видимого края. */
+  /* flex:1 keeps the panel and divider at the visible edge. */
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -13,23 +12,22 @@
   padding: 27px 14px 14px;
   background: var(--surface-raised);
   border-right: 1px solid var(--separator-subtle);
-  /* The panel no longer scrolls — it's the fixed flex-column FRAME. */
+  /* A fixed frame: only .stages-scroll scrolls. */
   overflow: hidden;
 }
 
-/* === Scroll region: only the stage list scrolls, the footer stays pinned === */
+/* Scroll region, footer pinned */
 .stages-scroll {
   flex: 1;
   min-height: 0;            /* let the flex child actually shrink & scroll */
   overflow-y: auto;
   overflow-x: hidden;       /* also prevents the 1px active-marker sub-pixel h-scrollbar */
-  /* Extend scrolling to the rail edge; matching padding preserves row gutters and room for attention
-     halos. */
+  /* Padding matches the negative margin to keep gutters and room for attention halos. */
   margin: 0 -14px;
   padding: 4px 14px;
 }
 
-/* === Pinned footer: "+ Add stage" and the afm version. The flex:1 scroll region above pushes it down. === */
+/* Pinned footer */
 .rail-bottom {
   flex-shrink: 0;
   display: grid;
@@ -71,7 +69,7 @@
 }
 .rail-add-stage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-/* === Rail head: title + "N of M done", then one progress segment per stage === */
+/* Rail head */
 .rail-head {
   display: flex;
   align-items: center;
@@ -107,7 +105,7 @@
 .rail-progress-seg[data-state="done"] { background: var(--success); }
 .rail-progress-seg[data-state="active"] { background: var(--attention); }
 
-/* === Stage list === */
+/* Stage list */
 #stages-list {
   list-style: none;
   display: flex;
@@ -128,8 +126,7 @@
   background: var(--surface-hover);
 }
 
-/* The row content is a real <button>; it carries the grid + padding so its focus ring wraps the
-   interactive area. */
+/* A real <button> carries grid and padding so the focus ring wraps the whole row. */
 .stage-row {
   flex: 1 1 auto;
   min-width: 0;
@@ -151,13 +148,11 @@
   border-radius: var(--radius-md);
 }
 
-/* Middle cell: stage name (bold) → status word (muted, amber while active, red when failed). */
 .stage-label {
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-  /* A single line is centred on the node. */
   min-height: 26px;
 }
 .stage-name {
@@ -176,9 +171,7 @@
 .stage-status:not([data-status="pending"]):not([data-status="ready"]):not([data-status="done"]) { color: var(--attention-text); }
 .stage-status[data-status="failed"],
 .stage-status[data-status="hook_failed"] { color: var(--danger-text); }
-/* Только для скринридеров: .stage-cost-sr — полное предложение про стоимость, на которое указывает
-   aria-describedby строки; .quota-sr — статичная подпись ожидания лимита (<time dateTime>), тикающий текст
-   рядом помечен aria-hidden. */
+/* Только для скринридеров. */
 .stage-cost-sr,
 .stage-time-sr,
 .quota-sr {
@@ -193,7 +186,7 @@
   border: 0;
 }
 
-/* === Status dot — a numbered ring; only a done stage is filled === */
+/* Status dot */
 .status-dot {
   width: 26px;
   height: 26px;
@@ -206,13 +199,12 @@
   background: transparent;
   color: var(--c-pending);
 }
-/* The number is the default node content; the check replaces it once done. */
 .dot-num {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  /* The dot carries the pure status tone as currentColor; the number is small text, so it is pulled toward the text colour. */
+  /* The number is small text, so the tone is pulled toward the text colour. */
   color: color-mix(in srgb, currentColor var(--tone-text-mix), var(--text-primary));
 }
 
@@ -230,9 +222,7 @@
 .status-dot[data-status="paused"]               { color: var(--c-paused);        border-color: var(--c-paused); }
 .status-dot[data-status="awaiting_assistants"]  { color: var(--c-awaiting-assistants); border-color: var(--c-awaiting-assistants); }
 .status-dot[data-status="awaiting_pre_completion"] { color: var(--c-awaiting-pre-completion); border-color: var(--c-awaiting-pre-completion); }
-/* Blocked (T7.9) — the required gate needs a human decision, not just "a helper is still working": the dot
-   escalates to the same attention color as failed, overriding the amber rule above via higher specificity
-   ([data-status][data-blocked] beats the single-attribute [data-status] selector). */
+/* A blocked gate needs a human: its specificity must beat the amber [data-status] rule. */
 .status-dot[data-status="awaiting_assistants"][data-blocked="true"],
 .status-dot[data-status="awaiting_pre_completion"][data-blocked="true"] {
   color: var(--c-failed);
@@ -241,7 +231,6 @@
 
 .status-dot[data-status="awaiting_quota"]       { color: var(--c-awaiting-quota); border-color: var(--c-awaiting-quota); }
 
-/* Done → filled success circle with a heavy check, no number. */
 .status-dot[data-status="done"] { background: currentColor; }
 .status-dot[data-status="done"] .dot-num { display: none; }
 .status-dot[data-status="done"] .dot-check {
@@ -250,9 +239,7 @@
   color: var(--surface-canvas);
 }
 
-/* Active statuses breathe gently (low amplitude); frozen under reduced-motion by
-   the global gate. awaiting_assistants breathes the same way UNLESS its gate is blocked (T7.9) — a blocked
-   gate reads as urgent, same cadence as awaiting_user_input's askPulse below, not routine progress. */
+/* Frozen under reduced motion by the global gate. A blocked awaiting_assistants pulses as urgent instead. */
 .status-dot[data-status="running"],
 .status-dot[data-status="planning"],
 .status-dot[data-status="revising"],
@@ -275,13 +262,13 @@
   50%      { box-shadow: 0 0 0 4px rgba(var(--attention-rgb), 0); }
 }
 
-/* === Trailing slot: badges and helper-branch toggle === */
+/* Trailing slot */
 .stage-actions {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex: none;
-  /* Level with the node, whose top sits 15px below the row top. */
+  /* Level with the node, 15px below the row top. */
   align-self: flex-start;
   height: 26px;
   margin-top: 15px;
@@ -303,9 +290,7 @@
 @media (prefers-reduced-motion: reduce) {
   .approval-badge { animation: none; }
 }
-/* assistants-blocked-badge (T7.9) — the one visible row-level signal that a required helper task's gate
-   needs a human decision (failed/cancelled/paused helper, or a non-pass verdict). Same pulse as approval-badge
-   (another "needs your attention now" state) but in the attention/failed color, not --c-awaiting. */
+/* Required helper gate needs a human decision. */
 .assistants-blocked-badge {
   display: inline-flex;
   font-size: 11px;
@@ -319,8 +304,7 @@
   font-size: 11px;
 }
 
-/* AI-verify компактный индикатор — один нейтральный глиф, цвет несёт data-phase. 'running' пульсирует как
-   approval-badge (проверка идёт прямо сейчас), остальные фазы статичны. */
+/* Цвет несёт data-phase; пульсирует только running. */
 .verify-badge {
   font-size: 11px;
   color: var(--text-muted);
@@ -330,8 +314,7 @@
   animation: approvalPulse 1.8s ease-in-out infinite;
 }
 .verify-badge[data-phase="pass"] { color: var(--success-text); }
-/* accepted_stalemate — терминальный ПРИНЯТЫЙ исход (review_patience), но не
-   чистый pass: отдельный accent-цвет, отличный от success и не тревожный. */
+/* Принято по review_patience, но не чистый pass: свой цвет. */
 .verify-badge[data-phase="accepted_stalemate"] { color: var(--accent-text); }
 .verify-badge[data-phase="needs_changes"],
 .verify-badge[data-phase="inconclusive"] { color: var(--attention-text); }
@@ -340,8 +323,7 @@
   .verify-badge[data-phase="running"] { animation: none; }
 }
 
-/* Ожидание сброса лимита: часы + обратный отсчёт. Видимый счётчик aria-hidden (меняется каждую секунду),
-   статичная подпись — в .quota-sr. tabular-nums, чтобы цифры не дёргали строку. */
+/* Счётчик aria-hidden (меняется каждую секунду), подпись в .quota-sr. */
 .quota-badge {
   display: inline-flex;
   align-items: center;
@@ -353,8 +335,7 @@
   white-space: nowrap;
 }
 
-/* Per-stage cost figure: a quiet mono span, never opacity — intensifies via COLOR on row hover/active so
-   the digits stay fully legible even at rest. */
+/* No opacity: digits stay legible at rest. */
 .stage-cost {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -368,8 +349,7 @@
   color: var(--cost-rail-strong);
 }
 
-/* Оценка стоимости ещё считается: маленький крутящийся ободок вместо цифры. inline-block + vertical-align
-   — чтобы кружок сидел по центру строки, а не уезжал к базовой линии текста рядом. */
+/* Оценка стоимости ещё считается. */
 .stage-cost-spinner {
   display: inline-block;
   width: 10px;
@@ -386,22 +366,21 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .stage-cost { transition: none; }
-  /* Без анимации показываем статичный ободок — сигнал «ожидание» сохраняется. */
+  /* Без анимации остаётся статичный ободок. */
   .stage-cost-spinner { animation: none; }
 }
 
-/* === Active (selected) stage: a tint, no accent bar === */
+/* Active stage */
 .stage-item.active {
   background: var(--surface-hover);
 }
-/* One-shot entrance when a stage becomes selected. */
 .stage-item.active { animation: stageActivate 0.35s ease; }
 @keyframes stageActivate {
   from { opacity: 0.4; transform: translateX(-3px); }
   to   { opacity: 1; transform: none; }
 }
 
-/* === One-shot completion: dot fill + check flash === */
+/* Completion flash */
 .status-dot .dot-check {
   position: absolute;
   inset: 0;
@@ -425,13 +404,12 @@
   100% { opacity: 1; transform: scale(1); }
 }
 
-/* Time and status share the line. */
 .stage-status-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .stage-status-line .stage-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Time hangs on the row's right edge, at the same inset as .stage-actions: an even column that takes no width from the status. */
+/* An even column that takes no width from the status. */
 .stage-time { position: absolute; right: 8px; color: var(--text-muted); font: 11px var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* === Stage orbit: declared helpers of a stage that has not started yet === */
+/* Stage orbit: helpers of a not yet started stage */
 .stage-orbit {
   display: inline-flex;
   align-items: center;
@@ -456,7 +434,7 @@
   cursor: pointer;
 }
 .stage-orbit-hub::after {
-  /* Hit area of 28px (44px on coarse pointers) around the 26px visual circle. */
+  /* Hit area larger than the 26px circle. */
   content: "";
   position: absolute;
   inset: -2px;
@@ -477,7 +455,7 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* Fixed layer anchored at the hub centre: not clipped by the rail's scroll area. */
+/* Fixed, so the rail's scroll area does not clip it. */
 .stage-orbit-layer {
   --orbit-sat: 30px;
   position: fixed;
@@ -485,7 +463,7 @@
   height: 0;
   z-index: 60;
 }
-/* The open hub sits above the layer: bridge strips start at its centre, but its hit area must stay the hub's. */
+/* Bridge strips start at the hub centre, but its hit area must stay the hub's. */
 .stage-orbit[data-open="true"] .stage-orbit-hub { z-index: 61; }
 .stage-orbit-bridge {
   position: absolute;

@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { DashboardShell } from './DashboardShell'
 import { StageOrbit } from '../stage-orbit'
 
-// Переводит matchMedia в «мобильный» режим (matches=true) для теста шторки.
 function mockMobile(matches: boolean): void {
   window.matchMedia = ((query: string) => ({
     matches,
@@ -17,8 +16,6 @@ function mockMobile(matches: boolean): void {
   })) as unknown as typeof window.matchMedia
 }
 
-// Рейл-шторка — чистое клиентское состояние DashboardShell: тумблер ☰ открывает/закрывает, скрим/Escape
-// закрывают, клик по строке стадии закрывает.
 
 function renderShell(): HTMLElement {
   const { container } = render(
@@ -48,7 +45,6 @@ describe('DashboardShell rail resizer', () => {
     fireEvent.mouseMove(document, { clientX: 320 })
     fireEvent.mouseUp(document)
 
-    // 300px default + 80px of drag.
     expect(body.style.getPropertyValue('--rail-width')).toBe('380px')
     expect(localStorage.getItem('afm.railWidth')).toBe('380')
     expect(resizer).toHaveAttribute('aria-valuenow', '380')
@@ -58,17 +54,14 @@ describe('DashboardShell rail resizer', () => {
     const body = renderShell()
     const resizer = screen.getByRole('separator', { name: /resize stages panel/i })
 
-    // Тянем далеко за максимум — клампится до 560.
     fireEvent.mouseDown(resizer, { clientX: 240 })
     fireEvent.mouseMove(document, { clientX: 9999 })
     fireEvent.mouseUp(document)
     expect(body.style.getPropertyValue('--rail-width')).toBe('560px')
 
-    // Стрелка влево сужает на шаг.
     fireEvent.keyDown(resizer, { key: 'ArrowLeft' })
     expect(body.style.getPropertyValue('--rail-width')).toBe('544px')
 
-    // Двойной клик сбрасывает к дефолту (300) и сохраняет его.
     fireEvent.doubleClick(resizer)
     expect(body.style.getPropertyValue('--rail-width')).toBe('300px')
     expect(localStorage.getItem('afm.railWidth')).toBe('300')
@@ -130,7 +123,6 @@ describe('DashboardShell rail drawer', () => {
     fireEvent.click(screen.getByLabelText('Toggle stages'))
     expect(body.classList.contains('rail-open')).toBe(true)
 
-    // Клик по самой строке стадии — выбор сделан → шторка закрывается.
     fireEvent.click(screen.getByText('Stage one'))
     expect(body.classList.contains('rail-open')).toBe(false)
   })
@@ -160,12 +152,10 @@ describe('DashboardShell rail drawer', () => {
     expect(body.classList.contains('rail-open')).toBe(true)
 
 
-    // Переключатель ветки помощников — тоже carve-out: разворот/сворот не должен схлопывать шторку вместе с
-    // собой, иначе пользователь терял бы шторку на каждый клик по ▾/▸.
+    // Разворот помощников не должен схлопывать шторку.
     fireEvent.click(screen.getByText('Expand helper tasks'))
     expect(body.classList.contains('rail-open')).toBe(true)
 
-    // Клик по самой дочерней строке помощника — выбор сделан → шторка закрывается, как и у обычной стадии.
     fireEvent.click(screen.getByText('Reviewer task'))
     expect(body.classList.contains('rail-open')).toBe(false)
   })
@@ -200,7 +190,6 @@ describe('DashboardShell: орбита объявленных помощнико
 
 describe('DashboardShell rail drawer — mobile a11y', () => {
   afterEach(() => {
-    // Возвращаем desktop-заглушку из setup.ts.
     mockMobile(false)
     localStorage.clear()
   })
@@ -227,15 +216,12 @@ describe('DashboardShell rail drawer — mobile a11y', () => {
     mockMobile(true)
     const { rail, toggle } = renderMobileShell()
 
-    // Закрытая шторка на мобиле — inert (её кнопки вне tab-order).
     expect(rail.inert).toBe(true)
 
-    // Открытие: inert снят, фокус на первой строке стадии.
     fireEvent.click(toggle)
     expect(rail.inert).toBe(false)
     expect(document.activeElement).toBe(rail.querySelector('.stage-row'))
 
-    // Закрытие: inert снова, фокус вернулся на тумблер.
     fireEvent.click(toggle)
     expect(rail.inert).toBe(true)
     expect(document.activeElement).toBe(toggle)
@@ -309,7 +295,7 @@ describe('DashboardShell rail drawer — mobile a11y', () => {
     fireEvent.click(screen.getByLabelText('Toggle stages'))
     expect(document.activeElement).toBe(rail)
 
-    expect(fireEvent.keyDown(rail, { key: 'Tab' })).toBe(false) // default prevented: focus stays in the drawer
+    expect(fireEvent.keyDown(rail, { key: 'Tab' })).toBe(false)
     expect(fireEvent.keyDown(rail, { key: 'Tab', shiftKey: true })).toBe(false)
     expect(document.activeElement).toBe(rail)
   })

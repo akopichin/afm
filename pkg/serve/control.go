@@ -29,18 +29,16 @@ const (
 	StopStopPending = "stop_pending"
 )
 
-// processStart reads a process's start marker; a variable so tests can describe the process table.
+// A variable so tests can describe the process table.
 var processStart = runregistry.ProcessStart
 
-// ErrNotManaged means the run was not started by this host: attached runs are never signalled.
+// Attached runs are never signalled.
 var ErrNotManaged = errors.New("the run is attached, not started by this host; the host never signals it")
 
-// ErrOrphanedContainer means the host-side afm of a Docker run is gone while its container still answers: the host
-// has no process left to signal.
+// A Docker run whose host afm is gone: there is no process left to signal.
 var ErrOrphanedContainer = errors.New("the run's afm process is gone and only its Docker container still runs; " +
 	"the host cannot stop it: stop the container by hand (docker ps, docker stop)")
 
-// PreconditionError means the run is in the wrong phase for the action.
 type PreconditionError struct {
 	Action    string
 	RunStatus string
@@ -53,15 +51,13 @@ func (e *PreconditionError) Error() string {
 	return fmt.Sprintf("release needs a finished workflow but the run is %s; use cancel to stop it", e.RunStatus)
 }
 
-// ControlResult says how a stop ended.
 type ControlResult struct {
 	Action string `json:"action"`
 	RunID  string `json:"run_id"`
-	// State is stopped, killed, or stop_pending for a Docker run that did not stop within the grace period.
+	// stopped, killed, or stop_pending for a Docker run still running after the grace.
 	State string `json:"state"`
 }
 
-// runResolver and statusReader are what the controller needs from the inventory and the sessions.
 type runResolver interface {
 	Resolve(ctx context.Context, runID string) (RunView, error)
 }
@@ -70,36 +66,30 @@ type statusReader interface {
 	Status(ctx context.Context, v RunView) (ChildStatus, json.RawMessage, error)
 }
 
-// Controller stops managed runs: cancel for a workflow that is running, release for a finished one whose core
-// runtime still holds the API. Both interrupt the run's leader process; a native run that ignores the interrupt
-// is killed after the grace period, a Docker run never is.
+// Controller interrupts managed runs; a native run that ignores it is killed after the grace, a Docker run never.
 type Controller struct {
 	Host   *Host
 	Runs   runResolver
 	Status statusReader
-	// Probe checks the endpoint's identity right before a signal; nil means ProbeRuntime.
+	// Checks identity right before a signal; nil means ProbeRuntime.
 	Probe func(ctx context.Context, endpoint string) (Runtime, error)
-	// Signal sends a signal to a process whose start marker matches; nil means signalProcess.
+	// Signals a process whose start marker matches; nil means signalProcess.
 	Signal func(pid int, marker string, sig syscall.Signal) error
-	// Alive reports whether the process with this start marker still exists; nil reads the process table.
+	// nil reads the process table.
 	Alive func(pid int, marker string) bool
-	// Grace is how long a run may take to stop after the interrupt; zero means the run's own bound, runstop.Interrupted.
-	Grace time.Duration
-	// Now is the controller's clock; nil means time.Now.
-	Now func() time.Time
-	// ReleaseAfter releases a finished run that was held that long without a break; zero turns it off.
+	// Zero means runstop.Interrupted.
+	Grace        time.Duration
+	Now          func() time.Time
 	ReleaseAfter time.Duration
 
 	mu            sync.Mutex
 	finishedSince map[string]time.Time
 }
 
-// Cancel stops a run whose workflow is active.
 func (c *Controller) Cancel(ctx context.Context, runID string) (ControlResult, error) {
 	return c.stop(ctx, runID, ActionCancel)
 }
 
-// Release stops a run whose workflow finished but whose runtime still holds the API.
 func (c *Controller) Release(ctx context.Context, runID string) (ControlResult, error) {
 	return c.stop(ctx, runID, ActionRelease)
 }
@@ -144,17 +134,15 @@ func (c *Controller) stop(ctx context.Context, runID, action string) (ControlRes
 			return ControlResult{}, err
 		}
 	}
-	// From here on the request's context no longer matters: a stop that started must reach its end.
+	// A started stop must reach its end, whatever happens to the request.
 	return c.interruptAndWait(v, action)
 }
 
-// runFinished tells a run whose workflow ended from one that is still working or has not started.
 func runFinished(status string) bool {
 	return slices.Contains([]string{string(state.RunStatusFinished), string(state.RunStatusFailed), string(state.RunStatusInterrupted)}, status)
 }
 
-// verifyIdentity proves the endpoint still belongs to the process, and still serves the run, that is about to
-// be signalled: a repeat that moved on since the status was read must not be stopped under the old run id.
+// A repeat that moved on since the status was read must not be stopped under the old run id.
 func (c *Controller) verifyIdentity(ctx context.Context, v RunView) error {
 	probe := c.Probe
 	if probe == nil {
@@ -190,7 +178,7 @@ func (c *Controller) interruptAndWait(v RunView, action string) (ControlResult, 
 		result.State = StopStopPending
 		return result, nil
 	}
-	// The marker is checked again by signal: a process that exited and whose PID was reused is not killed.
+	// signal checks the marker again, so a reused PID is not killed.
 	if err := c.signal(v, syscall.SIGKILL); err != nil {
 		if !c.alive(v) {
 			result.State = StopStopped
@@ -237,8 +225,7 @@ func (c *Controller) waitGone(v RunView, limit time.Duration) bool {
 	return true
 }
 
-// Sweep releases finished runs that were held longer than ReleaseAfter. The time counts only while the run was
-// seen finished on every sweep, so a host that was away does not release a run on stale evidence.
+// Time counts only while every sweep saw the run finished: a host that was away releases nothing on stale evidence.
 func (c *Controller) Sweep(ctx context.Context, views []RunView) []string {
 	if c.ReleaseAfter <= 0 {
 		return nil

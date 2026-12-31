@@ -8,40 +8,28 @@ import { useModalDialog } from '../../lib/focus-trap'
 export type AttachAssistantDialogProps = {
   profileId: string
   stageId: string
-  // title — optional task title; an empty/omitted value falls back to the profile's own title for display,
-  // and is left out of the request so the server picks its own default (mirrors AddRunAgentDialog's own
-  // "optional, trimmed" title field).
+  // Omitted from the request when empty, so the server picks its default.
   title?: string
-  // instruction — the assignment text the human typed. Sent as BOTH the task's Instruction and its
-  // FirstMessage: this is a single free-form message, not two separate inputs, so one string drives both.
+  // Sent as both Instruction and FirstMessage.
   instruction: string
   mode?: 'advisory' | 'required'
   profiles: AssistantProfile[]
   stages: { id: string; title: string }[]
-  // maxDepth — effective_max_depth from GET /api/assistant-profiles, when the caller has it (dev-plan.md
-  // T4.6, §12.4). Optional: the Feed's attach preview (T7.5) does not thread this through yet, and ActionCard
-  // simply omits the depth row rather than showing a misleading value.
+  // Optional: without it the depth row is omitted.
   maxDepth?: number
-  // send — how the request goes out; the Feed composer passes its own so it controls the request's lifecycle.
-  // Defaults to attachAndSendMesh.
+  // The composer passes its own to control the request's lifecycle.
   send?: (req: AttachAndSendMeshRequest) => Promise<MeshAttachAndSendResult>
   onConfirmed: (result: MeshAttachAndSendResult) => void
   onCancel: () => void
 }
 
-// AttachAssistantDialog — the modal wrapper around ActionCard: previews, then confirms (or cancels), one
-// attach-and-send to a configured profile (dev-plan.md T4.6/T7.5). "Attach and send" calls the T6.2-backed
-// composite (attachAndSendMesh → POST /api/mesh/attach-and-send). Uses the shared modal focus lifecycle
-// (useModalDialog) rather than reinventing one.
 export function AttachAssistantDialog({
   profileId, stageId, title, instruction, mode, profiles, stages, maxDepth, send = attachAndSendMesh, onConfirmed, onCancel,
 }: AttachAssistantDialogProps): ReactElement {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const modalRef = useRef<HTMLDivElement | null>(null)
-  // requestIdRef — minted ONCE when the dialog opens (mount) and reused on every retry within this same
-  // preview session, same pattern as AddRunAgentDialog's own requestIdRef: a slow response followed by a
-  // second click (or a retry after a server error) must not mint a second durable attach.
+  // Minted once per preview and reused on retries, so a retry cannot create a second attach.
   const requestIdRef = useRef(genMeshRequestId('mesh-attach-preview'))
 
   const profile = profiles.find((p) => p.id === profileId)
@@ -52,8 +40,7 @@ export function AttachAssistantDialog({
   const displayTitle = title !== undefined && title.trim() !== '' ? title : roleTitle
   const remainingDepth = maxDepth === undefined ? undefined : maxDepth - 1
   const atDepthLimit = remainingDepth !== undefined && remainingDepth < 0
-  // Profiles are polled while the preview is open, so the role can become unavailable or vanish after it was picked.
-  // Each blocking reason is shown on its own; the depth warning (ActionCard) must not hide an unusable role.
+  // Profiles are polled, so the role can vanish after being picked. The depth warning must not hide that.
   const roleAvailable = profile?.available === true
   const canAttach = roleAvailable && !atDepthLimit
   const unavailableNote =

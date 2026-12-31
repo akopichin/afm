@@ -1,12 +1,11 @@
 import { belongsTo } from '../projects.js';
 
-// What an AFM tool does, from the annotations the host publishes. A tool that does not say it only reads is a control tool.
+// A tool that does not say it only reads is a control tool.
 export function toolKind(tool) {
   if (tool.annotations?.readOnlyHint) return 'read';
   return tool.annotations?.destructiveHint ? 'destructive' : 'control';
 }
 
-// Per permission mode: allowed outright, needs the user's approval, or refused.
 const RULES = {
   read: { read: 'allow', control: 'deny', destructive: 'deny' },
   ask: { read: 'allow', control: 'ask', destructive: 'ask' },
@@ -16,7 +15,7 @@ const RULES = {
 
 export const modeDecision = (mode, kind) => RULES[mode]?.[kind] ?? 'deny';
 
-// Scope is {kind:'all'} or a project or run the user selected; main process resolves it, the renderer never supplies paths.
+// Scope is {kind:'all'} or a chosen project or run; main resolves it, the renderer never supplies paths.
 export function rowInScope(scope, row) {
   if (scope.kind === 'all') return true;
   if (scope.kind === 'run') return row.run_id === scope.runId && row.instance_id === scope.instanceId;
@@ -27,8 +26,7 @@ export const filterRuns = (scope, rows) => rows.filter(row => rowInScope(scope, 
 
 export const scopeLabel = scope => (scope.kind === 'all' ? 'All projects' : scope.name);
 
-// A tool outside the scope is refused with the reason, so the model and the user both see why.
-// Anything that does not name a run, and is not a known project-level tool, is refused when scope is narrow.
+// Under a narrow scope, anything naming no run and not a known project tool is refused.
 export function scopeViolation(scope, tool, args, rows) {
   if (scope.kind === 'all' || tool.name === 'afm_runs_list') return null;
   const where = `Scope is ${scopeLabel(scope)}.`;
@@ -44,7 +42,6 @@ export function scopeViolation(scope, tool, args, rows) {
 
 const hiddenFor = (scope, name) => scope.kind !== 'all' && (name === 'afm_run_attach' || (scope.kind === 'run' && name === 'afm_run_start'));
 
-// Tools offered to the provider at all: control tools disappear in read-only mode.
 export function visibleTools(tools, { mode, scope }) {
   return tools.filter(tool => !hiddenFor(scope, tool.name) && modeDecision(mode, toolKind(tool)) !== 'deny');
 }

@@ -3,14 +3,12 @@ import { useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'r
 export type TabItem<T extends string> = { id: T; label: ReactNode }
 
 export type TabListProps<T extends string> = {
-  // idPrefix — unique per tab list (useId()), ties each tab to its panel through ids.
   idPrefix: string
   tabs: TabItem<T>[]
   selected: T
   onSelect: (id: T) => void
   ariaLabel: string
   className: string
-  // tabClassName — each tab's class; the selected one also gets "active".
   tabClassName: string
 }
 
@@ -22,13 +20,10 @@ function panelId(idPrefix: string, id: string): string {
   return `${idPrefix}-panel-${id}`
 }
 
-// tabPanelProps — the attributes of the panel that shows tab `id` (only the selected panel is rendered).
 export function tabPanelProps(idPrefix: string, id: string): { role: 'tabpanel'; id: string; 'aria-labelledby': string } {
   return { role: 'tabpanel', id: panelId(idPrefix, id), 'aria-labelledby': tabId(idPrefix, id) }
 }
 
-// nextTabIndex — where an arrow, Home or End key moves focus in a list of `count` tabs (wrapping around), or
-// null for any other key.
 function nextTabIndex(key: string, current: number, count: number): number | null {
   switch (key) {
     case 'ArrowRight':
@@ -44,9 +39,7 @@ function nextTabIndex(key: string, current: number, count: number): number | nul
   }
 }
 
-// TabList — the one WAI-ARIA tab list (Team tabs, the feed composer's Message/Revise): roving tabindex so Tab
-// enters the list at the selected tab, arrows/Home/End move between tabs and select them (automatic
-// activation), and each tab points at its panel via aria-controls.
+// WAI-ARIA tab list: roving tabindex, arrows/Home/End move and select (automatic activation).
 export function TabList<T extends string>({ idPrefix, tabs, selected, onSelect, ariaLabel, className, tabClassName }: TabListProps<T>): ReactElement {
   const buttonsRef = useRef<(HTMLButtonElement | null)[]>([])
 
@@ -73,7 +66,6 @@ export function TabList<T extends string>({ idPrefix, tabs, selected, onSelect, 
             role="tab"
             id={tabId(idPrefix, tab.id)}
             aria-selected={active}
-            // Only the selected panel is in the DOM, so only its tab may point at it.
             aria-controls={active ? panelId(idPrefix, tab.id) : undefined}
             tabIndex={active ? 0 : -1}
             className={`${tabClassName}${active ? ' active' : ''}`}

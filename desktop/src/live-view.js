@@ -2,7 +2,6 @@ import { WebContentsView } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { shortcutAction } from './shortcuts.js';
 
-// The tab owns a private Chromium session. Hiding the tab preserves the agent's page.
 export class LiveView {
   constructor(window, file, shortcut) {
     this.window=window;

@@ -14,9 +14,9 @@ export function localURL(value) {
   return url;
 }
 
-// Tools Desktop depends on. A host without them is a different or too old program.
+// A host without these is a different or too old program.
 export const REQUIRED_TOOLS = ['afm_runs_list', 'afm_run_start', 'afm_run_attach', 'afm_run_cancel', 'afm_run_release', 'afm_run_report'];
-// Calls that are safe to repeat after a lost connection: reads, and starts guarded by request_id.
+// Safe to repeat after a lost connection: reads, and starts guarded by request_id.
 const REPEATABLE = new Set(['afm_runs_list', 'afm_run_report', 'afm_run_start']);
 
 export class HostError extends Error {
@@ -28,9 +28,7 @@ function toolFailure(name, text) {
   return new HostError(match ? match[1] : 'tool_failed', match ? match[2] : text || name + ' failed');
 }
 
-// Connection to the user's single `afm serve`. Desktop reuses a running host and starts the bundled
-// one otherwise. The host it starts keeps running after the app quits, because runs it manages are
-// only reachable through it; the owner file records which host is ours so controls stay honest.
+// The host outlives the app because its runs are reachable only through it; the owner file marks ours.
 export class Host {
   #instanceReports = new WeakSet();
 
@@ -90,7 +88,7 @@ export class Host {
     try {
       await client.connect(transport, { timeout: 3000 });
       const server = client.getServerVersion();
-      // The endpoint speaks MCP, so anything wrong from here on means it is not the AFM host we need.
+      // It speaks MCP, so any failure from here means it is not the AFM host we need.
       const tools = await client.listTools().then(list => new Map(list.tools.map(tool => [tool.name, tool])), () => new Map());
       const missing = REQUIRED_TOOLS.filter(name => !tools.has(name));
       if (server?.name !== 'afm-serve' || missing.length) {
@@ -111,7 +109,7 @@ export class Host {
     return owner?.pid === info.pid && owner.startedAt === info.started_at ? 'desktop' : 'external';
   }
 
-  // Spawns the bundled host with its stderr in Desktop's own log. The child outlives this process.
+  // The child outlives this process.
   #startChild() {
     const child = {};
     const spawnHost = async () => {
@@ -137,7 +135,7 @@ export class Host {
     try { return readFileSync(this.logFile, 'utf8').trim().split('\n').slice(-2).join(' '); } catch { return ''; }
   }
 
-  // The new host writes host.json with its own pid a moment later; the owner file claims that pid.
+  // The new host writes host.json with its pid a moment later.
   #recordOwner(pid) {
     const claim = async () => {
       for (let i = 0; i < this.attempts; i++) {
@@ -170,13 +168,12 @@ export class Host {
 
   async runs() { return (await this.tool('afm_runs_list')).runs; }
 
-  // True when serve.yaml changed after the host read it: the host loads it only at startup.
+  // The host loads serve.yaml only at startup.
   configStale(serveYamlFile) {
     try { return statSync(serveYamlFile).mtimeMs > Date.parse(this.state.startedAt); } catch { return false; }
   }
 
-  // Stops the host process and starts a fresh one. Runs keep running. A host Desktop did not start is
-  // restarted only on explicit request, because other tools may be using it.
+  // Runs keep running; an external host is restarted only on explicit request.
   async restart({ confirmExternal = false } = {}) {
     await this.connect();
     if (this.state.ownership !== 'desktop' && !confirmExternal) {

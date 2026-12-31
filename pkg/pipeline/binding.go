@@ -16,31 +16,28 @@ import (
 
 const bindingExt = ".json"
 
-// PackageRef names the package version a run was started with.
 type PackageRef struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 }
 
-// OptionsRef identifies the options file a run was last started with, never its contents.
+// Identifies the options file, never its contents.
 type OptionsRef struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
 }
 
-// RecipeRecord is the executor identity of one command at the last start: the recipe type and a digest of its
-// selectors. Secret values never enter it.
+// Executor identity of a command: type and selector digest, never secret values.
 type RecipeRecord struct {
 	Type     string `json:"type"`
 	Identity string `json:"identity"`
 }
 
-// Binding ties a run to the exact package snapshot it uses. It lives outside the run directory so a later
-// `afm run --pipeline` can find the version to continue on.
+// Binding ties a run to its package snapshot; kept outside the run dir so a later `afm run --pipeline` finds it.
 type Binding struct {
 	RunID         string                  `json:"run_id"`
 	RunName       string                  `json:"run_name"`
-	Worktree      string                  `json:"worktree"` // the --worktree value; empty when the flag was not given
+	Worktree      string                  `json:"worktree"` // the --worktree value; empty without the flag
 	Package       PackageRef              `json:"package"`
 	Source        Source                  `json:"source"`
 	Commit        string                  `json:"commit,omitempty"`
@@ -48,16 +45,14 @@ type Binding struct {
 	SnapshotDir   string                  `json:"snapshot_dir"`
 	Options       *OptionsRef             `json:"options,omitempty"`
 	Recipes       map[string]RecipeRecord `json:"recipes,omitempty"`
-	// StagePacks are the stage packs the package's flow uses, as pkg/stagepack records them (ref, commit, snapshot): a
-	// new run of the same commit takes their Git commits. This package does not read it.
+	// As pkg/stagepack records them: a new run of the same commit takes their Git commits. Not read here.
 	StagePacks json.RawMessage `json:"stage_packs,omitempty"`
-	// StageLibraries are the libraries the flow takes stage packs from, recorded and used the same way.
+	// Libraries the flow takes stage packs from, recorded the same way.
 	StageLibraries json.RawMessage `json:"stage_libraries,omitempty"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
-// BindingsDir is where the bindings of the runs under afmRoot live.
 func BindingsDir(afmRoot string) string {
 	return filepath.Join(afmRoot, config.AfmDir, "pipelines", "runs")
 }
@@ -69,7 +64,6 @@ func bindingPath(dir, runID string) (string, error) {
 	return filepath.Join(dir, runID+bindingExt), nil
 }
 
-// WriteBinding atomically stores b under its run id.
 func WriteBinding(dir string, b Binding) error {
 	path, err := bindingPath(dir, b.RunID)
 	if err != nil {
@@ -82,7 +76,6 @@ func WriteBinding(dir string, b Binding) error {
 	return fsutil.AtomicWriteFile(path, append(data, '\n'), 0o644)
 }
 
-// ReadBinding returns the binding of one run, or false when it has none.
 func ReadBinding(dir, runID string) (Binding, bool, error) {
 	path, err := bindingPath(dir, runID)
 	if err != nil {
@@ -95,7 +88,6 @@ func ReadBinding(dir, runID string) (Binding, bool, error) {
 	return b, err == nil, err
 }
 
-// DeleteBinding removes the binding of a run; a missing one is not an error.
 func DeleteBinding(dir, runID string) error {
 	path, err := bindingPath(dir, runID)
 	if err != nil {
@@ -107,8 +99,7 @@ func DeleteBinding(dir, runID string) error {
 	return nil
 }
 
-// ReadBindings returns every readable binding in dir. A damaged file does not hide the others: it is reported in the
-// returned error while the good bindings are still returned. A missing directory is empty.
+// A damaged file is reported in the error while the good bindings are still returned; no directory is empty.
 func ReadBindings(dir string) ([]Binding, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -148,7 +139,6 @@ func readBinding(path string) (Binding, error) {
 	return b, nil
 }
 
-// FindBindings selects the bindings of one source identity started with one --worktree value, newest update first.
 func FindBindings(bindings []Binding, identity, worktree string) []Binding {
 	var found []Binding
 	for _, b := range bindings {

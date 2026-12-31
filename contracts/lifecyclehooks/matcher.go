@@ -1,14 +1,12 @@
 package lifecyclehooks
 
-// Matches сообщает, должен ли хук сработать для события ev: вход в selector
-// минус skip_events.
+// Matches: событие входит в selector и не входит в skip_events.
 func (h Hook) Matches(ev EventType) bool {
 	in := h.Events.All || containsEvent(h.Events.Events, ev)
 	return in && !containsEvent(h.SkipEvents, ev)
 }
 
-// MatchesEvent — scope-матчинг: StageID "" получает события всех стадий, непустой — только своей, а ID шаблона —
-// всех стадий, созданных из него.
+// MatchesEvent: StageID "" получает все стадии, ID шаблона, все созданные из него, иначе только свою.
 func (rh RegisteredHook) MatchesEvent(ev Event) bool {
 	return (rh.StageID == "" || rh.StageID == ev.StageID || rh.StageID == ev.Template) && rh.Hook.Matches(ev.Type)
 }

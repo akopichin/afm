@@ -2,12 +2,9 @@ package clock
 
 import "time"
 
-// realClock — лишённая состояния обёртка над stdlib: прод-поведение — это
-// time.* по построению, а не по соглашению.
 type realClock struct{}
 
-// Real возвращает прод-часы: Now/After/NewTimer/NewTicker делегируют прямо в
-// пакет time.
+// Real возвращает прод-часы поверх пакета time.
 func Real() Clock { return realClock{} }
 
 func (realClock) Now() time.Time { return time.Now() }

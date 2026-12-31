@@ -31,7 +31,6 @@ describe('DiffViewer', () => {
     expect(container.querySelector('.diff-line-add .diff-gutter')?.textContent).toBe('+')
     expect(container.querySelector('.diff-line-del .diff-text')?.textContent).toBe('old')
     expect(container.querySelector('.diff-line-del .diff-gutter')?.textContent).toBe('−')
-    // no dangerouslySetInnerHTML anywhere in this tree
     expect(container.innerHTML).not.toContain('<script')
   })
 

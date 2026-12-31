@@ -23,24 +23,20 @@ const (
 	mcpPath         = "/mcp"
 )
 
-// Options configures one host process.
 type Options struct {
-	// StateDir is ~/.afm/serve unless set; RegistryDir is ~/.afm/active-runs unless set.
+	// Defaults: ~/.afm/serve and ~/.afm/active-runs.
 	StateDir    string
 	RegistryDir string
 	Config      Config
-	// Binary is the afm executable that children run.
-	Binary  string
-	Env     []string
-	Groups  HostGroups
-	Port    int
-	Version string
-	// Log receives one line per notable event; nil discards.
-	Log io.Writer
+	Binary      string
+	Env         []string
+	Groups      HostGroups
+	Port        int
+	Version     string
+	Log         io.Writer
 }
 
-// App is a running host: the state lock, the launcher, the gateway and the HTTP listener. Closing it releases
-// the lock and stops serving; the runs it started or attached keep running.
+// Closing App releases the lock and stops serving; the runs keep running.
 type App struct {
 	opts      Options
 	host      *Host
@@ -53,8 +49,7 @@ type App struct {
 	http      *http.Server
 }
 
-// Open takes the state lock, adopts launches left in flight by a previous host, forgets registry records of
-// processes that are provably gone, and binds the loopback listener. A second host gets *LockedError.
+// Open takes the state lock, adopts in-flight launches and binds loopback; a second host gets *LockedError.
 func Open(opts Options) (*App, error) {
 	home, err := os.UserHomeDir()
 	if err != nil && (opts.StateDir == "" || opts.RegistryDir == "") {
@@ -91,12 +86,11 @@ func (a *App) assemble() error {
 		Groups: opts.Groups.Child.Names(),
 	})
 	a.control = &Controller{Host: a.host, Runs: a.inventory, Status: a.sessions, ReleaseAfter: opts.Config.Retention.ReleaseAfter}
-	// Records of exited processes are saved and removed before any launch is watched again, so no watcher sees
-	// a half-reaped registry.
+	// Reaped before any launch is watched again, so no watcher sees a half-reaped registry.
 	if err := a.reapExited(discovery); err != nil {
 		return fmt.Errorf("scan registry: %w", err)
 	}
-	// Before Recover, which then removes the prompt files of the forgotten launches with the other orphans.
+	// Before Recover, which then removes the forgotten launches' prompt files with the other orphans.
 	a.forgetEndedLaunches()
 	if err := a.launcher.Recover(); err != nil {
 		return fmt.Errorf("recover launches: %w", err)
@@ -123,11 +117,9 @@ func (a *App) assemble() error {
 	return nil
 }
 
-// reapExited saves what every record and its answering endpoint show about the runs of owned processes (a live one
-// may exit before anything else looks), then removes the records of provably gone processes, which would pile up;
-// a record whose knowledge could not be saved stays for the next start.
+// Saves what records and endpoints show before removing gone ones; an unsaved record stays for the next start.
 func (a *App) reapExited(d *Discovery) error {
-	// Read before the scan, like every observation, so a record is merged against what the host knew before it.
+	// Read before the scan, so a record is merged against what the host knew before it.
 	receipts, err := a.host.Receipts()
 	var attached []Attached
 	if err == nil {
@@ -143,7 +135,7 @@ func (a *App) reapExited(d *Discovery) error {
 	}
 	keep := func(obs Observation) error { return a.inventory.keepObserved(obs, receipts, attached) }
 	for _, obs := range observed {
-		// Saved before the recheck: an exiting process may unlink its record first, and the recheck then finds none.
+		// Saved before the recheck: an exiting process may unlink its record first.
 		if err := keep(obs); err != nil {
 			a.logf("could not save the runs of %s: %v\n", obs.Record.RunID, err)
 			continue
@@ -155,7 +147,6 @@ func (a *App) reapExited(d *Discovery) error {
 		case removed:
 			a.logf("removed the record of exited run %s\n", obs.Record.RunID)
 		default:
-			// Not exited, or changed since the scan: a later start looks again.
 		}
 	}
 	return nil
@@ -165,11 +156,9 @@ func (a *App) logf(format string, args ...any) {
 	_, _ = fmt.Fprintf(a.opts.Log, format, args...) // a log that cannot be written is not worth failing for
 }
 
-// Endpoint is the URL of the MCP endpoint.
 func (a *App) Endpoint() string { return "http://" + a.listener.Addr().String() + mcpPath }
 
-// Serve answers MCP requests until ctx ends, then shuts down gracefully: sessions close, the lock is released
-// and the runs are left alone.
+// Graceful shutdown: sessions close, the lock is released, runs are left alone.
 func (a *App) Serve(ctx context.Context) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -197,8 +186,6 @@ func (a *App) Serve(ctx context.Context) error {
 	return errors.Join(serveErr, err, closeErr)
 }
 
-// startRetention forgets long-ended launches and releases finished runs held too long, every period; the returned
-// channel closes when it stops.
 func (a *App) startRetention(ctx context.Context, every time.Duration) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -218,7 +205,6 @@ func (a *App) startRetention(ctx context.Context, every time.Duration) <-chan st
 	return done
 }
 
-// forgetEndedLaunches removes the receipts and logs of launches that ended long ago; what fails is tried again later.
 // A pass that cannot read the run registry removes nothing.
 func (a *App) forgetEndedLaunches() {
 	if _, err := runregistry.List(a.opts.RegistryDir); err != nil {
@@ -234,7 +220,6 @@ func (a *App) forgetEndedLaunches() {
 	}
 }
 
-// releaseFinished releases the finished runs held longer than retention.release_after, when it is set.
 func (a *App) releaseFinished(ctx context.Context) {
 	if a.control.ReleaseAfter <= 0 {
 		return
@@ -248,7 +233,6 @@ func (a *App) releaseFinished(ctx context.Context) {
 	}
 }
 
-// Close releases the lock without serving; it is for a host that failed before Serve.
 func (a *App) Close() error {
 	a.launcher.Close()
 	_ = a.listener.Close()

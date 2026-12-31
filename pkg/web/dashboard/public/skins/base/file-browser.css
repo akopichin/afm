@@ -1,13 +1,9 @@
-/* pkg/web/dashboard/skins/base/file-browser.css Файловый браузер проекта: провайдер + полноэкранная
-   модалка + дерево + просмотр файла + дифф. */
 
-/* Затемняющий фон под модалкой (scrim) — свой токен, чтобы не зависеть от
-   значения в базовом .modal-overlay. */
+/* Свой токен scrim, чтобы не зависеть от .modal-overlay. */
 .file-browser-overlay {
   background: var(--overlay-scrim);
 }
 
-/* Крупная фокус-модалка: спокойная, просторная, с мягкой тенью и скруглением. */
 .file-browser-modal {
   display: flex;
   flex-direction: column;
@@ -46,10 +42,8 @@
   align-items: center;
   gap: 12px;
 }
-/* Show the tree toggle and scrim only below 720px. */
 .file-browser-tree-toggle { display: none; }
 .file-browser-tree-scrim { display: none; }
-/* Attention shortcut closes Files and opens the waiting question or approval: a quiet amber text link. */
 .file-browser-attention-shortcut {
   display: inline-flex;
   align-items: center;
@@ -80,9 +74,9 @@
   min-height: 0;
 }
 
-/* === Левая колонка: root'ы + дерево === */
+/* Левая колонка: root'ы и дерево */
 .file-browser-roots {
-  /* flex-basis is set inline from React state; grow/shrink 0 keep it at exactly that width. */
+  /* flex-basis comes inline from React; grow/shrink 0 keep that exact width. */
   flex: 0 0 260px;
   min-width: 0;
   display: flex;
@@ -92,8 +86,6 @@
   min-height: 0;
 }
 
-/* Draggable divider between the file panel and the preview pane. It replaces
-   the aside's old 1px border-right and doubles as the resize grab handle. */
 .file-browser-resizer {
   flex: 0 0 5px;
   cursor: col-resize;
@@ -133,7 +125,7 @@
   font-family: var(--font-ui);
   transition: background 0.12s, color 0.12s;
 }
-/* Folder icon drawn with a mask so it follows the text colour in every skin. */
+/* A mask lets the folder icon follow the text colour in every skin. */
 .file-browser-root::before {
   content: "";
   flex: 0 0 14px;
@@ -159,7 +151,7 @@
   font-size: 12.5px;
 }
 
-/* Обёртка дерева держит FileTree смонтированным при переключении на поиск/changed-view. */
+/* FileTree остаётся смонтированным при переключении на поиск и changed-view. */
 .file-browser-tree-wrap:not([hidden]) {
   flex: 1;
   min-height: 0;
@@ -204,7 +196,7 @@
   color: var(--text-muted);
   font-size: 10px;
 }
-/* The emoji in the markup is hidden; a small line icon is drawn in its place, in the muted text colour. */
+/* The emoji in the markup is hidden and replaced by a line icon. */
 .file-tree-icon {
   flex: 0 0 13px;
   width: 13px;
@@ -225,7 +217,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* «● N» у файла с комментариями — справа от имени. */
 .file-comment-count {
   flex: 0 0 auto;
   margin-left: auto;
@@ -274,7 +265,7 @@
   color: var(--danger-text);
 }
 
-/* === Правая колонка: хлебная крошка + таб FILE/DIFF + содержимое === */
+/* Правая колонка */
 .file-browser-content {
   flex: 1;
   min-width: 0;
@@ -302,7 +293,7 @@
   white-space: nowrap;
 }
 
-/* === Метаданные текущего файла (modifiedAt) + Reload: тихий текст, как в макете === */
+/* Метаданные файла и Reload */
 .file-browser-file-meta {
   display: flex;
   align-items: center;
@@ -344,7 +335,7 @@
   --text-muted: var(--text-secondary);
 }
 
-/* FILE / DIFF — подчёркнутые вкладки; активная отмечена акцентной линией. */
+/* Вкладки FILE / DIFF */
 .file-browser-tabs {
   display: flex;
   gap: 18px;
@@ -398,13 +389,12 @@
   overflow-x: auto;
 }
 
-/* Контейнер получает фокус программно (после удаления карточки без строки), кольцо на всём файле лишнее. */
+/* Фокус ставится программно, кольцо на всём файле лишнее. */
 .file-viewer-source:focus {
   outline: none;
 }
 
-/* === Построчный рендер файла === Одна строка исходника — одна строка сетки: гутер с номером (правый край,
-   вертикальная линия), код, маркер комментария. Комментарии лежат между строками. */
+/* Построчный рендер файла */
 .file-line {
   display: grid;
   grid-template-columns: 44px 1fr 20px;
@@ -483,8 +473,7 @@ button.file-line-num:focus-visible {
   opacity: 1;
 }
 
-/* Карточка и редактор комментария — соседи строки, а не её дети: их кнопки не вложены в строку файла.
-   Отступ правее гутера; форма не наследует white-space: pre строки. */
+/* Карточка и редактор комментария соседи строки: кнопки не вложены в неё, pre не наследуется. */
 .file-viewer-source > .comment-card,
 .file-viewer-source > .comment-editor {
   margin: 8px 18px 12px 52px;
@@ -496,8 +485,7 @@ button.file-line-num:focus-visible {
 }
 .file-browser-pane .line-comment-quote-src { font-family: var(--font-mono); font-size: 11.5px; }
 
-/* === Дифф === Те же гутер и шрифт, что у файла; контекст нумеруется строками нового файла, у добавления и
-   удаления в гутере знак. */
+/* Дифф: контекст нумеруется строками нового файла */
 .diff-viewer {
   display: flex;
   flex-direction: column;
@@ -552,7 +540,6 @@ button.file-line-num:focus-visible {
 .diff-line-del .diff-text {
   color: var(--danger-text);
 }
-/* Hunk header: a full-width tinted bar above its lines. */
 .diff-line-hunk {
   margin-bottom: 8px;
   padding: 6px 13px;
@@ -568,7 +555,7 @@ button.file-line-num:focus-visible {
   color: var(--text-secondary);
 }
 
-/* === Футер: чипы выбранных файлов + Copy/Insert references === */
+/* Футер */
 .file-browser-footer {
   display: flex;
   align-items: center;
@@ -577,7 +564,6 @@ button.file-line-num:focus-visible {
   border-top: 1px solid var(--separator-subtle);
   flex: 0 0 auto;
 }
-/* Футер просмотра: статус отправки и число черновиков слева, Send all справа. */
 .file-browser-send-footer { justify-content: flex-end; }
 .file-browser-draft-count {
   margin-right: auto;
@@ -618,7 +604,6 @@ button.file-line-num:focus-visible {
   color: var(--danger-text);
 }
 
-/* Основное действие футера — акцентная primary-кнопка. */
 .file-browser-footer .btn-approve {
   gap: 8px;
   padding: 7px 14px;
@@ -652,9 +637,7 @@ button.file-line-num:focus-visible {
   box-shadow: var(--shadow-overlay);
 }
 
-/* === Минимальная, тема-осознанная подсветка синтаксиса === Своя палитра токенов вместо готовой темы
-   highlight.js: те так или иначе хардкодят цвета и не реагируют на смену скина/темы. Это текст, поэтому цвета —
-   --*-text токены (тон, подтянутый к цвету текста), а не чистый тон. */
+/* Своя подсветка: готовые темы highlight.js хардкодят цвета. Это текст, поэтому токены --*-text. */
 .hljs-keyword,
 .hljs-built_in,
 .hljs-type,
@@ -685,8 +668,6 @@ button.file-line-num:focus-visible {
 .hljs-attr {
   color: var(--danger-text);
 }
-/* markdown-заголовки и ссылки, bash-переменные — классы, которые дают yaml/markdown/bash поверх базовой
-   четвёрки. Те же семантические токены скина, поэтому подсветка остаётся тема-осознанной. */
 .hljs-section,
 .hljs-link {
   color: var(--accent-text);
@@ -711,9 +692,8 @@ button.file-line-num:focus-visible {
   font-weight: bold;
 }
 
-/* Поиск файлов: строки переиспользуют .file-tree-row; здесь только раскладка
-   имени с приглушённым префиксом каталога и поле ввода запроса. */
-/* Длинный путь обрезается слева от маркера «● N», а не наезжает на него. */
+/* Поиск файлов */
+/* Обрезается слева от маркера «● N», а не наезжает на него. */
 .file-search-name {
   display: inline-flex;
   min-width: 0;
@@ -728,8 +708,7 @@ button.file-line-num:focus-visible {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* The openable part of a result row is a real <button> (keyboard focus +
-   Enter/Space) styled as a flat, full-width clickable region. */
+/* A real <button> for keyboard focus and Enter/Space. */
 .file-search-open {
   display: flex;
   align-items: center;
@@ -777,16 +756,14 @@ button.file-line-num:focus-visible {
   margin-left: 8px;
 }
 
-/* The scrollable content region of the left column, shared by the changed-files list AND the search
-   results. */
+/* Shared by the changed-files list and the search results. */
 .file-search-results {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 
-/* Changed-files list: status badge (letter always visible — color is not the
-   only signal) + disabled/deleted row styling. Reuses .file-search-row/.file-tree-hint. */
+/* Changed-files list: the badge letter is always visible, color is not the only signal. */
 .change-badge {
   display: inline-flex;
   align-items: center;
@@ -809,8 +786,7 @@ button.file-line-num:focus-visible {
   cursor: default;
   overflow: hidden;
 }
-/* The name shrinks so the row never widens the 260px column; without min-width:0 a flex item refuses to
-   shrink below its content and pushes the reason text into the right pane. */
+/* Without min-width:0 the flex item would push the reason text out of the 260px column. */
 .file-change-row-disabled .file-search-name {
   flex: 1 1 auto;
   min-width: 0;
@@ -826,8 +802,7 @@ button.file-line-num:focus-visible {
   color: var(--text-muted);
 }
 
-/* Visually hidden but exposed to assistive tech (screen-reader-only). Used to voice the change status word
-   that the decorative, aria-hidden badge letter cannot. */
+/* Screen-reader only: voices the status word the aria-hidden badge letter cannot. */
 .file-browser-sr-only {
   position: absolute;
   width: 1px;
@@ -840,8 +815,7 @@ button.file-line-num:focus-visible {
   border: 0;
 }
 
-/* Toolbar: view switch (All/Unstaged/vs HEAD) + Refresh, first child of
-   .file-browser-roots. */
+/* Toolbar */
 .file-browser-toolbar {
   display: flex;
   align-items: center;
@@ -849,7 +823,6 @@ button.file-line-num:focus-visible {
   gap: 3px;
   margin-bottom: 0;
 }
-/* Plain text tabs: no pill backdrop; the active one is brighter with a soft tint. */
 .file-browser-viewswitch {
   display: flex;
   gap: 2px;
@@ -879,7 +852,7 @@ button.file-line-num:focus-visible {
   margin-left: auto;
 }
 
-/* Files / Comments: underlined tabs above the file panel; the files panel keeps its own column layout. */
+/* Files / Comments tabs */
 .file-browser-panelswitch {
   align-self: stretch;
   gap: 14px;
@@ -904,7 +877,7 @@ button.file-line-num:focus-visible {
   gap: 10px;
 }
 
-/* === Comments list: one row-button per file comment, grouped by root / file. === */
+/* Comments list */
 .file-comments-list {
   flex: 1;
   min-height: 0;
@@ -958,7 +931,6 @@ button.file-line-num:focus-visible {
   border-color: rgba(var(--attention-rgb), 0.5);
 }
 
-/* Уважаем prefers-reduced-motion: гасим все декоративные переходы браузера. */
 @media (prefers-reduced-motion: reduce) {
   .file-browser-resizer,
   .file-browser-root,
@@ -976,7 +948,7 @@ button.file-line-num:focus-visible {
   }
 }
 
-/* === Narrow modal: the file tree becomes a slide-over over the preview. === */
+/* Narrow modal: the tree slides over the preview */
 @media (max-width: 720px) {
   .file-browser-modal {
     width: calc(100vw - 20px);
@@ -994,7 +966,7 @@ button.file-line-num:focus-visible {
     color: var(--text-secondary);
     cursor: pointer;
   }
-  /* Header on a phone: the title truncates first; the actions never shrink below tappable size. */
+  /* Phone header: the title truncates first, actions stay tappable. */
   .file-browser-header { gap: 8px; padding: 10px 12px; }
   .file-browser-header h2 {
     flex: 1 1 0;
@@ -1030,8 +1002,7 @@ button.file-line-num:focus-visible {
 
   .file-browser-body { position: relative; }
 
-  /* Tree off-canvas: slides from the left over the preview; the preview column
-     takes the full width. The inline flex-basis is dropped in JS on narrow. */
+  /* The inline flex-basis is dropped in JS on narrow. */
   .file-browser-body.narrow .file-browser-roots {
     position: absolute;
     top: 0;
@@ -1048,7 +1019,6 @@ button.file-line-num:focus-visible {
   }
   .file-browser-body.narrow.tree-open .file-browser-roots { transform: none; }
 
-  /* The drag resizer is meaningless in slide-over mode. */
   .file-browser-body.narrow .file-browser-resizer { display: none; }
 
   .file-browser-body.narrow .file-browser-content { flex: 1; min-width: 0; }

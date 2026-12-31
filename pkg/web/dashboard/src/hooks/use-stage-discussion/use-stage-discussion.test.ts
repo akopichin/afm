@@ -67,7 +67,7 @@ describe('useStageDiscussion', () => {
 describe('appendPage', () => {
   const msg = (id: string, authorKind: string, extra: Partial<DiscussionMessage> = {}): DiscussionMessage => ({ id, authorKind, round: 0, body: id, createdAt: '', ...extra })
 
-  // Deterministic pseudo-random pages: human posts (some unanswered) and replies of every author kind to earlier posts.
+  // Deterministic pseudo-random pages.
   function generatePages(seed: number): DiscussionMessage[][] {
     let state = seed
     const next = (n: number) => (state = (state * 1103515245 + 12345) % 2147483648) % n

@@ -6,14 +6,9 @@ import { EMPTY_BROWSER_VIEW, FileBrowserModal, type BrowserView, type SelectedFi
 type FileBrowserMode = 'browse' | 'picker'
 
 type FileBrowserContextValue = {
-  // Открывает модалку в свободном режиме просмотра проекта (кнопка снизу —
-  // "Copy references", кладёт выбранное в буфер обмена).
   openBrowser: () => void
-  // Открывает модалку в режиме выбора файлов для вставки: onInsert получает собранные референсы выбранных
-  // файлов и вызывается по клику на "Insert references" (который тут же закрывает модалку).
   pickFiles: (onInsert: (references: string[]) => void) => void
-  // capabilities.file_browser с бэкенда. false — единственный источник правды "показывать ли кнопку
-  // 'Attach project file'/'Open project files' и можно ли вообще открыть модалку".
+  // capabilities.file_browser с бэкенда; false запрещает и открытие модалки.
   enabled: boolean
 }
 
@@ -25,51 +20,45 @@ export function useFileBrowser(): FileBrowserContextValue {
   return ctx
 }
 
-// Лёгкий вариант useFileBrowser для мест, которым нужен только флаг enabled ДО того, как решать,
-// монтировать ли что-то, зовущее useFileBrowser.
+// Только флаг enabled, чтобы решить до монтирования тех, кто зовёт useFileBrowser.
 export function useFileBrowserEnabled(): boolean {
   const ctx = useContext(FileBrowserContext)
   return ctx?.enabled ?? false
 }
 
-// useFileBrowserOptional — как useFileBrowser, но НЕ бросает вне провайдера.
 export function useFileBrowserOptional(): FileBrowserContextValue | null {
   return useContext(FileBrowserContext)
 }
 
 type FileBrowserProviderProps = {
   children: ReactNode
-  // Новый flowName/startedAt сбрасывает selection и закрывает модалку предыдущего рана.
+  // Новый flowName/startedAt сбрасывает selection и закрывает модалку.
   flowName: string
   startedAt: string
-  // capabilities.file_browser, проброшенный из App.tsx.
   enabled?: boolean
-  // onOpenChange сообщает App о модалке, чтобы подавить auto-attention за оверлеем.
+  // Для App: подавить auto-attention за оверлеем.
   onOpenChange?: (open: boolean) => void
   attentionShortcut?: { label: string; onActivate: () => void } | null
 }
 
-// JSON.stringify кодирует пару root/path без коллизий разделителей и контрольных байтов в исходнике.
+// JSON.stringify: пара root/path без коллизий разделителей.
 function selectionKey(root: string, path: string): string {
   return JSON.stringify([root, path])
 }
 
-// FileBrowserProvider хранит selection и режим между закрытиями; модалка при закрытии размонтируется.
+// Selection и режим переживают закрытие: модалка при нём размонтируется.
 export function FileBrowserProvider({ children, flowName, startedAt, enabled = true, onOpenChange, attentionShortcut = null }: FileBrowserProviderProps): ReactElement {
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<FileBrowserMode>('browse')
   const [selection, setSelection] = useState<Map<string, SelectedFile>>(new Map())
   const [selectionError, setSelectionError] = useState<string | null>(null)
   const onInsertRef = useRef<((references: string[]) => void) | null>(null)
-  // Открытый файл/корень/вкладка/прокрутка переживают закрытие Files; ref, потому что перерисовка не нужна.
   const viewRef = useRef<BrowserView>(EMPTY_BROWSER_VIEW)
 
-  // Finding 7: генерация "эпохи" selection'а — счётчик, а не boolean, потому что за время жизни провайдера
-  // таких эпох может смениться сколько угодно.
+  // Эпоха selection: счётчик, а не boolean, эпох за жизнь провайдера много.
   const generationRef = useRef(0)
   const pendingRef = useRef<Set<string>>(new Set())
 
-  // Элемент, из которого открыли оверлей. Ловим на открытии, восстанавливаем на закрытии/сабмите.
   const openerRef = useRef<HTMLElement | null>(null)
   function captureOpener(): void {
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -77,8 +66,7 @@ export function FileBrowserProvider({ children, flowName, startedAt, enabled = t
   function restoreOpener(): void {
     const el = openerRef.current
     openerRef.current = null
-    // Кнопка ещё в DOM и видима? Вернём фокус. Если её больше нет (напр. сменился
-    // прогон и шапка перерисовалась) — тихо ничего не делаем.
+    // Кнопки может уже не быть (сменился прогон).
     if (el !== null && el.isConnected) el.focus()
   }
 
@@ -94,10 +82,10 @@ export function FileBrowserProvider({ children, flowName, startedAt, enabled = t
     setSelectionError(null)
     onInsertRef.current = null
     viewRef.current = EMPTY_BROWSER_VIEW
-    restoreOpener() // no-op на маунте (opener пуст) и когда кнопка уже исчезла
+    restoreOpener()
   }, [flowName, startedAt])
 
-  // Сообщаем App об открытии/закрытии через ref, чтобы смена callback не перезапускала эффект.
+  // Через ref: смена callback не должна перезапускать эффект.
   const onOpenChangeRef = useRef(onOpenChange)
   onOpenChangeRef.current = onOpenChange
   useEffect(() => {
@@ -124,8 +112,7 @@ export function FileBrowserProvider({ children, flowName, startedAt, enabled = t
   )
 
   const close = useCallback(() => {
-    // Пикер закрывается без сабмита — если это была picker-сессия, её эпоха тоже кончилась: следующий
-    // pickFiles не должен унаследовать ещё не разрешившийся getReference из отменённой сессии.
+    // Иначе следующий pickFiles унаследует неразрешённый getReference отменённой сессии.
     if (mode === 'picker') bumpGeneration()
     setOpen(false)
     restoreOpener()
@@ -142,8 +129,7 @@ export function FileBrowserProvider({ children, flowName, startedAt, enabled = t
         })
         return
       }
-      // Дедуп повторного клика по тому же файлу, пока первый getReference ещё
-      // не разрешился — иначе двойной клик плодит два параллельных запроса.
+      // Двойной клик не должен плодить два запроса.
       if (pendingRef.current.has(key)) return
       pendingRef.current.add(key)
       setSelectionError(null)

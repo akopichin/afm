@@ -20,15 +20,15 @@ const tool = (n: number): AfmEvent => event('agent_action', { tool: 'Read', deta
 const text = (n: number, detail = `message ${n}`): AfmEvent => event('agent_action', { tool: 'text', detail }, n)
 const range = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, i) => from + i)
 
-// A scroller with a fixed layout (jsdom has none), scrolled by a reader's wheel gesture.
+// jsdom has no layout.
 function scrollFeed(container: HTMLElement, scrollTop: number): HTMLElement {
   const scroll = container.querySelector('.feed-scroll') as HTMLElement
   Object.defineProperties(scroll, { scrollHeight: { value: 5000, configurable: true }, clientHeight: { value: 200, configurable: true } })
-  // The scroller stood on the other side before the gesture: a user scroll is told by where the scroller moved.
+  // A user scroll is told by where the scroller moved.
   scroll.scrollTop = scrollTop < 4000 ? 4800 : 100
   fireEvent.scroll(scroll)
   scroll.scrollTop = scrollTop
-  // One act with a frozen clock: a slow render between the gesture and its scroll event must not outlive the gesture window.
+  // Frozen clock: a slow render must not outlive the gesture window.
   const now = vi.spyOn(performance, 'now').mockReturnValue(performance.now())
   try {
     act(() => {
@@ -39,14 +39,13 @@ function scrollFeed(container: HTMLElement, scrollTop: number): HTMLElement {
   return scroll
 }
 
-// A small viewport: the list may mount only the rows around it.
 const smallViewport = (feed: ReactElement): ReactElement => (
   <VirtuosoMockContext.Provider value={{ viewportHeight: 400, itemHeight: 20 }}>{feed}</VirtuosoMockContext.Provider>
 )
 const mounted = (container: HTMLElement): number => container.querySelectorAll('[data-virtual-row-key]').length
 
 const noMesh = { roster: { enabled: true, probed: true, participants: [], threads: [] }, profiles: [], stages: [], pick: null }
-// rowIndex — where the feed's own model puts a row: the index the list is asked to scroll to.
+// The index the list is asked to scroll to.
 const rowIndex = (events: AfmEvent[], messages: MeshMessage[], key: string): number | undefined =>
   buildVirtualFeedRows(buildFeedTimeline(toFeedItems(events), messages, 'all'), new Set()).indexByKey.get(key)
 const conversationOf = async (messages: MeshMessage[], threads: Record<string, unknown> = {}) =>
@@ -68,7 +67,6 @@ describe('FeedWorkspace virtual feed', () => {
   it('one group of 5000 board rows is 5000 rows of the list, not one block', () => {
     const { container } = render(smallViewport(<FeedWorkspace events={range(1, 5001).map(board)} stageId="s1" />))
     expect(mounted(container)).toBeLessThan(80)
-    // Each mounted row is its own group element, in the order of the history.
     expect(container.querySelectorAll('.feed-group')).toHaveLength(mounted(container))
     expect(container.querySelector('[data-virtual-row-key]')?.textContent).toContain('k1')
   })
@@ -134,7 +132,7 @@ describe('FeedWorkspace virtual feed', () => {
       rerender(<FeedWorkspace events={[tool(2), tool(3), tool(4)]} stageId="s1" />)
       expect(container.querySelector('button.feed-tool-summary')).toHaveAttribute('aria-expanded', 'true')
       expect(container.querySelectorAll('.feed-tool-rows .feed-item')).toHaveLength(3)
-      // Every call of the series is gone: a new series with the same look starts closed.
+      // A new series with the same look starts closed.
       rerender(<FeedWorkspace events={[tool(7), tool(8)]} stageId="s1" />)
       expect(container.querySelector('button.feed-tool-summary')).toHaveAttribute('aria-expanded', 'false')
       rerender(<FeedWorkspace events={[tool(2), tool(3), tool(4)]} stageId="s1" />)
@@ -153,7 +151,7 @@ describe('FeedWorkspace virtual feed', () => {
 
   describe('unseen count', () => {
     const badge = (container: HTMLElement): string | undefined => container.querySelector('.jump-latest-count')?.textContent ?? undefined
-    // The list is capped: the window slides while the arrival counter keeps growing.
+    // The window slides while the arrival counter keeps growing.
     const capped = (from: number): AfmEvent[] => range(from, from + 400).map((n) => text(n))
     const view = (events: AfmEvent[], arrivals: number, stageId: string | null = 's1') => <FeedWorkspace events={events} stageId={stageId} arrivals={arrivals} />
 
@@ -175,7 +173,7 @@ describe('FeedWorkspace virtual feed', () => {
       const events = range(1, 11).map((n) => text(n))
       const { container, rerender } = render(view(events, 10))
       scrollFeed(container, 100)
-      // Two arrivals inserted before the tail (as a history merge does) still count as two.
+      // Inserted before the tail, as a history merge does.
       rerender(view([...events.slice(0, 9), text(11), text(12), events[9] as AfmEvent], 12))
       expect(badge(container)).toBe('2')
     })
@@ -220,7 +218,7 @@ describe('FeedWorkspace virtual feed', () => {
       expect(badge(container)).toBe('3')
     })
 
-    // Cases driven by a real EventBuffer: the counter and the list come from the same pipeline the app uses.
+    // A real EventBuffer: the same pipeline the app uses.
     describe('with an EventBuffer', () => {
       const frame = (buffer: EventBuffer, events: AfmEvent[]) => <FeedWorkspace events={events} stageId="s1" arrivals={buffer.arrivals().stages.get('s1') ?? 0} />
       const accept = (buffer: EventBuffer, ns: number[]): AfmEvent[] => {
@@ -373,7 +371,6 @@ describe('FeedWorkspace virtual feed', () => {
         const events = [text(2), text(3), tool(4), tool(5)]
         const { container, rerender } = render(<FeedWorkspace events={events} stageId="s1" mesh={noMesh} />)
         const scroll = container.querySelector('.feed-scroll') as HTMLElement
-        // The expanded series stands 331px from the end when it is collapsed.
         Object.defineProperties(scroll, { scrollHeight: { value: 1331, configurable: true }, clientHeight: { value: 200, configurable: true } })
         scroll.scrollTop = 800
         const summary = container.querySelector('button.feed-tool-summary') as HTMLElement
@@ -381,7 +378,6 @@ describe('FeedWorkspace virtual feed', () => {
         fireEvent.click(summary)
         fireEvent.click(container.querySelector('.conversation-quote-jump') as HTMLElement)
         expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeInTheDocument()
-        // The list ends at the bottom after the layout, without a scroll event.
         Object.defineProperty(scroll, 'scrollHeight', { value: 1000, configurable: true })
         for (let second = 0; second < 5; second++) {
           rerender(<FeedWorkspace events={[...events, text(10 + second)]} stageId="s1" mesh={noMesh} />)
@@ -454,7 +450,6 @@ describe('FeedWorkspace virtual feed', () => {
           const [first, second] = summaryButtons(container)
           expect(first).toHaveAttribute('aria-expanded', 'true')
           expect(second).toHaveAttribute('aria-expanded', 'false')
-          // Only the first series shows its calls: two are left of it.
           expect(container.querySelectorAll('.feed-tool-rows .feed-item')).toHaveLength(2)
         }
       })
@@ -555,7 +550,7 @@ describe('FeedWorkspace Markdown parsing', () => {
     parse.mockClear()
     render_.mockClear()
     rerender(<FeedWorkspace events={[...base, text(21, 'unique body 21 **bold**')]} stageId="s1" />)
-    // The new row: one parse to find code blocks plus the render itself (which parses too).
+    // One parse to find code blocks plus the render.
     expect(render_.mock.calls.length).toBeLessThanOrEqual(1)
     expect(parse.mock.calls.length).toBeLessThanOrEqual(2)
   })
@@ -581,9 +576,8 @@ describe('FeedWorkspace Markdown parsing', () => {
   })
 })
 
-// Scroll ownership: while the reader scrolls by hand the feed does not move on its own; an explicit Jump moves it at once.
 describe('FeedWorkspace scroll ownership', () => {
-  // A controlled clock: the gesture window is measured with performance.now.
+  // The gesture window is measured with performance.now.
   let clock = 0
   beforeEach(() => {
     resetUnknownCommandLabels()
@@ -593,7 +587,6 @@ describe('FeedWorkspace scroll ownership', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  // stand — a following feed at the given distance above the bottom of a 200 px viewport.
   const stand = (container: HTMLElement, scrollHeight: number, scrollTop: number): HTMLElement => {
     const scroll = container.querySelector('.feed-scroll') as HTMLElement
     Object.defineProperties(scroll, { scrollHeight: { value: scrollHeight, configurable: true }, clientHeight: { value: 200, configurable: true } })
@@ -651,7 +644,7 @@ describe('FeedWorkspace scroll ownership', () => {
     fireEvent.keyDown(scroll, { key: 'PageDown' })
     scrollTo(scroll, 700)
     resetListCalls()
-    // The capped window evicts its oldest event behind the conversation row: the anchor restore waits for the PageDown.
+    // The anchor restore waits for the PageDown.
     rerender(<FeedWorkspace events={[...events.slice(1), text(60)]} stageId="s1" mesh={noMesh} />)
     expect(listCalls.scrolls).toEqual([])
     scrollTo(scroll, 820)
@@ -667,7 +660,7 @@ describe('FeedWorkspace scroll ownership', () => {
     const scroll = stand(container, 1030, 800)
     fireEvent.pointerDown(scroll)
     resetListCalls()
-    // A tail request during the hold would land on stale size estimates far above the bottom.
+    // A tail request during the hold would land on stale size estimates.
     listCalls.move = () => moveScroller(scroll, 400)
     rerender(<FeedWorkspace events={[text(10), text(11)]} stageId="s1" />)
     expect(tailRequested()).toBe(false)
@@ -687,7 +680,7 @@ describe('FeedWorkspace scroll ownership', () => {
     scrollTo(scroll, 500)
     expect(jumpShown()).toBe(true)
     resetListCalls()
-    // The jump moves the scroller while the wheel is still recent: that scroll is the jump's, not the wheel's.
+    // The wheel is still recent, but this scroll is the jump's.
     listCalls.move = () => moveScroller(scroll, 400)
     fireEvent.click(screen.getByRole('button', { name: /Jump to latest/ }))
     expect(lastScroll()).toEqual({ index: 'LAST', align: 'end', behavior: 'auto' })
@@ -757,9 +750,8 @@ describe('FeedWorkspace scroll ownership', () => {
     expect(jumpShown()).toBe(false)
   })
 
-  // Opening a report keeps the row keys: no composition change consumes the hold it places.
+  // Opening a report keeps the row keys, so nothing consumes the hold.
   describe('a report opened while an anchor restore waits for a gesture', () => {
-    // 20 px rows in the order of the feed's own model, under a 200 px scroller at its scrollTop.
     let keys: string[] = []
     const keysOf = (events: AfmEvent[], messages: MeshMessage[] = []): string[] => buildVirtualFeedRows(buildFeedTimeline(toFeedItems(events), messages, 'all'), new Set()).rows.map((row) => row.key)
     const show = (rerender: (ui: ReactElement) => void, events: AfmEvent[], messages: MeshMessage[] = []): void => {
@@ -768,7 +760,6 @@ describe('FeedWorkspace scroll ownership', () => {
     }
     const verify = (n: number): AfmEvent => event('verify_result', { verification_id: 'v1', step: 1, verdict: 'pass', reason: 'ok', command: 'go test', report_path: 'r.md' }, n)
     const topOf = (container: HTMLElement, key: string): number => container.querySelector(`[data-virtual-row-key="${key}"]`)!.getBoundingClientRect().top
-    // The list moves its scroller to the requested row, with the scroll event of a real list.
     const moveOnRequest = (scroll: HTMLElement): void => {
       listCalls.move = (location) => {
         const { index, offset = 0 } = location as { index: number; offset?: number }
@@ -795,7 +786,7 @@ describe('FeedWorkspace scroll ownership', () => {
     afterEach(() => vi.useRealTimers())
 
     it('after two capped renames of a series, the restore they deferred does not move the report the reader opened', async () => {
-      // A window of 30 events behind three conversation rows that stay; calls 4-6 make one series, keyed by its first call.
+      // Calls 4-6 make one series, keyed by its first call.
       const messages = [1, 2, 3].map((n): MeshMessage => ({ id: `c${n}`, thread_id: 't1', sender_id: 'run:qa', recipient_ids: ['stage:s1'], kind: 'message', body: `conversation ${n}`, seq: n, created_at: at(n - 4) }))
       await conversationOf(messages)
       const windowFrom = (from: number): AfmEvent[] => range(from, from + 30).map((n) => (n <= 6 ? tool(n) : n === 8 ? verify(n) : text(n)))
@@ -808,7 +799,7 @@ describe('FeedWorkspace scroll ownership', () => {
       expect(jumpShown()).toBe(true)
       resetListCalls()
       show(rerender, windowFrom(5), messages)
-      // The wheel goes on and captures the series under its new key; the next eviction renames it again.
+      // The next eviction renames the series again.
       scrollTo(scroll, 53)
       act(() => vi.advanceTimersByTime(20))
       show(rerender, windowFrom(6), messages)
@@ -837,7 +828,6 @@ describe('FeedWorkspace scroll ownership', () => {
       expect(listCalls.scrolls).toEqual([])
       expect(topOf(container, 'seq:8')).toBe(10)
       await openReport()
-      // A later wheel down leaves seq:9 10 px above the top; then rows above it merge away again.
       clock += 200
       fireEvent.wheel(scroll, { deltaY: 50 })
       scrollTo(scroll, 150)
@@ -853,7 +843,7 @@ describe('FeedWorkspace scroll ownership', () => {
     })
 
     it('a composition change after the report was opened over two capped renames restores the rows seen at the click', async () => {
-      // A window of 30 events behind three conversation rows that stay; calls 4-6 make one series, keyed by its first call.
+      // Calls 4-6 make one series, keyed by its first call.
       const messages = [1, 2, 3].map((n): MeshMessage => ({ id: `c${n}`, thread_id: 't1', sender_id: 'run:qa', recipient_ids: ['stage:s1'], kind: 'message', body: `conversation ${n}`, seq: n, created_at: at(n - 4) }))
       await conversationOf(messages)
       const windowFrom = (from: number): AfmEvent[] => range(from, from + 30).map((n) => (n <= 6 ? tool(n) : n === 8 ? verify(n) : text(n)))
@@ -866,7 +856,7 @@ describe('FeedWorkspace scroll ownership', () => {
       expect(jumpShown()).toBe(true)
       resetListCalls()
       show(rerender, windowFrom(5), messages)
-      // The wheel goes on and captures the series under its new key; the next eviction renames it again.
+      // The next eviction renames the series again.
       scrollTo(scroll, 53)
       act(() => vi.advanceTimersByTime(20))
       show(rerender, windowFrom(6), messages)
@@ -874,7 +864,7 @@ describe('FeedWorkspace scroll ownership', () => {
       expect(topOf(container, 'seq:8')).toBe(47)
       await openReport()
       moveOnRequest(scroll)
-      // Two later conversation messages land above the event rows: the composition changes without a scroll that captures anchors.
+      // The composition changes without a scroll that captures anchors.
       const incoming: MeshMessage = { id: 'c4', thread_id: 't1', sender_id: 'run:qa', recipient_ids: ['stage:s1'], kind: 'message', body: 'conversation 4', seq: 4, created_at: at(3) }
       const nextMessages = [...messages, incoming, { ...incoming, id: 'c5', seq: 5, body: 'conversation 5', created_at: at(4) }]
       await conversationOf(nextMessages)

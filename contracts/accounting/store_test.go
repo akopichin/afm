@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// writeUsageFixture appends a valid record and an unterminated JSON tail to model a torn write.
+// valid record plus an unterminated tail, as after a torn write
 func writeUsageFixture(t *testing.T, path string) {
 	t.Helper()
 	full := `{"record_version":1,"stage_id":"backend","phase":"implementation","metered":true,"priced":false,"tokens":{"uncached_input":48583,"cache_read":47616,"output":1130}}` + "\n"
@@ -54,7 +54,6 @@ func TestLoadMissingFileIsEmpty(t *testing.T) {
 
 func TestLoadTornTailTolerated(t *testing.T) {
 	dir := t.TempDir()
-	// one valid line + a truncated line without newline
 	writeUsageFixture(t, filepath.Join(dir, "usage.jsonl"))
 	l, err := Load(dir)
 	if err != nil {
@@ -117,8 +116,7 @@ func TestOpenPreExistingCorruptFileReturnsUsableUnavailableStore(t *testing.T) {
 		t.Fatal("store opened over a corrupt file must start Unavailable")
 	}
 
-	// A subsequent Append must be a safe no-op: it must not panic, must
-	// return an error, and must not touch the already-corrupt file further.
+	// Append must now fail without touching the corrupt file.
 	if err := s.Append(obsGLM(), "backend", "implementation", ""); err == nil {
 		t.Fatal("expected Append to fail on an unavailable store")
 	}
@@ -135,8 +133,6 @@ func TestOpenPreExistingCorruptFileReturnsUsableUnavailableStore(t *testing.T) {
 	}
 }
 
-// openTestStore opens a fresh Store over a temp dir with a plain (no config-override) Resolver — the
-// common setup every CostSnapshot test needs.
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
 	r := NewResolver(PricingConfig{})
@@ -147,8 +143,6 @@ func openTestStore(t *testing.T) *Store {
 	return s
 }
 
-// unmeteredObs is an Observation for a process that produced no usable usage at all (Metered=false) —
-// still one invocation, still attributable to a stage, just with nothing to price.
 func unmeteredObs() Observation {
 	return Observation{
 		Metered: false,
@@ -156,8 +150,6 @@ func unmeteredObs() Observation {
 	}
 }
 
-// sameBundleIdentity reports whether both CostBundles were produced by the same CostSnapshot build, by
-// comparing the Store revision each was built from.
 func sameBundleIdentity(a, b CostBundle) bool {
 	return a.builtAt == b.builtAt
 }
@@ -168,7 +160,7 @@ func TestCostSnapshot_RevisionCacheReusesBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	b1 := s.CostSnapshot()
-	b2 := s.CostSnapshot() // no Append between
+	b2 := s.CostSnapshot()
 	if !sameBundleIdentity(b1, b2) {
 		t.Fatal("expected cached bundle reuse without rebuild")
 	}
@@ -192,7 +184,6 @@ func TestCostSnapshot_CacheInvalidatesOnUnavailableLatch(t *testing.T) {
 		t.Fatalf("expected HealthOK, got %v", b1.Health)
 	}
 
-	// Force the next write to fail, latching unavailable.
 	if err := s.f.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +241,7 @@ func TestCostSnapshot_CallerMutationDoesNotCorruptLaterSnapshot(t *testing.T) {
 	b1.Stages["injected"] = &CostView{DisplayCost: "corrupted"}
 	b1.Issues = append(b1.Issues, CoverageIssue{Kind: "corrupted"})
 
-	b2 := s.CostSnapshot() // cache hit — must not see the mutation above
+	b2 := s.CostSnapshot() // cache hit: must not see the mutation above
 	if _, ok := b2.Stages["injected"]; ok {
 		t.Fatal("mutating a returned Stages map corrupted a later cached snapshot")
 	}
@@ -262,7 +253,7 @@ func TestCostSnapshot_CallerMutationDoesNotCorruptLaterSnapshot(t *testing.T) {
 	if err := s.Append(obsGLM(), "backend", "review", ""); err != nil {
 		t.Fatal(err)
 	}
-	b3 := s.CostSnapshot() // fresh rebuild — must not see the mutation above either
+	b3 := s.CostSnapshot() // fresh rebuild: must not see the mutation above either
 	if _, ok := b3.Stages["injected-2"]; ok {
 		t.Fatal("mutating a returned Stages map corrupted a later rebuilt snapshot")
 	}
@@ -287,7 +278,7 @@ func TestCostSnapshot_CallerMutatingNestedCostViewDoesNotCorrupt(t *testing.T) {
 	stage.Models = append(stage.Models, "injected-model")
 	*stage.CacheHitRatio = -1
 
-	b2 := s.CostSnapshot() // same revision — cache hit
+	b2 := s.CostSnapshot()
 	stage2 := b2.Stages["backend"]
 	if _, ok := stage2.Phases["injected-phase"]; ok {
 		t.Fatal("mutating a returned CostView.Phases corrupted a later cached snapshot")
@@ -317,8 +308,6 @@ func TestCostSnapshot_ColdBuildMatchesDirectLedgerAggregation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Compute the expected byStage/run the old way, directly against the live ledger, for comparison against
-	// what CostSnapshot (cache miss) actually built.
 	wantByStage := s.ledger.SummaryByStage()
 	wantRun := s.ledger.RunSummary()
 	wantBundle := buildCostBundle(s.ledger.Records(), wantByStage, wantRun, s.unavailable, s.revision)
@@ -370,8 +359,6 @@ func TestStoreUnavailableAfterWriteFailureStopsWrites(t *testing.T) {
 		t.Fatal("fresh store must not start unavailable")
 	}
 
-	// Close the underlying file out from under the store to force the next
-	// write to fail, simulating a real write/fsync error.
 	if err := s.f.Close(); err != nil {
 		t.Fatal(err)
 	}

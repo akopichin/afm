@@ -10,15 +10,13 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// gitUse is the mapping form of use: a pack in a Git repository, pinned by an explicit tag, branch or commit.
 type gitUse struct {
 	Git  string `yaml:"git"`
 	Ref  string `yaml:"ref"`
 	Path string `yaml:"path,omitempty"`
 }
 
-// ParseSource reads a use value: a path to a local pack, relative to the flow file's directory flowDir, or a
-// mapping {git, ref, path} naming a pack in a Git repository.
+// use is a path relative to flowDir or a mapping {git, ref, path}.
 func ParseSource(use *yaml.Node, flowDir string) (pipeline.Source, error) {
 	use = resolveAlias(use)
 	switch {

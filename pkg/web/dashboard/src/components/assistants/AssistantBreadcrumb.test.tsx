@@ -43,8 +43,7 @@ describe('AssistantBreadcrumb', () => {
     expect(screen.getByText('Mobile')).toBeInTheDocument()
     expect(screen.getByText(/Depth 3 of 4/)).toBeInTheDocument()
 
-    // QA is the immediate parent of Mobile — distinguished from Frontend (an earlier ancestor) and from
-    // Mobile itself (the current task).
+    // QA is the immediate parent of Mobile.
     expect(screen.getByText('QA').closest('li')).toHaveAttribute('data-immediate-parent', 'true')
     expect(screen.getByText('Frontend').closest('li')).not.toHaveAttribute('data-immediate-parent')
     expect(screen.getByText('Mobile').closest('li')).toHaveAttribute('data-current', 'true')

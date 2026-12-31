@@ -45,11 +45,9 @@ describe('AttachHelperDialog', () => {
     const attachSpy = vi.spyOn(runClient, 'attachAssistant').mockResolvedValue({ taskId: 't-9' })
     const { onAttached } = renderDialog()
 
-    // Unavailable profile is not offered.
     expect(screen.queryByText('Ghost')).toBeNull()
     expect(screen.getByText('Code reviewer')).toBeTruthy()
 
-    // Instruction is required to enable submit.
     const submit = screen.getByRole('button', { name: 'Attach helper' })
     expect((submit as HTMLButtonElement).disabled).toBe(true)
 

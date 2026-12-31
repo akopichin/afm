@@ -15,17 +15,15 @@ import (
 	"github.com/akopichin/afm/pkg/usageview"
 )
 
-// UsageAnalyticsSource is the read model behind GET /api/usage/analytics; *accounting.Analytics satisfies it.
 type UsageAnalyticsSource interface {
 	Facts() *accounting.Facts
 }
 
-// UsageModeFor maps the accounting display switches to the analytics mode.
 func UsageModeFor(accountingEnabled, showMoney bool) UsageAnalyticsMode {
 	return usageview.ModeFor(accountingEnabled, showMoney)
 }
 
-// usageModeOrClosed keeps an unset or unknown mode from exposing more than the least permissive one.
+// An unset or unknown mode must not expose more than the least permissive one.
 func usageModeOrClosed(mode UsageAnalyticsMode) UsageAnalyticsMode { return mode.OrClosed() }
 
 const (
@@ -35,7 +33,6 @@ const (
 	usageMaxTextLen   = 256
 )
 
-// usageParams is a validated request.
 type usageParams struct {
 	view     UsageView
 	group    UsageGroup
@@ -45,12 +42,12 @@ type usageParams struct {
 	model    string
 	sort     UsageSort
 	dir      UsageDir
-	limit    int // jobs view only
+	limit    int
 	cursor   string
 	focusJob string
 }
 
-// usageRequestError is a rejected request: invalid_param (400) or stale_cursor (409).
+// invalid_param is 400, stale_cursor 409.
 type usageRequestError struct {
 	code    UsageErrorCode
 	message string
@@ -104,7 +101,7 @@ func (s *Server) usageResponse(values url.Values) (UsageAnalytics, error) {
 	facts := s.usageAnalytics.Facts()
 	revision := facts.Revision()
 
-	// A cursor pins as_of: pages of one walk are ordered by durations measured at the same instant.
+	// A cursor pins as_of, so pages of one walk are ordered by durations measured at the same instant.
 	asOf := s.usageNow().UTC().Truncate(time.Millisecond)
 	var offset int
 	if p.cursor != "" {
@@ -144,7 +141,7 @@ func (s *Server) usageResponse(values url.Values) (UsageAnalytics, error) {
 			Comparison: usageview.NewRows(sel.Rows(accounting.Group(p.group), sortKey, desc)),
 			Timeline:   usageview.NewTimeline(sel.Timeline(usageTimelineMax)),
 		}
-	default: // UsageViewJobs: the parser admits no other view
+	default:
 		page, err := s.usageJobsPage(facts, sel, p, revision, asOf, offset)
 		if err != nil {
 			return UsageAnalytics{}, err
@@ -186,7 +183,6 @@ func (s *Server) usageJobsPage(facts *accounting.Facts, sel *accounting.Selectio
 	return page, nil
 }
 
-// echo is the normalized request the response answers.
 func (p usageParams) echo() UsageQuery {
 	q := UsageQuery{
 		View: p.view, Group: p.group, Scope: p.scope, StageID: p.stageID, Agent: p.agent, Model: p.model,
@@ -271,7 +267,6 @@ func (p *usageParams) checkPaging(values url.Values) error {
 	return nil
 }
 
-// resolveOrder applies the sort and direction defaults and rejects a sort the view or mode cannot serve.
 func (p *usageParams) resolveOrder(values url.Values, mode UsageAnalyticsMode) error {
 	var allowed []UsageSort
 	p.sort = defaultUsageSort(mode)
@@ -296,7 +291,6 @@ func (p *usageParams) resolveOrder(values url.Values, mode UsageAnalyticsMode) e
 	return err
 }
 
-// defaultUsageSort orders rows by the most telling metric the mode has.
 func defaultUsageSort(mode UsageAnalyticsMode) UsageSort {
 	switch {
 	case mode.HasMoney():
@@ -308,7 +302,7 @@ func defaultUsageSort(mode UsageAnalyticsMode) UsageSort {
 	}
 }
 
-// enumParam reads a parameter that must be def or one of others; def is used when it is absent.
+// def is used when the parameter is absent.
 func enumParam[T ~string](values url.Values, name string, def T, others ...T) (T, error) {
 	raw := values.Get(name)
 	if raw == "" {
@@ -320,7 +314,7 @@ func enumParam[T ~string](values url.Values, name string, def T, others ...T) (T
 	return def, invalidParam("invalid %s %.40q", name, raw)
 }
 
-// textParam reads a value that is an ID or key. It is only ever compared, never used as a path.
+// Only compared, never used as a path.
 func textParam(values url.Values, name string, maxLen int) (string, error) {
 	v := values.Get(name)
 	if len(v) > maxLen || !utf8.ValidString(v) || slices.ContainsFunc([]rune(v), unicode.IsControl) {

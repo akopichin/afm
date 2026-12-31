@@ -18,27 +18,23 @@ const (
 	toolBudgetResume     = "afm_budget_resume"
 )
 
-// ToolSpec declares one MCP tool. Service registers its tools from this table and a host that forwards the
-// tools of several runs reads the same table, so names, schemas and groups exist in one place.
+// ToolSpec is shared by Service and a host forwarding several runs' tools: names and schemas live in one place.
 type ToolSpec struct {
 	Name        string
 	Description string
-	// Group must be enabled for the tool to be offered; empty means a read tool that is always on.
+	// Empty Group means an always-on read tool.
 	Group Group
 	// AltGroup also enables the tool: a decision is offered to approve and to stages alike.
 	AltGroup    Group
 	Annotations *sdkmcp.ToolAnnotations
 	InputSchema *jsonschema.Schema
-	// RunBound tools take run_id; read tools of a single-run endpoint do not.
-	RunBound bool
+	RunBound    bool
 }
 
-// Offered reports whether the tool is available with the given groups.
 func (t ToolSpec) Offered(g Groups) bool {
 	return t.Group == "" || g.Has(t.Group) || (t.AltGroup != "" && g.Has(t.AltGroup))
 }
 
-// Tool is the SDK form of the spec.
 func (t ToolSpec) Tool() *sdkmcp.Tool {
 	return &sdkmcp.Tool{Name: t.Name, Description: t.Description, Annotations: t.Annotations, InputSchema: t.InputSchema}
 }
@@ -52,7 +48,7 @@ func newSpec[In any](name, description string, group Group, annotations *sdkmcp.
 	return ToolSpec{Name: name, Description: description, Group: group, Annotations: annotations, InputSchema: schema, RunBound: runBound}
 }
 
-// Catalog lists every tool the service can offer. Each call builds fresh schemas, so callers may keep them.
+// Each call builds fresh schemas, so callers may keep them.
 func Catalog() []ToolSpec {
 	readOnly := &sdkmcp.ToolAnnotations{ReadOnlyHint: true}
 	control := &sdkmcp.ToolAnnotations{DestructiveHint: ptr(false)}
@@ -115,7 +111,6 @@ func catalogByName() map[string]ToolSpec {
 	return specs
 }
 
-// ResourceTemplates lists the resources of a run as URI templates; run_id selects the run.
 func ResourceTemplates() []*sdkmcp.ResourceTemplate {
 	return []*sdkmcp.ResourceTemplate{
 		{
@@ -137,8 +132,6 @@ func ResourceTemplates() []*sdkmcp.ResourceTemplate {
 	}
 }
 
-// addTool registers the cataloged tool when the service's groups offer it. The handler is the only part that
-// stays with the tool's code.
 func addTool[In any](s *Service, name string, handler func(context.Context, *sdkmcp.CallToolRequest, In) (*sdkmcp.CallToolResult, any, error)) {
 	spec := s.specs[name]
 	if !spec.Offered(s.cfg.Groups) {

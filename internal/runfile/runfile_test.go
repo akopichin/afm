@@ -34,7 +34,7 @@ func TestReadReturnsAFileUpToTheLimitAndRefusesALargerOne(t *testing.T) {
 	}
 }
 
-// A symlink in a file's or a directory's place is refused, even one that stays inside the root.
+// Refused even when the symlink stays inside the root.
 func TestReadRefusesASymlinkAnywhereInThePath(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "s1", "real"), 0o755); err != nil {

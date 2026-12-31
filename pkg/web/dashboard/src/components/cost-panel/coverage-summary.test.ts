@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import { summarizeCoverageGroups } from './coverage-summary'
 import type { CoverageIssue } from '../../types/cost'
 
-// Coverage text must identify attribution and explain why invocations are unpriced.
 function makeIssue(overrides: Partial<CoverageIssue> = {}): CoverageIssue {
   return {
     kind: 'unpriced',
@@ -39,7 +38,7 @@ describe('summarizeCoverageGroups — attribution + reason', () => {
 
   it('omits the reason segment entirely when reason is empty', () => {
     const text = summarizeCoverageGroups([makeIssue({ reason: '' })])
-    // No dangling separator (e.g. trailing " — (×1)") when there is no reason.
+    // No dangling separator without a reason.
     expect(text).not.toMatch(/—\s*\(×1\)/)
   })
 
@@ -57,7 +56,6 @@ describe('summarizeCoverageGroups — attribution + reason', () => {
     expect(segments[1]).toContain('review')
     expect(segments[1]).toContain('unknown model')
     expect(segments[1]).toContain('×5')
-    // The two segments must not be identical strings — they describe different owners.
     expect(segments[0]).not.toBe(segments[1])
   })
 })

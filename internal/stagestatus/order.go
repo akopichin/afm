@@ -2,9 +2,8 @@ package stagestatus
 
 import "slices"
 
-// Order returns ids reordered so every stage comes after all of its dependencies; both transports show stages
-// in this order. Ties keep the original order, an unknown dependency is ignored, and a cycle leaves ids as given.
-// Stages go level by level, or with asListed by their place in ids, so that stages listed together stay together.
+// Order sorts ids after their dependencies; ties keep order, unknown deps are ignored, a cycle leaves ids as given.
+// With asListed, stages go by their place in ids instead of level by level.
 func Order(ids []string, dependsOn map[string][]string, asListed bool) []string {
 	index := make(map[string]int, len(ids))
 	for i, id := range ids {

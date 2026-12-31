@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Codes of an *ApprovalError, mirroring the engine's conditional-approval conflicts.
+// Codes of an *ApprovalError.
 const (
 	ApprovalCodeStale       = "approval_stale"
 	ApprovalCodeRunChanged  = "approval_run_changed"
@@ -37,8 +37,7 @@ type ApproveExpectedResult struct {
 	TransitionSeq    uint64 `json:"transition_seq"`
 }
 
-// ApprovalError is a refused conditional approval, e.g. Code == ApprovalCodeStale after a revised plan.
-// It unwraps to the underlying *HTTPError.
+// ApprovalError is a refused conditional approval; it unwraps to the underlying *HTTPError.
 type ApprovalError struct {
 	Code string
 	HTTP *HTTPError
@@ -50,16 +49,14 @@ func (e *ApprovalError) Error() string {
 
 func (e *ApprovalError) Unwrap() error { return e.HTTP }
 
-// ApprovalSnapshot reads the plan awaiting approval together with its revision
-// (GET /api/stages/<id>/approval).
+// ApprovalSnapshot reads the plan awaiting approval together with its revision.
 func (r *Run) ApprovalSnapshot(ctx context.Context, stageID string) (ApprovalSnapshot, error) {
 	var snapshot ApprovalSnapshot
 	err := r.getJSON(ctx, stagePath(stageID, "/approval"), &snapshot)
 	return snapshot, asApprovalError(err)
 }
 
-// ApproveExpected approves the stage plan only if its revision still equals req.ExpectedRevision
-// (POST /api/stages/<id>/approval). Unlike Approve it never approves a plan the caller has not seen.
+// ApproveExpected approves the plan only at req.ExpectedRevision, so never one the caller has not seen.
 func (r *Run) ApproveExpected(ctx context.Context, stageID string, req ApproveExpectedRequest) (ApproveExpectedResult, error) {
 	var result ApproveExpectedResult
 	data, err := r.request(ctx, http.MethodPost, stagePath(stageID, "/approval"), req, maxJSONBytes)
@@ -72,7 +69,6 @@ func (r *Run) ApproveExpected(ctx context.Context, stageID string, req ApproveEx
 	return result, nil
 }
 
-// asApprovalError turns an HTTP refusal carrying {"error": code} into an *ApprovalError.
 func asApprovalError(err error) error {
 	var httpErr *HTTPError
 	if !errors.As(err, &httpErr) {

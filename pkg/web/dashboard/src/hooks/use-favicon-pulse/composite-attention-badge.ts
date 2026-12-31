@@ -11,8 +11,7 @@ function readAmberColor(): string {
   return value !== '' ? value : FALLBACK_AMBER
 }
 
-// Предполагает, что href всегда same-origin (статичный ./favicon.svg или скиновая иконка того же origin):
-// canvas.toDataURL() ниже кидает SecurityError на cross-origin-«tainted» canvas.
+// href должен быть same-origin: на tainted canvas toDataURL() кидает SecurityError.
 function loadImage(href: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -22,8 +21,7 @@ function loadImage(href: string): Promise<HTMLImageElement> {
   })
 }
 
-// Рисует амберный бейдж-кружок поверх текущей иконки вкладки, какой бы она ни была — не заменяет иконку
-// отдельным ассетом, а компонует поверх неё через canvas.
+// Компонуется поверх текущей иконки, а не заменяет её.
 export async function compositeAttentionBadge(iconHref: string): Promise<string> {
   const cached = badgeCache.get(iconHref)
   if (cached !== undefined) return cached

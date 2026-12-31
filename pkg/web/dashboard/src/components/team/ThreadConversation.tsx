@@ -17,24 +17,18 @@ import { ChatSendButton } from '../chat-composer/ChatSendButton'
 import { ComposerCard, ComposerHint, ComposerRecipients } from '../chat-composer/ComposerCard'
 import { sideAgentOutcome } from '../feed-workspace/mesh-receipt'
 
-// ThreadConversationTarget — what the Messages pane is currently pointed at: an ALREADY open thread (picked
-// from the roster's "Conversations" group), or a person row with no thread yet ("direct" — opening one is
-// deferred to the first message actually sent, so merely browsing the roster never creates empty threads).
+// direct: the thread opens on the first send, so browsing creates no empty threads.
 export type ThreadConversationTarget =
   | { kind: 'thread'; thread: MeshThread }
   | { kind: 'direct'; participant: MeshParticipant }
 
-// RunConversationMode — what the Run conversations panel adds to a conversation: seen tracking, and ownership of
-// the reply target (as it owns the draft), so both outlive a trip Back to the list. Without it (Team) the
-// conversation keeps its own reply target: it is remounted per conversation anyway.
 export type RunConversationMode = {
-  // seenSeq — the stored cursor: agent messages to the human up to it have been seen.
+  // Agent messages to the human up to it are seen.
   seenSeq: number
   onSeen: (threadId: string, seq: number) => void
-  // tracking — the panel is open and this history is on screen; only then do messages count as seen or animate.
+  // Only while the panel is open and on screen do messages count as seen or animate.
   tracking: boolean
-  // replyTargetId — a message id (answers it), null (the human cancelled it) or undefined (not chosen yet: the
-  // newest unanswered request is preselected while the draft is empty).
+  // Message id, null (cancelled) or undefined (not chosen: newest unanswered request while the draft is empty).
   replyTargetId: string | null | undefined
   onReplyTargetChange: (id: string | null | undefined) => void
 }
@@ -45,28 +39,20 @@ export type ThreadConversationProps = {
   session?: ConversationSession
   onSessionChange?: (patch: Partial<ConversationSession>) => void
   target: ThreadConversationTarget | null
-  // onThreadOpened — fired once a "direct" target's first message lazily opens a real thread, so the parent
-  // (TeamView) can fold this conversation into the roster's "Conversations" group instead of treating the NEXT
-  // click on the same person row as yet another fresh direct target (which would open a second thread).
+  // So the parent reuses the thread instead of opening a second one on the next click.
   onThreadOpened?: (thread: MeshThread) => void
-  // A direct thread can be learned from the roster or returned by the open request before its first send.
-  // Let the parent remember it and discard the pending open request id in either case.
+  // The parent remembers it and discards the pending open request id.
   onDirectThreadResolved?: (participantId: string, thread: MeshThread) => void
   getDirectOpenRequestId?: (participantId: string) => string
-  // TeamView keeps unsettled send IDs above this keyed component, including the direct-to-thread remount.
+  // TeamView keeps unsettled send IDs above this keyed component.
   getSendRequestId?: (threadId: string, recipientIds: string[], body: string, proposedId: string) => string
   onSendSucceeded?: (target: ThreadConversationTarget, thread: MeshThread, submitted: string, requestId: string) => void
-  // Report a committed send even if this conversation was unmounted while the request was in flight.
   onMessageSent?: (thread: MeshThread, receipt: MeshSendReceipt) => void
-  // participants — the roster, to name an untitled thread and each message's sender instead of showing ids.
   participants?: MeshParticipant[]
-  // threads — the latest known threads. A direct target re-checks them when SENDING, not only when the person
-  // was clicked: the roster poll may learn about an existing direct thread after the click.
+  // Re-checked when sending: the poll may learn of a direct thread after the click.
   threads?: MeshThread[]
   summaries?: MeshThreadSummaries
-  // draft / onDraftChange — the composer's text, when the parent keeps it. TeamView does, so that text typed
-  // while the first message of a direct conversation is sending survives the remount onThreadOpened causes.
-  // Without them the component keeps its own draft.
+  // When the parent keeps it (TeamView), text typed during a direct first send survives the remount.
   draft?: string
   onDraftChange?: Dispatch<SetStateAction<string>>
   sideFailures?: ReadonlySet<string>
@@ -75,32 +61,23 @@ export type ThreadConversationProps = {
   run?: RunConversationMode
 }
 
-// targetKey — a stable identity string for a target, meant as the `key` prop on <ThreadConversation>. The
-// component's open-thread/draft/error state is only ever correct for the target it was MOUNTED with (see
-// the openedThread useState below), so the parent must remount on every selection change rather than
-// re-rendering the same instance with a new `target` prop — otherwise a stale `openedThread` from the
-// previous selection keeps receiving sends after the user switches conversations.
+// Use as the `key`: state is valid only for the mounted target, a stale openedThread would receive sends.
 export function targetKey(target: ThreadConversationTarget | null): string {
   if (target === null) return 'none'
   return target.kind === 'direct' ? `direct:${target.participant.id}` : `thread:${target.thread.id}`
 }
 
 const MAX_INPUT_HEIGHT = 200
-// ACCENT_MS — how long a just-arrived agent message stays bright. A fixed timer: under reduced motion no
-// animation runs, so `animationend` would never clear it.
+// A timer: under reduced motion `animationend` never fires.
 const ACCENT_MS = 2400
-// Many thresholds, so the observer reports every step of a bubble scrolling in and the half-visible rule is
-// checked often enough.
+// Many thresholds so the half-visible rule is checked often enough.
 const VISIBILITY_THRESHOLDS = Array.from({ length: 21 }, (_, i) => i / 20)
 const NO_IDS: ReadonlySet<string> = new Set()
 
-// conversationTitle — the conversation's name: the person for a direct target, else the thread's title or,
-// for an untitled thread, its other members' names.
 export function conversationTitle(target: ThreadConversationTarget, participants: MeshParticipant[]): string {
   return target.kind === 'direct' ? participantLabel(target.participant) : threadLabel(target.thread, participants)
 }
 
-// conversationSubtitle — the line under the title: the people's handles and their roles ("@a11y, @impl · Helper / Stage executor").
 export function conversationSubtitle(target: ThreadConversationTarget, participants: MeshParticipant[]): string {
   if (target.kind === 'direct') return `${participantHandle(target.participant)} · ${participantRole(target.participant.kind)}`
   const peer = directPeer(target.thread, participants)
@@ -111,16 +88,14 @@ export function conversationSubtitle(target: ThreadConversationTarget, participa
   return roles === '' ? handles : `${handles} · ${roles}`
 }
 
-// otherMemberIds — every OTHER member of the conversation: a direct target has exactly one (the person
-// clicked); an opened thread's are its full member list minus the human operator itself.
+// The operator is not included.
 function otherMemberIds(target: ThreadConversationTarget, opened: MeshThread | null): string[] {
   if (target.kind === 'direct') return [target.participant.id]
   const thread = opened ?? target.thread
   return thread.members.filter((m) => m !== 'user')
 }
 
-// Reachability — the other members split into who still gets a message and who has finished (their stage or
-// task is over). A member the roster does not know yet counts as reachable: it was only just added.
+// An unknown member counts as reachable: it was only just added.
 type Reachability = { reachable: string[]; finished: MeshParticipant[] }
 
 function splitByReachability(ids: string[], participants: MeshParticipant[]): Reachability {
@@ -128,8 +103,7 @@ function splitByReachability(ids: string[], participants: MeshParticipant[]): Re
   return { reachable: ids.filter((id) => !finished.some((p) => p.id === id)), finished }
 }
 
-// unreachableNotice — when nobody else in the conversation can answer any more, say so above the composer
-// (and keep Send off) instead of letting messages silently go unanswered.
+// Say so and keep Send off instead of letting messages go unanswered.
 function unreachableNotice({ reachable, finished }: Reachability): string | null {
   if (reachable.length > 0 || finished.length === 0) return null
   if (finished.length > 1) return 'Everyone in this conversation has finished and can\'t reply any more.'
@@ -140,8 +114,6 @@ function unreachableNotice({ reachable, finished }: Reachability): string | null
     : `${participantLabel(only)} can't reply any more: ${why}.`
 }
 
-// skippedNote — who the default route leaves out because they have finished, e.g. "QA has finished and won't
-// get this message".
 function skippedNote(finished: MeshParticipant[]): string {
   const names = finished.map(participantLabel).join(', ')
   return `${names} ${finished.length === 1 ? 'has' : 'have'} finished and won't get this message`
@@ -149,7 +121,6 @@ function skippedNote(finished: MeshParticipant[]): string {
 
 type MemberMention = { id: string; handle: string; title: string; kind: string; description: string; unavailable: boolean }
 
-// otherMembers — everyone in the conversation except the operator, as roster participants.
 function otherMembers(target: ThreadConversationTarget, opened: MeshThread | null, participants: MeshParticipant[]): MeshParticipant[] {
   if (target.kind === 'direct') return [target.participant]
   return otherMemberIds(target, opened)
@@ -163,25 +134,18 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
   const [ownDraft, setOwnDraft] = useState('')
   const draft = props.draft ?? ownDraft
   const setDraft = props.onDraftChange ?? setOwnDraft
-  // submitter — sends with a request id that a retry of the SAME message reuses; this component remounts per
-  // conversation (see targetKey), so a late response is fenced out by unmount alone.
+  // A retry of the same message reuses the request id; unmount fences out late responses.
   const submitter = useRetryableSubmit<{ recipientIds: string[]; body: string; inReplyTo?: string }>('mesh-send')
-  // log — opens at the latest message and follows new ones, unless the reader scrolled up.
   const log = useStickToBottom<HTMLDivElement>()
-  // logNodeRef — the log element itself: the root the seen-tracking observer watches bubbles in.
   const logNodeRef = useRef<HTMLDivElement | null>(null)
   const setLogNode = useCallback((node: HTMLDivElement | null) => {
     logNodeRef.current = node
     log.ref(node)
   }, [log.ref])
-  // notifiedRef — whether the parent has already been told about openedThread. A 'thread' target starts
-  // already known to the parent (it IS activeConversation), so it starts true. A 'direct' target starts
-  // false: once its first message opens a real thread, the parent must hear about it exactly once — even if
-  // that happens on a RETRY after the open succeeded but an earlier send attempt failed (openedThread is set
-  // from the failed attempt already, so a plain "did this call just open it" check misses the retry).
+  // Parent told once. A direct target starts false, so a retry after open succeeded but send failed still tells it.
   const notifiedRef = useRef<boolean>(target?.kind === 'thread')
 
-  // Standalone callers keep an id here. TeamView owns the id by participant so it survives a keyed remount.
+  // Standalone only: TeamView owns the id so it survives a keyed remount.
   const openRequestIdRef = useRef<string | null>(null)
 
   const autoGrowRef = useAutoGrowTextarea(draft, MAX_INPUT_HEIGHT)
@@ -193,8 +157,7 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
     },
     [autoGrowRef, caretNodeRef],
   )
-  // Mention candidates — the other members of this conversation, addressed by a short @handle that is unique
-  // among them (two run agents sharing an alias get their ids instead), so a mention means exactly one person.
+  // Unique @handle, so a mention means exactly one person.
   const members = target === null ? [] : otherMembers(target, openedThread, participants)
   const handles = mentionHandles(members)
   const handleOf = (p: MeshParticipant): string => handles.get(p.id) ?? p.id
@@ -207,13 +170,11 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
     textFor: (item) => item.handle,
     replaceRange,
   })
-  // mentioned — recipients addressed with `@` in the draft right now; none means everyone still reachable.
-  // Derived from the text, so deleting a mention from the draft also un-addresses that member.
+  // None means everyone reachable; derived from text, so deleting a mention un-addresses.
   const mentioned = members.filter((p) => draftMentions(draft, handleOf(p))).map((p) => p.id)
   const threadId = openedThread?.id ?? null
   const messages = useMeshThread(threadId)
-  // The roster's current record of the opened thread wins over the snapshot taken when it was opened, so a thread
-  // closed meanwhile (e.g. while Team was hidden) stops accepting messages.
+  // The roster record wins over the snapshot: a thread closed meanwhile stops accepting messages.
   const liveThread = openedThread === null ? null : threads.find((t) => t.id === openedThread.id) ?? openedThread
   const closed = liveThread?.status === 'closed' || (target?.kind === 'thread' && target.thread.status === 'closed')
   const closedNoticeRef = useRef<HTMLParagraphElement>(null)
@@ -224,7 +185,6 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
     if (!closed) composerWasFocusedRef.current = false
   }, [closed])
 
-  // ---- Linked replies; seen tracking only in Run conversations mode ----
   const incoming = useMemo(() => messages.filter(isAgentMessageToUser), [messages])
   const unseen = useMemo(() => (run === undefined ? [] : incoming.filter((m) => m.seq > run.seenSeq)), [incoming, run?.seenSeq])
   const unseenKey = unseen.map((m) => m.id).join(',')
@@ -232,8 +192,7 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
   const onSeenRef = useRef(run?.onSeen)
   onSeenRef.current = run?.onSeen
 
-  // justAnswered — requests answered a moment ago that the polled list does not show yet: without it the answered
-  // question would be preselected again right after the send.
+  // Otherwise the answered question is preselected again until the poll catches up.
   const [justAnswered, setJustAnswered] = useState<ReadonlySet<string>>(NO_IDS)
   const savedScroll = useRef(props.session)
   const restoredScroll = useRef(false)
@@ -250,11 +209,9 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
   const [ownReplyTargetId, setOwnReplyTargetId] = useState<string | null | undefined>(undefined)
   const replyTargetId = run !== undefined ? run.replyTargetId : props.session !== undefined ? props.session.replyTargetId : ownReplyTargetId
   const onReplyTargetChange = run !== undefined ? run.onReplyTargetChange : props.onSessionChange !== undefined ? (replyTargetId: string | null | undefined) => props.onSessionChange?.({ replyTargetId }) : setOwnReplyTargetId
-  // The live choice, for a send that resolves later: by then the human may have pointed at another question.
   const replyTargetRef = useRef(replyTargetId)
   replyTargetRef.current = replyTargetId
-  // The newest unanswered request is the default target while nothing is typed; from then on it is held, so a
-  // newer request never silently takes over an answer in progress.
+  // Held once typing starts, so a newer request never takes over an answer in progress.
   useEffect(() => {
     if (preselected !== undefined && replyTargetId === undefined && draftEmpty) onReplyTargetChange(preselected.id)
   }, [preselected?.id, replyTargetId, draftEmpty, onReplyTargetChange])
@@ -263,10 +220,8 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
   }, [closed, replyTargetId, onReplyTargetChange])
   const replyTo = typeof replyTargetId === 'string' ? messages.find((m) => m.id === replyTargetId && canReplyInConversation(m, replyThread, participants)) ?? null : null
 
-  // Seen: a message counts once at least half of the smaller of its own and the log's height is on screen, while
-  // the tab is visible. The cursor moves only through a run of seen messages, so a visible later one never marks
-  // an unseen earlier one. The first time a bubble counts it also turns bright for a moment (`accented`, state of
-  // its own, so the cursor moving on in that same render cannot take the accent away; one timer ends it).
+  // Seen: half of the smaller of bubble or log height visible in a visible tab. The cursor moves only through a run
+  // of seen messages. The accent is separate state, so the cursor moving in the same render cannot remove it.
   const seenIdsRef = useRef(new Set<string>())
   const [accented, setAccented] = useState<ReadonlySet<string>>(NO_IDS)
   useEffect(() => {
@@ -282,7 +237,7 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
       if (upTo > 0) onSeenRef.current?.(threadId, upTo)
     }
     const observer = new IntersectionObserver((entries) => {
-      // A layout change in a hidden tab (a new message scrolling the log) is not the human looking.
+      // A scroll in a hidden tab is not the human looking.
       if (document.hidden) return
       const newlySeen: string[] = []
       for (const entry of entries) {
@@ -299,8 +254,7 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
     }, { root, threshold: VISIBILITY_THRESHOLDS })
     const bubbles = [...root.querySelectorAll<HTMLElement>('[data-message-id]')].filter((el) => ids.has(el.dataset.messageId ?? ''))
     bubbles.forEach((el) => observer.observe(el))
-    // Whatever the tab showed while hidden was ignored: on return look at every bubble again (observing anew
-    // makes the observer report each one's current state).
+    // Observing anew makes the observer report each bubble's current state.
     const lookAgain = () => {
       if (document.hidden) return
       bubbles.forEach((el) => { observer.unobserve(el); observer.observe(el) })
@@ -319,7 +273,7 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
 
   useEffect(() => {
     if (!readEnabled || threadId === null || onMessagesRead === undefined || messages.length === 0) return
-    // useMeshThread commits only complete pages. This effect runs after the log has rendered those messages.
+    // Runs after the log rendered those messages (useMeshThread commits complete pages).
     const lastOtherSeq = messages.reduce((seq, message) => message.sender_id === 'user' ? seq : Math.max(seq, message.seq), 0)
     if (lastOtherSeq === 0) return
     const markVisible = () => {
@@ -338,20 +292,17 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
   const reachability = splitByReachability(otherMemberIds(target, openedThread), participants)
   const notice = unreachableNotice(reachability)
   const addressed = mentioned.length > 0 ? mentioned : reachability.reachable
-  // A reply always reaches the author of the question, whoever else is @mentioned.
+  // A reply always reaches the question's author.
   const recipientIds = replyTo !== null && !addressed.includes(replyTo.sender_id) ? [replyTo.sender_id, ...addressed] : addressed
   const canSend = draft.trim() !== '' && recipientIds.length > 0 && !closed
-  // The chips name the recipients the way they are addressed: by their unique @handle, else by name.
   const recipientChips = recipientIds.map((id) => {
     const person = participants.find((p) => p.id === id)
     if (person === undefined) return { id, text: senderLabel(id, participants) }
     return { id, text: person.alias !== undefined && person.alias !== '' ? `@${handleOf(person)}` : participantLabel(person) }
   })
-  // readOnly — a conversation agents started between themselves: you can read along, but only members may
-  // write into it (the server refuses anyone else).
+  // Only members may write (the server refuses others).
   const readOnly = target.kind === 'thread' && !target.thread.members.includes('user')
 
-  // ensureThread — the conversation's thread, opened on the first send of a direct conversation.
   async function ensureThread(current: ThreadConversationTarget): Promise<MeshThread> {
     const known = openedThread ?? (current.kind === 'direct' ? findExistingDirectThread(threads, current.participant.id, summaries) : null)
     if (known !== null) {
@@ -389,11 +340,9 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
         })
         const answeredId = p.inReplyTo
         if (answeredId !== undefined) setJustAnswered((prev) => new Set(prev).add(answeredId))
-        // Any sent message ends the choice it was sent with (also a cancelled one): the next question is
-        // preselected afresh. A choice made while this was in flight is the human's next one: keep it.
+        // Ends the sent choice (also a cancelled one); a choice made while in flight is kept.
         if (replyTargetRef.current === targetAtSend) onReplyTargetChange(undefined)
-        // Here rather than in onSuccess: a draft kept by the parent outlives this conversation view, and a
-        // message that was sent must not wait there to be sent again after the user switched away and back.
+        // Not in onSuccess: a parent-held draft outlives this view and must not be sent twice.
         if (onSendSucceeded) onSendSucceeded(current, thread, submitted, sendRequestId)
         else setDraft((cur) => removeSubmittedText(cur, submitted))
         onMessageSent?.(thread, receipt)
@@ -401,11 +350,8 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
       },
       {
         onSuccess: (thread) => {
-          // Tell the parent only AFTER a successful send: onThreadOpened changes TeamView's `activeConversation`,
-          // which changes this component's `key` and unmounts it (see targetKey's doc comment above) — firing it
-          // before the send could fail would wipe the in-flight draft/error on an instance that no longer exists.
-          // Guarded by notifiedRef, not a per-call local, so a retry whose EARLIER attempt already opened the
-          // thread (and then failed to send) still notifies the parent once this attempt's send succeeds.
+          // Only after a successful send: it remounts this component, which would lose the draft and error.
+          // Guarded by a ref so a retry after an open-but-failed attempt still notifies once.
           if (!notifiedRef.current) {
             notifiedRef.current = true
             onThreadOpened?.(thread)
@@ -415,7 +361,6 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
     )
   }
 
-  // openPicker — "+ Add recipient" and "@" open the same member list at the caret, as typing "@" does.
   function openPicker(): void {
     const el = caretNodeRef.current
     const caret = el?.selectionStart ?? draft.length
@@ -433,8 +378,7 @@ export function ThreadConversation(props: ThreadConversationProps): ReactElement
 
   return (
     <div className="team-conversation">
-      {/* One messages area in both states: the empty hint takes the same flex slot the list does, so the
-          composer stays pinned to the bottom instead of jumping down after the first message. */}
+      {/* The empty hint takes the list's flex slot, so the composer stays pinned. */}
       <div className="team-conversation-messages" role="log" aria-label="Messages" ref={setLogNode} onScroll={(event) => {
         const node = event.currentTarget
         if (node.clientHeight === 0) return

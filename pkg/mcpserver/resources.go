@@ -14,7 +14,7 @@ import (
 
 const jsonMIME = "application/json"
 
-// registerResources exposes the same data as the read tools for clients that prefer resources and subscriptions.
+// Same data as the read tools, for clients that prefer resources and subscriptions.
 func (s *Service) registerResources() {
 	templates := ResourceTemplates()
 	status, cost, plan, artifact := templates[0], templates[1], templates[2], templates[3]
@@ -58,7 +58,6 @@ func jsonResource(uri string, v any) (*sdkmcp.ReadResourceResult, error) {
 	return &sdkmcp.ReadResourceResult{Contents: []*sdkmcp.ResourceContents{{URI: uri, MIMEType: jsonMIME, Text: string(raw)}}}, nil
 }
 
-// resourceParts splits uri after "afm://runs/<run_id>/" and rejects a URI of another run.
 func (s *Service) resourceParts(uri string) ([]string, bool) {
 	rest, ok := strings.CutPrefix(uri, "afm://runs/")
 	if !ok {
@@ -102,7 +101,7 @@ func (s *Service) readPlanResource(ctx context.Context, req *sdkmcp.ReadResource
 		&sdkmcp.ResourceContents{URI: uri, MIMEType: "text/markdown", Text: text}, text != string(plan))}}, nil
 }
 
-// redactedMeta marks content whose secrets were masked, so a client knows its revision names the original bytes.
+// Tells a client that the revision names the original bytes, not the masked ones.
 func redactedMeta(c *sdkmcp.ResourceContents, redacted bool) *sdkmcp.ResourceContents {
 	if redacted {
 		c.Meta = sdkmcp.Meta{"redacted": true}

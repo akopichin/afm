@@ -9,11 +9,10 @@ const (
 	StoreDisabled    = "disabled" // accounting is off, usage.jsonl is not read
 )
 
-// Health reports the two stores behind the response: usage.jsonl and agent-jobs.jsonl.
 type Health struct {
 	Usage string `json:"usage"`
 	Jobs  string `json:"jobs"`
-	// StartFailedJobs counts attempts that never started a process; they are not jobs and carry no time.
+	// Attempts that never started a process: not jobs, no time.
 	StartFailedJobs int `json:"start_failed_jobs,omitempty"`
 }
 
@@ -30,7 +29,7 @@ type Completeness struct {
 	Price  *Coverage `json:"price,omitempty"`
 }
 
-// Coverage counts jobs with a known and an unknown value. Reasons are machine-readable.
+// Reasons are machine-readable.
 type Coverage struct {
 	Status  string   `json:"status"`
 	Known   int      `json:"known"`
@@ -38,7 +37,6 @@ type Coverage struct {
 	Reasons []string `json:"reasons,omitempty"`
 }
 
-// Metrics are the numbers of one group of jobs: a row, a filtered set or the run.
 type Metrics struct {
 	Jobs       int  `json:"jobs"`
 	ActiveJobs int  `json:"active_jobs"`
@@ -46,23 +44,20 @@ type Metrics struct {
 	Spend
 }
 
-// Spend holds the data that exists only in some modes. It is embedded, so Tokens and Money
-// appear next to their siblings.
+// Embedded, so Tokens and Money appear next to their siblings.
 type Spend struct {
 	Tokens *Tokens `json:"tokens,omitempty"`
 	Money  *Money  `json:"money,omitempty"`
 }
 
-// Time sums the measured durations. DurationMS is null when no job has a measured duration;
-// running jobs count with their elapsed time at as_of.
+// DurationMS is null when no job has a measured duration; running jobs count up to as_of.
 type Time struct {
 	DurationMS   *int64 `json:"duration_ms"`
 	MeasuredJobs int    `json:"measured_jobs"`
 	UnknownJobs  int    `json:"unknown_jobs"`
 }
 
-// Tokens sums the tokens of metered jobs. Counts is null when none is metered. For legacy usage
-// the job counters count usage records, because such records have no job.
+// Counts is null when no job is metered. For legacy usage the counters count usage records, which have no job.
 type Tokens struct {
 	Counts        *TokenCounts `json:"counts"`
 	MeteredJobs   int          `json:"metered_jobs"`
@@ -70,8 +65,7 @@ type Tokens struct {
 	PendingJobs   int          `json:"pending_jobs"` // running, usage not reported yet
 }
 
-// TokenCounts uses the accounting convention: Total = uncached input + cache read + cache
-// writes + output; ReasoningOutput is a part of Output.
+// Total = uncached input + cache read + cache writes + output; ReasoningOutput is a part of Output.
 type TokenCounts struct {
 	UncachedInput   uint64 `json:"uncached_input"`
 	CacheRead       uint64 `json:"cache_read"`
@@ -83,7 +77,7 @@ type TokenCounts struct {
 	Total           uint64 `json:"total"`
 }
 
-// Money sums the price of priced jobs. EstimatedCostUSD is null when none is priced.
+// EstimatedCostUSD is null when no job is priced.
 type Money struct {
 	EstimatedCostUSD *float64 `json:"estimated_cost_usd"`
 	PricedJobs       int      `json:"priced_jobs"`
@@ -100,7 +94,6 @@ const (
 	AgentUnknown     = "unknown"
 )
 
-// Agent is a participant of the run. ID is the stable key; Title is a label only.
 type Agent struct {
 	ID              string `json:"id"`
 	Kind            string `json:"kind"`
@@ -108,8 +101,7 @@ type Agent struct {
 	OutsideRunTotal bool   `json:"outside_run_total,omitempty"`
 }
 
-// ModelRef identifies a model by channel and model ID. ColorOrdinal is the order in which the
-// model first appeared in the run; the client maps it to a color.
+// ColorOrdinal is the order in which the model first appeared in the run; the client maps it to a color.
 type ModelRef struct {
 	Key          string `json:"key"`
 	Channel      string `json:"channel"`
@@ -122,7 +114,6 @@ type StageRef struct {
 	Title string `json:"title"`
 }
 
-// Scopes tells which scope filters would find anything.
 type Scopes struct {
 	RunWide      bool `json:"run_wide"`
 	Unattributed bool `json:"unattributed"`
@@ -146,17 +137,15 @@ const (
 	ModelUnknown = "unknown"
 )
 
-// Row is a breakdown or comparison row: one model or one agent with all its jobs.
 type Row struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
-	// Agent is set in agent rows. Model is set in model rows and in agent rows with a single model;
-	// it is null for the Unknown model bucket and for agents with mixed or unknown models.
+	// Null in agent rows with mixed or unknown models and in the Unknown model bucket.
 	Agent       *Agent    `json:"agent,omitempty"`
 	Model       *ModelRef `json:"model"`
 	ModelState  string    `json:"model_state,omitempty"` // agent rows only
 	ModelSource string    `json:"model_source,omitempty"`
-	// Agents is set in model rows: how many distinct agents ran this model within the query scope.
+	// Model rows only: how many distinct agents ran this model within the query scope.
 	Agents int `json:"agents,omitempty"`
 	Metrics
 }
@@ -172,8 +161,8 @@ const (
 	JobYielded     = "yielded"
 )
 
-// Job is one agent job. DurationMS is null when the end is unknown and, for a running job, the
-// elapsed time at as_of. RunOffsetMS is null when the job has no place on the run timeline.
+// DurationMS is null when the end is unknown and counts up to as_of for a running job.
+// RunOffsetMS is null when the job has no place on the run timeline.
 type Job struct {
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
@@ -188,8 +177,7 @@ type Job struct {
 	Spend
 }
 
-// Timeline lists placed jobs only. Total counts them before the Limit cut; Truncated says the
-// cut happened; Unplaced counts jobs that have no place on the run timeline.
+// Total counts placed jobs before the Limit cut; Unplaced have no place on the run timeline.
 type Timeline struct {
 	RangeStartMS int64      `json:"range_start_ms"`
 	RangeEndMS   int64      `json:"range_end_ms"`
@@ -200,7 +188,6 @@ type Timeline struct {
 	Unplaced     int        `json:"unplaced"`
 }
 
-// Interval is one job on the run timeline; the agent and model are resolved through the catalog.
 type Interval struct {
 	JobID       string `json:"job_id"`
 	Title       string `json:"title"`
@@ -212,8 +199,6 @@ type Interval struct {
 	DurationMS  int64  `json:"duration_ms"`
 }
 
-// ForMode returns the health as the mode may show it; time_only means accounting is off and
-// usage.jsonl is not read at all.
 func (h Health) ForMode(mode Mode) Health {
 	if !mode.HasTokens() {
 		h.Usage = StoreDisabled
@@ -221,7 +206,6 @@ func (h Health) ForMode(mode Mode) Health {
 	return h
 }
 
-// ForMode returns the completeness without the coverage the mode hides.
 func (c Completeness) ForMode(mode Mode) Completeness {
 	if !mode.HasTokens() {
 		c.Tokens = nil
@@ -232,7 +216,6 @@ func (c Completeness) ForMode(mode Mode) Completeness {
 	return c
 }
 
-// ForMode drops the tokens and money the mode hides.
 func (s Spend) ForMode(mode Mode) Spend {
 	if !mode.HasTokens() {
 		s.Tokens = nil
@@ -253,7 +236,6 @@ func (j Job) ForMode(mode Mode) Job {
 	return j
 }
 
-// RowsForMode returns a copy of the rows restricted to what the mode may show.
 func RowsForMode(rows []Row, mode Mode) []Row {
 	out := make([]Row, len(rows))
 	for i, row := range rows {
@@ -263,7 +245,6 @@ func RowsForMode(rows []Row, mode Mode) []Row {
 	return out
 }
 
-// JobsForMode returns a copy of the jobs restricted to what the mode may show.
 func JobsForMode(jobs []Job, mode Mode) []Job {
 	out := make([]Job, len(jobs))
 	for i, job := range jobs {

@@ -2,7 +2,7 @@ package budget
 
 import "fmt"
 
-// OverrideKind is the runtime override state of one scope.
+// OverrideKind is a scope's runtime override state.
 type OverrideKind string
 
 const (
@@ -11,17 +11,16 @@ const (
 	OverrideUnlimited OverrideKind = "unlimited"
 )
 
-// Override replaces the declared budget of one scope as a whole. "unlimited" removes the scope's own
-// limit even when the base comes from a profile or YAML.
+// Override replaces a scope's budget as a whole; "unlimited" removes even a profile or YAML limit.
 type Override struct {
 	Kind OverrideKind `json:"kind"`
 	Spec Spec         `json:"spec,omitzero"`
 }
 
-// Validate checks that Spec is present exactly when Kind is limit.
+// Validate: Spec is present exactly when Kind is limit.
 func (o Override) Validate() error {
 	switch o.Kind {
-	case "", OverrideNone, OverrideUnlimited: // the zero value means no override
+	case "", OverrideNone, OverrideUnlimited: // zero value means no override
 		if o.Spec != (Spec{}) {
 			return fmt.Errorf("override %q must not carry a spec", o.Kind)
 		}
@@ -32,7 +31,7 @@ func (o Override) Validate() error {
 	return fmt.Errorf("unknown override kind %q (want none, limit or unlimited)", o.Kind)
 }
 
-// UnmarshalJSON decodes strictly (exact keys, none repeated or null) and validates the kind/spec pair.
+// UnmarshalJSON is strict and validates the kind/spec pair.
 func (o *Override) UnmarshalJSON(data []byte) error {
 	if _, err := decodeObject(data, "kind", "spec"); err != nil {
 		return fmt.Errorf("override: %w", err)
@@ -53,7 +52,7 @@ func (o *Override) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Source says where a scope's base budget comes from.
+// Source says where a base budget comes from.
 type Source string
 
 const (
@@ -63,8 +62,7 @@ const (
 	SourceNone        Source = "none"
 )
 
-// ResolveBase picks the base budget: an explicit declaration replaces the profile default as a whole.
-// The engine relabels SourceDeclaration to SourceRequest for budgets that came from a creation request.
+// ResolveBase: explicit replaces the profile default; the engine relabels request budgets SourceRequest.
 func ResolveBase(explicit, profileDefault *Spec) (*Spec, Source) {
 	switch {
 	case explicit != nil:
@@ -77,7 +75,7 @@ func ResolveBase(explicit, profileDefault *Spec) (*Spec, Source) {
 	return nil, SourceNone
 }
 
-// Effective applies an override to the base; nil means the scope has no limit of its own.
+// Effective applies an override; nil means no own limit.
 func Effective(base *Spec, o Override) *Spec {
 	switch o.Kind {
 	case OverrideLimit:

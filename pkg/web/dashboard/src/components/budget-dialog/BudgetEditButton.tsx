@@ -3,9 +3,9 @@ import { useBudgetUi, useScopeLabel } from './budget-context'
 
 type BudgetEditButtonProps = {
   scope: string
-  // compact — только иконка (для тесных строк); подпись остаётся в aria-label.
+  // Только иконка; подпись остаётся в aria-label.
   compact?: boolean
-  // text — видимая подпись; по умолчанию «Edit budget».
+  // По умолчанию «Edit budget».
   text?: string
   className?: string
 }
@@ -16,8 +16,7 @@ const PENCIL = (
   </svg>
 )
 
-// BudgetEditButton — вход в окно бюджета области. Окно показывает ТЕКУЩИЙ view области, а не значения notice, из
-// которого его открыли. Без бюджетов (capability выключена) кнопки нет.
+// Без capability бюджетов кнопки нет.
 export function BudgetEditButton({ scope, compact = false, text = 'Edit budget', className = '' }: BudgetEditButtonProps): ReactElement | null {
   const { enabled, openDialog } = useBudgetUi()
   const label = useScopeLabel()(scope)

@@ -4,7 +4,7 @@ import type { AssistantActivityEntry } from '../../types/assistant-activity'
 import type { MergeContext } from './activity-window'
 import { MAX_ACTIVITY_ENTRIES, mergeActivity, useAssistantActivity } from './use-assistant-activity'
 
-// API rows are flat; `cursor` is the offset after the entry's line.
+// `cursor` is the offset after the entry's line.
 type Row = { cursor: string; event_id: string; task_id: string; tool: string; detail: string; turn: number; occurred_at: string }
 
 const row = (n: number, taskId = 'task-a', over: Partial<Row> = {}): Row => ({
@@ -124,7 +124,6 @@ describe('useAssistantActivity', () => {
 
   it('keeps the first turn on screen while a paused task adds a second turn through polling', async () => {
     mockFetch((url) => (url.includes('after=') ? json(page([row(2, 'task-a', { turn: 2 })])) : json(page([row(1, 'task-a', { turn: 1 })]))))
-    // Paused is not terminal, so polling continues after the first turn finished.
     const { result } = mount({ terminal: false })
     await settle()
     await tick(3000)
@@ -136,7 +135,7 @@ describe('useAssistantActivity', () => {
 
   it('recovers entries the socket dropped by polling after the saved cursor', async () => {
     mockFetch((url) => (url.includes('after=') ? json(page([row(2), row(3)])) : json(page([row(1)]))))
-    // The socket delivered only entry 3; entry 2 was lost while the socket stayed open.
+    // Entry 2 was lost while the socket stayed open.
     const { result } = mount({ live: [liveEntry(3)] })
     await settle()
     expect(ids(result.current.entries)).toEqual(['act-task-a-1', 'act-task-a-3'])
@@ -434,7 +433,7 @@ describe('useAssistantActivity', () => {
       await settle()
       act(() => result.current.loadOlder())
       expect(result.current.loadingOlder).toBe(true)
-      await tick(9000) // three poll ticks
+      await tick(9000)
       expect(urls).toHaveLength(2)
       older.resolve(json(page([row(1), row(2)], { has_older: false })))
       await settle()
@@ -452,7 +451,7 @@ describe('useAssistantActivity', () => {
       })
       const { result } = mount()
       await settle()
-      await tick(3000) // the poll hangs
+      await tick(3000)
       act(() => result.current.loadOlder())
       expect(result.current.loadingOlder).toBe(true)
       expect(urls).toHaveLength(2)
@@ -474,9 +473,9 @@ describe('useAssistantActivity', () => {
       })
       const { result } = mount()
       await settle()
-      await tick(3000) // forward hangs
+      await tick(3000)
       act(() => result.current.loadOlder())
-      await tick(3000) // a second forward is queued behind it
+      await tick(3000)
       forward.resolve(json({ error: 'invalid_cursor' }, 400))
       await settle()
       expect(urls.map((u) => (u.includes('before=') ? 'older' : u.includes('after=') ? 'forward' : 'tail'))).toEqual(['tail', 'forward', 'tail', 'older'])
@@ -493,8 +492,8 @@ describe('useAssistantActivity', () => {
       })
       const { result } = mount()
       await settle()
-      await tick(3000) // the first poll hangs
-      await tick(3000) // the next tick queues a forward read behind it
+      await tick(3000)
+      await tick(3000)
       act(() => result.current.loadOlder())
       forward.resolve(json(page([row(4)])))
       await settle()
@@ -566,7 +565,7 @@ describe('useAssistantActivity', () => {
     })
 
     it('puts an entry that arrived after the tail was requested at the end, behind a row the socket dropped', async () => {
-      // D is in the ring; F was saved (the socket dropped it) and the tail read returned it before E was emitted.
+      // F was saved (the socket dropped it) and the tail read returned it before E was emitted.
       mockFetch(() => json(page([row(4), row(6)])))
       const { result, rerender } = mount({ live: [liveEntry(4)] })
       await settle()
@@ -656,7 +655,6 @@ describe('useAssistantActivity', () => {
     it('a short page ends the count: 19 full pages, a short one, then full pages again never reload the tail', async () => {
       let forwards = 0
       let tails = 0
-      // Forward reads 1-19 are full, 20 is short, 21 is full, 22 is short.
       mockFetch((url) => {
         if (!url.includes('after=')) tails++
         else forwards++
@@ -676,7 +674,6 @@ describe('useAssistantActivity', () => {
     it('a tail reload restarts the count', async () => {
       let forwards = 0
       let tails = 0
-      // Forward reads 1-20 are full and end in a tail reload; the reads after it are full up to 39.
       mockFetch((url) => {
         if (!url.includes('after=')) tails++
         else forwards++
@@ -785,7 +782,7 @@ describe('useAssistantActivity', () => {
     await settle()
     expect(result.current.status).toBe('error')
     await tick(30000)
-    expect(urls).toHaveLength(1) // a finished task is not polled
+    expect(urls).toHaveLength(1)
     failing = false
     act(() => result.current.retry())
     await settle()
@@ -842,7 +839,7 @@ describe('useAssistantActivity', () => {
     mockFetch(() => (call++ === 0 ? json(page([row(1)])) : call === 2 ? slow.promise : json(page([row(3)]))))
     mount()
     await settle()
-    await tick(3000) // poll starts and hangs
+    await tick(3000)
     await tick(3000) // second poll tick and a third one while the first is in flight
     expect(urls).toHaveLength(2)
     slow.resolve(json(page([row(2)])))
@@ -853,7 +850,7 @@ describe('useAssistantActivity', () => {
 
 describe('mergeActivity', () => {
   const saved = (n: number) => ({ ...liveEntry(n), cursor: String(n * 10) })
-  // Every live entry counts as present when the saved rows were read; `over` sets the rest of the context.
+  // Every live entry counts as present when the rows were read.
   const merge = (rows: AssistantActivityEntry[], live: AssistantActivityEntry[], over: Partial<MergeContext> = {}) =>
     mergeActivity(rows, live, { atStart: true, unplaced: new Set(), seen: new Map(live.map((e) => [e.eventId, { from: null, to: rows.at(-1)?.eventId ?? null }])), ...over })
   const at = (iso: string, id: string, cursor?: string): AssistantActivityEntry => ({ ...liveEntry(1), eventId: id, occurredAt: iso, cursor, detail: id })
@@ -1014,11 +1011,10 @@ describe('mergeActivity', () => {
   })
 })
 
-// Order of unsaved live entries across reads: seen-by-read records are set once and never move an entry back.
 const nums = (entries: AssistantActivityEntry[]) => entries.map((e) => Number(e.eventId.split('-').at(-1)))
 const L = (...n: number[]) => n.map((x) => liveEntry(x))
 
-// Tail and forward reads are answered from queues; an empty forward queue answers an empty page.
+// An empty forward queue answers an empty page.
 function serve(tails: PageBody[], forwards: (PageBody | number)[]) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input)
@@ -1100,8 +1096,8 @@ describe('order sequences', () => {
     const h = mount({ live: L(4) })
     await settle()
     h.rerender({ ...base, live: L(4, 5) })
-    await tick(3000) // empty poll
-    await tick(3000) // 400 -> tail reload
+    await tick(3000)
+    await tick(3000)
     await settle()
     expect(nums(h.result.current.entries)).toEqual([4, 6, 5, 7])
   })
@@ -1128,8 +1124,8 @@ describe('order sequences', () => {
     const h = mount({ live: [] })
     await settle()
     h.rerender({ ...base, live: L(5000) }) // unsaved, after row 1999
-    await tick(3000) // empty poll pins it after 1999
-    await tick(3000) // trim by 100
+    await tick(3000)
+    await tick(3000)
     const list = nums(h.result.current.entries)
     expect(list).toContain(5000)
     expect(list.indexOf(5000)).toBe(list.indexOf(1999) + 1)

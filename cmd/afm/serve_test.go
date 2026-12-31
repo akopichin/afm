@@ -13,7 +13,7 @@ import (
 	"github.com/akopichin/afm/pkg/serve"
 )
 
-// isolatedHome keeps the host's state and registry away from the real ~/.afm.
+// Keeps the host's state and registry away from the real ~/.afm.
 func isolatedHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -67,7 +67,6 @@ func TestServeRejectsBadFlagsAndConfig(t *testing.T) {
 	if err := runServe(context.Background(), "--config", bad); err == nil || !strings.Contains(err.Error(), "max_running") {
 		t.Errorf("invalid config: %v", err)
 	}
-	// A refused start must not leave state behind.
 	if _, err := os.Stat(filepath.Join(home, ".afm", "serve")); err == nil {
 		t.Error("a host that failed validation created its state directory")
 	}

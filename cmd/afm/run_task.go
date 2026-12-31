@@ -20,15 +20,15 @@ import (
 )
 
 const (
-	// maxTaskBytes ограничивает задачу: она целиком попадает в prompt каждого агента.
+	// Задача целиком попадает в prompt каждого агента.
 	maxTaskBytes     = 1 << 20
 	taskFetchTimeout = 30 * time.Second
 	maxTaskRedirects = 5
-	// taskFileName хранит задачу в каталоге рана, чтобы resume и следующие циклы repeat работали без --task.
+	// В каталоге рана, чтобы resume и циклы repeat работали без --task.
 	taskFileName = "task.md"
 )
 
-// loadTask читает значение --task: текст как есть, @file, @- (stdin) или http(s)-URL.
+// Текст как есть, @file, @- (stdin) или http(s)-URL.
 func loadTask(ctx context.Context, value string, stdin io.Reader) (string, error) {
 	var text string
 	var err error
@@ -51,7 +51,7 @@ func loadTask(ctx context.Context, value string, stdin io.Reader) (string, error
 	if !utf8.ValidString(text) {
 		return "", errors.New("--task: the task is not valid UTF-8")
 	}
-	// The text is kept byte for byte; only a task with nothing but whitespace is refused.
+	// Kept byte for byte; only whitespace-only is refused.
 	if strings.TrimSpace(text) == "" {
 		return "", errors.New("--task: the task is empty")
 	}
@@ -60,7 +60,7 @@ func loadTask(ctx context.Context, value string, stdin io.Reader) (string, error
 
 var errTaskTooLarge = fmt.Errorf("the task is larger than %d bytes", maxTaskBytes)
 
-// readLimited читает не больше maxTaskBytes: лишний байт означает превышение лимита.
+// Лишний байт означает превышение лимита.
 func readLimited(r io.Reader) (string, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxTaskBytes+1))
 	if err != nil {
@@ -72,8 +72,7 @@ func readLimited(r io.Reader) (string, error) {
 	return string(data), nil
 }
 
-// readUntilStopped stops waiting on a stop request: afm catches the signal, so a terminal nobody types into or a FIFO
-// nobody writes to would hold it. The read itself cannot be cancelled and is left to end with the process.
+// afm ловит сигнал, поэтому stdin или FIFO держали бы его. Чтение не отменить: оно кончится с процессом.
 func readUntilStopped(ctx context.Context, read func() (string, error)) (string, error) {
 	type result struct {
 		text string
@@ -101,13 +100,12 @@ func readTaskFile(path string) (string, error) {
 	return readLimited(f)
 }
 
-// redirectRefusal — отказ checkTaskRedirect; его текст написан здесь и не содержит URL.
+// Текст не содержит URL.
 type redirectRefusal struct{ reason string }
 
 func (e redirectRefusal) Error() string { return e.reason }
 
-// fetchFailure сводит ошибку net/http к фиксированной категории: вложенный текст (разбор Location, dial) может
-// содержать полный URL с токеном из query или учётными данными.
+// Вложенный текст ошибки может содержать полный URL с токеном, поэтому только фиксированные категории.
 func fetchFailure(err error) string {
 	const timedOut = "the request timed out"
 	var refusal redirectRefusal
@@ -126,7 +124,7 @@ func fetchFailure(err error) string {
 	return "the request failed"
 }
 
-// fetchTask скачивает задачу по URL. Ошибки не содержат query: в ней часто лежит токен.
+// Ошибки не содержат query: в ней часто токен.
 func fetchTask(ctx context.Context, raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
@@ -160,7 +158,7 @@ func fetchTask(ctx context.Context, raw string) (string, error) {
 	return text, err
 }
 
-// checkTaskRedirect не даёт редиректу увести загрузку на другую схему или к учётным данным.
+// Редирект не должен увести на другую схему или к учётным данным.
 func checkTaskRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxTaskRedirects {
 		return redirectRefusal{"too many redirects"}
@@ -174,7 +172,7 @@ func checkTaskRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// maskedURL — URL для сообщений: без query и fragment.
+// Без query и fragment.
 func maskedURL(u *url.URL) string {
 	shown := *u
 	if shown.RawQuery != "" {
@@ -188,7 +186,7 @@ func writeRunTask(runDir, task string) error {
 	return fsutil.AtomicWriteFile(filepath.Join(runDir, taskFileName), []byte(task), 0o600)
 }
 
-// readRunTask возвращает задачу рана; ран без задачи — пустая строка без ошибки.
+// Ран без задачи: "" без ошибки.
 func readRunTask(runDir string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(runDir, taskFileName)) //nolint:gosec // G304: path under the run directory
 	if errors.Is(err, os.ErrNotExist) {
@@ -197,7 +195,6 @@ func readRunTask(runDir string) (string, error) {
 	return string(data), err
 }
 
-// promptWithTask дописывает задачу к промпту флоу, не меняя сам флоу.
 func promptWithTask(prompt, task string) string {
 	prompt = strings.TrimSpace(prompt)
 	switch {
@@ -209,8 +206,7 @@ func promptWithTask(prompt, task string) string {
 	return prompt + "\n\n" + task
 }
 
-// prepareRunTask решает, какая задача у рана: явная записывается в его каталог, иначе берётся задача
-// продолженного рана (пусто, если её нет).
+// Явная задача записывается в каталог рана, иначе берётся задача продолженного.
 func prepareRunTask(runDir, task string) (string, error) {
 	if task == "" {
 		return readRunTask(runDir)
@@ -218,8 +214,7 @@ func prepareRunTask(runDir, task string) (string, error) {
 	return task, writeRunTask(runDir, task)
 }
 
-// writeTaskSnapshot кладёт задачу в файл внутри afm-root, который Docker монтирует по тому же пути: так контейнер
-// получает задачу без текста в argv. Вызывающий удаляет файл.
+// Docker монтирует afm-root по тому же пути: задача не попадает в argv. Файл удаляет вызывающий.
 func writeTaskSnapshot(afmRoot, task string) (string, error) {
 	dir := filepath.Join(afmRoot, config.AfmDir, "tasks")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -237,13 +232,13 @@ func writeTaskSnapshot(afmRoot, task string) (string, error) {
 	return f.Name(), nil
 }
 
-// withoutTaskArg убирает --task из аргументов командной строки: хост передаёт задачу контейнеру файлом.
+// Хост передаёт задачу контейнеру файлом.
 func withoutTaskArg(args []string) []string {
 	var kept []string
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "--task":
-			i++ // значение флага
+			i++
 		case strings.HasPrefix(args[i], "--task="):
 		default:
 			kept = append(kept, args[i])

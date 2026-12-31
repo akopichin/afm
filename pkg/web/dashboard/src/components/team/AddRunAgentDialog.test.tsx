@@ -33,7 +33,6 @@ describe('AddRunAgentDialog', () => {
     renderDialog()
     expect(screen.getByText('Configured executor')).toBeInTheDocument()
     expect(screen.getByText('Claude Code (run default)')).toHaveAttribute('title', 'Claude Code\nCommand: claude')
-    // No model <select> anywhere in the dialog — only the Role select.
     expect(screen.getAllByRole('combobox')).toHaveLength(1)
     expect(screen.queryByLabelText(/model/i)).toBeNull()
   })
@@ -108,7 +107,6 @@ describe('AddRunAgentDialog', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('transient'))
 
     fireEvent.click(screen.getByRole('button', { name: 'Add run agent' }))
-    // Without the server's roster entry the new agent is shown under its title until the roster poll has it.
     await waitFor(() =>
       expect(onAttached).toHaveBeenCalledWith(
         { task_id: 't1', participant_id: 'run:qa', thread_id: 'mt-1' },
@@ -154,7 +152,6 @@ describe('AddRunAgentDialog', () => {
 
   test('empty state when no profile is available', () => {
     renderDialog({ profiles: [profiles[1]!] })
-    // The reason replaces a bare "none available", so the operator knows what to fix.
     expect(screen.getByText(/No agent profiles are available for this run\./)).toHaveTextContent('Ghost: no policy')
     renderDialog({ profiles: [] })
     expect(screen.getAllByText('No agent profiles are available for this run.')).toHaveLength(1)

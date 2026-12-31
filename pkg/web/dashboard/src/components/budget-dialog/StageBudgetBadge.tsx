@@ -2,8 +2,7 @@ import type { ReactElement } from 'react'
 import { statusLevel, statusText, viewPercent } from '../../lib/budget-format'
 import { useBudgetUi } from './budget-context'
 
-// StageBudgetBadge — бейдж бюджета в строке стадии: только от 80% своего лимита или при удержании. Отдельная кнопка рядом
-// со строкой (не внутри неё), поэтому имя кнопки строки не меняется. До 80% окно открывается из Cost.
+// От 80% лимита или при удержании. Вне кнопки строки, чтобы не менять её имя.
 export function StageBudgetBadge({ stageId }: { stageId: string }): ReactElement | null {
   const { enabled, views, openDialog } = useBudgetUi()
   const view = views.get(`stage:${stageId}`)

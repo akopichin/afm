@@ -17,7 +17,6 @@ function entry(author_id: string, key: string, status: string, seq: number): Mes
   return { author_id, key, version: 1, status, seq, ts: '2026-10-18T00:00:00Z' }
 }
 
-// A board with one task per situation: todo, in progress, done and one with two claimants.
 const entries: MeshBoardEntry[] = [
   entry('user', 'task/csv-export', 'CSV export — Add GET /todos.csv', 1),
   entry('user', 'task/login-fix', 'Login fix — Session cookie expires early', 2),
@@ -210,7 +209,6 @@ describe('BoardView', () => {
     expect(screen.getByRole('status', { name: 'Board updates' })).toHaveTextContent('Task added to Todo')
     expect(opener).toHaveFocus()
 
-    // The poll delivers the new task: it shows in Todo, focus stays where it was.
     rerender(<BoardView board={boardOf([...entries, posted], { reload })} participants={participants} stages={stages} />)
     expect(within(lane('Todo')).getByRole('button', { name: 'New thing, Todo' })).toBeInTheDocument()
     expect(opener).toHaveFocus()
@@ -260,12 +258,9 @@ describe('BoardView', () => {
   test('the board shows no status control: agents own the status', () => {
     renderView(boardOf(entries))
     expect(screen.queryByRole('radio')).toBeNull()
-    // The only select is the assignee filter.
     expect(screen.getAllByRole('combobox')).toHaveLength(1)
   })
 
-  // App wraps the Board tab in BoardLoadState: a failed refresh and its recovery must keep the open form, its
-  // text and the filters.
   test('ready -> stale -> ready keeps the filters and the open New task form with its text', () => {
     const view = (status: MeshBoard['status']) => {
       const board = boardOf(entries, { status })
@@ -352,7 +347,6 @@ describe('BoardView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post task' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-    // Before the poll brings the new card, the operator opens another task.
     fireEvent.click(screen.getByRole('button', { name: 'Docs, Done' }))
     const details = screen.getByRole('dialog', { name: 'Task details' })
     const close = within(details).getByRole('button', { name: 'Close task details' })

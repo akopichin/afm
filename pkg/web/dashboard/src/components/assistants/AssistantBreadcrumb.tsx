@@ -2,20 +2,13 @@ import type { ReactElement } from 'react'
 import type { AssistantTask } from '../../types/assistant-task'
 
 type AssistantBreadcrumbProps = {
-  // chain — root-first, INCLUDING the currently selected task itself (AssistantBreadcrumb is a dumb renderer
-  // of whatever buildBreadcrumbChain already computed — see its own doc comment for why a root-only task
-  // yields a chain of length 1).
+  // Root first, including the selected task.
   chain: AssistantTask[]
-  // maxDepth — the run's effective delegation-depth ceiling (GET /api/assistant-profiles, resolved once per
-  // run, not per task) — null when collaboration is off or the value has not loaded yet, in which case only
-  // the chain/current depth renders, no "of N".
+  // null when collaboration is off or not loaded yet: no "of N".
   maxDepth: number | null
 }
 
-// AssistantBreadcrumb (T4a.8) shows a delegated task's full ancestry — "Frontend → QA → Mobile" — plus its
-// numeric depth (and the run's max_depth, once known) and highlights the immediate parent (the second-to-last
-// link) distinctly from the rest of the chain. Renders nothing for a root task (chain length 1): a
-// breadcrumb with a single crumb carries no information a root task's own header does not already show.
+// Renders nothing for a root task.
 export function AssistantBreadcrumb({ chain, maxDepth }: AssistantBreadcrumbProps): ReactElement | null {
   if (chain.length <= 1) return null
 

@@ -21,7 +21,6 @@ describe('GlobalHeader', () => {
     render(<GlobalHeader {...baseProps} description="Login flow" />)
     expect(document.getElementById('flow-name')).toHaveTextContent('demo')
     expect(document.getElementById('flow-description')).toHaveTextContent('Login flow')
-    // RunMetrics встроен — метки метрик присутствуют.
     expect(document.getElementById('elapsed')).toBeInTheDocument()
   })
 
@@ -66,8 +65,7 @@ describe('GlobalHeader', () => {
   })
 
   it('renders the Files button only when the capability is on', () => {
-    // capabilities.fileBrowser=false → кнопка не рендерится (и useFileBrowser не
-    // вызывается вне провайдера — та же причина, что была у FlowHeader).
+    // Без file browser useFileBrowser не должен вызываться вне провайдера.
     render(<GlobalHeader {...baseProps} capabilities={{ fileBrowser: false }} />)
     expect(screen.queryByRole('button', { name: /open project files/i })).toBeNull()
   })

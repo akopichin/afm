@@ -178,7 +178,6 @@ describe('run-client flow-wide review-pause + notes calls', () => {
     expect(res.notes).toEqual([note])
   })
 
-  // Review-finding P1 #6: a fresh store serializes zero notes as `"notes": null`.
   test('listNotes coerces a null notes field to an empty array', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ rev: 0, notes: null }) })
     vi.stubGlobal('fetch', fetchMock)
@@ -272,7 +271,7 @@ describe('setStageNote', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/stages/build%201/note', expect.objectContaining({ method: 'POST', body: JSON.stringify({ note: 'mind the limits' }) }))
   })
 
-  // The server answers a plain-text body, so the UI tells 409 (saved, but the stage started) from 400 by status.
+  // Plain-text body, so the UI tells 409 (saved, but the stage started) from 400 by status.
   test.each([400, 404, 409, 500])('a plain-text %i surfaces as a FlowApiError with that status', async (status) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status, json: async () => { throw new SyntaxError('not json') } } as unknown as Response)
     const err = await setStageNote('s1', 'x').catch((e: unknown) => e)
@@ -284,7 +283,7 @@ describe('setStageNote', () => {
 describe('getAssistantActivity', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  // Older browsers have no URLSearchParams.size; the cursor must still reach the server.
+  // Older browsers have no URLSearchParams.size.
   test('sends limit and cursors without relying on URLSearchParams.size', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ entries: [] }) })
     vi.stubGlobal('fetch', fetchMock)

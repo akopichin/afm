@@ -19,10 +19,9 @@ const (
 	probeOp             = "runtime probe"
 )
 
-// ParseLoopbackURL accepts only a loopback http URL: an endpoint has no authentication, so nothing the host
-// connects to or forwards may leave the machine.
+// Loopback http only: endpoints have no authentication, so nothing may leave the machine.
 func ParseLoopbackURL(raw string) (*url.URL, error) {
-	// Errors never carry the URL: it may hold credentials, and url.Parse echoes its input in its own errors.
+	// Errors never carry the URL: it may hold credentials, and url.Parse echoes its input.
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "http" || u.Host == "" {
 		return nil, errors.New("want a loopback http URL such as http://127.0.0.1:8080")
@@ -37,23 +36,22 @@ func ParseLoopbackURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// Runtime is what an afm process says about itself on /api/runtime.
 type Runtime struct {
 	ProtocolVersion int    `json:"protocol_version"`
 	Mode            string `json:"mode"`
 	RunID           string `json:"run_id"`
 	Ready           bool   `json:"ready"`
-	// InstanceID is empty for an afm that predates it.
+	// Empty for an afm that predates it.
 	InstanceID string `json:"instance_id"`
 }
 
-// noRedirectClient never follows a redirect: it would carry the request off the validated loopback endpoint.
+// A redirect would carry the request off the validated loopback endpoint.
 var noRedirectClient = &http.Client{
 	Timeout:       probeTimeout,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// ProbeRuntime asks the loopback endpoint who it is. Transport failures come back as *RemoteError.
+// Transport failures come back as *RemoteError.
 func ProbeRuntime(ctx context.Context, endpoint string) (Runtime, error) {
 	u, err := ParseLoopbackURL(endpoint)
 	if err != nil {

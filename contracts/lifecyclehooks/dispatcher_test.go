@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// fakeRun собирает доставки; блокировка через канал gate даёт управляемый
-// темп, чтобы проверить сериализацию и flush.
 func newRecordingDispatcher(t *testing.T, hooks []RegisteredHook) (*Dispatcher, *recorder) {
 	t.Helper()
 	rec := &recorder{}
@@ -178,7 +176,7 @@ func TestDispatcher_SequentialPerHook(t *testing.T) {
 
 	d.Emit(Event{Type: EventFlowStarted, Time: time.Now()})
 	d.Emit(Event{Type: EventFlowFinished, Time: time.Now()})
-	time.Sleep(100 * time.Millisecond) // обе должны стоять в очереди, NONE выполняется
+	time.Sleep(100 * time.Millisecond) // обе должны стоять в очереди, ни одна не выполняется
 	if dl, _ := rec.snapshot(); len(dl) != 1 {
 		t.Fatalf("worker must process strictly sequentially, got %+v", dl)
 	}
@@ -211,7 +209,6 @@ func TestDispatcher_FinalFailureReportsOnError(t *testing.T) {
 }
 
 func TestDispatcher_QueueOverflowDropsNotBlocks(t *testing.T) {
-	// один хук с заблокированным раннером + очередь 256: эмиттер не блокируется
 	d, rec := newRecordingDispatcher(t, []RegisteredHook{{Hook: Hook{ID: "g", Events: EventSelector{All: true}, Command: "true"}}})
 	rec.gate = make(chan struct{})
 	d.Start()
@@ -231,8 +228,7 @@ func TestDispatcher_QueueOverflowDropsNotBlocks(t *testing.T) {
 }
 
 func TestDispatcher_ConcurrentEmitStopNoPanic(t *testing.T) {
-	// codex CRIT#2: поздние эмиттеры (poller, agent-горутины) против Stop.
-	// Гоняется вместе с -race.
+	// Поздние эмиттеры (poller, agent-горутины) против Stop; нужен -race.
 	d, _ := newRecordingDispatcher(t, []RegisteredHook{{Hook: Hook{ID: "g", Events: EventSelector{All: true}, Command: "true"}}})
 	d.Start()
 	done := make(chan struct{})
@@ -250,8 +246,8 @@ func TestDispatcher_ConcurrentEmitStopNoPanic(t *testing.T) {
 		})
 	}
 	time.Sleep(50 * time.Millisecond)
-	d.Stop() // на гонящихся эмиттерах
-	d.Stop() // идемпотентность
+	d.Stop()
+	d.Stop()
 	close(done)
 	wg.Wait()
 }
@@ -267,8 +263,7 @@ func waitFor(t *testing.T, rec *recorder, n int) {
 	}
 }
 
-// The snapshot is frozen when Emit returns, and every delivery owns its payload: neither the emitter nor
-// another hook can change what a hook receives for the same event ID.
+// Neither the emitter nor another hook can change what a hook receives once Emit returns.
 func TestDispatcher_AnalyticsFrozenAndCopiedPerDelivery(t *testing.T) {
 	hooks := []RegisteredHook{
 		{Hook: Hook{ID: "a", Events: EventSelector{All: true}, Command: "true"}},

@@ -13,11 +13,9 @@ import (
 	"github.com/akopichin/afm/internal/runfile"
 )
 
-// maxVerifyReportBytes caps the report.md we'll read into memory.
-const maxVerifyReportBytes = 1 << 20 // 1 MiB
+const maxVerifyReportBytes = 1 << 20
 
-// handleVerifyReport serves the human-readable report.md of one AI-verify pass, addressed OPAQUELY by
-// stage id + verification id — never an arbitrary client-supplied filesystem path.
+// Addressed by stage id and verification id, never by a client path.
 func (s *Server) handleVerifyReport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -44,14 +42,11 @@ func (s *Server) handleVerifyReport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	// report.md at this path is NOT guaranteed immutable: a multi-step verify pass rewrites report.md at the
-	// same verID mid-pass, once per step.
+	// Not immutable: a multi-step pass rewrites report.md under the same verID, once per step.
 	w.Header().Set("Cache-Control", "private, max-age=60")
 	_ = json.NewEncoder(w).Encode(map[string]string{"content": string(data)})
 }
 
-// parseVerifyReportPath splits /api/stages/{id}/verify/{verID}/report into id and verID. It returns
-// ok=false when the path does not carry both segments in the expected shape.
 func parseVerifyReportPath(urlPath string) (id, verID string, ok bool) {
 	rest := strings.TrimPrefix(urlPath, "/api/stages/")
 	rest = strings.TrimSuffix(rest, "/report")
@@ -62,8 +57,7 @@ func parseVerifyReportPath(urlPath string) (id, verID string, ok bool) {
 	return parts[0], parts[1], true
 }
 
-// readRunFile reads the file rel names under runDir through runfile.Read: never through a symlink or a FIFO,
-// and at most limit bytes.
+// Never through a symlink or FIFO, at most limit bytes.
 func readRunFile(runDir, rel string, limit int64) ([]byte, error) {
 	root, err := os.OpenRoot(runDir)
 	if err != nil {

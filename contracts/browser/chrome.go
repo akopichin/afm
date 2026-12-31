@@ -8,8 +8,7 @@ import (
 	"path/filepath"
 )
 
-// ownerMarkerName is the per-profile marker that records which afm process owns a Chrome profile dir, so a
-// later start can safely sweep only provably-dead-owned dirs left behind by a SIGKILL.
+// Records which afm process owns a profile dir, so only dirs of dead owners are swept.
 const ownerMarkerName = "owner.json"
 
 type ownerMarker struct {
@@ -17,7 +16,6 @@ type ownerMarker struct {
 	Epoch string `json:"epoch"`
 }
 
-// chromeConn is a launched Chrome reachable over the CDP pipe (fds 3/4).
 type chromeConn struct {
 	cmd        *exec.Cmd
 	toChrome   *os.File // we write CDP requests here (browser reads fd 3)
@@ -25,18 +23,15 @@ type chromeConn struct {
 	profileDir string
 }
 
-// launchChrome starts a dedicated Chrome with --remote-debugging-pipe in its own profile dir. The pipe fds
-// are passed as the child's fd 3 (input) and fd 4 (output).
+// launchChrome starts a dedicated Chrome; the pipe fds become the child's fd 3 (input) and 4 (output).
 func launchChrome(chromePath, profileDir string, headless bool) (*chromeConn, error) {
 	if err := os.MkdirAll(profileDir, 0o700); err != nil {
 		return nil, fmt.Errorf("browser: profile dir: %w", err)
 	}
-	// fd 3: afm writes, browser reads.
 	inR, inW, err := os.Pipe()
 	if err != nil {
 		return nil, fmt.Errorf("browser: input pipe: %w", err)
 	}
-	// fd 4: browser writes, afm reads.
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		inR.Close()
@@ -57,7 +52,7 @@ func launchChrome(chromePath, profileDir string, headless bool) (*chromeConn, er
 		args = append(args, "--headless=new")
 	}
 	cmd := exec.Command(chromePath, args...)
-	cmd.ExtraFiles = []*os.File{inR, outW} // → child fd 3 and fd 4
+	cmd.ExtraFiles = []*os.File{inR, outW}
 	setPgid(cmd)
 
 	if err := cmd.Start(); err != nil {
@@ -67,14 +62,12 @@ func launchChrome(chromePath, profileDir string, headless bool) (*chromeConn, er
 		outW.Close()
 		return nil, fmt.Errorf("browser: launch chrome: %w", err)
 	}
-	// Close the child's ends in the parent; keep our ends.
 	inR.Close()
 	outW.Close()
 
 	return &chromeConn{cmd: cmd, toChrome: inW, fromChrome: outR, profileDir: profileDir}, nil
 }
 
-// close terminates the owned Chrome process group and closes the pipes.
 func (c *chromeConn) close() {
 	if c == nil {
 		return
@@ -91,7 +84,6 @@ func (c *chromeConn) close() {
 	}
 }
 
-// writeOwnerMarker records ownership of a profile dir for the stale-profile sweep.
 func writeOwnerMarker(profileDir string, pid int, epoch string) error {
 	data, err := json.Marshal(ownerMarker{PID: pid, Epoch: epoch})
 	if err != nil {
@@ -100,7 +92,6 @@ func writeOwnerMarker(profileDir string, pid int, epoch string) error {
 	return os.WriteFile(filepath.Join(profileDir, ownerMarkerName), data, 0o600)
 }
 
-// sweepStaleProfiles removes profile dirs under parent whose owner process is no longer alive.
 func sweepStaleProfiles(parent string, isAlive func(int) bool) {
 	entries, err := os.ReadDir(parent)
 	if err != nil {
@@ -113,7 +104,7 @@ func sweepStaleProfiles(parent string, isAlive func(int) bool) {
 		dir := filepath.Join(parent, e.Name())
 		data, err := os.ReadFile(filepath.Join(dir, ownerMarkerName))
 		if err != nil {
-			continue // no readable marker → not provably ours → leave it
+			continue // no readable marker: not provably ours
 		}
 		var m ownerMarker
 		if json.Unmarshal(data, &m) != nil || m.PID <= 0 {

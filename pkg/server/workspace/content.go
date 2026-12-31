@@ -11,17 +11,14 @@ import (
 	"unicode/utf8"
 )
 
-// maxContentBytes caps the size of a file Read returns inline.
 const maxContentBytes = 2 << 20
 
-// buildMarker returns the "[AFM file: ...]" reference string embedded in agent prompts.
+// Embedded in agent prompts.
 func buildMarker(abs string) string {
-	encoded, _ := json.Marshal(abs) // Marshal of a string never errors.
+	encoded, _ := json.Marshal(abs) // Marshal of a string never errors
 	return "[AFM file: " + string(encoded) + "]"
 }
 
-// Read returns the full content of relPath inside rootID, along with the metadata needed to render and
-// diff it.
 func (fs *fsImpl) Read(ctx context.Context, rootID, relPath string) (File, error) {
 	if err := ctx.Err(); err != nil {
 		return File{}, err
@@ -32,8 +29,7 @@ func (fs *fsImpl) Read(ctx context.Context, rootID, relPath string) (File, error
 		return File{}, err
 	}
 
-	// O_NONBLOCK matters only for a FIFO: without it, opening one O_RDONLY blocks until a writer shows up —
-	// potentially forever, hanging this call.
+	// Opening a FIFO without O_NONBLOCK blocks until a writer shows up.
 	fd, err := rh.openat(clean, openFileReadNonblock)
 	if err != nil {
 		return File{}, err
@@ -43,8 +39,7 @@ func (fs *fsImpl) Read(ctx context.Context, rootID, relPath string) (File, error
 
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
-		// Rejects directories along with any special file (FIFO, socket,
-		// device) — the same sentinel as a plain "not a viewable file".
+		// Directories and special files get the same error.
 		return File{}, ErrNotFound
 	}
 	if st.Size() > maxContentBytes {
@@ -72,8 +67,7 @@ func (fs *fsImpl) Read(ctx context.Context, rootID, relPath string) (File, error
 	}, nil
 }
 
-// Reference returns a lightweight identifier for relPath — its display path and the "[AFM file: ...]"
-// marker used in agent prompts — without reading the content.
+// Does not read the content.
 func (fs *fsImpl) Reference(ctx context.Context, rootID, relPath string) (Reference, error) {
 	if err := ctx.Err(); err != nil {
 		return Reference{}, err
@@ -84,8 +78,7 @@ func (fs *fsImpl) Reference(ctx context.Context, rootID, relPath string) (Refere
 		return Reference{}, err
 	}
 
-	// See the O_NONBLOCK note in Read: without it, opening a FIFO O_RDONLY
-	// can block this call forever waiting for a writer.
+	// O_NONBLOCK: see Read.
 	fd, err := rh.openat(clean, openFileReadNonblock)
 	if err != nil {
 		return Reference{}, err

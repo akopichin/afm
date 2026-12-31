@@ -1,5 +1,5 @@
-// Package pipeline loads a pipeline package (manifest, agents, flow, skills, scripts) into an immutable
-// snapshot and assembles the in-memory Flow and Config a run needs, without touching the user's config files.
+// Package pipeline loads a pipeline package into an immutable snapshot and assembles the run's Flow and Config
+// in memory, without touching the user's config files.
 package pipeline
 
 import (
@@ -17,9 +17,7 @@ import (
 )
 
 const (
-	// ManifestFile is the manifest name at the package root.
-	ManifestFile = "pipeline.yaml"
-	// ManifestVersion is the only manifest schema_version the runtime accepts.
+	ManifestFile    = "pipeline.yaml"
 	ManifestVersion = 2
 
 	pipelineManifest = "pipeline manifest"
@@ -33,29 +31,24 @@ var (
 	toolPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 )
 
-// Manifest is pipeline.yaml: what the package contains and what it needs from the environment.
 type Manifest struct {
-	SchemaVersion int    `yaml:"schema_version" json:"schema_version"`
-	Name          string `yaml:"name" json:"name"`
-	Version       string `yaml:"version" json:"version"`
-	Description   string `yaml:"description,omitempty" json:"description,omitempty"`
-	// Entrypoint is the flow file; Agents is the optional agent layer. Both are always part of the snapshot.
-	Entrypoint string `yaml:"entrypoint" json:"entrypoint"`
-	Agents     string `yaml:"agents,omitempty" json:"agents,omitempty"`
-	// Resources are extra files and directories copied into the snapshot.
-	Resources    []string        `yaml:"resources,omitempty" json:"resources,omitempty"`
-	Roles        map[string]Role `yaml:"roles,omitempty" json:"roles,omitempty"`
-	Requirements Requirements    `yaml:"requirements,omitempty" json:"requirements"`
+	SchemaVersion int             `yaml:"schema_version" json:"schema_version"`
+	Name          string          `yaml:"name" json:"name"`
+	Version       string          `yaml:"version" json:"version"`
+	Description   string          `yaml:"description,omitempty" json:"description,omitempty"`
+	Entrypoint    string          `yaml:"entrypoint" json:"entrypoint"`
+	Agents        string          `yaml:"agents,omitempty" json:"agents,omitempty"`
+	Resources     []string        `yaml:"resources,omitempty" json:"resources,omitempty"`
+	Roles         map[string]Role `yaml:"roles,omitempty" json:"roles,omitempty"`
+	Requirements  Requirements    `yaml:"requirements,omitempty" json:"requirements"`
 }
 
-// Role binds a stable role ID to the package's command and, optionally, helper profile.
 type Role struct {
 	Command     string `yaml:"command" json:"command"`
 	Profile     string `yaml:"profile,omitempty" json:"profile,omitempty"`
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 }
 
-// Requirements declares what the package expects from the environment; inspect and preflight report what is missing.
 type Requirements struct {
 	DockerAutoShim bool     `yaml:"docker_auto_shim,omitempty" json:"docker_auto_shim,omitempty"`
 	Collaboration  bool     `yaml:"collaboration,omitempty" json:"collaboration,omitempty"`
@@ -63,7 +56,6 @@ type Requirements struct {
 	Tools          []string `yaml:"tools,omitempty" json:"tools,omitempty"`
 }
 
-// LoadManifest reads and validates root/pipeline.yaml. It never follows a symlinked manifest.
 func LoadManifest(root string) (Manifest, error) {
 	data, err := ReadManifestFile(root, ManifestFile, pipelineManifest)
 	if err != nil {
@@ -72,8 +64,7 @@ func LoadManifest(root string) (Manifest, error) {
 	return ParseManifest(data)
 }
 
-// ReadManifestFile reads root/file the way every package kind reads its manifest: a regular file of bounded size,
-// never a symlink. label names the kind in errors.
+// A regular file of bounded size, never a symlink; label names the kind in errors.
 func ReadManifestFile(root, file, label string) ([]byte, error) {
 	p := filepath.Join(root, file)
 	info, err := os.Lstat(p)
@@ -93,7 +84,6 @@ func ReadManifestFile(root, file, label string) ([]byte, error) {
 	return data, nil
 }
 
-// ParseManifest decodes manifest bytes strictly: unknown keys are errors.
 func ParseManifest(data []byte) (Manifest, error) {
 	var m Manifest
 	if err := DecodeManifest(data, ManifestFile, pipelineManifest, &m); err != nil {
@@ -105,7 +95,6 @@ func ParseManifest(data []byte) (Manifest, error) {
 	return m, nil
 }
 
-// DecodeManifest checks the schema_version of a manifest of any kind and decodes it strictly into v.
 func DecodeManifest(data []byte, file, label string, v any) error {
 	if err := checkSchemaVersion(data, file, label); err != nil {
 		return err
@@ -118,8 +107,7 @@ func DecodeManifest(data []byte, file, label string, v any) error {
 	return nil
 }
 
-// checkSchemaVersion runs before the strict decode so a catalog (v1) or future manifest gets its own message
-// instead of a list of unknown keys.
+// Runs first, so a catalog (v1) or future manifest gets its own message, not a list of unknown keys.
 func checkSchemaVersion(data []byte, file, label string) error {
 	var head struct {
 		SchemaVersion *int `yaml:"schema_version"`
@@ -156,7 +144,6 @@ func (m Manifest) validate() error {
 	return nil
 }
 
-// ValidateShared checks the fields every package kind shares: name, version, agents file, resources and tools.
 func (m Manifest) ValidateShared() error {
 	if !namePattern.MatchString(m.Name) {
 		return fmt.Errorf("name %q must match %s", m.Name, namePattern)
@@ -182,7 +169,6 @@ func (m Manifest) ValidateShared() error {
 	return nil
 }
 
-// checkPackagePath accepts only a clean relative path that stays inside the package root.
 func checkPackagePath(field, p string) error {
 	if p == "" {
 		return fmt.Errorf("%s must not be empty", field)
@@ -203,7 +189,6 @@ func checkPackagePath(field, p string) error {
 	return nil
 }
 
-// ReadLimited reads at most limit bytes and fails on larger input, so a hostile file cannot exhaust memory.
 func ReadLimited(r io.Reader, limit int64) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {

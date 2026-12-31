@@ -38,12 +38,10 @@ function meshProps(stages: FeedComposerMeshProps['stages'] = []): FeedComposerMe
   return { roster: { enabled: true, probed: true, participants, threads: [] }, profiles: [], stages, pick: null }
 }
 
-// stageLog — the stage's conversation log with its agent (GET /api/stages/{id}/discussion) the feed also reads.
 function stageLog(messages: DiscussionMessageWire[]) {
   return vi.spyOn(runClient, 'listStageDiscussion').mockResolvedValue({ messages, nextCursor: messages.length, hasMore: false })
 }
 
-// renderFeed — the stage feed; withComposer — the stage takes messages, so the composer is there to answer with.
 function renderFeed({ withComposer = false, reviseAvailable = true }: { withComposer?: boolean; reviseAvailable?: boolean } = {}) {
   vi.spyOn(meshClient, 'getStageMessages').mockResolvedValue({ messages, threads: [withUser, legacy], next_cursor: 6, has_more: false })
   render(
@@ -60,7 +58,6 @@ function renderFeed({ withComposer = false, reviseAvailable = true }: { withComp
 
 const row = (id: string) => document.querySelector(`[data-message-id="${id}"]`) as HTMLElement
 const feedText = () => screen.getByRole('region', { name: 'Feed' }).textContent ?? ''
-// field — the composer's one textarea in any mode; modeButton — a "Send as" choice.
 const field = () => document.querySelector<HTMLTextAreaElement>('textarea.chat-composer-input')!
 const modeButton = (name: 'Chat' | 'Restart with note') => within(screen.getByRole('group', { name: 'Send as' })).getByRole('button', { name })
 
@@ -133,7 +130,6 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     const order = ['Started the work', 'Found a bug', 'Fixing it', 'Please decide', 'Finished the work', 'An old conversation'].map((t) => text.indexOf(t))
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(order.every((i) => i >= 0)).toBe(true)
-    // The shared bubble: author, the command it runs, recipients, the quote of the replied message.
     const reply = row('m2')
     expect(within(reply).getByText('Development Agent')).toBeInTheDocument()
     expect(within(reply).getByText('Replying to QA reviewer')).toBeInTheDocument()
@@ -169,7 +165,6 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     vi.spyOn(meshClient, 'getStageMessages').mockResolvedValue({ messages: [msg('r1', 2, { body })], threads: [withUser], next_cursor: 2, has_more: false })
     render(<FeedWorkspace events={events} stageId="impl" mesh={meshProps()} />)
     await waitFor(() => expect(row('r1')).not.toBeNull())
-    // Raw is not mounted while closed.
     expect(within(row('r1')).queryByText(body)).toBeNull()
     fireEvent.click(within(row('r1')).getByText('Raw'))
     expect(await within(row('r1')).findByText(body)).toBeInTheDocument()
@@ -185,7 +180,6 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     await waitFor(() => expect(row('m1')).not.toBeNull())
     expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('6')
     expect(screen.getByRole('button', { name: /^Conversations/ })).toHaveTextContent('4')
-    // Author's work: the two events and the message addressed to you — exactly what the filter shows.
     expect(screen.getByRole('button', { name: /^Author's work/ })).toHaveTextContent('3')
 
     fireEvent.click(screen.getByRole('button', { name: /^Conversations/ }))
@@ -195,14 +189,14 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Author's work/ }))
     expect(screen.getByText('Started the work')).toBeInTheDocument()
     expect(row('m1')).toBeNull()
-    expect(screen.getByText('Please decide')).toBeInTheDocument() // addressed to you: always visible
+    expect(screen.getByText('Please decide')).toBeInTheDocument()
   })
 
   it('Reply in conversation is offered where the human is a member, and answers the message from the Message composer', async () => {
     const send = vi.spyOn(meshClient, 'sendMeshMessageTo').mockResolvedValue({ message_id: 'm7', seq: 7, thread_id: 'mt-1' })
     renderFeed({ withComposer: true })
     await waitFor(() => expect(row('m1')).not.toBeNull())
-    // An older thread the agents opened among themselves is read-only.
+    // A thread the agents opened among themselves is read-only.
     expect(within(row('m4')).queryByRole('button', { name: '↩ Reply in conversation' })).toBeNull()
 
     fireEvent.click(within(row('m1')).getByRole('button', { name: '↩ Reply in conversation' }))
@@ -218,7 +212,6 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(expect.objectContaining({ recipientIds: ['run:qa'], inReplyTo: 'm1', body: 'which one?', originStage: 'impl' })),
     )
-    // Answered: the reply target goes.
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove reply in conversation' })).toBeNull())
     expect(row('m1')).not.toHaveClass('is-reply-target')
   })
@@ -236,7 +229,7 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     expect(document.querySelectorAll('.feed-reply-chip--conversation')).toHaveLength(1)
     expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([1, 5])
 
-    // A thought replaces the conversation reply: Chat to the stage agent, the same input, one chip.
+    // A thought replaces the conversation reply.
     const thought = screen.getAllByRole('button', { name: 'Reply to this thought' })[0] as HTMLElement
     fireEvent.click(thought)
     expect(thought).toHaveAttribute('aria-pressed', 'true')
@@ -377,12 +370,11 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     expect(text).not.toContain('discussion_message')
     expect(text).not.toContain('posted in the stage conversation')
     expect(text.split('Mirrored post')).toHaveLength(2)
-    // In journal order after the mirrored one, with its author, its text and the evidence it cited; read-only.
     expect(text.indexOf('Mirrored post')).toBeLessThan(text.indexOf('An old helper verdict'))
-    expect(within(row('d-only')).getAllByText('reviewer')).toHaveLength(2) // the author and its role
+    expect(within(row('d-only')).getAllByText('reviewer')).toHaveLength(2)
     expect(within(within(row('d-only')).getByRole('list', { name: 'Evidence' })).getByText('f-1')).toBeInTheDocument()
     expect(within(row('d-only')).queryByRole('button', { name: '↩ Reply in conversation' })).toBeNull()
-    // All counts what is shown: two events and the two bubbles.
+    // All counts what is shown.
     expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('4')
   })
 
@@ -436,7 +428,7 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     expect(row('a').querySelector('.md strong')).toHaveTextContent('retry loop')
     expect(within(row('r')).getByText('All checks green.')).toBeInTheDocument()
     expect(within(row('r')).getByText('Pass')).toBeInTheDocument()
-    // Only real messages: nobody who stayed silent gets a synthesized entry.
+    // Nobody who stayed silent gets a synthesized entry.
     expect(document.querySelectorAll('[data-message-id]')).toHaveLength(3)
   })
 
@@ -523,7 +515,7 @@ it('keeps the one draft — text, image, reply and mode — through stage and vi
   expect(screen.getByAltText('Pasted screenshot')).toHaveAttribute('src', 'blob:draft-image')
   expect(screen.getByText('Not sent with a restart — switch to Chat to reply in the conversation')).toBeInTheDocument()
   expect(document.activeElement).not.toBe(field())
-  // Another reply replaces the context only: the text and the image stay, nothing is revoked.
+  // Another reply replaces the context only: nothing is revoked.
   fireEvent.click(within(row('m1')).getByRole('button', { name: /Reply in conversation/ }))
   expect(modeButton('Chat')).toHaveAttribute('aria-pressed', 'true')
   expect(field().value).toContain('one draft')
@@ -579,7 +571,7 @@ describe('conversation motion', () => {
     expect(document.querySelector('.is-new-agent-message')).toBeNull()
   })
 
-  // The list moves its own scroller instantly, so reduced motion changes nothing; the DOM is never asked to scroll.
+  // The list moves its own scroller instantly, so reduced motion changes nothing.
   it.each([false, true])('jumps to a quote through the list, without smooth scrolling, reduced motion=%s', async (reduced) => {
     const hooks = await import('../../hooks/use-mesh')
     vi.spyOn(hooks, 'useStageConversation').mockReturnValue({ messages, threads: { 'mt-1': withUser, 'mt-old': legacy }, arrived: 0 })

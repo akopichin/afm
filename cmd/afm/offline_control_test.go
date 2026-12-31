@@ -16,12 +16,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Контракт офлайн approve/retry/revise: переход, файлы стадии, точные тексты CLI и отказ активному рану.
+// Контракт офлайн approve/retry/revise: переход, файлы стадии, точные тексты CLI, отказ активному рану.
 
 const offlineStage = "impl"
 
-// runOffline выполняет команду и возвращает её stdout и ошибку. Отказ команды печатается в stderr и выходит
-// молчаливым ExitError: его причина возвращается как текст ошибки.
+// Отказ печатается в stderr и выходит молчаливым ExitError: причина возвращается как текст ошибки.
 func runOffline(t *testing.T, cmd *cobra.Command, args ...string) (string, error) {
 	t.Helper()
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
@@ -52,7 +51,6 @@ func readEvents(t *testing.T, runDir string) []state.Transition {
 	return out
 }
 
-// lastTransition проверяет, что команда дописала ровно один переход, и возвращает его.
 func lastTransition(t *testing.T, runDir string, wantEvents int) state.Transition {
 	t.Helper()
 	events := readEvents(t, runDir)
@@ -127,7 +125,6 @@ func TestOfflineRevise(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", out, want)
 	}
 
-	// Текущий план переименован в версию, новых файлов плана нет.
 	if _, err := os.Stat(filepath.Join(stageDir, "plan.md")); !os.IsNotExist(err) {
 		t.Errorf("plan.md must be renamed away, stat err=%v", err)
 	}
@@ -148,7 +145,6 @@ func TestOfflineRevise(t *testing.T) {
 	}
 }
 
-// Вторая ревизия получает следующую версию плана и следующий номер feedback.
 func TestOfflineRevise_SecondRoundIncrementsVersions(t *testing.T) {
 	chdirTemp(t)
 	runDir := makeRunState(t, "flow-20260101-120000", offlineStage, state.StatusAwaitingApproval)
@@ -157,7 +153,7 @@ func TestOfflineRevise_SecondRoundIncrementsVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Оркестратор перепланировал: стадия снова ждёт approval с новым plan.md.
+	// Оркестратор перепланировал.
 	store, err := implstate.Open(runDir, []string{offlineStage})
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +228,7 @@ func TestOfflineRevise_EmptyFeedback(t *testing.T) {
 	lastTransition(t, runDir, 1)
 }
 
-// Движок терпит отсутствие plan.md: ревизия фиксируется и фидбэк сохраняется.
+// Движок терпит отсутствие plan.md.
 func TestOfflineRevise_MissingPlanStillRecordsFeedback(t *testing.T) {
 	chdirTemp(t)
 	runDir := makeRunState(t, "flow-20260101-120000", offlineStage, state.StatusAwaitingApproval)
@@ -249,7 +245,6 @@ func TestOfflineRevise_MissingPlanStillRecordsFeedback(t *testing.T) {
 	}
 }
 
-// Неверный статус: точные тексты, переход не записан.
 func TestOfflineWrongStatus(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -278,7 +273,6 @@ func TestOfflineWrongStatus(t *testing.T) {
 	}
 }
 
-// Стадия уже на цели команды: тихий отказ тем же путём, что прочие отказы, журнал не трогается.
 func TestOfflineAtTargetIsRefusedWithoutUsage(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -293,7 +287,7 @@ func TestOfflineAtTargetIsRefusedWithoutUsage(t *testing.T) {
 			chdirTemp(t)
 			runDir := makeRunState(t, "flow-20260101-120000", offlineStage, c.status)
 			cmd := c.newCmd()
-			cmd.SilenceErrors, cmd.SilenceUsage = true, true // as the root command sets them
+			cmd.SilenceErrors, cmd.SilenceUsage = true, true
 			cmd.SetArgs([]string{offlineStage})
 			var err error
 			out, stderr := captureOutput(t, func() { err = cmd.Execute() })
@@ -322,7 +316,6 @@ func TestOfflineUnknownStage(t *testing.T) {
 	}
 }
 
-// Активный ран держит lock: команда отвечает прежним текстом и не трогает журнал.
 func TestOfflineActiveRunIsRejectedWithoutTouchingJournal(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -380,7 +373,6 @@ func TestOfflineActiveRunIsRejectedWithoutTouchingJournal(t *testing.T) {
 	}
 }
 
-// Стадия в awaiting_assistants: вместо общей ошибки статуса — объяснение с блокирующей задачей.
 func TestOfflineAwaitingAssistantsExplanation(t *testing.T) {
 	setup := func(t *testing.T) string {
 		chdirTemp(t)

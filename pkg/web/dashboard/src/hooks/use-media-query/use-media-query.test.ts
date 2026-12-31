@@ -2,7 +2,6 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useMediaQuery } from './use-media-query'
 
-// A controllable matchMedia: flip() changes the answer and notifies the subscribed listeners.
 function stubMatchMedia(initial: boolean) {
   let matches = initial
   const listeners = new Set<() => void>()

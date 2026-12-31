@@ -1,4 +1,4 @@
-// Decorate only text produced by the shared safe renderer; links and code keep their literal content.
+// Only for output of the shared safe renderer; links and code keep their literal content.
 export function highlightMentions(html: string, handles: readonly string[]): string {
   if (handles.length === 0) return html
   const names = [...new Set(handles)].filter(Boolean).sort((a, b) => b.length - a.length)

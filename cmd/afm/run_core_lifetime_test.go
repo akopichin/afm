@@ -27,13 +27,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Время жизни core: после результата процесс держит API до SIGINT и выходит с кодом завершённого рана,
-// repeat не переписывает этот исход, а Docker получает тот же режим и порт. Сигнал и коды выхода
-// проверяются дочерним процессом (startAfmChild); агентов и LLM нет — стадии script и фейковые команды.
+// Время жизни core после результата; сигнал и коды выхода проверяются дочерним процессом, без LLM.
 
 const holdingFinalState = "api: holding the final state until interrupted"
 
-// coreFixture — afm-root с flow.yaml и свободным портом для дочернего `afm run --mode core`.
 type coreFixture struct {
 	*cycleFixture
 	port int
@@ -48,7 +45,6 @@ func newCoreFixture(t *testing.T) *coreFixture {
 	return &coreFixture{cycleFixture: newExitOnFailFixture(t), port: port}
 }
 
-// writeProjectConfig пишет .afm/config.yaml afm-root.
 func (fx *coreFixture) writeProjectConfig(t *testing.T, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(fx.root, config.AfmDir), 0o755); err != nil { //nolint:gosec // test fixture directory
@@ -59,14 +55,12 @@ func (fx *coreFixture) writeProjectConfig(t *testing.T, body string) {
 
 func (fx *coreFixture) base() string { return fmt.Sprintf("http://localhost:%d", fx.port) }
 
-// startCore запускает `afm run flow.yaml --mode core` дочерним процессом.
 func (fx *coreFixture) startCore(t *testing.T, env []string, extraArgs ...string) *afmChild {
 	t.Helper()
 	args := append([]string{"run", fx.flowPath, "--dir", fx.root, "--mode", "core", "--port", strconv.Itoa(fx.port)}, extraArgs...)
 	return startAfmChild(t, fx.root, env, args...)
 }
 
-// runtimeRunID читает run_id из /api/runtime, пока API ещё держится.
 func (fx *coreFixture) runtimeRunID(t *testing.T) string {
 	t.Helper()
 	var rt struct {
@@ -84,7 +78,6 @@ func (fx *coreFixture) runDir(runID string) string {
 	return filepath.Join(fx.root, ".afm", "runs", runID)
 }
 
-// dialWS подключается к /ws так же, как вкладка dashboard.
 func dialWS(t *testing.T, base string) *websocket.Conn {
 	t.Helper()
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(base, "http")+"/ws", nil)
@@ -94,7 +87,6 @@ func dialWS(t *testing.T, base string) *websocket.Conn {
 	return conn
 }
 
-// requirePortFree проверяет, что процесс отпустил порт API.
 func requirePortFree(t *testing.T, port int) {
 	t.Helper()
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
@@ -104,10 +96,7 @@ func requirePortFree(t *testing.T, port int) {
 	_ = l.Close()
 }
 
-// --- core держит результат до отмены ---
-
-// Удержание после результата не зависит от WS и таймера: подмена drainDashboard мгновенным вызовом не даёт
-// executeFlow вернуться, а подключение и отключение клиента ничего не меняет.
+// Подмена drainDashboard мгновенным вызовом не должна отпустить executeFlow.
 func TestExecuteFlow_CoreHoldsUntilContextCancel(t *testing.T) {
 	fx := newExitOnFailFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
@@ -138,7 +127,7 @@ func TestExecuteFlow_CoreHoldsUntilContextCancel(t *testing.T) {
 			return len(dirs) == 1 && runLevelEventSoFar(filepath.Join(fx.root, ".afm", "runs", dirs[0])) == "run_finished"
 		})
 
-		// Клиент пришёл и ушёл: у dashboard это сдвигало бы выход, у core API просто остаётся.
+		// У dashboard уход клиента сдвигал бы выход, у core API просто остаётся.
 		ws := dialWS(t, base)
 		_ = ws.Close()
 		time.Sleep(300 * time.Millisecond)
@@ -169,7 +158,7 @@ func TestExecuteFlow_CoreHoldsUntilContextCancel(t *testing.T) {
 	}
 }
 
-// --exit-on-fail выходит сразу: провал — исход, а не результат, который клиенту нужно успеть прочитать.
+// Провал: исход, а не результат, который клиенту нужно успеть прочитать.
 func TestExecuteFlow_CoreExitOnFailDoesNotHold(t *testing.T) {
 	fx := newExitOnFailFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{script: "exit 7"}))
@@ -217,7 +206,7 @@ func TestCoreChild_ExitOnFailExitsOneWithoutHold(t *testing.T) {
 	requirePortFree(t, fx.port)
 }
 
-// SIGINT в удержании после успеха — штатный конец: код 0, порт свободен, журнал не переписан в interrupted.
+// Журнал не переписывается в interrupted.
 func TestCoreChild_InterruptInFinalHoldExitsZero(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
@@ -235,13 +224,12 @@ func TestCoreChild_InterruptInFinalHoldExitsZero(t *testing.T) {
 	requirePortFree(t, fx.port)
 }
 
-// Ход Assistant, активный в момент SIGINT, доводится до конца shutdown'а раньше закрытия Store: после выхода
-// run directory свободна, итог рана остался run_finished, процесс Assistant завершён.
+// Активный ход Assistant доводится до конца раньше закрытия Store.
 func TestCoreChild_InterruptDrainsActiveAssistantTurn(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
 	pidFile := filepath.Join(t.TempDir(), "assistant.pid")
-	// exec: pid в файле — pid самого блокирующегося процесса, а не оболочки над ним.
+	// exec: pid в файле это pid самого блокирующегося процесса, а не оболочки.
 	assistant := fx.write("assistant.sh", "#!/bin/sh\necho $$ > "+pidFile+"\nexec sleep 600\n")
 	if err := os.Chmod(assistant, 0o755); err != nil { //nolint:gosec // test fixture: an executable fake agent
 		t.Fatal(err)
@@ -280,12 +268,8 @@ func TestCoreChild_InterruptDrainsActiveAssistantTurn(t *testing.T) {
 	}
 }
 
-// --- repeat в core ---
-
 const interCycleHold = "api: holding 5s before the next cycle"
 
-// Два цикла на одном порту: между ними API держится без WS, затем следующий ран; финальное удержание и SIGINT
-// дают 0, а keep_runs оставляет только последний ран.
 func TestCoreChild_RepeatTwoCyclesThenFinalHold(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 2, keep_runs: 1}"}))
@@ -320,7 +304,7 @@ func TestCoreChild_InterruptBetweenCyclesExits130(t *testing.T) {
 	}
 }
 
-// flow.yaml, сломанный к последнему циклу, — ошибка, которую удержание не прячет: SIGINT даёт не 0 и не 130.
+// Удержание не прячет ошибку сломанного flow.yaml: не 0 и не 130.
 func TestCoreChild_BrokenFlowAtLastCycleIsAnErrorAfterTheHold(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("next.yaml", "name: rp\nstages: [unclosed")
@@ -338,8 +322,7 @@ func TestCoreChild_BrokenFlowAtLastCycleIsAnErrorAfterTheHold(t *testing.T) {
 	}
 }
 
-// SIGINT приходит после успешного Wait, но до ранней оценки afterRun: отмена не должна давать пустому решению
-// дойти до следующего цикла (паника), а исход core с продолжением repeat — прерывание, а не удержание.
+// SIGINT между Wait и ранней оценкой afterRun: пустое решение не должно дойти до следующего цикла (паника).
 func TestCycleLoop_CancelBeforeEarlyDecision(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -396,10 +379,7 @@ func TestCycleLoop_CancelBeforeEarlyDecision(t *testing.T) {
 	}
 }
 
-// --- Docker ---
-
-// Core едет в контейнер тем же argv с портом, опубликованным на loopback хоста; вкладку хоста открывает только
-// dashboard. Флаги docker.run_args из конфига доезжают тоже.
+// Вкладку хоста открывает только dashboard.
 func TestDockerReExec_CarriesModeAndPort(t *testing.T) {
 	for _, tc := range []struct {
 		mode       string
@@ -410,7 +390,7 @@ func TestDockerReExec_CarriesModeAndPort(t *testing.T) {
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			fx := &coreFixture{cycleFixture: newExitOnFailFixture(t)}
-			// Хост, а не контейнер: re-exec случается только на хосте, даже если сам набор тестов идёт в Docker.
+			// re-exec случается только на хосте, даже если тесты идут в Docker.
 			t.Setenv("AFM_IN_DOCKER", "")
 			t.Cleanup(config.SwapContainerMarkerPresent(func() bool { return false }))
 			t.Setenv("AFM_USE_DOCKER", "1")

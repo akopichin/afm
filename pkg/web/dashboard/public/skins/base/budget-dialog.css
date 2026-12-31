@@ -1,7 +1,6 @@
-/* pkg/web/dashboard/public/skins/base/budget-dialog.css Бюджеты: окно, кнопка «Edit budget» у notice, индикаторы
-   (плитка шапки, бейдж стадии, раздел Cost). Только семантические токены из tokens.css. */
+/* Бюджеты. Только семантические токены из tokens.css. */
 
-/* === Окно бюджета === */
+/* Окно бюджета */
 .budget-dialog {
   display: flex;
   flex-direction: column;
@@ -60,7 +59,7 @@
   .budget-summary { grid-template-columns: 1fr; }
 }
 
-/* === Кнопка «Edit budget» у notice в ленте === */
+/* Кнопка «Edit budget» */
 .feed-item-with-budget { display: flex; align-items: flex-start; gap: 8px; }
 .feed-item-with-budget > .feed-item { flex: 1 1 auto; min-width: 0; }
 .budget-edit-btn {

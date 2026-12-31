@@ -37,11 +37,11 @@ const CodeUnknownDependency = "unknown_dependency"
 
 func (e *ValidationError) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Reason) }
 
-// UnmarshalJSON rejects an explicit null budget, which a *budget.Spec field would read as absent.
+// UnmarshalJSON rejects an explicit null budget, which would otherwise read as absent.
 func (r *StageDraft) UnmarshalJSON(data []byte) error {
 	if err := budget.RejectNullField(data, "Budget"); err != nil {
 		return err
 	}
-	type plain StageDraft // no methods: decoding it does not recurse into UnmarshalJSON
+	type plain StageDraft // no methods, so decoding does not recurse into UnmarshalJSON
 	return json.Unmarshal(data, (*plain)(r))
 }

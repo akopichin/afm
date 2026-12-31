@@ -42,7 +42,7 @@ function openProjectPath(anchor){
   anchor.setAttribute('aria-expanded','true');
   projectPathText.textContent=project.path;
   projectPathCopyState();
-  // Keeping the popover next to its trigger preserves natural Tab order.
+  // Next to its trigger to keep natural Tab order.
   anchor.after(projectPathPanel);
   projectPathPanel.hidden=false;
   positionProjectPath();

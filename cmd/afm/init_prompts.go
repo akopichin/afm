@@ -14,11 +14,9 @@ const (
 	noString  = "no"
 )
 
-// errInputEnded: stdin closed before the wizard got its answers.
 var errInputEnded = errors.New("input ended before the wizard finished")
 
-// promptLine prints label to w and reads one trimmed line. At the end of input it panics with errInputEnded
-// (createFlow returns it as an error): "" would otherwise answer every remaining prompt.
+// Panics with errInputEnded at end of input: "" would otherwise answer every remaining prompt.
 func promptLine(scanner *bufio.Scanner, w io.Writer, label string) string {
 	_, _ = fmt.Fprint(w, label)
 	if !scanner.Scan() {
@@ -27,8 +25,7 @@ func promptLine(scanner *bufio.Scanner, w io.Writer, label string) string {
 	return strings.TrimSpace(scanner.Text())
 }
 
-// promptChoice prints a numbered menu (1-based) and reads a selection. Empty input selects defaultIdx
-// (0-based). Out-of-range or non-numeric input re-prompts until a valid choice is entered.
+// defaultIdx is 0-based; bad input re-prompts.
 func promptChoice(scanner *bufio.Scanner, w io.Writer, label string, options []string, defaultIdx int) int {
 	_, _ = fmt.Fprintln(w, label)
 	for i, opt := range options {
@@ -51,7 +48,7 @@ func promptChoice(scanner *bufio.Scanner, w io.Writer, label string, options []s
 	}
 }
 
-// promptYesNo asks a yes/no question. Empty or unrecognized input returns def.
+// Unrecognized input returns def.
 func promptYesNo(scanner *bufio.Scanner, w io.Writer, label string, def bool) bool {
 	raw := strings.ToLower(promptLine(scanner, w, label))
 	switch raw {
@@ -64,7 +61,6 @@ func promptYesNo(scanner *bufio.Scanner, w io.Writer, label string, def bool) bo
 	}
 }
 
-// promptInt reads an integer. Empty or unparseable input returns def.
 func promptInt(scanner *bufio.Scanner, w io.Writer, label string, def int) int {
 	raw := promptLine(scanner, w, label)
 	if raw == "" {
@@ -77,8 +73,7 @@ func promptInt(scanner *bufio.Scanner, w io.Writer, label string, def int) int {
 	return n
 }
 
-// parsePhaseSelection parses a comma-separated list of 1-based option indices (e.g. "1,2"). Empty input
-// returns defaults unchanged. Invalid or out-of-range indices are silently skipped.
+// 1-based, "1,2"; empty returns defaults, invalid indices are skipped.
 func parsePhaseSelection(raw string, numOptions int, defaults []int) []int {
 	if strings.TrimSpace(raw) == "" {
 		return defaults

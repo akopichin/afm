@@ -52,8 +52,7 @@ describe('side-agent.css visibility contract', () => {
   })
 })
 
-// The Assistant header button keeps its text label at the app's narrow breakpoint (900px); only the phone
-// layout in header.css (≤600px) collapses it to an icon, so side-agent.css itself never hides the label.
+// Only header.css's phone layout (≤600px) collapses the label to an icon.
 describe('side-agent.css narrow-viewport contract', () => {
   it('never hides the label behind display:none in this file', () => {
     expect(sideAgentCss).not.toMatch(/\.gh-side-agent-label\s*\{[^}]*display:\s*none/)
@@ -87,13 +86,11 @@ describe('side-agent.css quote chip contract', () => {
     const computed = getComputedStyle(body)
     expect(computed.overflowY).toBe('auto')
     expect(computed.maxHeight).not.toBe('none')
-    // jsdom preserves CSS math instead of resolving viewport units into pixels.
     expect(computed.maxHeight).toBe('min(120px, 15dvh)')
   })
 
   it('puts the chip on its own full-width line above the input instead of beside it', () => {
-    // A long comment used to grow the chip inside the composer row and squeeze the
-    // textarea into a sliver. The composer is a column: the chip takes a whole line above the input row.
+    // The composer is a column, so a long quote chip must not squeeze the textarea.
     const composer = document.createElement('div')
     composer.className = 'side-agent-composer'
     const chip = document.createElement('div')

@@ -35,7 +35,7 @@ func TestResolveDepth_FlowOverridesBoth(t *testing.T) {
 }
 
 func TestResolveDepth_FlowCanRaiseAboveGlobal(t *testing.T) {
-	// Это НЕ min(): global — дефолт, не административный потолок.
+	// Это не min(): global задаёт дефолт, а не потолок.
 	p, err := ResolveDepth(ptrInt(2), nil, ptrInt(4))
 	if err != nil {
 		t.Fatalf("ResolveDepth err = %v", err)

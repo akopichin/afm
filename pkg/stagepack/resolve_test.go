@@ -51,7 +51,6 @@ const reviewAgents = `docker:
       model: opus
 `
 
-// writeReviewPack lays out the review pack at dir.
 func writeReviewPack(t *testing.T, dir, version string) {
 	t.Helper()
 	writeFile(t, dir, ManifestFile, fmt.Sprintf(reviewManifest, version))
@@ -60,7 +59,6 @@ func writeReviewPack(t *testing.T, dir, version string) {
 	writeFile(t, dir, "skills/review/SKILL.md", "# review\n")
 }
 
-// writeStagePack lays out a pack without agents whose stage.yaml carries the given params and stage blocks.
 func writeStagePack(t *testing.T, dir, name, params, stage string) {
 	t.Helper()
 	manifest := "schema_version: 2\nkind: stage\nname: " + name + "\nversion: 1.0.0\nresources: [scripts]\n"
@@ -71,7 +69,6 @@ func writeStagePack(t *testing.T, dir, name, params, stage string) {
 	writeFile(t, dir, "scripts/gate.sh", "#!/bin/sh\nexit 0\n")
 }
 
-// project is a flows directory with the review pack next to it, and a cache for the snapshots.
 type project struct {
 	t     *testing.T
 	root  string
@@ -96,7 +93,6 @@ func (p project) resolve(path string) (Resolved, error) {
 	return Resolve(context.Background(), path, Options{CacheRoot: p.cache})
 }
 
-// load resolves and parses the flow file and fails the test on any error.
 func (p project) load(path string) (*flow.Flow, Resolved) {
 	p.t.Helper()
 	r, err := p.resolve(path)
@@ -110,7 +106,6 @@ func (p project) load(path string) (*flow.Flow, Resolved) {
 	return f, r
 }
 
-// loadErr resolves and parses the flow file and returns the first error.
 func (p project) loadErr(path string) error {
 	p.t.Helper()
 	r, err := p.resolve(path)
@@ -170,8 +165,7 @@ stages:
     depends_on: [build]
 `
 
-// One pack serves two flows with other predecessors and other parameters; values keep their types, ${pack.dir}
-// becomes the snapshot and skills_dir is pinned to it.
+// Values keep their types, ${pack.dir} becomes the snapshot and skills_dir is pinned to it.
 func TestResolveOnePackInTwoFlowsWithDifferentParams(t *testing.T) {
 	p := newProject(t)
 	alpha, ra := p.load(p.flow("alpha.yaml", alphaFlow))
@@ -224,7 +218,7 @@ func TestResolveOnePackInTwoFlowsWithDifferentParams(t *testing.T) {
 	}
 }
 
-// A partial pack leaves the stage type to the flow; a field next to use replaces the pack's field as a whole.
+// A field next to use replaces the pack's field as a whole.
 func TestResolvePartialPackIsCompletedByTheFlow(t *testing.T) {
 	p := newProject(t)
 	writeStagePack(t, filepath.Join(p.root, "packs", "docs"), "docs", "", `  name: Docs
@@ -254,7 +248,6 @@ stages:
 	}
 }
 
-// The final stage is validated by the flow parser, and its error names the pack and where each field came from.
 func TestResolveAttributesAnInvalidStageToItsPack(t *testing.T) {
 	p := newProject(t)
 	writeStagePack(t, filepath.Join(p.root, "packs", "docs"), "docs", "", "  name: Docs\n  prompt: Write the docs.\n")
@@ -263,8 +256,7 @@ func TestResolveAttributesAnInvalidStageToItsPack(t *testing.T) {
 		"local "+filepath.Join(p.root, "packs", "docs"), "sha256:", "from the pack: name, prompt", "from the flow: id, max_parallel")
 }
 
-// A type error in a field the flow overrides points at a line of the expanded flow; the stage that holds the line
-// is named.
+// The error points at a line of the expanded flow, so the stage that holds the line is named.
 func TestResolveAttributesALineOfTheExpandedFlow(t *testing.T) {
 	p := newProject(t)
 	err := p.loadErr(p.flow("alpha.yaml", alphaFlow+"    max_parallel: many\n"))
@@ -303,7 +295,7 @@ func TestResolveRejectsWrongParameters(t *testing.T) {
 	wantErr(t, use("    with: {focus: x, focus: y}\n"), "with.focus: duplicate")
 }
 
-// The stage id is the flow's and need not be the pack's name, so an error found in a loaded pack names the pack.
+// The stage id is the flow's and need not be the pack's name.
 func TestResolveErrorsOfALoadedPackNameThePack(t *testing.T) {
 	p := newProject(t)
 	packDir := filepath.Join(p.root, "packs", "focus")
@@ -330,7 +322,7 @@ func TestResolveErrorsOfALoadedPackNameThePack(t *testing.T) {
 	}
 }
 
-// A manifest that fails its own checks is named by the pack name it declares, not only by its folder.
+// Named by the pack name it declares, not only by its folder.
 func TestResolveInvalidManifestNamesThePack(t *testing.T) {
 	p := newProject(t)
 	dir := filepath.Join(p.root, "packs", "outres")
@@ -355,7 +347,6 @@ func TestResolveRejectsUnknownPlaceholders(t *testing.T) {
 	}
 }
 
-// A list parameter is a whole value: it becomes the list itself, items of any shape included.
 func TestResolveListParameterIsAWholeValue(t *testing.T) {
 	p := newProject(t)
 	writeStagePack(t, filepath.Join(p.root, "packs", "out"), "out", "  outputs: {type: list, default: [{name: report, path: report.md}]}\n",
@@ -379,7 +370,7 @@ stages:
 	}
 }
 
-// A field next to use is written for this pack, so ${pack.dir} and parameters work in it too.
+// ${pack.dir} and parameters work in a field next to use too.
 func TestResolveSubstitutesInTheFlowsOverrides(t *testing.T) {
 	p := newProject(t)
 	f, r := p.load(p.flow("o.yaml", `name: o
@@ -447,7 +438,7 @@ base: &base
 	wantErr(t, err, "stages", "directly")
 }
 
-// An anchor inside a field a pack replaces cannot be referenced elsewhere: the expanded flow would not parse.
+// An anchor inside a replaced field cannot be referenced elsewhere: the expanded flow would not parse.
 func TestResolveAnchorsAndAliases(t *testing.T) {
 	p := newProject(t)
 	f, _ := p.load(p.flow("a.yaml", `name: a
@@ -477,7 +468,7 @@ stages:
 	wantErr(t, err, "*who")
 }
 
-// A flow without packs is parsed exactly as before: the same flow, the same error, nothing written.
+// The same flow, the same error, nothing written.
 func TestResolvePlainFlowIsUntouched(t *testing.T) {
 	p := newProject(t)
 	plain := p.flow("plain.yaml", "name: plain\nstages:\n  - id: a\n    name: A\n    agents: [auto]\n")
@@ -515,8 +506,7 @@ func TestResolvePlainFlowIsUntouched(t *testing.T) {
 	}
 }
 
-// Within one afm run the packs stay the snapshots taken at start: an edited pack folder is not read again, and a
-// source the run did not start with needs a restart.
+// An edited pack folder is not read again, and a source the run did not start with needs a restart.
 func TestResolvePinnedKeepsTheRecordedSnapshots(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -543,8 +533,7 @@ func TestResolvePinnedKeepsTheRecordedSnapshots(t *testing.T) {
 	wantErr(t, err, `stage "review"`, "restart")
 }
 
-// Refs that YAML reads as one number are two tags: within one afm run 1.10 after 1.1 needs a restart, while the same
-// tag quoted is still the pack the run started with.
+// 1.10 and 1.1 are one number in YAML but two tags.
 func TestResolvePinnedTellsRefsThatReadAsOneNumber(t *testing.T) {
 	g := newGitPacks(t)
 	g.tag(t, "1.1", g.first)
@@ -580,7 +569,6 @@ func TestResolveRejectsSkillsDirOutsideThePack(t *testing.T) {
 	wantErr(t, err, `stage "s"`, "skills_dir", "not a directory in the package")
 }
 
-// Record writes the expanded flow, which the parser reads back to the same flow.
 func TestRecordWritesTheExpandedFlow(t *testing.T) {
 	p := newProject(t)
 	f, r := p.load(p.flow("alpha.yaml", alphaFlow))
@@ -604,7 +592,7 @@ func TestParseWithoutPacksRefusesAPackStage(t *testing.T) {
 	}
 }
 
-// The packs' recipes join the configuration only where it has no command of that name: the flow's side wins.
+// The flow's side wins.
 func TestMergeConfigLetsTheConfigWin(t *testing.T) {
 	p := newProject(t)
 	_, r := p.load(p.flow("alpha.yaml", alphaFlow))
@@ -646,7 +634,7 @@ func TestShowPrintsSourcesParamsAndTheExpandedFlow(t *testing.T) {
 	}
 }
 
-// A flow read from a pipe cannot be read twice: the parser gets the bytes the check for packs read.
+// A pipe cannot be read twice.
 func TestParseReadsAPipeOnlyOnce(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no /dev/fd")
@@ -669,7 +657,6 @@ func TestParseReadsAPipeOnlyOnce(t *testing.T) {
 	}
 }
 
-// An id built from a parameter is recorded, shown and attributed as the stage the parser gets.
 func TestResolveRecordsTheExpandedID(t *testing.T) {
 	p := newProject(t)
 	writeStagePack(t, filepath.Join(p.root, "packs", "lang"), "lang", "  lang: {}\n", "  name: Lang\n")
@@ -685,7 +672,7 @@ func TestResolveRecordsTheExpandedID(t *testing.T) {
 	wantErr(t, err, `stage "review-ru": must have planning agent`, `stage "review-ru" comes from stage pack lang 1.0.0`)
 }
 
-// A pack's library lies in the pack: an absolute path, the pack's own included, must be a directory of the snapshot.
+// An absolute path, the pack's own included, must be a directory of the snapshot.
 func TestResolvePinsPackSkillsDirsInsideTheSnapshot(t *testing.T) {
 	p := newProject(t)
 	outside := t.TempDir()
@@ -701,7 +688,6 @@ func TestResolvePinsPackSkillsDirsInsideTheSnapshot(t *testing.T) {
 	}
 }
 
-// Only the fields the final stage takes from the pack are pinned: a field the flow replaces is not checked.
 func TestResolveDoesNotPinWhatTheFlowReplaces(t *testing.T) {
 	p := newProject(t)
 	writeStagePack(t, filepath.Join(p.root, "packs", "sk"), "sk", "", `  name: S
@@ -718,7 +704,6 @@ func TestResolveDoesNotPinWhatTheFlowReplaces(t *testing.T) {
 	}
 }
 
-// An error without a line or a stage id is traced to the pack stage that fails to decode.
 func TestResolveAttributesAnErrorWithoutAPosition(t *testing.T) {
 	p := newProject(t)
 	err := p.loadErr(p.flow("alpha.yaml", alphaFlow+"    verify: []\n"))
@@ -734,8 +719,7 @@ func TestResolveDoesNotBlameAPackForATopLevelError(t *testing.T) {
 	}
 }
 
-// The printed flow stays one YAML document: multi-line values and a file without a final newline do not leak out of
-// the comments.
+// Multi-line values and a missing final newline must not leak out of the comments.
 func TestShowIsOneYAMLDocument(t *testing.T) {
 	p := newProject(t)
 	writeStagePack(t, filepath.Join(p.root, "packs", "focus"), "focus", "  focus: {}\n", "  name: Focus\n  agents: [auto]\n  prompt: Look at ${params.focus}.\n")
@@ -760,7 +744,7 @@ func TestShowIsOneYAMLDocument(t *testing.T) {
 	}
 }
 
-// A symlink to a plain flow is parsed from its path, as before: no copy of the flow is written for the parser.
+// No copy of the flow is written for the parser.
 func TestParseReadsASymlinkedFlowFromItsPath(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks need privileges")
@@ -778,8 +762,7 @@ func TestParseReadsASymlinkedFlowFromItsPath(t *testing.T) {
 	}
 }
 
-// A null the parser rejects after decoding names no stage and no line: it is traced to the pack stage that has it,
-// and a top-level one to no pack.
+// Such an error names no stage and no line.
 func TestResolveAttributesANullTheParserRejectsLater(t *testing.T) {
 	p := newProject(t)
 	for _, field := range []string{"budget", "skills_dir"} {
@@ -793,7 +776,7 @@ func TestResolveAttributesANullTheParserRejectsLater(t *testing.T) {
 	}
 }
 
-// When a plain stage before a pack stage has the same fault, the parser names the plain one, and so does afm.
+// When a plain stage has the same fault, the parser names the plain one.
 func TestResolveAttributesOnlyTheStageTheParserRejected(t *testing.T) {
 	p := newProject(t)
 	src := strings.Replace(alphaFlow, "    agents: [auto]\n", "    agents: [auto]\n    budget: null\n", 1) + "    budget: null\n"
@@ -803,7 +786,7 @@ func TestResolveAttributesOnlyTheStageTheParserRejected(t *testing.T) {
 	}
 }
 
-// A pack stage that takes a field through an anchor of another stage is still traced: alone, it keeps the value.
+// Alone, the stage must keep the value it takes through the anchor.
 func TestResolveAttributesAStageThatUsesAnAnchorOfAnother(t *testing.T) {
 	p := newProject(t)
 	src := strings.Replace(alphaFlow, "    agents: [auto]\n", "    agents: &workers [auto]\n", 1) + "    agents: *workers\n"
@@ -814,7 +797,7 @@ func TestResolveAttributesAStageThatUsesAnAnchorOfAnother(t *testing.T) {
 	}
 }
 
-// An alias bomb is not expanded for the attribution: the copy stops at its node limit.
+// An alias bomb must not be expanded.
 func TestExpandAliasesStopsAtTheNodeLimit(t *testing.T) {
 	var doc yaml.Node
 	bomb := "a0: &a0 [x, x, x, x, x, x, x, x, x, x]\n"

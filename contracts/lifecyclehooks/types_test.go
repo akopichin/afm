@@ -114,7 +114,6 @@ func TestBuildPayload(t *testing.T) {
 	if p.Flow.RunID != "run-1" || p.Flow.Name != "release" || p.Stage == nil || p.Stage.To != "failed" || p.Reason != "boom" {
 		t.Fatalf("got %+v", p)
 	}
-	// flow-событие: Stage == nil
 	fe := Event{Type: EventFlowFinished, Time: time.Unix(0, 0).UTC()}
 	if p2 := BuildPayload(cfg, fe, "run-1:flow:flow_finished"); p2.Stage != nil {
 		t.Fatalf("flow payload must have no stage, got %+v", p2.Stage)
@@ -191,8 +190,6 @@ func TestBuildPayload_RepeatJSON(t *testing.T) {
 	})
 }
 
-// Usage-limit wait: stage events stage_awaiting_quota / stage_quota_reset are public, stage-scoped catalog entries
-// (a stage hook may subscribe to them; `events: all` includes them).
 func TestAllEventsCatalog_IncludesQuotaEvents(t *testing.T) {
 	want := map[EventType]string{
 		EventStageAwaitingQuota: "stage_awaiting_quota",
@@ -312,7 +309,7 @@ func TestStageAnalytics_UnknownIsNullNotZero(t *testing.T) {
 	}
 }
 
-// Hook payloads never carry money, whatever accounting.show_money says: the DTO has no place for it.
+// Hook payloads never carry money, whatever accounting.show_money says.
 func TestStageAnalytics_HasNoMoneyKeys(t *testing.T) {
 	raw, err := json.Marshal(sampleAnalytics())
 	if err != nil {

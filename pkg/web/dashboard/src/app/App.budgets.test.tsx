@@ -84,12 +84,12 @@ function gate() {
   return { promise, release }
 }
 
-// A changed rendered value proves the response was committed, beyond request initiation.
+// A changed rendered value proves the response was committed, not just requested.
 const waitForRunSpend = (spentTokens: number) =>
   screen.findByRole('button', { name: `Run budget: ${spentTokens / 1000}k / 100k. Open budget` })
 
 async function openRunDraft() {
-  // Control polling without faking the feed flush or Testing Library's wait timers.
+  // Fake only polling, not the feed flush or Testing Library's timers.
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   const { state, posts } = setup({ budgets: [runBudget(91000)], events: [runWarning] })
   render(<App />)
@@ -140,7 +140,7 @@ describe('App budgets', () => {
     expect(row).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit budget for Run' }))
     const dialog = await screen.findByRole('dialog', { name: 'Budget · Run' })
-    // The dialog shows the CURRENT figures (91k), not the notice's 82k.
+    // Current figures (91k), not the notice's 82k.
     await within(dialog).findByText('91k tokens · $0.00')
   })
 
@@ -228,7 +228,6 @@ describe('App budgets', () => {
         limit: { tokens: 100000, stop_policy: 'hard' }, spent: spend(spentTokens), revision: 5,
       }, spentTokens))
       await waitForRunSpend(spentTokens)
-      // The event alone refreshes budgets: no status poll may stand in for it.
       expect(requestCount('/api/status')).toBe(statusBefore)
       expect(requestCount('/api/budgets')).toBeGreaterThan(budgetsBefore)
       assertDraftKept()
@@ -271,7 +270,7 @@ describe('App budgets', () => {
       const updateGate = gate()
       if (source === 'detached-rail') state.updateResponseGate = updateGate.promise
       render(<App />)
-      // Until budgets load, Continue resumes the stage directly; the budget banner proves they have loaded.
+      // The budget banner proves budgets have loaded; before that Continue resumes directly.
       await screen.findByText('Stopped by budget', { selector: '.attention-banner-title' })
       const paused = screen.getByRole('tab', { name: /^Paused/ })
       expect(paused).toHaveAttribute('aria-selected', 'true')
@@ -317,7 +316,7 @@ describe('App budgets', () => {
         }
         expect(closeTarget).toHaveFocus()
 
-        // Interval polls are frozen; every Running response waits on the same gate.
+        // Interval polls are frozen.
         if (delay > 0) await act(async () => { await new Promise((resolve) => setTimeout(resolve, delay)) })
         expect(requestCount('/api/status')).toBe(statusBefore + 1)
         expect(document.querySelector('.stage-item[data-stage-id="s1"]')).toHaveAttribute('data-status', 'paused')

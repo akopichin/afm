@@ -81,7 +81,6 @@ func TestApprovalSnapshotRejectsNonUTF8Plan(t *testing.T) {
 	}
 }
 
-// currentPlan is a fake engine's snapshot of stage s1 awaiting approval in the test server's run.
 func currentPlan(srv *Server, revision, plan string) func(string) (control.ApprovalSnapshot, error) {
 	return func(stageID string) (control.ApprovalSnapshot, error) {
 		return control.ApprovalSnapshot{RunID: srv.runID(), StageID: stageID, Revision: control.ApprovalRevision(revision), PlanMarkdown: plan}, nil
@@ -221,7 +220,7 @@ func TestApprovalClassifyEngineError(t *testing.T) {
 	}
 }
 
-// The golden file pins the JSON field names SDK clients mirror; it must decode strictly into the contract types.
+// The golden file pins the JSON field names SDK clients mirror.
 func TestApprovalContractGolden(t *testing.T) {
 	data, err := os.ReadFile("../../sdk/testdata/approval-contract.json")
 	if err != nil {
@@ -256,7 +255,7 @@ func TestApprovalContractGolden(t *testing.T) {
 	}
 	roundTrip("snapshot", golden.Snapshot, &control.ApprovalSnapshot{})
 	roundTrip("approve_result", golden.ApproveResult, &control.ApproveExpectedResult{})
-	// The REST body omits stage_id, which comes from the URL.
+	// stage_id comes from the URL.
 	var req approvalRequest
 	roundTrip("approve_request", golden.ApproveRequest, &req)
 	wantCodes := map[string]string{
@@ -275,15 +274,13 @@ func jsonEqual(a, b any) bool {
 	return bytes.Equal(x, y)
 }
 
-// approvalStage is a fake engine with one stage awaiting approval: approving it moves the stage on, as the
-// engine does, and a commit hook may change the plan between the preflight and the commit.
 type approvalStage struct {
 	srv      *Server
 	revision control.ApprovalRevision
 	plan     string
 	approved bool
 	commits  []control.ApproveExpectedRequest
-	// beforeCommit runs inside ApproveExpected before the engine's own revision check.
+	// Runs inside ApproveExpected before the engine's own revision check.
 	beforeCommit func(s *approvalStage)
 }
 
@@ -327,8 +324,6 @@ func wantApprovalError(t *testing.T, w *httptest.ResponseRecorder, status int, c
 	}
 }
 
-// The POST validates the plan it would approve, not just GET: a revision of bytes no client could have been
-// shown, or of a plan other than the current one, never reaches the engine.
 func TestApprovalApproveNeedsTheShownCurrentPlan(t *testing.T) {
 	cases := []struct {
 		name, plan, current, requested, code string
@@ -369,8 +364,7 @@ func TestApprovalApproveNeedsTheShownCurrentPlan(t *testing.T) {
 	}
 }
 
-// The engine's atomic check stays authoritative: a plan that changes after the preflight is refused with the
-// original revision, which is passed on unchanged and never replaced by the latest one.
+// The engine's check stays authoritative: the original revision is passed on, never the latest one.
 func TestApprovalApproveKeepsEngineFenceAfterPreflight(t *testing.T) {
 	a, srv := newApprovalStage(t, "rev-A", "plan A")
 	a.beforeCommit = func(a *approvalStage) { a.revision, a.plan = "rev-B", "plan B" }
@@ -386,8 +380,7 @@ func TestApprovalApproveKeepsEngineFenceAfterPreflight(t *testing.T) {
 	}
 }
 
-// Two clients of one revision and a retry after a lost answer: one approve applies, the others are stale (not
-// the 400 the snapshot of a stage that left approval would give).
+// The losers are stale, not the 400 of a stage that left approval.
 func TestApprovalApproveTwiceIsStale(t *testing.T) {
 	a, srv := newApprovalStage(t, "rev-A", "plan A")
 	first := doLocal(srv, http.MethodPost, "/api/stages/s1/approval", approveBody(srv.runID(), "rev-A"))
@@ -424,7 +417,6 @@ func TestApprovalApproveKeepsErrorClasses(t *testing.T) {
 		}
 	})
 	for name, snapErr := range map[string]error{
-		// The engine reports a missing, unreadable, oversize or symlinked plan.md as unavailable.
 		"plan unreadable": conflict(control.CodeApprovalUnavailable),
 		"run closing":     &engine.Error{Kind: engine.KindClosed, Message: "run is shutting down"},
 		"storage failure": &engine.Error{Kind: engine.KindInternal, Message: "journal write failed"},

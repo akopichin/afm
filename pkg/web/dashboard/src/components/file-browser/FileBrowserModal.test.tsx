@@ -35,12 +35,11 @@ describe('FileBrowserModal', () => {
     api.install()
 
     const { container } = renderModal()
-    // Let the async roots load settle so its setState is inside act (pristine output).
     await screen.findByRole('button', { name: 'afm' })
     const aside = container.querySelector('.file-browser-roots') as HTMLElement
     const separator = screen.getByRole('separator', { name: 'Resize file panel' })
 
-    expect(aside.style.flexBasis).toBe('300px') // default width
+    expect(aside.style.flexBasis).toBe('300px')
     fireEvent.keyDown(separator, { key: 'ArrowRight' })
     expect(aside.style.flexBasis).toBe('324px')
     fireEvent.keyDown(separator, { key: 'ArrowLeft' })
@@ -69,7 +68,6 @@ describe('FileBrowserModal', () => {
     renderModal()
     await screen.findByRole('button', { name: 'afm' })
     fireEvent.click(await screen.findByRole('button', { name: 'vs base' }))
-    // The fork-based change is listed under its worktree-relative path.
     expect(await screen.findByText('foo.go')).toBeTruthy()
     expect(screen.getByText('.worktrees/myflow/pkg/')).toBeTruthy()
   })
@@ -88,7 +86,6 @@ describe('FileBrowserModal', () => {
 
     await waitFor(() => expect(container.querySelector('code.hljs.language-go')).not.toBeNull())
     expect(container.querySelector('code')?.textContent).toBe('package a')
-    // root label always in the breadcrumb, next to the relative path
     expect(container.querySelector('.file-browser-breadcrumb')?.textContent).toBe('afm / a.go')
   })
 
@@ -173,7 +170,6 @@ describe('FileBrowserModal', () => {
     await screen.findByText('a.go')
 
     expect(screen.queryByRole('checkbox', { name: /a\.go/ })).toBeNull()
-    // No selection footer submit in browse mode (Copy/Insert references gone).
     expect(screen.queryByRole('button', { name: /references/i })).toBeNull()
   })
 
@@ -185,7 +181,7 @@ describe('FileBrowserModal', () => {
     const onSubmit = vi.fn()
 
     renderModal({ mode: 'picker', selection, onSubmit })
-    // Ждём getRoots, чтобы обновление состояния не пришло после завершения теста вне act.
+    // Иначе обновление состояния придёт вне act.
     await screen.findByRole('button', { name: 'afm' })
 
     expect(screen.getByText(/a\.go/)).toBeInTheDocument()
@@ -273,7 +269,6 @@ describe('FileBrowserModal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /reload/i }))
 
-    // 304 must not blank the pane while the reload is in flight or after it resolves.
     expect(screen.queryByText(/loading file/i)).toBeNull()
     expect(container.querySelector('code')?.textContent).toBe('package a')
     await waitFor(() => expect(screen.getByRole('button', { name: /^reload$/i })).not.toBeDisabled())
@@ -293,7 +288,6 @@ describe('FileBrowserModal', () => {
     fireEvent.click(await screen.findByText('a.go'))
     await waitFor(() => expect(container.querySelector('code')?.textContent).toBe('package a'))
 
-    // the file changes on disk before Reload is clicked — a different etag/content/modifiedAt
     api.setContent('project', 'a.go', { language: 'go', content: 'package b', etag: '"etag-2"', modifiedAt: '2026-02-02T00:00:00Z' })
 
     fireEvent.click(screen.getByRole('button', { name: /reload/i }))
@@ -324,7 +318,7 @@ describe('FileBrowserModal', () => {
   })
 
   test('a stale Reload response for a file that is no longer active does not clobber the newly-opened file, and Reload is not stuck', async () => {
-    // Resolve Reload(A) only after B loads; A's stale response must not replace B.
+    // A's stale response must not replace B.
     let resolveReloadA!: (r: Response) => void
     const reloadAResponse = new Promise<Response>((resolve) => {
       resolveReloadA = resolve
@@ -349,7 +343,7 @@ describe('FileBrowserModal', () => {
         })
       }
       if (url.pathname === '/api/files/content' && path === 'a.go') {
-        // If-None-Match present == this is the Reload request, not the initial load — hold it open.
+        // Hold the Reload request (it has If-None-Match) open.
         if (ifNoneMatch !== undefined) return reloadAResponse
         return jsonResponse(
           { path: 'a.go', display_path: 'afm/a.go', reference: 'x', language: 'go', size: 9, modified_at: '2026-01-01T00:00:00Z', content: 'package a' },
@@ -371,18 +365,14 @@ describe('FileBrowserModal', () => {
     fireEvent.click(await screen.findByText('a.go'))
     await waitFor(() => expect(container.querySelector('code')?.textContent).toBe('package a'))
 
-    // Reload A — slow, still in flight when we switch files below.
     fireEvent.click(screen.getByRole('button', { name: /reload/i }))
 
-    // Switch to B before A's reload resolves — B's own (fast) initial load wins.
     fireEvent.click(screen.getByText('b.go'))
     await waitFor(() => expect(container.querySelector('code')?.textContent).toBe('package b'))
 
-    // The freshly-opened B must not be stuck showing A's leftover "Reloading…".
     expect(screen.getByRole('button', { name: /^reload$/i })).not.toBeDisabled()
     expect(screen.queryByText(/reloading…/i)).toBeNull()
 
-    // A's stale reload response finally arrives — must NOT overwrite B's content.
     resolveReloadA(
       jsonResponse(
         {
@@ -426,11 +416,9 @@ describe('FileBrowserModal', () => {
     const { container } = renderModal()
     await screen.findByRole('button', { name: 'afm' })
 
-    // Стартовый фокус — на видимой кнопке Close, а не на скрытом mobile-тумблере
-    // (Finding #3): раньше .focus() по display:none-элементу оставлял фокус вне модалки.
+    // Фокус на видимой Close: .focus() по display:none оставлял его вне модалки.
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
 
-    // Trap считает фокусируемые тем же фильтром видимости, что и компонент.
     const SEL = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
     const vis = Array.from(container.querySelectorAll<HTMLElement>(SEL)).filter(
       (el) => (typeof el.checkVisibility === 'function' ? el.checkVisibility() : true),
@@ -455,23 +443,19 @@ describe('FileBrowserModal', () => {
       const onToggleSelect = vi.fn()
       renderModal({ onToggleSelect })
 
-      // roots + tree load
       await act(async () => { await vi.runOnlyPendingTimersAsync() })
       fireEvent.click(screen.getByRole('button', { name: 'afm' }))
       await act(async () => { await vi.runOnlyPendingTimersAsync() })
       expect(screen.getByText('top.go')).toBeTruthy()
 
-      // type a query → debounce → results replace tree
       fireEvent.change(screen.getByPlaceholderText(/Search in afm/i), { target: { value: 'work' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(300) })
       expect(screen.getByText('workspace.go')).toBeTruthy()
       expect(screen.getByText(/Some matches may be hidden/i)).toBeTruthy()
 
-      // the tree row is still in the DOM, just inside a hidden container
       const treeContainer = document.querySelector('.file-browser-tree-wrap') as HTMLElement
       expect(treeContainer.hasAttribute('hidden')).toBe(true)
 
-      // clear → tree visible again without a reload (top.go still there)
       fireEvent.click(screen.getByRole('button', { name: /Clear search/i }))
       await act(async () => { await vi.runOnlyPendingTimersAsync() })
       expect(treeContainer.hasAttribute('hidden')).toBe(false)
@@ -541,10 +525,10 @@ describe('FileBrowserModal', () => {
       const searched = (): boolean => api.fetchMock!.mock.calls.some(([u]) => String(u).includes('/api/files/search'))
 
       fireEvent.change(screen.getByPlaceholderText(/Search in afm/i), { target: { value: 'work' } })
-      await act(async () => { await vi.advanceTimersByTimeAsync(200) }) // still inside the debounce window
+      await act(async () => { await vi.advanceTimersByTimeAsync(200) })
       expect(searched()).toBe(false)
 
-      await act(async () => { await vi.advanceTimersByTimeAsync(100) }) // cross 250ms
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
       expect(searched()).toBe(true)
     } finally {
       vi.useRealTimers()
@@ -559,7 +543,7 @@ describe('FileBrowserModal', () => {
     const onActivate = vi.fn()
     renderModal({ onClose, attentionShortcut: { label: 'Question waiting', onActivate } })
 
-    // Ждём завершения async-загрузки roots, чтобы кнопка не переехала re-render'ом.
+    // Иначе re-render переедет кнопку.
     await screen.findByRole('button', { name: 'afm' })
     fireEvent.click(screen.getByRole('button', { name: /question waiting/i }))
 
@@ -594,11 +578,9 @@ describe('FileBrowserModal', () => {
       const roots = container.querySelector('.file-browser-roots') as HTMLElement & { inert: boolean }
       expect(body.classList.contains('narrow')).toBe(true)
 
-      // Дерево закрыто по умолчанию → inert (Finding #4), шторка не открыта.
       expect(body.classList.contains('tree-open')).toBe(false)
       expect(roots.inert).toBe(true)
 
-      // Тумблер открывает шторку; на мобиле inline flex-basis не задаётся.
       fireEvent.click(screen.getByRole('button', { name: 'Toggle file tree' }))
       expect(body.classList.contains('tree-open')).toBe(true)
       expect(roots.inert).toBe(false)
@@ -624,16 +606,13 @@ describe('FileBrowserModal', () => {
       await screen.findByRole('button', { name: 'afm' })
 
       const body = container.querySelector('.file-browser-body') as HTMLElement
-      // Открываем шторку дерева.
       fireEvent.click(screen.getByRole('button', { name: 'Toggle file tree' }))
       expect(body.classList.contains('tree-open')).toBe(true)
 
-      // Escape закрывает СНАЧАЛА шторку, не весь оверлей.
       fireEvent.keyDown(document, { key: 'Escape' })
       expect(body.classList.contains('tree-open')).toBe(false)
       expect(onClose).not.toHaveBeenCalled()
 
-      // Второй Escape (шторка закрыта) закрывает весь оверлей.
       fireEvent.keyDown(document, { key: 'Escape' })
       expect(onClose).toHaveBeenCalled()
     } finally {
@@ -658,12 +637,11 @@ describe('FileBrowserModal', () => {
       const toggle = screen.getByRole('button', { name: 'Toggle file tree' })
       const aside = container.querySelector('.file-browser-roots') as HTMLElement
 
-      // Открытие шторки: фокус ВНУТРИ дерева, а не перехвачен кнопкой Close.
+      // Фокус внутри дерева, а не на Close.
       fireEvent.click(toggle)
       expect(aside.contains(document.activeElement)).toBe(true)
       expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Close' }))
 
-      // Закрытие: фокус возвращается на тумблер (а не снова на Close).
       fireEvent.click(toggle)
       expect(document.activeElement).toBe(toggle)
     } finally {

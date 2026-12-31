@@ -1,20 +1,15 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
-// useLineComments — слой ВЗАИМОДЕЙСТВИЯ поверх заякоренного markdown-рендера.
+// Слой взаимодействия поверх заякоренного markdown-рендера.
 
 export type UseLineCommentsArgs = {
   comments: Record<number, string>
   activeCommentLine: number | null
   rovingLine: number | null
   setRovingLine: (line: number) => void
-  // onActivate — клик по телу якоря (без drag/без выделения) ИЛИ Enter/Space на
-  // самом якоре. Владелец решает, что делать (открыть/переключить/закрыть форму).
   onActivate: (line: number) => void
-  // contentSignal меняется, когда меняется отрендеренный html (sections) — тогда
-  // React заменяет innerHTML и императивные классы надо навесить заново.
+  // Меняется вместе с html: React заменяет innerHTML, и классы надо навесить заново.
   contentSignal: unknown
-  // visibilitySignal меняется при сворачивании/разворачивании секций — влияет на
-  // множество видимых якорей (roving их пропускает).
   visibilitySignal: unknown
 }
 
@@ -23,8 +18,7 @@ export type UseLineComments = {
   focusAnchor: (line: number) => void
 }
 
-// Порог, за которым движение указателя между pointerdown и pointerup считается
-// перетаскиванием (выделением текста), а не кликом — тогда форму НЕ открываем.
+// Дальше этого порога это выделение текста, а не клик.
 const DRAG_THRESHOLD_PX = 6
 
 function nearestAnchor(target: EventTarget | null, container: HTMLElement): HTMLElement | null {
@@ -41,16 +35,13 @@ function anchorLine(anchor: HTMLElement): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-// Клик по интерактивному потомку якоря (ссылка/кнопка/поле) — не открытие формы:
-// пользователь взаимодействует со ссылкой, а не комментирует строку.
+// Клик по ссылке, кнопке или полю это не комментирование строки.
 function isInteractiveDescendant(target: EventTarget | null, anchor: HTMLElement): boolean {
   if (!(target instanceof Element)) return false
   const interactive = target.closest('a,button,input,textarea')
   return interactive !== null && anchor.contains(interactive)
 }
 
-// Скрытый якорь — внутри свёрнутой секции (атрибут hidden на её теле). Такие
-// исключаются из roving и не считаются целью навигации стрелками.
 function isHidden(el: HTMLElement): boolean {
   return el.closest('[hidden]') !== null
 }
@@ -59,7 +50,6 @@ function visibleAnchors(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>('[data-line]')).filter((a) => !isHidden(a))
 }
 
-// selectionIntersectsAnchor — есть ли непустое выделение, пересекающее якорь.
 function selectionIntersectsAnchor(anchor: HTMLElement): boolean {
   const sel = typeof window.getSelection === 'function' ? window.getSelection() : null
   if (sel === null || sel.isCollapsed || sel.rangeCount === 0) return false
@@ -79,8 +69,7 @@ function selectionIntersectsAnchor(anchor: HTMLElement): boolean {
 export function useLineComments(args: UseLineCommentsArgs): UseLineComments {
   const [node, setNode] = useState<HTMLElement | null>(null)
 
-  // Свежие колбэки/значения для делегированных слушателей — чтобы не переустанавливать
-  // их на каждый ре-рендер владельца (слушатели зависят только от node).
+  // Чтобы не переустанавливать слушатели на каждый ре-рендер.
   const argsRef = useRef(args)
   argsRef.current = args
 
@@ -98,7 +87,6 @@ export function useLineComments(args: UseLineCommentsArgs): UseLineComments {
     [node],
   )
 
-  // Делегированные слушатели: click/hover/keyboard/pointer — только по [node].
   useLayoutEffect(() => {
     if (node === null) return
     const container = node
@@ -145,12 +133,11 @@ export function useLineComments(args: UseLineCommentsArgs): UseLineComments {
 
     const onClick = (e: Event): void => {
       const target = e.target
-      // Формы/индикаторы живут ВНУТРИ контейнера — исключаем их ПЕРВЫМИ.
+      // Формы и индикаторы внутри контейнера: исключаем их первыми.
       if (target instanceof Element && target.closest('[data-comment-ui]') !== null) return
       const anchor = nearestAnchor(target, container)
       if (anchor === null) return
       if (isInteractiveDescendant(target, anchor)) return
-      // Открываем только на чистом клике: не после drag и не поверх выделения.
       if (pointerRef.current.suppressClick) {
         pointerRef.current.suppressClick = false
         return
@@ -169,8 +156,7 @@ export function useLineComments(args: UseLineCommentsArgs): UseLineComments {
       if (anchor === null) return
 
       if (ke.key === 'Enter' || ke.key === ' ' || ke.key === 'Spacebar') {
-        // Только когда сфокусирован сам якорь — иначе Enter на вложенной ссылке
-        // открыл бы И ссылку, И форму.
+        // Иначе Enter на вложенной ссылке открыл бы и ссылку, и форму.
         if (target !== anchor) return
         ke.preventDefault()
         const line = anchorLine(anchor)
@@ -211,8 +197,7 @@ export function useLineComments(args: UseLineCommentsArgs): UseLineComments {
     }
   }, [node])
 
-  // Императивный класс-слой: снять и заново навесить has-comment/is-active + roving tabindex. is-hover НЕ
-  // трогаем (владение у pointer-хендлеров).
+  // is-hover не трогаем: им владеют pointer-хендлеры.
   useLayoutEffect(() => {
     if (node === null) return
     const anchors = Array.from(node.querySelectorAll<HTMLElement>('[data-line]'))

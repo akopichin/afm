@@ -1,7 +1,6 @@
 package accounting
 
-// Health reports whether a run's usage accounting is currently trustworthy — distinct from Coverage:
-// Health describes the Store itself.
+// Health says whether the Store itself can be trusted (not Coverage).
 type Health string
 
 const (
@@ -9,7 +8,7 @@ const (
 	HealthUnavailable Health = "unavailable"
 )
 
-// CostBundle holds cached cost views for stages, run, optional overhead, and coverage issues.
+// CostBundle holds cached cost views.
 type CostBundle struct {
 	Stages   map[string]*CostView
 	Run      *CostView
@@ -18,17 +17,15 @@ type CostBundle struct {
 	Health   Health
 	HasData  bool
 
-	// builtAt is the Store revision this bundle's contents were computed from.
 	builtAt uint64
 }
 
-// CostProvider exposes cost snapshots, including StaticUnavailable when the Store cannot open.
+// CostProvider exposes cost snapshots.
 type CostProvider interface {
 	CostSnapshot() CostBundle
 }
 
-// StaticUnavailable returns a CostProvider whose CostSnapshot is always the fixed "no data, unavailable"
-// bundle.
+// StaticUnavailable returns a provider that always reports "unavailable".
 func StaticUnavailable() CostProvider { return staticUnavailableProvider{} }
 
 type staticUnavailableProvider struct{}
@@ -37,8 +34,7 @@ func (staticUnavailableProvider) CostSnapshot() CostBundle {
 	return CostBundle{Health: HealthUnavailable, HasData: false}
 }
 
-// CostSnapshot returns the current cost bundle for the run this Store backs. The result is cached under
-// the lock before being returned.
+// CostSnapshot returns the cached cost bundle of the run.
 func (s *Store) CostSnapshot() CostBundle {
 	s.mu.Lock()
 	if s.cachedBundle != nil && s.cachedRevision == s.revision {
@@ -51,8 +47,7 @@ func (s *Store) CostSnapshot() CostBundle {
 	rev := s.revision
 	s.mu.Unlock()
 
-	// Aggregate the copied records outside the lock — SummaryByStage/ RunSummary are both O scans, and Append
-	// must not wait on them.
+	// Aggregate outside the lock so Append does not wait.
 	tmp := &Ledger{recs: recs}
 	byStage := tmp.SummaryByStage()
 	run := tmp.RunSummary()
@@ -60,7 +55,7 @@ func (s *Store) CostSnapshot() CostBundle {
 	built := buildCostBundle(recs, byStage, run, unavailable, rev)
 
 	s.mu.Lock()
-	// Cache only if the revision still matches; a concurrent change would make this bundle stale.
+	// A concurrent change makes this bundle stale: do not cache it.
 	if rev == s.revision {
 		cached := built
 		s.cachedBundle = &cached
@@ -71,8 +66,6 @@ func (s *Store) CostSnapshot() CostBundle {
 	return cloneBundle(built)
 }
 
-// buildCostBundle is the pure aggregation step: given an immutable snapshot of records/summaries/health,
-// it produces the CostBundle. It touches no Store state and takes no lock.
 func buildCostBundle(recs []UsageRecord, byStage map[string]Summary, run Summary, unavailable bool, rev uint64) CostBundle {
 	health := HealthOK
 	if unavailable {
@@ -88,8 +81,6 @@ func buildCostBundle(recs []UsageRecord, byStage map[string]Summary, run Summary
 		return bundle
 	}
 
-	// One pass over the records builds phase→count maps for every stage, for run-overhead, and for the run as
-	// a whole — instead of re-scanning recs once per stage.
 	stagePhases := make(map[string]map[string]int, len(byStage))
 	overheadPhases := make(map[string]int)
 	runPhases := make(map[string]int)
@@ -109,8 +100,7 @@ func buildCostBundle(recs []UsageRecord, byStage map[string]Summary, run Summary
 			}
 			m[r.Phase]++
 		default:
-			// No stage attribution and not run-overhead — an unattributed record. It still counts toward runPhases
-			// (already added above); it just doesn't belong to any per-stage/overhead group.
+			// Unattributed records count only toward the run.
 		}
 	}
 
@@ -129,7 +119,6 @@ func buildCostBundle(recs []UsageRecord, byStage map[string]Summary, run Summary
 	return bundle
 }
 
-// cloneBundle deep-copies maps, slices, and pointers so callers cannot mutate cached snapshots.
 func cloneBundle(b CostBundle) CostBundle {
 	clone := b
 	if b.Stages != nil {
@@ -147,8 +136,6 @@ func cloneBundle(b CostBundle) CostBundle {
 	return clone
 }
 
-// cloneCostView returns a deep copy of v: a fresh CostView whose Phases map, Models slice and
-// CacheHitRatio pointer are all independent of v's. Nil in, nil out.
 func cloneCostView(v *CostView) *CostView {
 	if v == nil {
 		return nil

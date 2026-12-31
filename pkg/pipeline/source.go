@@ -10,7 +10,6 @@ import (
 	"strings"
 )
 
-// SourceKind says where a package comes from.
 type SourceKind string
 
 const (
@@ -18,8 +17,7 @@ const (
 	SourceGit   SourceKind = "git"
 )
 
-// Source is a parsed --pipeline argument. For a local package Location is the absolute directory; for Git it is
-// the repository URL, Subdir the package directory inside it and Ref the requested branch, tag or commit.
+// For a local package Location is the absolute directory; for Git the URL, with Subdir and Ref.
 type Source struct {
 	Kind     SourceKind `json:"kind"`
 	Location string     `json:"location"`
@@ -27,8 +25,7 @@ type Source struct {
 	Ref      string     `json:"ref,omitempty"`
 }
 
-// Identity is the key that ties a run to its source across restarts. The ref is not part of it: a later run of the
-// same repository and subdirectory is the same pipeline at another version.
+// The ref is not part of it: another version of a repository subdirectory is the same pipeline.
 func (s Source) Identity() string {
 	if s.Kind == SourceLocal {
 		return "local:" + s.Location
@@ -38,8 +35,7 @@ func (s Source) Identity() string {
 
 var errURLCredentials = errors.New("pipeline source: credentials in a URL are not supported; use a git credential helper or an ssh key")
 
-// ParseSource tells a local directory from a Git source <repo>[//<subdir>][@<ref>], where the repo is host/path,
-// https://, http://, ssh://, file:// or git@host:path. A relative local path is resolved against cwd.
+// <repo>[//<subdir>][@<ref>] is Git, anything else a local directory relative to cwd.
 func ParseSource(arg, cwd string) (Source, error) {
 	if strings.TrimSpace(arg) == "" {
 		return Source{}, errors.New("pipeline source is empty")
@@ -65,7 +61,6 @@ func isLocalArg(arg, cwd string) bool {
 	return !hasPath || !strings.Contains(host, ".")
 }
 
-// LocalSource is a package directory: arg is absolute, under ~ or relative to base.
 func LocalSource(arg, base string) (Source, error) {
 	if arg == "~" || strings.HasPrefix(arg, "~/") {
 		home, err := os.UserHomeDir()
@@ -84,7 +79,6 @@ func LocalSource(arg, base string) (Source, error) {
 	return Source{Kind: SourceLocal, Location: abs}, nil
 }
 
-// GitSource is a package in the repository repo at ref, in its directory subdir ("" for the repository root).
 func GitSource(repo, subdir, ref string) (Source, error) {
 	if strings.HasPrefix(repo, "-") {
 		return Source{}, errors.New("pipeline source: a repository must not start with '-'")
@@ -109,8 +103,7 @@ func GitSource(repo, subdir, ref string) (Source, error) {
 	return Source{Kind: SourceGit, Location: normalized, Subdir: subdir, Ref: ref}, nil
 }
 
-// splitGit cuts the ref and subdirectory off the repository part. '@' and '//' only separate parts after the host,
-// because the scheme (://) and an ssh user (git@) contain them too.
+// '@' and '//' separate parts only after the host: the scheme and git@ contain them too.
 func splitGit(arg string) (repo, ref, subdir string) {
 	pathStart := 0
 	switch {
@@ -160,7 +153,6 @@ func normalizeRepo(repo string) (string, error) {
 		}
 		repo = "https://" + repo
 	default:
-		// already a URL with a scheme
 	}
 	u, err := url.Parse(repo)
 	if err != nil {
@@ -172,7 +164,7 @@ func normalizeRepo(repo string) (string, error) {
 			return "", errURLCredentials
 		}
 	case schemeSSH:
-		// A bare user (ssh://git@host) is a login name; a password would reach git's argv and errors.
+		// A bare user is a login name; a password would reach git's argv and errors.
 		if _, hasPassword := u.User.Password(); hasPassword {
 			return "", errURLCredentials
 		}

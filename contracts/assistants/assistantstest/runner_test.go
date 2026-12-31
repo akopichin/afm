@@ -7,10 +7,7 @@ import (
 	"time"
 )
 
-// fakeClock никогда не ждёт по-настоящему: Sleep возвращается немедленно,
-// учитывая только уже наступившую отмену контекста. Используется ВСЕМИ
-// тестами этого файла, чтобы ни один из них не зависел от wall-clock, даже
-// если сценарий просит многочасовую задержку.
+// fakeClock не ждёт, тесты не зависят от wall-clock.
 type fakeClock struct{}
 
 func (fakeClock) Sleep(ctx context.Context, _ time.Duration) error {

@@ -1,10 +1,8 @@
-// afm Dashboard — client-side logic.
-// No frameworks, no npm. Единственная зависимость — вендоренный markdown-it.min.js.
+// afm Dashboard: без фреймворков и npm, единственная зависимость: вендоренный markdown-it.min.js.
 
 (function () {
     "use strict";
 
-    // ---- DOM refs ----
     var $flowName = document.getElementById("flow-name");
     var $wsStatus = document.getElementById("ws-status");
     var $stagesList = document.getElementById("stages-list");
@@ -34,7 +32,6 @@
     var $dialogPending = document.getElementById("dialog-pending");
     var $dialogToggle = document.getElementById("dialog-toggle");
 
-    // ---- Consumption panel refs ----
     var $usagePanel = document.getElementById("usage-panel");
     var $usageToggle = document.getElementById("usage-toggle");
     var $usageMetricSwitch = document.getElementById("usage-metric-switch");
@@ -44,32 +41,30 @@
     var $usageTotal = document.getElementById("usage-total");
     var $usageMeta = document.getElementById("usage-meta");
 
-    // ---- State ----
-    var state = null;          // RunState from API
+    var state = null;
     var selectedStageID = null;
     var ws = null;
     var reconnectDelay = 1000;
     var elapsedTimer = null;
     var logPollTimer = null;
 
-    // Inline comments: Map<lineNumber, commentText>
+    // Map<lineNumber, commentText>
     var lineComments = {};
     var activeCommentLine = null;
 
-    // Dialog state
     var dialogState = { pending: null };
     var dialogEntries = [];
     var lastFlashedQuestionID = null;
 
-    // ---- Consumption panel state ---- currentUsageMetric по умолчанию "tokens"; "cost" рендерится только
-    // если пробный запрос /api/usage?metric=cost вернул непустой массив.
+    // ---- Consumption panel state ----
+    // "cost" рендерится, только если пробный /api/usage?metric=cost вернул непустой массив.
     var currentUsageMetric = "tokens";
     var currentUsageStage = "";     // "" = все стадии
     var usageInited = false;
     var usageStageSignature = null; // чтобы не перестраивать <select> на каждый апдейт
     var usageRefreshTimer = null;
 
-    // Палитра графика — читается из CSS-токенов активной темы, с fallback на mint-палитру Nova Corps.
+    // Палитра из CSS-токенов темы, fallback: mint-палитра Nova Corps.
     var _cssVars = getComputedStyle(document.documentElement);
     function _cssVar(name, fallback) {
         var v = _cssVars.getPropertyValue(name).trim();
@@ -100,7 +95,6 @@
         return line.trim().indexOf("## ") === 0;
     }
 
-    // ---- Status labels ----
     var statusLabels = {
         pending: "Pending",
         planning: "Planning",
@@ -114,7 +108,6 @@
         awaiting_user_input: "Awaiting reply"
     };
 
-    // ---- API helpers ----
     function apiGet(path, cb) {
         var xhr = new XMLHttpRequest();
         xhr.open("GET", path, true);
@@ -144,8 +137,6 @@
         xhr.send(body ? JSON.stringify(body) : null);
     }
 
-    // ---- Markdown helpers ---- Инлайн-рендер одной строки для построчного режима ревью: bold, курсив,
-    // ссылки, code — через markdown-it; чекбоксы — свои спаны.
     function inlineFormat(text) {
         var html = md.renderInline(text);
         html = html.replace(/\[x\]/g, '<span class="cb cb-done">&#10003;</span>');
@@ -159,7 +150,6 @@
 
     var md = window.markdownit({ html: false, linkify: true });
 
-    // Рендерит markdown в элемент: спецсекции, чекбоксы, ссылки в новой вкладке.
     function renderMarkdownInto(el, text) {
         el.classList.add("md");
         el.innerHTML = renderMarkdownHTML(text || "");
@@ -167,8 +157,7 @@
         decorateLinks(el);
     }
 
-    // Режет текст по заголовкам спецсекций (## Assumptions / ## Acceptance Criteria),
-    // каждый кусок рендерит markdown-it'ом, секции оборачивает в сворачиваемые блоки.
+    // Каждый кусок между спецсекциями рендерится отдельно, секции сворачиваются.
     function renderMarkdownHTML(text) {
         var lines = text.split("\n");
         var html = [];
@@ -216,7 +205,6 @@
         return html.join("");
     }
 
-    // Заменяет [x] / [ ] в начале пунктов списка на стилизованные чекбоксы.
     function decorateCheckboxes(root) {
         root.querySelectorAll("li").forEach(function (li) {
             var html = li.innerHTML;
@@ -228,7 +216,7 @@
         });
     }
 
-    // Внешние ссылки открываются в новой вкладке, чтобы не терять состояние дашборда.
+    // Новая вкладка, чтобы не терять состояние дашборда.
     function decorateLinks(root) {
         root.querySelectorAll("a").forEach(function (a) {
             a.target = "_blank";
@@ -251,8 +239,8 @@
 
         var lines = text.split("\n");
         var fragment = document.createDocumentFragment();
-        var currentWrapper = null; // active special section wrapper
-        var currentBody = null;    // body div inside wrapper
+        var currentWrapper = null;
+        var currentBody = null;
 
         var inCodeBlock = false;
         var codeBlockStart = 0;
@@ -262,7 +250,6 @@
             var line = lines[i];
             var lineNum = i + 1;
 
-            // Handle code blocks
             if (line.trim().indexOf("```") === 0) {
                 if (!inCodeBlock) {
                     inCodeBlock = true;
@@ -283,10 +270,8 @@
                 continue;
             }
 
-            // Check for special section start
             var section = detectSection(line);
             if (section) {
-                // Close previous wrapper if any
                 if (currentWrapper) {
                     fragment.appendChild(currentWrapper);
                     currentWrapper = null;
@@ -310,25 +295,21 @@
                 continue;
             }
 
-            // If we hit another ## while inside a special section, close the wrapper
             if (currentWrapper && isH2(line)) {
                 fragment.appendChild(currentWrapper);
                 currentWrapper = null;
                 currentBody = null;
             }
 
-            // Regular line
             var html = formatLine(line);
             var div = createPlanLine(lineNum, lineNum, html);
             (currentBody || fragment).appendChild(div);
         }
 
-        // Close unclosed wrapper
         if (currentWrapper) {
             fragment.appendChild(currentWrapper);
         }
 
-        // Unclosed code block
         if (inCodeBlock && codeLines.length > 0) {
             var codeDiv2 = createPlanLine(codeBlockStart + 1, lines.length, "<pre><code>" + escapeHTML(codeLines.join("\n")) + "</code></pre>");
             fragment.appendChild(codeDiv2);
@@ -340,18 +321,14 @@
     }
 
     function formatLine(line) {
-        // heading
         if (line.indexOf("### ") === 0) return "<h3>" + inlineFormat(line.slice(4)) + "</h3>";
         if (line.indexOf("## ") === 0) return "<h2>" + inlineFormat(line.slice(3)) + "</h2>";
         if (line.indexOf("# ") === 0) return "<h1>" + inlineFormat(line.slice(2)) + "</h1>";
 
-        // list item
         if (/^[-*]\s+/.test(line)) return "<li>" + inlineFormat(line.replace(/^[-*]\s+/, "")) + "</li>";
 
-        // empty
         if (line.trim() === "") return "&nbsp;";
 
-        // paragraph
         return "<p>" + inlineFormat(line) + "</p>";
     }
 
@@ -371,13 +348,12 @@
 
         var marker = document.createElement("span");
         marker.className = "line-comment-marker";
-        marker.textContent = "\u25CF"; // bullet dot
+        marker.textContent = "\u25CF";
 
         div.appendChild(numSpan);
         div.appendChild(contentSpan);
         div.appendChild(marker);
 
-        // Check if this line already has a comment
         if (lineComments[startLine]) {
             div.classList.add("has-comment");
             appendCommentDisplay(div, startLine, lineComments[startLine]);
@@ -391,21 +367,17 @@
         var lineDiv = e.currentTarget;
         var lineNum = parseInt(lineDiv.dataset.line, 10);
 
-        // Only allow comments when stage is awaiting_approval
         if (!selectedStageID || !state) return;
         var st = state.stages[selectedStageID];
         if (!st || st.status !== "awaiting_approval") return;
 
-        // If clicking the same line with an active form, close it
         if (activeCommentLine === lineNum) {
             closeCommentForm();
             return;
         }
 
-        // Close any existing form
         closeCommentForm();
 
-        // Open new form
         activeCommentLine = lineNum;
         var form = document.createElement("div");
         form.className = "line-comment-form";
@@ -460,7 +432,6 @@
         form.appendChild(textarea);
         form.appendChild(actions);
 
-        // Prevent click propagation
         form.addEventListener("click", function (ev) { ev.stopPropagation(); });
 
         lineDiv.appendChild(form);
@@ -473,7 +444,6 @@
     }
 
     function appendCommentDisplay(lineDiv, lineNum, text) {
-        // Remove old display if any
         var old = lineDiv.querySelector(".line-comment-display");
         if (old) old.remove();
 
@@ -486,7 +456,6 @@
     }
 
     function refreshPlanDisplay() {
-        // Re-render plan with current comments
         apiGet("/api/stages/" + encodeURIComponent(selectedStageID) + "/plan", function (err, text) {
             renderPlanReview(err ? "" : text);
         });
@@ -527,7 +496,6 @@
         }
         $dialogSection.classList.remove("hidden");
 
-        // History: render Q/A pairs grouped by phase
         $dialogHistory.innerHTML = "";
         var currentPhase = "";
         dialogEntries.forEach(function (e) {
@@ -559,11 +527,9 @@
                 $dialogHistory.appendChild(qa);
             }
         });
-        // Прокрутка к свежим сообщениям: длинные тексты агента (дизайн и т.п.)
-        // иначе прячут актуальный контекст над панелью вопроса.
+        // Иначе длинные тексты агента прячут актуальный контекст над панелью вопроса.
         $dialogHistory.scrollTop = $dialogHistory.scrollHeight;
 
-        // Toggle visibility for collapsed history
         var closed = dialogEntries.filter(function (e) { return e.answer !== undefined && e.answer !== null; });
         if (closed.length > 0) {
             $dialogToggle.classList.remove("hidden");
@@ -571,7 +537,7 @@
             $dialogToggle.classList.add("hidden");
         }
 
-        // Pending: last open entry across all phases (agent_text is not a question)
+        // agent_text is not a question
         var open = null;
         for (var i = dialogEntries.length - 1; i >= 0; i--) {
             if (dialogEntries[i].type === "agent_text") continue;
@@ -681,24 +647,21 @@
             : "▴ COLLAPSE HISTORY";
     };
 
-    // ---- Consumption panel ---- Слайд-аут панель потребления: свич метрик, фильтр по стейджам,
-    // hand-rolled SVG-график временного ряда по []UsageAggregate, сгруппированный по timeBucket.
+    // ---- Consumption panel ----
 
-    // Форматирование значения под метрику (итог и тултипы точек).
     function formatUsageValue(v, metric) {
         if (metric === "cost") return formatUsageCost(v);
         if (metric === "kb") return v.toFixed(1) + " KB";
         return Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",") + " tok";
     }
 
-    // Стоимость: маленькие суммы показываем с большей точностью (cost обычно < $0.01).
+    // cost обычно < $0.01, поэтому больше знаков.
     function formatUsageCost(v) {
         if (v === 0) return "$0";
         if (v < 0.01) return "$" + v.toFixed(4);
         return "$" + v.toFixed(2);
     }
 
-    // Компактная подпись для оси Y (помещается в узкую панель).
     function formatUsageAxis(v, metric) {
         if (v === 0) return "0";
         if (metric === "cost") return v < 0.01 ? v.toFixed(3) : v.toFixed(2);
@@ -707,7 +670,6 @@
         return Math.round(v).toString();
     }
 
-    // "2026-07-07T10:05:00Z" -> "10:05" (подпись точки по оси X).
     function formatUsageBucket(rfc3339) {
         var m = /T(\d{2}:\d{2})/.exec(rfc3339 || "");
         return m ? m[1] : (rfc3339 || "");
@@ -719,8 +681,6 @@
         return s;
     }
 
-    // Рисует SVG-график: оси, сетка, area+line, точки с тултипами, подписи бакетов.
-    // Пустой массив → состояние «Нет данных».
     function renderUsageChart(aggregates) {
         var metric = currentUsageMetric;
         if (!aggregates || aggregates.length === 0) {
@@ -730,7 +690,7 @@
         }
         $usageEmpty.classList.add("hidden");
 
-        // Сортируем по timeBucket (RFC3339 лексикографически сравним для UTC).
+        // RFC3339 в UTC сравним лексикографически.
         var pts = aggregates.slice().sort(function (a, b) {
             return a.timeBucket < b.timeBucket ? -1 : a.timeBucket > b.timeBucket ? 1 : 0;
         });
@@ -750,7 +710,6 @@
         }
         function yAt(v) { return padT + plotH * (1 - v / max); }
 
-        // Горизонтальная сетка + подписи оси Y (4 деления).
         var ticks = 4;
         var gridSvg = "";
         for (var g = 0; g <= ticks; g++) {
@@ -760,7 +719,6 @@
             gridSvg += '<text x="' + (padL - 6) + '" y="' + (gy + 3).toFixed(1) + '" text-anchor="end" fill="' + USAGE_COLORS.inkDim + '" font-size="8" font-family="inherit">' + formatUsageAxis(gv, metric) + '</text>';
         }
 
-        // Линия + заливка под ней.
         var linePts = [];
         for (var k = 0; k < n; k++) {
             linePts.push(xAt(k).toFixed(1) + "," + yAt(pts[k].value).toFixed(1));
@@ -770,7 +728,7 @@
         var areaD = "M " + padL + "," + baseY + " L " + linePts.join(" L ") +
             " L " + xAt(n - 1).toFixed(1) + "," + baseY + " Z";
 
-        // Точки + подписи оси X (прореживаем, чтобы не налезали).
+        // Подписи прорежены, чтобы не налезали.
         var ptsSvg = "";
         var labelStep = Math.max(1, Math.ceil(n / 6));
         for (var p = 0; p < n; p++) {
@@ -794,7 +752,6 @@
             ptsSvg;
     }
 
-    // Загружает агрегаты по текущим metric/stage и перерисовывает график + итог.
     function loadUsage() {
         var metric = currentUsageMetric;
         var stage = currentUsageStage;
@@ -815,8 +772,7 @@
         });
     }
 
-    // Один пробный запрос cost: pricing не настроен → сервер вернёт 200 [] → опцию
-    // «Стоимость» прячем на клиенте (не показываем тоггл, который всегда пустой).
+    // Без pricing сервер вернёт 200 [], тогда опцию «Стоимость» прячем: тоггл был бы всегда пустым.
     function probeUsageCost(cb) {
         apiGet("/api/usage?metric=cost&stage=", function (err, text) {
             if (err) { cb(false); return; }
@@ -826,8 +782,7 @@
         });
     }
 
-    // Перестраивает <select> стейджей, если состав списка изменился. Источник — тот же
-    // state.stage_order/stages, что и у списка стадий, без нового API-вызова.
+    // Перестраивается только при изменении состава списка.
     function refreshUsageStageOptions() {
         if (!state) return;
         var ids = state.stage_order && state.stage_order.length > 0
@@ -848,7 +803,7 @@
                 (id === prev ? " selected" : "") + ">" + escapeHTML(id) + "</option>";
         }
         $usageStageSelect.innerHTML = html;
-        // Ранее выбранный стейдж исчез из рана — сбрасываем на «все».
+        // Выбранный стейдж исчез из рана.
         if (prev && ids.indexOf(prev) === -1) {
             currentUsageStage = "";
         }
@@ -874,11 +829,9 @@
             loadUsage();
         });
 
-        // Прячем/показываем «Стоимость» по результату пробного cost-запроса.
         probeUsageCost(function (available) {
             var costBtn = $usageMetricSwitch.querySelector('[data-metric="cost"]');
             if (costBtn) costBtn.classList.toggle("hidden", !available);
-            // Если cost был активен, а оказался недоступен — откатываемся на tokens.
             if (!available && currentUsageMetric === "cost") {
                 currentUsageMetric = "tokens";
                 var tok = $usageMetricSwitch.querySelector('[data-metric="tokens"]');
@@ -890,12 +843,11 @@
 
     function openUsagePanel() {
         $usagePanel.classList.add("open");
-        // aria-hidden на тело (не на aside) — вкладка-тоггл остаётся доступной всегда.
+        // aria-hidden на тело, не на aside: вкладка-тоггл остаётся доступной.
         $usagePanel.querySelector(".usage-panel-body").setAttribute("aria-hidden", "false");
         if (!usageInited) initUsagePanel();
         refreshUsageStageOptions();
         loadUsage();
-        // Живой апдейт, пока панель открыта (как поллинг лога/событий в остальном UI).
         if (!usageRefreshTimer) usageRefreshTimer = setInterval(usageRefreshTick, 10000);
     }
 
@@ -917,7 +869,6 @@
         else openUsagePanel();
     });
 
-    // ---- Stage focus helpers ----
     var ACTIVE_STATUSES = { running: 1, planning: 1, revising: 1, retrying: 1, awaiting_user_input: 1 };
 
     function findActiveStage(startAfterID) {
@@ -1007,11 +958,9 @@
             $stagesList.appendChild(li);
         }
 
-        // Держим фильтр стейджей панели потребления в синхронизации со списком.
         refreshUsageStageOptions();
     }
 
-    // ---- Render detail ----
     function renderDetail() {
         if (!selectedStageID) {
             $detailEmpty.classList.remove("hidden");
@@ -1029,7 +978,6 @@
         $detailStatus.textContent = statusLabels[st.status] || st.status;
         $detailStatus.dataset.status = st.status;
 
-        // Clear comments when switching stages (only if stage changed) show/hide actions
         if (st.status === "awaiting_approval") {
             $actionsSection.classList.remove("hidden");
             $btnApprove.disabled = false;
@@ -1037,18 +985,15 @@
         } else {
             $actionsSection.classList.add("hidden");
             $commentHint.classList.add("hidden");
-            // Clear comments if stage is no longer awaiting_approval
             lineComments = {};
         }
 
-        // Show retry button for failed stages
         if (st.status === "failed") {
             $retrySection.classList.remove("hidden");
         } else {
             $retrySection.classList.add("hidden");
         }
 
-        // Start or stop log auto-refresh based on stage status
         startLogPolling();
 
         loadPlan();
@@ -1067,15 +1012,12 @@
             }
 
             var st = state.stages[selectedStageID];
-            // Mark all checkboxes as done when stage is completed
             if (st && (st.status === "done")) {
                 text = text.replace(/- \[ \]/g, "- [x]");
             }
-            // Use review mode only for awaiting_approval
             if (st && st.status === "awaiting_approval") {
                 renderPlanReview(text);
             } else {
-                // Regular markdown render for other statuses
                 $planContent.classList.remove("hidden");
                 renderMarkdownInto($planContent, text);
             }
@@ -1101,14 +1043,11 @@
         });
     }
 
-    // Log format: "HH:MM:SS  TYPE    detail"
-    // Stage log shows only agent's text output (tool calls are in the event feed).
     function renderLog(text) {
         var lines = text.split("\n");
         var html = [];
         for (var i = 0; i < lines.length; i++) {
             var line = lines[i];
-            // Skip non-text lines (tool calls, banners, etc.)
             if (!/^\d{2}:\d{2}:\d{2}\s+text\s/.test(line)) continue;
             html.push(escapeHTML(line));
         }
@@ -1182,7 +1121,6 @@
         $elapsed.textContent = formatDuration(now - start);
     }
 
-    // ---- Event handlers ----
     function onStageClick(e) {
         var li = e.currentTarget;
         selectedStageID = li.dataset.stageId;
@@ -1265,7 +1203,6 @@
         };
 
         ws.onerror = function () {
-            // onclose will fire after this
         };
 
         ws.onmessage = function (evt) {

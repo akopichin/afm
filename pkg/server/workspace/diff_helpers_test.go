@@ -37,12 +37,10 @@ func TestGitDirFromEntry_Containment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// (a) directory .git → <absDir>/.git, always contained.
 	if gd, ok := gitDirFromEntry(root, absDir, true, false, nil); !ok || gd != filepath.Join(absDir, ".git") {
 		t.Errorf("dir .git = (%q,%v), want (%q,true)", gd, ok, filepath.Join(absDir, ".git"))
 	}
 
-	// (b) gitfile pointing INSIDE the root (absolute) → accepted.
 	inside := filepath.Join(root, ".git", "modules", "x")
 	if err := os.MkdirAll(inside, 0o755); err != nil {
 		t.Fatal(err)
@@ -52,13 +50,12 @@ func TestGitDirFromEntry_Containment(t *testing.T) {
 		t.Errorf("inside gitfile = (%q,%v), want (%q,true)", gd, ok, realInside)
 	}
 
-	// (c) gitfile pointing OUTSIDE the root → refused (the security case).
-	outside := t.TempDir() // a sibling temp dir, definitely not under root
+	// The security case.
+	outside := t.TempDir()
 	if gd, ok := gitDirFromEntry(root, absDir, false, true, []byte("gitdir: "+outside+"\n")); ok {
 		t.Errorf("outside gitfile must be refused, got (%q,%v)", gd, ok)
 	}
 
-	// (d) relative gitfile resolved against absDir, staying inside root.
 	rel := filepath.Join(absDir, "gd")
 	if err := os.MkdirAll(rel, 0o755); err != nil {
 		t.Fatal(err)
@@ -68,18 +65,15 @@ func TestGitDirFromEntry_Containment(t *testing.T) {
 		t.Errorf("relative gitfile = (%q,%v), want (%q,true)", gd, ok, realRel)
 	}
 
-	// (e) neither dir nor regular → refused.
 	if gd, ok := gitDirFromEntry(root, absDir, false, false, nil); ok {
 		t.Errorf("non-dir non-regular must be refused, got (%q,%v)", gd, ok)
 	}
 
-	// (f) regular file without a gitdir line → refused.
 	if gd, ok := gitDirFromEntry(root, absDir, false, true, []byte("garbage\n")); ok {
 		t.Errorf("gitfile without gitdir line must be refused, got (%q,%v)", gd, ok)
 	}
 }
 
-// TestRepoRelPath covers the work-tree re-basing on every platform.
 func TestRepoRelPath(t *testing.T) {
 	cases := []struct{ relDir, clean, want string }{
 		{".", "a/b.go", "a/b.go"},

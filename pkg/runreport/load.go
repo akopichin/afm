@@ -1,5 +1,4 @@
-// Package runreport builds the offline report of a run directory: the same read model the dashboard shows,
-// assembled from the files alone and without ever opening a store for writing.
+// Package runreport builds a run's offline report, the dashboard's read model, without opening a store for writing.
 package runreport
 
 import (
@@ -19,79 +18,72 @@ import (
 	"github.com/akopichin/afm/internal/stagestatus"
 )
 
-// SourceState is how one input of the report could be read.
 type SourceState string
 
 const (
 	SourceOK          SourceState = "ok"
-	SourceAbsent      SourceState = "absent"      // the file does not exist (a legacy run, no Assistant)
-	SourceDegraded    SourceState = "degraded"    // readable, but some lines were dropped or conflict
-	SourceUnavailable SourceState = "unavailable" // the file could not be read or has no usable header
-	SourceCorrupt     SourceState = "corrupt"     // a complete line cannot be parsed
+	SourceAbsent      SourceState = "absent"
+	SourceDegraded    SourceState = "degraded"
+	SourceUnavailable SourceState = "unavailable"
+	SourceCorrupt     SourceState = "corrupt"
 )
 
-// SourceStatus is the state of one input with the reason when it is not ok.
 type SourceStatus struct {
 	State  SourceState `json:"state"`
 	Reason string      `json:"reason,omitempty"`
 }
 
-// LoadOptions injects the clock so the report is reproducible.
+// Injects the clock so the report is reproducible.
 type LoadOptions struct {
 	Now func() time.Time
-	// AfmRoot is the project whose secrets.env and configuration mask the titles of a run kept outside the
-	// standard <root>/.afm/runs layout; a run in that layout is masked with its own project's.
+	// Masks titles of a run kept outside <root>/.afm/runs; inside it the run's own project is used.
 	AfmRoot string
-	// afterStateRead runs between the two reads of one snapshot; tests append to the journal there.
+	// Test seam between the two reads of one snapshot.
 	afterStateRead func()
 }
 
-// Ledger is one usage.jsonl read without touching it.
 type Ledger struct {
 	Records []accounting.UsageRecord
 	Status  SourceStatus
-	// Err is the load error for a corrupt or unreadable file; it is nil for ok and absent.
+	// nil for ok and absent.
 	Err error
 }
 
-// Journal is one agent-jobs.jsonl read without touching it.
 type Journal struct {
 	Snapshot agentjobs.Snapshot
 	Status   SourceStatus
 }
 
-// Assistant holds the side agent's own ledger and journal, which stay outside the run total.
+// The side agent's own ledger and journal, outside the run total.
 type Assistant struct {
 	Dir     string
 	Usage   Ledger
 	Journal Journal
 }
 
-// Sources is everything one report reads, taken at AsOf.
 type Sources struct {
 	RunDir string
 	RunID  string
 	AsOf   time.Time
 	State  state.RunState
-	// Meta is what the live run hands to the analytics, read from the files by the engine; zero when MetaErr is set.
+	// Zero when MetaErr is set.
 	Meta      accounting.AnalyticsMeta
 	MetaErr   error
 	Usage     Ledger
 	Jobs      Journal
 	Assistant Assistant
 	Verify    Verification
-	// HiddenPoints are the insertion points the report leaves out, unless it is asked for one by name.
+	// Left out unless asked for by name.
 	HiddenPoints map[string]bool
-	// Budgets is nil when BudgetsErr is set; the budgets are a separate read of the run.
+	// nil when BudgetsErr is set.
 	Budgets    []budget.View
 	BudgetsErr error
 }
 
-// snapshotReads bounds the re-reads of a run that keeps writing while it is read.
+// Bounds re-reads of a run that writes while being read.
 const snapshotReads = 3
 
-// Load reads the run once. Only a state the engine cannot replay is an error: every other source, the analytics
-// meta included, degrades to a status so a partial report survives one broken file.
+// Only an unreplayable state is an error; other sources degrade, so a partial report survives a broken file.
 func Load(runDir string, opts LoadOptions) (*Sources, error) {
 	now := time.Now
 	if opts.Now != nil {
@@ -99,7 +91,7 @@ func Load(runDir string, opts LoadOptions) (*Sources, error) {
 	}
 	asOf := now().UTC().Truncate(time.Millisecond)
 
-	// A relative path such as "." has no usable base name and no sibling side-agent dir.
+	// "." has no usable base name and no sibling side-agent dir.
 	if abs, err := filepath.Abs(runDir); err == nil {
 		runDir = abs
 	}
@@ -131,12 +123,10 @@ func Load(runDir string, opts LoadOptions) (*Sources, error) {
 	return src, nil
 }
 
-// errJournalChanging is the meta of a run whose journal grew during every read: the state read is kept, and the
-// analytics lists no stages and agents rather than ones the state does not have.
+// The state is kept, but analytics lists no stages or agents the state may not have.
 var errJournalChanging = errors.New("the run journal changed during every read, so its stages and agents are not from the same moment as the state")
 
-// readStateAndMeta replays the journal twice, once for the state and once inside the engine's meta, and repeats
-// both when a running run appended in between, so the stage lists of one report come from one journal.
+// Repeats when a running run appended between the two replays, so stage lists come from one journal.
 func readStateAndMeta(runDir string, opts LoadOptions) (rs state.RunState, meta accounting.AnalyticsMeta, metaErr, err error) {
 	read := analyticsMetaReader(runDir, opts.AfmRoot)
 	for range snapshotReads {
@@ -164,7 +154,7 @@ func journalSize(runDir string) int64 {
 	return info.Size()
 }
 
-// sideAgentDir maps <afm>/runs/<id> to <afm>/side-agent/<id>; a run kept elsewhere has no known Assistant dir.
+// <afm>/runs/<id> → <afm>/side-agent/<id>; unknown elsewhere.
 func sideAgentDir(runDir string) string {
 	runs := filepath.Dir(runDir)
 	if filepath.Base(runs) != runsDirName {
@@ -195,7 +185,7 @@ func loadLedger(dir string) Ledger {
 func loadJournal(dir string) Journal {
 	snap, err := agentjobs.Load(dir)
 	if err != nil {
-		// Health must say unavailable too: the facts builder reads it, not Status, to decide the journal is unusable.
+		// The facts builder reads Health, not Status.
 		snap.Health = agentjobs.Health{Status: agentjobs.HealthUnavailable, Reasons: []string{agentjobs.ReasonIOFailed}}
 		return Journal{Snapshot: snap, Status: SourceStatus{State: SourceUnavailable, Reason: agentjobs.ReasonIOFailed}}
 	}
@@ -206,7 +196,6 @@ func loadJournal(dir string) Journal {
 	case agentjobs.HealthUnavailable:
 		status.State = SourceUnavailable
 	default:
-		// ok keeps the state set above
 	}
 	if len(snap.Health.Reasons) > 0 {
 		status.Reason = snap.Health.Reasons[0]

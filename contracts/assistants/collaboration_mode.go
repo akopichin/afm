@@ -6,19 +6,18 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// CollaborationMode — режим collaboration. В assistants скрыты Team, Board и People, а Board недоступен
-// на сервере и в промптах (feature_disabled); сообщения, помощники и гейты работают в обоих режимах.
+// CollaborationMode: в assistants скрыты Team, Board и People, Board недоступен на сервере и в промптах
+// (feature_disabled); сообщения, помощники и гейты работают в обоих режимах.
 type CollaborationMode string
 
 const (
-	// CollaborationModeTeam — режим по умолчанию: Team, Board и People видны.
+	// CollaborationModeTeam: режим по умолчанию, Team, Board и People видны.
 	CollaborationModeTeam CollaborationMode = "team"
-	// CollaborationModeAssistants скрывает Team, Board и People; помощники под стадиями остаются.
+	// CollaborationModeAssistants скрывает Team, Board и People.
 	CollaborationModeAssistants CollaborationMode = "assistants"
 )
 
-// ParseCollaborationMode проверяет значение collaboration.mode. Пустая строка и неизвестные значения —
-// ошибка: значение по умолчанию подставляет только разрешение режима, а не парсер.
+// ParseCollaborationMode отвергает пустое и неизвестное: значение по умолчанию подставляет не парсер.
 func ParseCollaborationMode(s string) (CollaborationMode, error) {
 	switch m := CollaborationMode(s); m {
 	case CollaborationModeTeam, CollaborationModeAssistants:
@@ -29,10 +28,7 @@ func ParseCollaborationMode(s string) (CollaborationMode, error) {
 	}
 }
 
-// ParseCollaborationModeNode проверяет сырой YAML-узел значения mode до того, как он превратится в
-// *string: так явный null, число, bool, mapping и sequence отвергаются, а не стираются до «не задано»
-// или приводятся к строке. Алиас (*anchor) сначала разворачивается до целевого узла. Общая проверка для
-// config и flow.
+// ParseCollaborationModeNode проверяет сырой YAML-узел, чтобы null или не-строка не превратились в «не задано».
 func ParseCollaborationModeNode(n *yaml.Node) (CollaborationMode, error) {
 	if n.Kind == yaml.AliasNode {
 		n = n.Alias

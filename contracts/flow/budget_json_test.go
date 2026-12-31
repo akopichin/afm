@@ -9,8 +9,7 @@ import (
 	"github.com/akopichin/afm/contracts/internal/budgetparity"
 )
 
-// Journal events carry flows and stages verbatim: without a budget the JSON must stay byte-identical
-// to the representation before the field existed (captured from the base revision).
+// without a budget the journal JSON must stay byte-identical to the old form
 func TestBudgetAbsentJSONIsByteIdentical(t *testing.T) {
 	f := flow.Flow{
 		Name: "n",
@@ -30,8 +29,6 @@ func TestBudgetAbsentJSONIsByteIdentical(t *testing.T) {
 	}
 }
 
-// Dynamic stages and replayed flows arrive as JSON: every container rejects a null or repeated Budget,
-// alone and nested in a Flow.
 func TestBudgetJSONBoundary(t *testing.T) {
 	containers := map[string]func(body string) (*budget.Spec, error){
 		"flow": func(body string) (*budget.Spec, error) {

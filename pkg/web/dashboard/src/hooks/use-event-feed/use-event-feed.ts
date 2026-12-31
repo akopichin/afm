@@ -4,37 +4,31 @@ import { parseAssistantActivity, type AssistantActivityEntry } from '../../types
 import { useRunEpoch } from '../use-run-epoch'
 import { EventBuffer, NO_ARRIVALS, type ArrivalCounts } from './event-buffer'
 
-// Подписка на WebSocket /ws с автопереконнектом и keepalive. Heartbeat от сервера в ленту событий НЕ
-// попадает (liveness only).
 const INITIAL_RECONNECT_DELAY_MS = 1000
 const MAX_RECONNECT_DELAY_MS = 10000
-// Входящие события копятся и публикуются не чаще раза за это окно: число рендеров ограничено частотой flush,
-// а не потоком событий. Значимые события публикуются сразу.
+// Ограничивает число рендеров; значимые события публикуются сразу.
 export const FEED_FLUSH_MS = 80
-// Живой хвост активности помощников — отдельное кольцо: объёмный поток не должен вытеснять события стадий и
-// не запускает обновление статуса. Полноту истории обеспечивает опрос /activity, а не сокет.
+// Отдельное кольцо: активность не вытесняет события стадий и не обновляет статус. Полноту даёт опрос /activity.
 const MAX_LIVE_ACTIVITY = 2000
 const ACTIVITY_EVENT_TYPE = 'assistant_activity'
 const WATCHDOG_INTERVAL_MS = 5000
 const WATCHDOG_SILENCE_MS = 75000
 
-// runId нужен, чтобы пережить авто-повтор флоу: при смене рана старый сокет закрывается, лента очищается и
-// история нового рана грузится заново (seq у каждого рана свой, поэтому смешивать нельзя).
-// significantVersion растёт на каждой публикации, где было значимое событие: по нему App обновляет состояние
-// флоу, даже если значимое событие оказалось не последним в пачке.
+// Смена runId: сокет закрывается, лента грузится заново (seq у каждого рана свой). significantVersion растёт и
+// когда значимое событие не последнее в пачке.
 export function useEventFeed(
   url: string,
   runId: string,
 ): { events: AfmEvent[]; arrivals: ArrivalCounts; connected: boolean; activity: AssistantActivityEntry[]; significantVersion: number } {
   const [events, setEvents] = useState<AfmEvent[]>([])
-  // Принятые live-события нарастающим итогом, публикуются вместе с events: по ним считают непросмотренное.
+  // По ним считают непросмотренное.
   const [arrivals, setArrivals] = useState(NO_ARRIVALS)
   const [activity, setActivity] = useState<AssistantActivityEntry[]>([])
   const [connected, setConnected] = useState(false)
   const [significantVersion, setSignificantVersion] = useState(0)
   const runEpoch = useRunEpoch(runId)
   const [feedEpoch, setFeedEpoch] = useState(runEpoch)
-  // Окно живёт между переподключениями одного рана (смена url) и пересоздаётся при смене рана.
+  // Окно переживает реконнекты (смена url), но не смену рана.
   const bufferRef = useRef<{ epoch: number; buffer: EventBuffer } | null>(null)
   if (feedEpoch !== runEpoch) {
     setFeedEpoch(runEpoch)
@@ -69,7 +63,6 @@ export function useEventFeed(
       setActivity((prev) => prev.concat(batch).slice(-MAX_LIVE_ACTIVITY))
     }
 
-    // Публикует очередь: один setEvents и один setActivity на flush.
     function flush() {
       stopFlushTimer()
 
@@ -87,13 +80,12 @@ export function useEventFeed(
       }
     }
 
-    // Тянет /api/events и мёржит с уже накопленными live-событиями.
     function syncHistory() {
       fetch('/api/events')
         .then((r) => (r.ok ? r.json() : []))
         .then((raw: unknown) => {
           if (cancelledFetch || !Array.isArray(raw)) return
-          // Очередь событий входит в слияние, поэтому flush-таймер не нужен; очередь активности публикуем здесь же.
+          // Очередь событий входит в слияние, flush-таймер не нужен.
           stopFlushTimer()
           const merged = buffer.merge(raw.map(toEvent))
           setEvents(merged.events)
@@ -105,8 +97,7 @@ export function useEventFeed(
           }
         })
         .catch(() => {
-          // /api/events недоступен (старая сборка сервера, сетевая ошибка) —
-          // деградируем к чистому live-потоку, как было до этой правки.
+          // /api/events недоступен (старый сервер, сеть): остаётся чистый live-поток.
         })
     }
 
@@ -151,10 +142,9 @@ export function useEventFeed(
         } catch {
           return
         }
-        // Heartbeat обновляет lastMessageAt (keepalive), но в ленту не попадает.
         if (isHeartbeat(raw)) return
 
-        // Активность помощника не событие ленты: мимо окна событий и дедупа, в своё ограниченное кольцо.
+        // Мимо окна и дедупа, в своё ограниченное кольцо.
         if (isActivityMessage(raw)) {
           const entry = parseAssistantActivity(raw.data)
           if (entry !== null) {
@@ -164,7 +154,6 @@ export function useEventFeed(
           return
         }
 
-        // Единственная точка приведения типа для данных входящего сообщения.
         const event = toEvent(raw)
         if (!buffer.push(event)) return
 
@@ -177,8 +166,7 @@ export function useEventFeed(
       }
     }
 
-    // Watchdog: раз в WATCHDOG_INTERVAL_MS проверяет тишину (по времени, не по
-    // числу событий — иначе простой без событий ложно триггерил бы реконнект).
+    // Тишина по времени, а не по числу событий: иначе простой вызывал бы реконнект.
     watchdogTimer = setInterval(() => {
       if (cancelled) return
       if (Date.now() - lastMessageAt > WATCHDOG_SILENCE_MS) {
@@ -212,15 +200,14 @@ function isActivityMessage(raw: unknown): raw is { type: string; data?: unknown 
 
 let nextReceipt = 0
 
-// Переиспользуется per-stage лентой при разборе своего фетча — единая точка приведения типа.
 export function toEvent(raw: unknown): AfmEvent {
   const obj = isRecord(raw) ? raw : {}
 
-  // Берём timestamp из payload истории; для live WS используем время приёма.
+  // У live WS timestamp это время приёма.
   const live = typeof obj.timestamp !== 'string'
   const timestamp = typeof obj.timestamp === 'string' ? obj.timestamp : new Date().toISOString()
   const seq = typeof obj.seq === 'number' ? obj.seq : undefined
-  // Событие без seq и с одним временем приёма иначе не отличить от соседа: номер приёма даёт ему постоянный ключ.
+  // Номер приёма даёт событию без seq постоянный ключ.
   const receipt = live && seq === undefined ? nextReceipt++ : undefined
 
   return {

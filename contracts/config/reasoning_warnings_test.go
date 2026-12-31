@@ -103,7 +103,7 @@ func TestClientReasoningOverlayMerge(t *testing.T) {
 	if cfg.Client.Reasoning != "max" {
 		t.Errorf("client.reasoning after overlay = %q, want max", cfg.Client.Reasoning)
 	}
-	// The recipe (from the global layer) must survive the docker.agents keyed merge.
+	// the recipe must survive the docker.agents keyed merge
 	if got := cfg.Docker.Agents["glm"].Reasoning; got != "high" {
 		t.Errorf("recipe reasoning after overlay = %q, want high", got)
 	}

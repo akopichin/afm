@@ -9,7 +9,7 @@ import { TimeCell, TokensCell, MoneyCell } from './usage-cells'
 type BreakdownTableProps = {
   analytics: UsageAnalyticsController
   data: UsageAnalytics
-  // Время, прошедшее после as_of: running-часть длительностей тикает на нём.
+  // Прошло после as_of: running-часть тикает на нём.
   sinceAsOfMs: number
 }
 
@@ -27,19 +27,17 @@ export function agentKindLabel(agent: UsageAgent): string {
   return AGENT_KINDS[agent.kind] ?? agent.kind
 }
 
-// Провайдер без заглавной в данных («anthropic») показываем с заглавной.
 function providerLabel(channel: string): string {
   return channel.charAt(0).toUpperCase() + channel.slice(1)
 }
 
-// modelMeta — «Anthropic · 2 agents»; части, которых нет (канал пуст, сервер не прислал число), опускаются.
+// Отсутствующие части опускаются.
 function modelMeta(row: UsageRow, model: UsageModelRef): string {
   const configured = row.modelSource === 'hint' ? 'configured' : ''
   const agents = row.agents === null ? '' : plural(row.agents, 'agent')
   return [providerLabel(model.channel), agents, configured].filter((part) => part !== '').join(' · ')
 }
 
-// rowMeta — вторая строка идентичности: у модели провайдер и происхождение названия, у агента роль и модель.
 function rowMeta(row: UsageRow, byModel: boolean): string {
   const configured = row.modelSource === 'hint' ? ' · configured' : ''
   if (byModel) return row.model === null ? 'Model not reported' : modelMeta(row, row.model)
@@ -50,7 +48,7 @@ function rowMeta(row: UsageRow, byModel: boolean): string {
   return `${role} · ${model}`
 }
 
-// Цвет у модели и у агента с одной моделью; при смешанной или неизвестной модели метки нет, подпись объясняет.
+// При смешанной или неизвестной модели метки нет, объясняет подпись.
 function rowOrdinal(row: UsageRow): number | null | undefined {
   if (row.model === null) return undefined
   return row.model.colorOrdinal

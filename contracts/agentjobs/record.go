@@ -1,5 +1,5 @@
 // Package agentjobs is the durable journal of AI subprocess boundaries (agent-jobs.jsonl).
-// It stores who ran and when, never tokens, money, argv, environment or message text.
+// It never stores tokens, money, argv, environment or message text.
 package agentjobs
 
 import (
@@ -10,18 +10,18 @@ import (
 )
 
 const (
-	// FileName is the journal's fixed name directly under a run (or side-agent) directory.
+	// FileName sits directly under a run (or side-agent) directory.
 	FileName = "agent-jobs.jsonl"
-	// RecordVersion is the only journal format this package reads and writes.
+	// RecordVersion is the only supported journal format.
 	RecordVersion = 1
 
-	// MaxTitleLen bounds Title in runes; callers keep message text out of it.
+	// MaxTitleLen is in runes; keep message text out of Title.
 	MaxTitleLen = 120
-	// MaxReasonLen bounds a start_failed Reason in bytes.
+	// MaxReasonLen is in bytes.
 	MaxReasonLen = 64
 )
 
-// RecordType is the "type" tag of a journal line.
+// RecordType is the "type" tag of a line.
 type RecordType string
 
 const (
@@ -50,26 +50,24 @@ var validOutcomes = map[Outcome]bool{
 }
 
 var (
-	// ErrInvalidRecord means the record is malformed; the store is left untouched.
+	// ErrInvalidRecord: malformed record; the store is untouched.
 	ErrInvalidRecord = errors.New("agentjobs: invalid record")
-	// ErrConflictingRecord means a different fact is already stored for that job.
+	// ErrConflictingRecord: a different fact is stored for that job.
 	ErrConflictingRecord = errors.New("agentjobs: conflicting record")
-	// ErrClosed is returned by Append after Close.
+	// ErrClosed: Append after Close.
 	ErrClosed = errors.New("agentjobs: store closed")
 )
 
-// Header is the first journal line: it marks when recording began for this file.
-// It is written once at creation and never rewritten.
+// Header is the first line, written once: when recording began.
 type Header struct {
 	Type               RecordType `json:"type"`
 	RecordVersion      int        `json:"record_version"`
 	RecordingStartedAt time.Time  `json:"recording_started_at"`
-	// BaseOffsetMS is the active-timeline offset of the run when the file was created.
+	// active-timeline offset of the run at file creation
 	BaseOffsetMS int64 `json:"base_offset_ms"`
 }
 
-// JobMeta is the immutable identity of one job, assigned before the process starts.
-// Every field is a label or an ID; the caller must not put argv, env or user text in them.
+// JobMeta is the job's identity; never put argv, env or user text in it.
 type JobMeta struct {
 	JobID        string `json:"job_id"`
 	RunID        string `json:"run_id,omitempty"`
@@ -84,34 +82,32 @@ type JobMeta struct {
 	VerifyStep   int    `json:"verify_step,omitempty"`
 	Turn         int    `json:"turn,omitempty"`
 	Attempt      int    `json:"attempt,omitempty"`
-	// SessionID and PrevJobID link a continuation to the CLI session and the job it resumed.
+	// link a continuation to the CLI session and job it resumed
 	SessionID string `json:"session_id,omitempty"`
 	PrevJobID string `json:"prev_job_id,omitempty"`
 	Title     string `json:"title,omitempty"`
-	// Channel and Model are the configured hint; the observed model lives in usage.jsonl.
+	// Configured hint; the observed model is in usage.jsonl.
 	Channel string `json:"channel,omitempty"`
 	Model   string `json:"model,omitempty"`
 }
 
-// Segment places a job on the run's active timeline. It is absent when the run state
-// had no timeline to offer (for example an Assistant job after the flow ended).
+// Segment places a job on the active timeline; absent when there is none.
 type Segment struct {
 	RunStartedAt time.Time `json:"run_started_at"`
-	// BaseMS is the accumulated active time of earlier process segments.
+	// active time of earlier process segments
 	BaseMS int64 `json:"elapsed_base_ms"`
-	// OffsetMS is the job's start on the active timeline.
+	// job start on the active timeline
 	OffsetMS int64 `json:"run_offset_ms"`
 }
 
 // IsZero lets encoding/json omit an absent segment.
 func (s Segment) IsZero() bool { return s.RunStartedAt.IsZero() }
 
-// Record is a started, finished or start_failed line. Finished lines carry only the JobID
-// of JobMeta; readers join them to the started line.
+// Finished lines carry only JobID; readers join them to the started line.
 type Record struct {
 	Type RecordType `json:"type"`
 	JobMeta
-	// At is the start instant (started), end instant (finished) or attempt instant (start_failed).
+	// start, end or start-attempt instant
 	At time.Time `json:"at"`
 
 	Segment Segment `json:"segment,omitzero"` // started
@@ -119,11 +115,11 @@ type Record struct {
 	Outcome    Outcome `json:"outcome,omitempty"`     // finished
 	DurationMS int64   `json:"duration_ms,omitempty"` // finished, measured on a monotonic clock
 
-	// Reason is a short machine code (not error text) for start_failed.
+	// short machine code for start_failed, not error text
 	Reason string `json:"reason,omitempty"`
 }
 
-// normalized returns the record in its stored form: UTC times and bounded text.
+// stored form: UTC, bounded text
 func (r Record) normalized() Record {
 	r.At = r.At.UTC()
 	r.Segment.RunStartedAt = r.Segment.RunStartedAt.UTC()
@@ -165,7 +161,7 @@ func clipRunes(s string, limit int) string {
 	return string([]rune(s)[:limit])
 }
 
-// clipBytes cuts on a rune boundary so the result stays valid UTF-8.
+// cuts on a rune boundary
 func clipBytes(s string, limit int) string {
 	if len(s) <= limit {
 		return s

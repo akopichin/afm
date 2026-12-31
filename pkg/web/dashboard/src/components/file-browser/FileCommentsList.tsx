@@ -12,15 +12,13 @@ type FileCommentsListProps = {
   onOpen: (target: CommentTarget) => void
 }
 
-// Список всех файловых комментариев рана по корням и файлам: читает то же run-scoped хранилище, что и
-// карточки у строк, а не свою копию.
+// То же run-scoped хранилище, что у карточек, а не копия.
 export function FileCommentsList({ rootLabel, onOpen }: FileCommentsListProps): ReactElement {
   const { comments, lastRecipientId } = useComments()
   const recipients = useCommentRecipients()
   const fileComments = useMemo(() => comments.filter(isSendableFileComment), [comments])
 
-  // Источник сверяется, пока список показан и пока меняется набор (root, path, etag): один запрос на файл, без опроса.
-  // Правка текста комментария набор не меняет, поэтому лишних запросов нет.
+  // Один запрос на файл при смене набора (root, path, etag), без опроса.
   const [fetched, setFetched] = useState<Map<string, FileFetch>>(new Map())
   const sourcesKey = JSON.stringify(
     Array.from(new Set(fileComments.map((e) => JSON.stringify([e.anchor.root, e.anchor.path, e.anchor.etag])))).sort(),

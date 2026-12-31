@@ -18,8 +18,7 @@ import (
 
 const gitTestManifest = "schema_version: 2\nname: demo\nversion: \"1.0.0\"\nentrypoint: flow.yaml\n"
 
-// gitFixture is a bare repository with a package in pipelines/demo: branch main, tag v1 on the first commit
-// and a second commit on main.
+// A bare repo with pipelines/demo: branch main, tag v1 on the first commit, a second commit on main.
 type gitFixture struct {
 	url       string
 	bareDir   string
@@ -63,7 +62,7 @@ func newGitFixture(t *testing.T) *gitFixture {
 	f.second = testenv.Git(t, f.workDir, "rev-parse", "HEAD")
 	testenv.Git(t, root, "clone", "--quiet", "--bare", f.workDir, f.bareDir)
 	f.url = "file://" + f.bareDir
-	// The code under test sanitizes GIT_* itself; HOME keeps it away from the developer's git config.
+	// HOME keeps the developer's git config away.
 	t.Setenv("HOME", root)
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	return f
@@ -122,8 +121,6 @@ func TestResolveGitRefs(t *testing.T) {
 	}
 }
 
-// ResolveCommit tells the commit a ref names now without extracting it, so a commit whose package no longer loads
-// is still known; an unreachable repository is an error.
 func TestResolveCommitPinsTheRefWithoutExtracting(t *testing.T) {
 	f := newGitFixture(t)
 	cleanupCache(t, f)
@@ -146,8 +143,6 @@ func TestResolveCommitPinsTheRefWithoutExtracting(t *testing.T) {
 	}
 }
 
-// ListGitPackages names the folders right under the source's one that hold the manifest, whatever their names need
-// quoted, and only at the given commit.
 func TestListGitPackages(t *testing.T) {
 	f := newGitFixture(t)
 	cleanupCache(t, f)
@@ -189,7 +184,7 @@ func TestListGitPackages(t *testing.T) {
 	}
 }
 
-// A library lies next to other files of its repository: the folders inside its packs are not read.
+// Folders inside library packs are not read.
 func TestListGitPackagesReadsOnlyTheFoldersItNames(t *testing.T) {
 	f := newGitFixture(t)
 	cleanupCache(t, f)
@@ -218,7 +213,7 @@ func TestResolveGitRepoRootPackage(t *testing.T) {
 	cleanupCache(t, f)
 	src := f.source("main")
 	src.Subdir = ""
-	// The repository root has no pipeline.yaml, only pipelines/demo does.
+	// Only pipelines/demo has pipeline.yaml.
 	if _, err := ResolveGit(context.Background(), src, f.cacheRoot, ""); err == nil {
 		t.Fatal("expected a missing manifest error for the repository root")
 	}
@@ -331,7 +326,7 @@ func TestResolveGitConcurrent(t *testing.T) {
 	assertNoTempDirs(t, f.cacheRoot)
 }
 
-// TestResolveGitSeparateProcesses re-executes the test binary so the lock is exercised across processes.
+// Re-executes the test binary to exercise the lock across processes.
 func TestResolveGitSeparateProcesses(t *testing.T) {
 	f := newGitFixture(t)
 	cleanupCache(t, f)
@@ -502,7 +497,7 @@ func TestResolveGitIgnoresReplaceRefsInPoisonedCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitDir := filepath.Join(f.cacheRoot, gitCacheDir, sha256Hex(f.url), "repo.git")
-	// A cache poisoned by an older build: the trusted commit is replaced by the first one.
+	// A cache poisoned by an older build.
 	if _, err := runGit(context.Background(), gitDir, "update-ref", "refs/replace/"+online.Commit, f.first); err != nil {
 		t.Fatal(err)
 	}

@@ -5,16 +5,14 @@ import { CommentCard } from '../comments/CommentCard'
 import { CommentEditor } from '../comments/CommentEditor'
 
 type ReviewNotesModalProps = {
-  // Стадии, реально приостановленные прямо сейчас — только они могут быть целью инжекта заметок: агенту
-  // некуда доставить контекст, пока сам он не стоит на паузе.
+  // Целью заметок может быть только стадия на паузе.
   pausedStages: string[]
   onClose: () => void
-  // Кнопка ожидания закрывает модалку и открывает attention, которое иначе осталось бы за ней.
+  // Закрывает модалку, за которой иначе осталось бы attention.
   attentionShortcut?: { label: string; onActivate: () => void } | null
 }
 
-// Тексты машиночитаемых кодов ошибок бэкенда — stale_content и rev_conflict — оба требуют перечитать
-// список заново, а не тихо повторить тот же запрос с той же устаревшей ревизией.
+// stale_content и rev_conflict требуют перечитать список, а не повторять запрос.
 function describeApiError(err: unknown): string {
   if (err instanceof FlowApiError) {
     if (err.code === 'stale_content') return 'The file changed since this note was created (stale content) — reload and retry.'
@@ -30,8 +28,7 @@ function noteLabel(note: ReviewNote): string {
   return note.line !== null ? `review note on line ${note.line}` : 'file-level review note'
 }
 
-// Заметки одного файла идут одной группой, в порядке первого появления файла в списке (а не
-// пересортировкой по алфавиту) — тот же порядок, в котором их отдал listNotes().
+// Порядок файлов как в listNotes(), не по алфавиту.
 function groupByFile(notes: ReviewNote[]): Array<[string, ReviewNote[]]> {
   const order: string[] = []
   const groups = new Map<string, ReviewNote[]>()
@@ -47,7 +44,6 @@ function groupByFile(notes: ReviewNote[]): Array<[string, ReviewNote[]]> {
   return order.map((path) => [path, groups.get(path) ?? []])
 }
 
-// Модалка ревью-раунда: открывается по клику «Send notes» в ReviewBanner.
 export function ReviewNotesModal({ pausedStages, onClose, attentionShortcut = null }: ReviewNotesModalProps): ReactElement {
   const [notes, setNotes] = useState<ReviewNote[]>([])
   const [rev, setRev] = useState(0)
@@ -56,14 +52,13 @@ export function ReviewNotesModal({ pausedStages, onClose, attentionShortcut = nu
   const [actionError, setActionError] = useState<string | null>(null)
 
   const [editingId, setEditingId] = useState<string | null>(null)
-  // Правки по ID заметки: крестик/Escape сворачивают редактор, но набранное остаётся до Save или Delete.
+  // Крестик и Escape сворачивают редактор, набранное остаётся до Save или Delete.
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
 
   const [selectedStage, setSelectedStage] = useState(pausedStages[0] ?? '')
   const listRef = useRef<HTMLDivElement | null>(null)
   const restoreFocusId = useRef<string | null>(null)
 
-  // После выхода из редактора фокус возвращается на Edit той же заметки.
   useEffect(() => {
     if (editingId !== null || restoreFocusId.current === null) return
     const id = restoreFocusId.current
@@ -127,7 +122,7 @@ export function ReviewNotesModal({ pausedStages, onClose, attentionShortcut = nu
   async function handleDelete(id: string): Promise<void> {
     try {
       await deleteNote(id, rev)
-      // После удаления перечитываем notes: следующий update/delete требует свежей rev.
+      // Следующий update/delete требует свежей rev.
       const res = await listNotes()
       setNotes(res.notes)
       setRev(res.rev)

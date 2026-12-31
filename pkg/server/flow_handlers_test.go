@@ -13,14 +13,13 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// fakeFlowActions returns configured results/errors without a real orchestrator.
 type fakeFlowActions struct {
 	pauseIDs  []string
 	pauseErr  error
 	injectErr error
 	cancelErr error
 
-	// reviewState configures the handlers' review-pause gate; empty state maps to none.
+	// Empty maps to none.
 	reviewState string
 
 	addNoteResult state.ReviewNote
@@ -49,7 +48,6 @@ func (f *fakeFlowActions) CancelNotesAndResume(context.Context) error {
 	return f.cancelErr
 }
 
-// review is the Config.ReviewState method value for this fake.
 func (f *fakeFlowActions) review() (string, []string) {
 	if f.reviewState == "" {
 		return "none", nil
@@ -164,8 +162,6 @@ func TestFlowNotes_AddRequiresPaused(t *testing.T) {
 	}
 }
 
-// TestFlowNotes_AddSuccess drives the happy path: flow paused, fake AddNote
-// returns a note + rev, handler must echo both back as 200.
 func TestFlowNotes_AddSuccess(t *testing.T) {
 	line := 42
 	fa := &fakeFlowActions{
@@ -192,8 +188,6 @@ func TestFlowNotes_AddSuccess(t *testing.T) {
 	}
 }
 
-// TestFlowNotes_AddRevConflict checks the ErrRevConflict -> 409 rev_conflict
-// mapping (added by this task alongside stale_content/stale_line/empty_text).
 func TestFlowNotes_AddRevConflict(t *testing.T) {
 	fa := &fakeFlowActions{reviewState: "paused", addNoteErr: typedAs(engine.KindConflict, engine.CodeRevConflict, implorchestrator.ErrRevConflict)}
 	srv := newTestServer(t, Config{FlowActions: fa, ReviewState: fa.review})
@@ -212,8 +206,6 @@ func TestFlowNotes_AddRevConflict(t *testing.T) {
 	}
 }
 
-// TestFlowNotes_List verifies GET /api/flow/notes returns rev+notes from the
-// lock-free ListNotes path (no pause gate).
 func TestFlowNotes_List(t *testing.T) {
 	fa := &fakeFlowActions{listNotesResult: state.ReviewNotes{Rev: 3, Notes: []state.ReviewNote{{ID: "n1"}}}}
 	srv := newTestServer(t, Config{FlowActions: fa})
@@ -266,8 +258,7 @@ func TestFlowNotes_UpdateAndDelete(t *testing.T) {
 	}
 }
 
-// The engine decides atomically whether the review pause is open; a status read just before it can be stale and
-// must not refuse a note change the engine accepts.
+// A status read can be stale and must not refuse a note change the engine accepts.
 func TestFlowNotes_TheEngineDecidesWhetherTheReviewIsPaused(t *testing.T) {
 	fa := &fakeFlowActions{reviewState: "none", addNoteRev: 1, updateNoteRev: 2, deleteNoteRev: 3}
 	srv := newTestServer(t, Config{FlowActions: fa, ReviewState: fa.review})

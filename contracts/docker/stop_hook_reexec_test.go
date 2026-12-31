@@ -9,8 +9,7 @@ import (
 	"github.com/akopichin/afm/contracts/docker"
 )
 
-// The container's afm builds its own Stop hook bridge and descriptor, so nothing of the hook is carried through
-// `docker run`: an ambient hook variable on the host is not forwarded and no hook secret is in the argv.
+// the container builds its own Stop hook bridge, so nothing of the hook goes through `docker run`
 func TestReExec_DoesNotForwardTheStopHookTransport(t *testing.T) {
 	var gotArgv []string
 	docker.SetExecFunc(func(_ string, argv []string, _ []string) error {

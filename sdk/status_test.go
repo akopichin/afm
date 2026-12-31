@@ -110,13 +110,7 @@ func TestStatus_IgnoresUnknownVerifyRelatedFields(t *testing.T) {
 	}
 }
 
-// TestSdk_StatusContractIncludesNewFields — T11.5: afm's helper-agents feature (dev-plan.md stages 0-10)
-// added a real stage status, awaiting_assistants, that did not exist when this SDK module was first written.
-// Before this test/fix, sdk/status.go had no StageAwaitingAssistants constant at all — an SDK consumer would
-// see a stage's Status as the raw unrecognized string "awaiting_assistants" with no named value to compare
-// against, and worse, that stage would silently count as neither Done nor Failed forever with no way for a
-// caller to name what it actually was. This locks the contract: the wire status string round-trips to the
-// typed constant, and it participates correctly (neither Done nor Failed) in the aggregate flags.
+// awaiting_assistants is neither Done nor Failed.
 func TestSdk_StatusContractIncludesNewFields(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -182,7 +176,7 @@ func TestStatus_DecodesPreCompletionRound(t *testing.T) {
 	}
 }
 
-// The run is not done while a hidden insertion point is left: it is about to add stages.
+// A hidden insertion point is about to add stages.
 func TestStatus_HiddenInsertionPointKeepsTheRunOpen(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, `{"flow_name":"demo","stages":[{"id":"plan","status":"done"},`+

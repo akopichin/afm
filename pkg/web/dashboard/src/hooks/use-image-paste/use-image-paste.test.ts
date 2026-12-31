@@ -74,7 +74,6 @@ describe('useImagePaste', () => {
     })
 
     expect(onChange).not.toHaveBeenCalled()
-    // Чип НЕ исчезает — остаётся с failed + причиной (Finding #6c).
     expect(result.current.attachments).toHaveLength(1)
     expect(result.current.attachments[0]?.failed).toBe(true)
     expect(result.current.attachments[0]?.errorMsg).toBe('Image too large (max 10 MB)')
@@ -104,7 +103,6 @@ describe('useImagePaste', () => {
     })
     expect(result.current.attachments[0]?.failed).toBe(true)
 
-    // Второй раз загрузка удаётся.
     mockUpload.mockResolvedValueOnce({ path: '/x/retry-1.png' })
     await act(async () => {
       result.current.retryAttachment(result.current.attachments[0]!.id)
@@ -257,20 +255,16 @@ describe('useImagePaste', () => {
       initialProps: { stageId: 's1' },
     })
 
-    // Начинаем медленную загрузку на стадии s1.
     let pastePromise: Promise<void> | undefined
     act(() => {
       pastePromise = result.current.onPaste(makePasteEvent([makeImageItem()], 0)) as unknown as Promise<void>
     })
     expect(result.current.attachments).toHaveLength(1)
 
-    // Пользователь переключился на стадию s2 (тот же key="dialog" в DialogChannel).
     rerender({ stageId: 's2' })
-    // Вложения прежней стадии очищены.
     expect(result.current.attachments).toHaveLength(0)
 
-    // Запоздалый ответ загрузки s1 приходит — он НЕ должен вставить ссылку в
-    // композер s2 (иначе [Screenshot: …] уехал бы не тому агенту).
+    // Запоздалый ответ s1 не должен вставить ссылку в композер s2: ушла бы не тому агенту.
     await act(async () => {
       resolveUpload({ path: '/afm/run/s1/attachments/leak.png' })
       await pastePromise
@@ -295,25 +289,21 @@ describe('useImagePaste', () => {
     })
     const event = makePasteEvent([makeImageItem()], 7)
 
-    // Start the paste (upload pending)
     let pastePromise: Promise<void> | undefined
     act(() => {
       pastePromise = result.current.onPaste(event) as unknown as Promise<void>
     })
 
-    // While upload is still pending, parent updates the value (user types)
     await act(async () => {
       value = 'initial caption'
       rerender({ v: value })
     })
 
-    // Resolve the upload
     await act(async () => {
       resolveUpload({ path: '/x/paste-1.png' })
       await pastePromise
     })
 
-    // Final value should include both the concurrent edit and the screenshot
     expect(value).toBe('initial[Screenshot: /x/paste-1.png]\n caption')
   })
 })

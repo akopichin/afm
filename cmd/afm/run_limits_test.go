@@ -12,7 +12,7 @@ import (
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 )
 
-// limitSource is one place afm run takes the two stage limits from; an empty value is a limit it does not set.
+// An empty value is a limit not set.
 type limitSource struct{ perCommand, total string }
 
 func (s limitSource) yaml(indent string) string {
@@ -26,7 +26,6 @@ func (s limitSource) yaml(indent string) string {
 	return b.String()
 }
 
-// runWithLimits starts afm run with the limits of every source and returns the configuration its cycle gets.
 func runWithLimits(t *testing.T, inConfig, inEnv, inFlow limitSource, flags ...string) (config.ExecutorConfig, error) {
 	t.Helper()
 	fx := newExitOnFailFixture(t)
@@ -51,8 +50,7 @@ func runWithLimits(t *testing.T, inConfig, inEnv, inFlow limitSource, flags ...s
 	return got, cmd.ExecuteContext(t.Context())
 }
 
-// Each source outranks the ones before it: config, environment, flow, flag. A 0 lifts the limits below it, except the
-// max_parallel of the flow and of the flag, where 0 has always been a limit not given.
+// Order: config, environment, flow, flag. 0 lifts lower limits, except flow/flag max_parallel: there 0 is unset.
 func TestRunLimits_EveryLevel(t *testing.T) {
 	const perCommand, total = "--max-parallel=", "--max-parallel-total="
 	for name, tc := range map[string]struct {
@@ -84,7 +82,7 @@ func TestRunLimits_EveryLevel(t *testing.T) {
 	}
 }
 
-// A wrong limit is refused before a run exists; the message names its source and does not repeat an environment value.
+// The message names the source and does not repeat an environment value.
 func TestRunLimits_WrongValueIsRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
 		env   limitSource

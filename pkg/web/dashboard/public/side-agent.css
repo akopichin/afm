@@ -1,5 +1,4 @@
-/* pkg/web/dashboard/public/side-agent.css — структурный слой «бокового» агента: модалка-оверлей, история
-   беседы, композер. Отдельная ссылка присутствует и для встроенных тем, и для skin_dir. */
+/* Отдельная ссылка: стили нужны и встроенным темам, и skin_dir. */
 
 .side-agent-overlay {
   position: fixed;
@@ -12,14 +11,12 @@
   background: var(--overlay-scrim);
 }
 
-/* `hidden` is implemented by a user-agent `display: none`, which the author rule above otherwise
-   overrides. */
+/* The author rule above otherwise overrides the user-agent display:none of `hidden`. */
 .side-agent-overlay[hidden] {
   display: none;
 }
 
-/* Открытие: scrim проявляется, окно поднимается и слегка увеличивается. Только opacity/transform (дёшево,
-   без layout). */
+/* Только opacity/transform: дёшево, без layout. */
 .side-agent-overlay.side-agent-open {
   animation: side-agent-scrim-in 200ms ease-out;
 }
@@ -69,7 +66,6 @@
   to { opacity: 0; transform: translateY(8px) scale(0.98); }
 }
 
-/* Узкий экран: почти весь viewport. */
 @media (max-width: 720px) {
   .side-agent-overlay { padding: 8px; }
   .side-agent-modal {
@@ -79,7 +75,6 @@
   }
 }
 
-/* reduced-motion: без подъёма/масштаба/пульса; видимость переключается мгновенно. */
 @media (prefers-reduced-motion: reduce) {
   .side-agent-overlay.side-agent-open,
   .side-agent-overlay.side-agent-closing,
@@ -90,7 +85,7 @@
   .gh-side-agent-dot.gh-side-agent-active { animation: none; }
 }
 
-/* --- Шапка (закреплена) --- */
+/* Шапка */
 .side-agent-header {
   display: flex;
   align-items: center;
@@ -141,7 +136,6 @@
   white-space: nowrap;
 }
 
-/* Context stays above the scrollable history. */
 .side-agent-context-row {
   flex: 0 0 auto;
   display: flex;
@@ -203,7 +197,7 @@
   outline-offset: 2px;
 }
 
-/* --- Баннеры (ошибка/недоступность) --- */
+/* Баннеры */
 .side-agent-banner {
   padding: 8px 16px;
   font-size: 13px;
@@ -222,7 +216,7 @@
   background: var(--surface-raised);
 }
 
-/* --- Тело (прокручивается только история) --- */
+/* Тело: прокручивается только история */
 .side-agent-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -260,8 +254,7 @@
 .feed-history-card .feed-item { padding: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.65; }
 .feed-history-card .feed-item .md { font: inherit; }
 
-/* --- Очередь сообщений --- Блок между историей и композером; список прокручивается сам, чтобы очередь
-   не вытесняла историю. */
+/* Очередь сообщений: прокручивается сама, чтобы не вытеснять историю */
 .side-agent-queue {
   flex: 0 0 auto;
   display: flex;
@@ -325,8 +318,7 @@
 .side-agent-queue-context { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text-muted); }
 .side-agent-queue-error { font-size: 11.5px; color: var(--danger-text); }
 
-/* --- Композер (закреплён) --- Строка ввода — общая .chat-composer-row (public/chat-composer.css); здесь
-   только место композера в модалке: опциональный чип цитаты сверху, под ним строка. */
+/* Композер */
 .side-agent-composer {
   flex: 0 0 auto;
   display: flex;
@@ -345,9 +337,8 @@
 .side-agent-composer .chat-send { margin-left: auto; }
 .side-agent-composer .chat-stop { border-radius: var(--radius-sm); width: 34px; height: 32px; }
 
-/* --- Индикатор в шапке (активная/непросмотренная беседа) --- */
-/* Кнопка держит текстовый лейбл "Assistant" до телефона; на ≤600px шапка (header.css) сворачивает её
-   в иконку 44px (aria-label остаётся), в отличие от Files, которая сворачивается уже на ≤900px. */
+/* Индикатор в шапке */
+/* На ≤600px шапка (header.css) сворачивает кнопку в иконку 44px, Files сворачивается уже на ≤900px. */
 .gh-side-agent-btn {
   position: relative;
 }
@@ -389,12 +380,7 @@
   50% { opacity: 0.35; }
 }
 
-/* --- Цитата-чип (прикреплённые file-browser комменты) ---
-   Тот же визуальный язык, что .feed-reply-chip (skins/base/feed-workspace.css),
-   но блочный layout: подпись + ✕ в строке сверху, тело (может быть многострочным
-   дампом комментов по нескольким файлам) — ниже, со скроллом вместо клампа.
-   flex-basis:100% кладёт чип на отдельную строку НАД полем ввода (композер —
-   flex-wrap), иначе длинный коммент съедал бы ширину строки и сплющивал textarea. */
+/* Цитата-чип: flex-basis:100% кладёт его над полем ввода, иначе длинный коммент сплющил бы textarea. */
 .side-agent-quote-chip {
   position: relative;
   flex: 0 0 auto;

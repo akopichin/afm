@@ -2,8 +2,6 @@ package accounting
 
 import "testing"
 
-// obsGLM is a realistic metered claude-cli invocation of glm-5.3 (the same
-// token shape as the spec's usage-record example).
 func obsGLM() Observation {
 	return Observation{
 		Metered: true,
@@ -18,8 +16,7 @@ func obsGLM() Observation {
 	}
 }
 
-// obsMemory is a small, distinct metered invocation standing in for a
-// run-overhead memory-pipeline step (reflect/aggregate/prioritize/update).
+// stands in for a run_overhead memory-pipeline step
 func obsMemory() Observation {
 	return Observation{
 		Metered: true,
@@ -48,7 +45,6 @@ func TestLedgerAggregation(t *testing.T) {
 		t.Fatalf("stage output = %d", byStage["backend"].Tokens.Output)
 	}
 	run := l.RunSummary()
-	// run total includes the two backend invocations + the run_overhead one
 	if run.Tokens.Output != 1130*2+obsMemory().Tokens.Output {
 		t.Fatalf("run output = %d", run.Tokens.Output)
 	}
@@ -65,8 +61,7 @@ func TestBuildRecordUnknownModelUnpriced(t *testing.T) {
 func TestBuildRecordPartialOverrideUnknownModelMissingCategoryUnpriced(t *testing.T) {
 	four := Rate(4.0)
 	twenty := Rate(20.0)
-	// Only input/output configured — cache_read left unset, and there is no
-	// builtin for "my-custom-model" to fall back to.
+	// cache_read is unset and "my-custom-model" has no builtin.
 	cfg := PricingConfig{Models: map[string]RateCard{
 		"my-custom-model": {Input: &four, Output: &twenty},
 	}}
@@ -94,7 +89,7 @@ func TestBuildRecordBuiltinCacheWriteOtherIsPriced(t *testing.T) {
 		Model:   "claude-opus-4-8",
 		Tokens: Tokens{
 			UncachedInput:   100,
-			CacheWriteOther: 1000, // no 5m/1h breakdown at all
+			CacheWriteOther: 1000,
 			Output:          50,
 		},
 	}
@@ -117,7 +112,7 @@ func TestBuildRecordReportedCostDiffersBeyondTolerance(t *testing.T) {
 		t.Fatal("expected glm-5.3 to resolve")
 	}
 	estimate := rr.cost(obs.Tokens)
-	reported := estimate + costToleranceUSD + 0.01 // well beyond tolerance
+	reported := estimate + costToleranceUSD + 0.01
 	obs.ReportedCostUSD = &reported
 
 	rec := BuildRecord(r, obs, "backend", "implementation", "")
@@ -137,7 +132,7 @@ func TestBuildRecordReportedCostWithinTolerance(t *testing.T) {
 		t.Fatal("expected glm-5.3 to resolve")
 	}
 	estimate := rr.cost(obs.Tokens)
-	reported := estimate + costToleranceUSD/2 // well within tolerance
+	reported := estimate + costToleranceUSD/2
 	obs.ReportedCostUSD = &reported
 
 	rec := BuildRecord(r, obs, "backend", "implementation", "")

@@ -4,8 +4,7 @@ import { getContent, getDiff, type FileContent, type FileDiff, type TreeEntry } 
 export type ActiveFile = { root: string; entry: TreeEntry }
 export type PreviewTab = 'FILE' | 'DIFF'
 
-// Content and diff are loaded only for the visible tab. Reload keeps the
-// displayed content on 304 or failure; a new selection invalidates old requests.
+// Reload keeps the shown content on 304 or failure; a new selection invalidates old requests.
 export function useFilePreview(file: ActiveFile | null, tab: PreviewTab) {
   const [content, setContent] = useState<FileContent | null>(null)
   const [contentLoading, setContentLoading] = useState(false)

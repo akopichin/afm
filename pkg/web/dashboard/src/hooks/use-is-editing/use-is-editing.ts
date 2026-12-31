@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react'
 
-// Типы input, которые являются click-control'ами, а не полем ввода: фокус на них НЕ считается
-// редактированием.
 const CLICK_CONTROL_INPUT_TYPES = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'image'])
 
-// contenteditable в jsdom не реализует HTMLElement.isContentEditable (всегда undefined) — поэтому
-// обязателен fallback на атрибут, иначе ветка мертва и в тестах, и в проде.
+// jsdom не реализует isContentEditable, поэтому fallback на атрибут.
 function isContentEditableElement(el: Element): boolean {
   return (
     (el as HTMLElement).isContentEditable === true ||
@@ -14,8 +11,6 @@ function isContentEditableElement(el: Element): boolean {
   )
 }
 
-// isEditableElement — чистый предикат «этот элемент — редактируемое поле?». Принимает элемент аргументом
-// (не читает document), поэтому тестируется без фокус-возни.
 export function isEditableElement(el: Element | null): boolean {
   if (el === null) return false
   const tag = el.tagName
@@ -27,20 +22,15 @@ export function isEditableElement(el: Element | null): boolean {
   return isContentEditableElement(el)
 }
 
-// isEditableFocused — сейчас в фокусе редактируемый элемент? Используется для suppression авто-открытия
-// attention, чтобы не выдёргивать пользователя из набора текста (rule 9).
+// Чтобы авто-открытие attention не выдёргивало из набора текста.
 function isEditableFocused(): boolean {
   return isEditableElement(document.activeElement)
 }
 
-// useIsEditing — реактивный сигнал «сейчас в фокусе редактируемый элемент».
 export function useIsEditing(): boolean {
-  // Lazy-init фактическим состоянием фокуса, а не жёстким false — иначе remount
-  // при уже сфокусированном поле создал бы окно ложного auto-open.
+  // Lazy-init: remount при уже сфокусированном поле открыл бы окно ложного auto-open.
   const [editing, setEditing] = useState(() => isEditableFocused())
 
-  // Смена фокуса: focusin/focusout не вызывают ре-рендер сами по себе, поэтому
-  // слушаем их явно. Mount-only.
   useEffect(() => {
     const update = (): void => setEditing(isEditableFocused())
     document.addEventListener('focusin', update)
@@ -51,8 +41,7 @@ export function useIsEditing(): boolean {
     }
   }, [])
 
-  // Reconcile после каждого commit: если сфокусированный composer удаляется из DOM, focusout может не
-  // выстрелить, и editing застрял бы в true навсегда.
+  // Удалённый из DOM composer может не дать focusout, и editing застрял бы в true.
   useEffect(() => {
     setEditing(isEditableFocused())
   })

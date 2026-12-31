@@ -309,22 +309,18 @@ test('Git launch modes never discard project changes', fast, async t => {
   assert.deepEqual([override.blocked, override.mode, override.noWorktree], [null, 'current', true], 'an explicit choice outranks the flow policy');
   assert.equal((await desktop.runs.preview({ ...base, file: 'plain.yaml' })).effective.mode, 'current');
 
-  // Branch mode keeps the dirty file and stays on the new branch.
   await desktop.runs.start({ ...base, file: 'plain.yaml', requestId: 'branch-1', explicit: 'branch', branch: 'feat-a' });
   assert.equal(git(dir, 'branch', '--show-current'), 'feat-a');
   assert.equal(await readFile(path.join(dir, 'README.md'), 'utf8'), 'dirty\n');
   await eventually(async () => (await active(desktop)).length === 1, { what: 'branch run' });
 
-  // The same flow in the same checkout is refused; the branch asked for is given back.
   await assert.rejects(desktop.runs.start({ ...base, file: 'plain.yaml', requestId: 'branch-2', explicit: 'branch', branch: 'feat-b' }), { code: 'conflict' });
   assert.equal(git(dir, 'branch', '--show-current'), 'feat-a');
   assert.equal(git(dir, 'branch', '--list', 'feat-b'), '');
   assert.equal(await readFile(path.join(dir, 'README.md'), 'utf8'), 'dirty\n');
-  // An existing branch is a conflict that changes nothing.
   await assert.rejects(desktop.runs.start({ ...base, file: 'other.yaml', requestId: 'branch-3', explicit: 'branch', branch: 'main' }), { code: 'branch_exists' });
   assert.equal(git(dir, 'branch', '--show-current'), 'feat-a');
 
-  // A flow that declares worktrees runs in its own worktree, which is reported under the project.
   await desktop.runs.start({ ...base, file: 'wt.yaml', requestId: 'wt-1' });
   await eventually(() => access(path.join(dir, '.worktrees', 'wtflow')).then(() => true, () => false), { what: 'worktree folder' });
   await eventually(async () => (await desktop.runs.forProject(project.id)).some(run => run.name === 'wtflow'), { what: 'registered worktree run' });
@@ -340,7 +336,6 @@ test('a stale host file is replaced, and a foreign host is only restarted on con
   assert.equal(desktop.host.state.ownership, 'desktop', 'Desktop started its own host over the stale file');
   await desktop.close();
 
-  // Replace it with a host somebody else started.
   const foreign = await tempHome(t);
   const host = spawn(await afmBinary(), ['serve', '--port', '0'], { env: foreign.env, stdio: 'ignore' });
   t.after(() => host.kill());
@@ -381,7 +376,7 @@ test('the workspace snapshot follows a real run, verifies its stage list and for
   const folder = await makeProject(ctx.home, 'live', { flows: { 'w.yaml': sleepFlow('w') } });
   const desktop = await open(t, ctx);
   const workspace = new Workspace({ desktop, interval: 200 });
-  // The home is removed by an earlier hook, so the poll must be over before the body returns.
+  // An earlier hook removes the home, so the poll must be over before the body returns.
   try {
     const project = await desktop.projects.add(folder);
     const updates = [];
@@ -393,7 +388,6 @@ test('the workspace snapshot follows a real run, verifies its stage list and for
     workspace.setVisible(true);
     const snapshot = await eventually(async () => workspace.snapshot.projects[0].runs.find(run => run.launchState === 'ready'), { what: 'ready run in snapshot' });
     assert.equal(snapshot.origin, 'desktop');
-    // The real run's own API answers identity and stage list the way the notice reader expects.
     assert.deepEqual(await fetchAttention(snapshot), []);
     assert.deepEqual(workspace.snapshot.attention, []);
     await assert.rejects(fetchAttention({ ...snapshot, instanceId: 'someone-else' }), /Run changed/);
@@ -403,7 +397,7 @@ test('the workspace snapshot follows a real run, verifies its stage list and for
     assert.equal(updates.length, seen, 'an idle run produced snapshot updates');
 
     await desktop.runs.cancel(snapshot.runId, snapshot.instanceId);
-    // The host may list the ended run once as finished or stop listing it at all; it must never stay running.
+    // The host may list the ended run as finished or drop it, never as running.
     await eventually(async () => !workspace.snapshot.projects[0].runs.some(run => run.key === snapshot.key && run.state === 'running'), { what: 'ended run' });
     const origins = new DashboardOrigins();
     origins.add(new URL(snapshot.apiUrl).origin, snapshot.key);

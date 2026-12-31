@@ -96,7 +96,7 @@ func TestAnalytics_InvalidatesOnEveryInputChange(t *testing.T) {
 	fx.setMetaRevision(99)
 	changed("metadata revision")
 
-	// A journal that cannot take a fact (conflict) changes health without adding a record.
+	// A conflicting fact changes health without adding a record.
 	meta := agentjobs.JobMeta{JobID: "a", AgentID: "stage:build", StageID: "build", Title: "other title"}
 	if err := fx.jobs.Append(agentjobs.Record{Type: agentjobs.TypeStarted, JobMeta: meta, At: anT0.Add(time.Minute)}); err == nil {
 		t.Fatal("expected a conflict")
@@ -137,7 +137,7 @@ func TestAnalytics_BuildDoesNotHoldTheWriterLock(t *testing.T) {
 	f := fx.a.Facts()
 	fx.a.beforeAggregate = nil
 
-	// The facts are an immutable snapshot taken before the writes; the next poll sees them.
+	// The facts are a snapshot taken before the writes.
 	if got := f.Select(Filter{}, anAsOf()).Totals().Jobs; got != 1 {
 		t.Fatalf("jobs in the built facts = %d, want 1", got)
 	}
@@ -158,7 +158,7 @@ func TestAnalytics_MissingStoresMeanDisabledAndAbsent(t *testing.T) {
 	}
 }
 
-// A ledger that could not be opened is a failure, not a choice: health says unavailable, the time is still reported.
+// A failure, not a choice: the time is still reported.
 func TestAnalytics_UsageOpenFailureIsUnavailableNotDisabled(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -281,7 +281,6 @@ func TestAnalytics_AssistantSourcesJoinTheFactsOutsideTheRunTotal(t *testing.T) 
 	}
 }
 
-// openSideStores opens the Assistant's own ledger and journal in a directory of their own.
 func openSideStores(t *testing.T) (*Store, *agentjobs.Store) {
 	t.Helper()
 	dir := t.TempDir()
@@ -297,9 +296,7 @@ func openSideStores(t *testing.T) (*Store, *agentjobs.Store) {
 	return usage, jobs
 }
 
-// Assistant usage stays outside the run total even when its job is not on the Assistant's journal: a legacy
-// record without a job ID, or one whose started line was lost with a failed journal. It is recorded under the
-// stage ID "side" like in production, and that must not make it a stage of the run.
+// A legacy record or a lost started line; stage ID "side", as in production, must not make it a run stage.
 func TestAnalytics_AssistantUsageWithoutItsJobStaysOutsideTheRunTotal(t *testing.T) {
 	fx := newCacheFixture(t)
 	opus := func(in, out uint64, jobID string) Observation {
@@ -349,8 +346,7 @@ func TestAnalytics_AssistantUsageWithoutItsJobStaysOutsideTheRunTotal(t *testing
 	}
 }
 
-// A model's colour ordinal is fixed by when it was first recorded: a model that an earlier job reports on its
-// end comes after every model already shown, and reopening the stores gives the same numbers.
+// A model reported at an earlier job's end comes after those already shown; reopening gives the same numbers.
 func TestAnalytics_ColorOrdinalsSurviveAReload(t *testing.T) {
 	dir := t.TempDir()
 	open := func() (*Store, *agentjobs.Store) {
@@ -388,7 +384,6 @@ func TestAnalytics_ColorOrdinalsSurviveAReload(t *testing.T) {
 		t.Fatalf("ordinals while both run = %v", shown)
 	}
 
-	// The early job ends and reports the model it really used.
 	obs := Observation{Metered: true, Channel: "anthropic", Model: "observed-x", Schema: SchemaAnthropic,
 		ModelSource: ModelSourceObserved, Tokens: anTok(1, 0, 0, 1), JobID: "early"}
 	if err := usage.Append(obs, "build", "implementation", ""); err != nil {
@@ -399,7 +394,7 @@ func TestAnalytics_ColorOrdinalsSurviveAReload(t *testing.T) {
 	if err := jobs.Append(end); err != nil {
 		t.Fatal(err)
 	}
-	// The replaced hint keeps its 0 reserved; the catalog lists only models that are still in use.
+	// The replaced hint keeps its 0 reserved; the catalog lists only models in use.
 	want := map[string]int{"anthropic/hint-m": 1, "anthropic/observed-x": 2}
 	if got := ordinals(usage, jobs); !maps.Equal(got, want) {
 		t.Fatalf("ordinals after the early job ended = %v, want %v", got, want)

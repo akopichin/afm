@@ -63,7 +63,7 @@ describe('splitHighlightedLines', () => {
     ])
   })
 
-  // Ignore one trailing newline so displayed line counts match the backend's note validation.
+  // Matches the backend's note validation line count.
   test('drops the phantom trailing line for a file ending in a newline', () => {
     expect(splitHighlightedLines('a\nb\n', 'a\nb\n')).toEqual(['a', 'b'])
   })
@@ -76,14 +76,12 @@ describe('splitHighlightedLines', () => {
     expect(splitHighlightedLines('', '')).toEqual([])
   })
 
-  // Re-review P2: the trailing-line decision must come from the SOURCE, not the HTML. With the source
-  // known, it collapses to one line.
+  // The trailing-line decision comes from the source, not the HTML.
   test('multi-line token with a trailing source newline yields one line, not two', () => {
     const html = '<span class="hljs-comment">/* hi\n</span>'
     expect(splitHighlightedLines(html, '/* hi\n')).toEqual(['<span class="hljs-comment">/* hi</span>'])
   })
 
-  // Source that is exactly a single newline: the backend counts zero real lines.
   test('a source of only a newline has zero lines', () => {
     expect(splitHighlightedLines('\n', '\n')).toEqual([])
   })

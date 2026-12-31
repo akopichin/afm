@@ -1,4 +1,4 @@
-/* Keep the dropdown on the top layer so dialogs and scrolling panels cannot clip it. */
+/* Top layer, so dialogs and scrolling panels cannot clip the dropdown. */
 :where(select:not([multiple], [size])) {
   color-scheme: dark;
 }

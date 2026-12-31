@@ -11,21 +11,19 @@ import (
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
-// Liveness is what the host could prove about a registered afm process.
 type Liveness string
 
 const (
-	// LiveActive: the endpoint answers as the registered instance.
 	LiveActive Liveness = "active"
-	// LiveActiveOrphaned: a Docker run whose host-side afm is gone while its container still answers.
+	// A Docker run whose host afm is gone while its container answers.
 	LiveActiveOrphaned Liveness = "active_orphaned"
-	// LiveUnreachable: the process is alive (or the lease is fresh) but the endpoint does not answer.
+	// Process alive or lease fresh, but no answer.
 	LiveUnreachable Liveness = "unreachable"
-	// LiveStale: the lease expired and nothing proves the process alive or dead.
+	// Lease expired and nothing proves it alive or dead.
 	LiveStale Liveness = "stale"
-	// LiveExited: the process is gone and its endpoint does not answer as that instance.
+	// Process gone and endpoint silent for that instance.
 	LiveExited Liveness = "exited"
-	// LiveIdentityMismatch: the endpoint answers as another instance, so the port or PID was reused.
+	// Another instance answers: port or PID reused.
 	LiveIdentityMismatch Liveness = "identity_mismatch"
 )
 
@@ -34,28 +32,24 @@ const (
 	defaultReprobeDelay = time.Second
 )
 
-// Discovery reads the process registry and judges each record against the live system. The probes are fields so
-// tests can describe any combination of endpoint and process state.
+// Probes are fields so tests can describe any endpoint and process state.
 type Discovery struct {
 	RegistryDir string
-	// Probe asks an endpoint for its identity; nil means ProbeRuntime.
+	// nil means ProbeRuntime.
 	Probe func(ctx context.Context, endpoint string) (Runtime, error)
-	// ProcessStart returns the start marker of a PID; nil means runregistry.ProcessStart.
+	// nil means runregistry.ProcessStart.
 	ProcessStart func(pid int) (string, error)
 	Now          func() time.Time
-	// LeaseTTL is how long a record's last-seen time counts as fresh; zero means two minutes.
+	// Zero means two minutes.
 	LeaseTTL time.Duration
-	// ReprobeDelay separates the two probes made before a run is called stale, so a probe that stalled while the
-	// machine slept does not decide; zero means one second.
+	// Gap between two probes, so one stalled by machine sleep does not decide; zero means one second.
 	ReprobeDelay time.Duration
 }
 
-// Observation is a registry record with the host's verdict.
 type Observation struct {
 	Record   runregistry.Record
 	Liveness Liveness
-	// Runtime is set when the endpoint answered as the record's instance.
-	Runtime *Runtime
+	Runtime  *Runtime
 }
 
 type processState int
@@ -66,7 +60,6 @@ const (
 	processGone
 )
 
-// Scan classifies every readable record.
 func (d *Discovery) Scan(ctx context.Context) ([]Observation, error) {
 	records, err := runregistry.List(d.RegistryDir)
 	if err != nil {
@@ -79,8 +72,7 @@ func (d *Discovery) Scan(ctx context.Context) ([]Observation, error) {
 	return out, nil
 }
 
-// Classify judges one record. A dead PID alone never proves a run gone when its endpoint answers, and a live
-// endpoint of another instance is never taken for the record's process.
+// A dead PID alone never proves a run gone if its endpoint answers; another instance is never taken for it.
 func (d *Discovery) Classify(ctx context.Context, rec runregistry.Record) Observation {
 	obs := Observation{Record: rec}
 	rt, answered := d.probe(ctx, rec)
@@ -104,7 +96,6 @@ func (d *Discovery) Classify(ctx context.Context, rec runregistry.Record) Observ
 	return obs
 }
 
-// reprobe gives a run whose lease expired one more chance to answer before it is called stale.
 func (d *Discovery) reprobe(ctx context.Context, obs Observation) Observation {
 	delay := d.ReprobeDelay
 	if delay == 0 {
@@ -123,9 +114,8 @@ func (d *Discovery) reprobe(ctx context.Context, obs Observation) Observation {
 	return obs
 }
 
-// Reap removes the record of an exited process after re-reading and re-judging it: a process that replaced the old
-// one rewrites the same file. keep saves what the recheck observed, live or not, before the record may go; a record
-// that changed since obs, that keep could not save, or whose recheck ctx ended, stays.
+// Re-reads and re-judges first: a replacement process rewrites the file. keep saves the observation before removal;
+// a changed or unsaved record, or an ended ctx, keeps the record.
 func (d *Discovery) Reap(ctx context.Context, obs Observation, keep func(Observation) error) (bool, error) {
 	if obs.Liveness != LiveExited {
 		return false, nil
@@ -157,7 +147,6 @@ func (d *Discovery) Reap(ctx context.Context, obs Observation, keep func(Observa
 	return false, nil
 }
 
-// sameRecord reports whether two reads of a record describe the same process with the same runs.
 func sameRecord(a, b runregistry.Record) bool {
 	return a.PID == b.PID && a.ProcessStart == b.ProcessStart && a.LaunchID == b.LaunchID && a.RunID == b.RunID &&
 		a.RunsDir == b.RunsDir && slices.Equal(a.PreviousRunIDs, b.PreviousRunIDs)

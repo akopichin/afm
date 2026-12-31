@@ -13,7 +13,6 @@ func TestDialogSnippet(t *testing.T) {
 		text string
 		want string
 	}{
-		// First-line extraction
 		{
 			name: "single line",
 			text: "Hello world",
@@ -29,7 +28,6 @@ func TestDialogSnippet(t *testing.T) {
 			text: "Line 1\nLine 2\nLine 3",
 			want: "Line 1",
 		},
-		// Trimming
 		{
 			name: "leading whitespace trimmed",
 			text: "  Hello  \nSecond",
@@ -45,7 +43,6 @@ func TestDialogSnippet(t *testing.T) {
 			text: "  Hello  \nSecond",
 			want: "Hello",
 		},
-		// Skipping leading blank lines
 		{
 			name: "leading blank line skipped",
 			text: "\nFirst content",
@@ -61,7 +58,6 @@ func TestDialogSnippet(t *testing.T) {
 			text: "   \n  \nFirst content",
 			want: "First content",
 		},
-		// Truncation with ellipsis
 		{
 			name: "exactly 120 runes",
 			text: string(make([]rune, 120)),
@@ -77,7 +73,6 @@ func TestDialogSnippet(t *testing.T) {
 			text: string(make([]rune, 200)),
 			want: string(make([]rune, 120)) + "…",
 		},
-		// Multibyte rune safety
 		{
 			name: "Cyrillic text, single line",
 			text: "Привет мир",
@@ -95,11 +90,9 @@ func TestDialogSnippet(t *testing.T) {
 		},
 		{
 			name: "multibyte runes at truncation boundary",
-			// Create a string that's exactly 120 runes after truncation point
 			text: "Start " + string(make([]rune, 150)) + " end",
 			want: "Start " + string(make([]rune, 114)) + "…",
 		},
-		// Empty and whitespace-only
 		{
 			name: "empty string",
 			text: "",
@@ -175,18 +168,15 @@ func TestDialogFeedNotice(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := mcp.DialogFeedNotice(tt.phase, tt.id, tt.title)
 
-			// Check that it's a map[string]any
 			if got == nil {
 				t.Error("DialogFeedNotice returned nil")
 				return
 			}
 
-			// Check exact keys
 			if len(got) != 3 {
 				t.Errorf("DialogFeedNotice returned %d keys, want 3", len(got))
 			}
 
-			// Check each value
 			if gotPhase, ok := got["phase"]; !ok || gotPhase != tt.phase {
 				t.Errorf("phase: got %v, want %v", gotPhase, tt.phase)
 			}
@@ -255,7 +245,7 @@ func TestAutoAnsweredNotice(t *testing.T) {
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("AutoAnsweredNotice() = %#v, want %#v", got, want)
 			}
-			// dialog:true is the navigable marker the frontend keys on.
+			// The frontend keys navigation on dialog:true.
 			if dialog, _ := got["dialog"].(bool); !dialog {
 				t.Errorf("dialog marker: got %v, want true", got["dialog"])
 			}

@@ -3,8 +3,7 @@ import { compositeAttentionBadge } from './composite-attention-badge'
 
 const PULSE_INTERVAL_MS = 700
 
-// Пульсирует favicon амберным бейджем, пока вкладка в фоне и active=true — тот же паттерн, что
-// useTitleFlash использует для document.title, но для <link rel="icon">.href.
+// Пока вкладка в фоне и active.
 export function useFaviconPulse(active: boolean): void {
   useEffect(() => {
     if (!active) return
@@ -29,8 +28,7 @@ export function useFaviconPulse(active: boolean): void {
       }
       void compositeAttentionBadge(original)
         .then((badgeHref) => {
-          // Не запускаем второй interval после общего async-промиса: иначе ссылка на первый таймер
-          // потеряется.
+          // Иначе ссылка на первый таймер потеряется.
           if (cancelled || !document.hidden || timer !== undefined) return
           timer = setInterval(() => {
             toggle = !toggle
@@ -38,8 +36,7 @@ export function useFaviconPulse(active: boolean): void {
           }, PULSE_INTERVAL_MS)
         })
         .catch(() => {
-          // Не удалось построить бейдж (ошибка загрузки иконки в canvas) —
-          // просто не пульсируем, без падения остального UI.
+          // Иконка не загрузилась в canvas: просто не пульсируем.
         })
     }
 

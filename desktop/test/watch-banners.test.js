@@ -13,7 +13,7 @@ const run = (id, extra = {}) => ({ key: `i1:${id}`, runId: id, instanceId: 'i1',
 const item = (r, stageId, kind = 'question', requestAt = `q-${stageId}`) => ({ id: `${r.key}:${stageId}`, runKey: r.key, stageId, stageName: stageId.toUpperCase(), kind, requestAt, text: 'SECRET QUESTION TEXT' });
 const snap = (runs, attention = []) => ({ host: { state: 'connected', error: null }, projects: [{ id: 'p', name: 'app', runs }], unassigned: [], attention });
 
-// Desktop's wiring of the observer, the notifier and the watch banners, with Electron replaced by a list.
+// Desktop's real wiring, with Electron replaced by a list.
 async function setup(t, { visible = () => false } = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'afm-banners-'));
   const shown = [];

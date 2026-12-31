@@ -14,11 +14,10 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// backgroundFlow — executeFlow в горутине, которую владелец обязан остановить до восстановления os.Stdout,
-// иначе startServerOn пишет в уже подменённый файл.
+// Остановить до восстановления os.Stdout, иначе startServerOn пишет в подменённый файл.
 type backgroundFlow struct {
 	finished chan struct{}
-	err      error // результат executeFlow, виден после закрытия finished
+	err      error // виден после закрытия finished
 }
 
 func startBackgroundFlow(ctx context.Context, f *flow.Flow, cfg config.Config, opts runOptions) *backgroundFlow {
@@ -30,7 +29,7 @@ func startBackgroundFlow(ctx context.Context, f *flow.Flow, cfg config.Config, o
 	return b
 }
 
-// stop отменяет контекст и ждёт возврата executeFlow; вызывай через defer, чтобы это шло и при Fatal.
+// Вызывай через defer, чтобы шло и при Fatal.
 func (b *backgroundFlow) stop(t *testing.T, cancel context.CancelFunc) {
 	t.Helper()
 	cancel()
@@ -41,7 +40,7 @@ func (b *backgroundFlow) stop(t *testing.T, cancel context.CancelFunc) {
 	}
 }
 
-// eventsSoFar читает журнал, который ран ещё пишет: нет файла, пустой или оборванный хвост — не ошибка.
+// Ран ещё пишет: нет файла, пустой или оборванный хвост, не ошибка.
 func eventsSoFar(runDir string) []state.Transition {
 	data, err := os.ReadFile(filepath.Join(runDir, "events.jsonl"))
 	if err != nil {
@@ -57,14 +56,13 @@ func eventsSoFar(runDir string) []state.Transition {
 	return out
 }
 
-// lastRunLevelEvent возвращает последнее событие уровня рана (не стадии) из завершённого журнала.
+// Уровня рана, не стадии.
 func lastRunLevelEvent(t *testing.T, runDir string) string {
 	t.Helper()
 	readEvents(t, runDir) // журнал обязан читаться целиком
 	return runLevelEventSoFar(runDir)
 }
 
-// runLevelEventSoFar — то же для журнала, который ран ещё пишет.
 func runLevelEventSoFar(runDir string) string {
 	last := ""
 	for _, tr := range eventsSoFar(runDir) {

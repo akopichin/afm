@@ -11,14 +11,14 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-// limitFlags are the stage limits given as flags of afm run: they outrank those of the flow.
+// Flags outrank the flow's limits.
 type limitFlags struct {
 	maxParallel int // 0 is a limit not given
 	total       int
 	isTotalSet  bool // a given 0 lifts the total limit of every level below
 }
 
-// apply puts the limits of the environment over the configuration and the flags over both.
+// Environment over config, flags over both.
 func (l limitFlags) apply(executor *config.ExecutorConfig) error {
 	if l.total < 0 {
 		return errors.New("--max-parallel-total must be 0 or more")
@@ -38,7 +38,7 @@ func (l limitFlags) apply(executor *config.ExecutorConfig) error {
 	return nil
 }
 
-// limitFromEnv sets limit to the value of the environment variable name; an empty one leaves it as it is.
+// An empty variable leaves limit as is.
 func limitFromEnv(name string, limit *int) error {
 	value := strings.TrimSpace(os.Getenv(name))
 	if value == "" {
@@ -52,8 +52,7 @@ func limitFromEnv(name string, limit *int) error {
 	return nil
 }
 
-// cycleConfig накладывает лимиты стадий флоу на копию базовой конфигурации: CLI > flow > env > config. База не
-// меняется, поэтому удалённый из flow.yaml лимит возвращает значение нижнего уровня.
+// CLI > flow > env > config. База не меняется: удалённый из flow.yaml лимит возвращает значение уровнем ниже.
 func cycleConfig(base config.Config, f *flow.Flow, flags limitFlags) config.Config {
 	if flags.maxParallel == 0 && f.MaxParallel > 0 {
 		base.Executor.MaxParallel = f.MaxParallel

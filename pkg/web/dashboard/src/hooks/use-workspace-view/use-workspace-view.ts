@@ -10,7 +10,6 @@ import {
   type WorkspaceView,
 } from './workspace-view'
 
-// useWorkspaceView — тонкая обёртка над чистым workspaceReducer.
 export interface UseWorkspaceView {
   state: WorkspaceState
   activeItem: ReturnType<typeof activeItem>
@@ -25,8 +24,7 @@ export interface UseWorkspaceView {
   openBoard: () => void
 }
 
-// overlayOpenNow — читается в момент синка: overlay, открытый в этом же commit, ещё не попал в suppressed
-// (его состояние обновится только следующим render), но attention уже не должен уводить из-под него вид.
+// Читается при синке: overlay из того же commit ещё не в suppressed, а уводить вид из-под него нельзя.
 export function useWorkspaceView(
   stages: Stage[],
   suppressed: boolean,
@@ -36,8 +34,6 @@ export function useWorkspaceView(
   const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState)
 
   const items = deriveAttentionItems(stages)
-  // Синхронизируем на каждое изменение состава/порядка очереди, сигнала suppression или набора
-  // owned-paused подписей.
   const itemsKey = items.map(sig).join('|')
   const ownedKey = ownedHandledSigs.join('|')
   useLayoutEffect(() => {

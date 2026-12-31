@@ -22,19 +22,18 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// pipelineDirEnv tells scripts and agents where the package snapshot lives; paths in the package are relative to it.
+// Paths in the package are relative to it.
 const pipelineDirEnv = "AFM_PIPELINE_DIR"
 
-// pipelineFlags are the raw `afm run` flags that select package mode.
 type pipelineFlags struct {
-	source  string // --pipeline
-	options string // --pipeline-options
-	launch  string // --pipeline-launch: the host's launch record, read only by the container side of a Docker run
+	source  string
+	options string
+	launch  string // the host's launch record, read only by the container side of a Docker run
 }
 
 func (p pipelineFlags) active() bool { return p.source != "" }
 
-// validate runs before anything is created or loaded, so a contradictory command line leaves no trace.
+// Runs before anything is created, so a contradictory command line leaves no trace.
 func (p pipelineFlags) validate(args []string) error {
 	switch {
 	case p.source != "" && len(args) > 0:
@@ -49,13 +48,12 @@ func (p pipelineFlags) validate(args []string) error {
 	return nil
 }
 
-// pipelineOptions is the user's options file: its identity for resume notices and the parsed layer.
+// Identity is used for resume notices.
 type pipelineOptions struct {
 	ref   pipeline.OptionsRef
 	layer pipeline.Layer
 }
 
-// loadPipelineOptions reads the options file once.
 func loadPipelineOptions(path string) (*pipelineOptions, error) {
 	ref, layer, err := pipeline.LoadOptions(path)
 	if err != nil {
@@ -64,8 +62,7 @@ func loadPipelineOptions(path string) (*pipelineOptions, error) {
 	return &pipelineOptions{ref: ref, layer: layer}, nil
 }
 
-// pipelineSetup is a package resolved for one run: the flow and configuration the engine gets, and what binds the run
-// to this exact package version.
+// Also binds the run to this exact package version.
 type pipelineSetup struct {
 	source   pipeline.Source
 	commit   string
@@ -76,8 +73,7 @@ type pipelineSetup struct {
 	warnings []pipeline.Warning
 }
 
-// assemblePipeline layers the package and options over base without touching any config file; the recipes of the
-// stage packs its flow uses fill in only the names neither defines.
+// Touches no config file; pack recipes fill only names neither package nor options define.
 func assemblePipeline(base config.Config, loaded loadedPipeline, src pipeline.Source, commit string, opts *pipelineOptions) (pipelineSetup, error) {
 	var layer *pipeline.Layer
 	if opts != nil {
@@ -91,7 +87,7 @@ func assemblePipeline(base config.Config, loaded loadedPipeline, src pipeline.So
 	return pipelineSetup{source: src, commit: commit, loaded: loaded, options: opts, cfg: cfg, prov: prov, warnings: warnings}, nil
 }
 
-// pipelinesCacheRoot is the per-user cache of snapshots and Git clones; it lives outside every project.
+// Per-user cache, outside every project.
 func pipelinesCacheRoot() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -100,8 +96,7 @@ func pipelinesCacheRoot() (string, error) {
 	return filepath.Join(home, config.AfmDir, "cache", "pipelines"), nil
 }
 
-// fetchPipeline snapshots a package; Commit is set for Git sources. offlineCommit, when set, restores a Git package
-// from the cache without network.
+// offlineCommit restores a Git package from the cache without network.
 func fetchPipeline(ctx context.Context, src pipeline.Source, cacheRoot, offlineCommit string) (pipeline.Resolved, error) {
 	if src.Kind == pipeline.SourceGit {
 		return pipeline.ResolveGit(ctx, src, cacheRoot, offlineCommit)
@@ -117,7 +112,6 @@ func fetchPipeline(ctx context.Context, src pipeline.Source, cacheRoot, offlineC
 	return pipeline.Resolved{Snapshot: snap}, nil
 }
 
-// loadFreshPipeline fetches the source as it is now and loads the snapshot.
 func loadFreshPipeline(ctx context.Context, src pipeline.Source) (loadedPipeline, string, error) {
 	cacheRoot, err := pipelinesCacheRoot()
 	if err != nil {
@@ -131,7 +125,6 @@ func loadFreshPipeline(ctx context.Context, src pipeline.Source) (loadedPipeline
 	return loaded, fetched.Commit, err
 }
 
-// printBanner tells the user which package version, content and effective roles this run uses.
 func (s pipelineSetup) printBanner(w io.Writer, mode string) {
 	m := s.loaded.Manifest
 	_, _ = fmt.Fprintf(w, "afm: pipeline %s %s (%s)\n", m.Name, m.Version, mode)
@@ -193,8 +186,7 @@ func describeExecutorSettings(e executorReport) string {
 	return strings.Join(parts, ", ")
 }
 
-// recipeRecords captures which executor each used command had at this start, for continuation notices and the
-// recorded identity check. Only selectors and digests are kept.
+// Only selectors and digests are kept.
 func recipeRecords(f *flow.Flow, cfg config.Config) (map[string]pipeline.RecipeRecord, error) {
 	proj, err := engine.ProjectDocker(f, cfg, nil)
 	if err != nil {
@@ -211,12 +203,12 @@ func recipeRecords(f *flow.Flow, cfg config.Config) (map[string]pipeline.RecipeR
 	return records, nil
 }
 
-// pipelineBinder keeps the binding of each run this process opens in step with the run the engine really opened.
+// Keeps the binding in step with the run the engine really opened.
 type pipelineBinder struct {
 	setup    pipelineSetup
 	runName  string
 	worktree string
-	// resume is the binding of the run the first cycle was predicted to continue; nil predicts a new run.
+	// nil predicts a new run
 	resume *pipeline.Binding
 	dir    string
 	now    func() time.Time
@@ -226,8 +218,7 @@ func newPipelineBinder(setup pipelineSetup, runName, worktreeName string, resume
 	return &pipelineBinder{setup: setup, runName: runName, worktree: worktreeName, resume: resume, dir: pipeline.BindingsDir(absRootDir()), now: time.Now}
 }
 
-// runCreated records the run the engine opened. A new run other than the predicted one gets its truthful binding
-// before the mismatch error, so it is never left without one; another run's progress is refused, never bound.
+// A new unpredicted run is bound before the mismatch error; another run's progress is refused, never bound.
 func (b *pipelineBinder) runCreated(runID string, cycle int) error {
 	records, err := recipeRecords(b.setup.loaded.Flow, b.setup.cfg)
 	if err != nil {
@@ -276,8 +267,7 @@ func (b *pipelineBinder) runCreated(runID string, cycle int) error {
 		return fmt.Errorf("run %s now belongs to pipeline %s (%s), not the pipeline preflight continued; refusing to rebind it", runID, existing.Package.Name, existing.Source.Identity())
 	}
 	if !ownResume {
-		// A missing binding proves nothing: the engine also reopens unbound progress, such as a plain `afm run` of the
-		// same flow. Only a run with an empty journal is new and may be bound.
+		// A missing binding proves nothing (a plain `afm run` leaves none): only an empty journal means a new run.
 		rs, err := implstate.LoadRunState(filepath.Join(runsDir(), runID))
 		switch {
 		case err != nil:
@@ -302,8 +292,7 @@ func (b *pipelineBinder) expectedRun() string {
 	return "to continue run " + b.resume.RunID
 }
 
-// preparePipelineRun is the whole preflight of `afm run --pipeline`, ending in a plan the rest of RunE follows.
-// Everything that can be refused is refused here, before a worktree, a Docker re-exec or a run exists.
+// Everything refusable is refused here, before a worktree, Docker re-exec or run exists.
 func preparePipelineRun(ctx context.Context, pf pipelineFlags, base config.Config, worktreeName string, clearWorktree, clearForce, forceNew bool) (*pipelinePlan, error) {
 	if worktreeName != "" {
 		if err := worktree.ValidateName(worktreeName); err != nil {
@@ -351,8 +340,7 @@ func preparePipelineRun(ctx context.Context, pf pipelineFlags, base config.Confi
 	return plan, nil
 }
 
-// announcePipeline exports the snapshot path for scripts and agents and, on the host only, prints the banner: the
-// container side re-runs RunE and would otherwise print it twice.
+// Banner on the host only: the container re-runs RunE and would print it twice.
 func announcePipeline(plan *pipelinePlan) {
 	_ = os.Setenv(pipelineDirEnv, plan.setup.loaded.Snapshot.Dir)
 	if config.ReExecedIntoContainer() {
@@ -362,7 +350,7 @@ func announcePipeline(plan *pipelinePlan) {
 	plan.printNotices(os.Stdout)
 }
 
-// commandContext is the command's context; cobra leaves it nil when a command runs without Execute.
+// cobra leaves the context nil without Execute.
 func commandContext(cmd *cobra.Command) context.Context {
 	if ctx := cmd.Context(); ctx != nil {
 		return ctx

@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// DiscussionMessageView is one entry of a stage's discussion log — GET /api/stages/{id}/discussion.
 type DiscussionMessageView struct {
 	ID              string   `json:"id"`
 	AuthorKind      string   `json:"author_kind"`
@@ -21,38 +20,32 @@ type DiscussionMessageView struct {
 	ContextVersion  string   `json:"context_version,omitempty"`
 	Evidence        []string `json:"evidence,omitempty"`
 	Body            string   `json:"body,omitempty"`
-	// Mentions — mesh participant ids the post was also addressed to with `@`.
+	// Participant ids also addressed with `@`.
 	Mentions []string `json:"mentions,omitempty"`
-	// Interrupt — the human asked the running stage agent to answer this post right away.
+	// The human wants the running stage agent to answer right away.
 	Interrupt bool `json:"interrupt,omitempty"`
-	// Unanswered — a human post of a finished stage that nobody replied to.
+	// A human post of a finished stage that nobody replied to.
 	Unanswered bool `json:"unanswered,omitempty"`
-	// AutoResult — an agent's turn result afm posted as its reply; it woke nobody.
+	// An agent's turn result posted as its reply; it woke nobody.
 	AutoResult bool      `json:"auto_result,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
-	// Seq — the message's journal seq, the same order mesh messages carry; 0 when unknown (an older cache).
+	// Journal seq, same order as mesh messages; 0 when unknown (an older cache).
 	Seq uint64 `json:"seq,omitempty"`
 }
 
-// DiscussionPost is one human post to a stage's discussion — the body of POST /api/stages/{id}/discussion.
 type DiscussionPost struct {
 	RequestID string
 	Body      string
-	// Mentions — mesh participant ids pulled into the post with `@`; they receive it besides the stage agent.
-	Mentions []string
-	// Interrupt — interrupt the running stage agent so it answers now; no effect for a stage not running.
+	Mentions  []string
+	// No effect for a stage that is not running.
 	Interrupt bool
 }
 
-// DiscussionService is the read+write service for one stage's discussion log (T6.7, §13.1) — a SEPARATE,
-// narrow interface from StageActions/AssistantActions, not a method bolted onto either. nil = capability off:
-// both GET and POST 404, same convention as every other capability-gated service in this package.
+// nil means the capability is off: GET and POST answer 404.
 type DiscussionService interface {
-	// Messages returns a bounded page of stageID's discussion log strictly AFTER cursor, in stable (append)
-	// order, plus the cursor for the next page and whether more are available.
+	// Messages strictly after cursor, in append order.
 	Messages(stageID string, cursor uint64, limit int) (messages []DiscussionMessageView, nextCursor uint64, hasMore bool, err error)
-	// PostMessage appends one human (or forwarded) message to the discussion. This NEVER touches the parent
-	// stage's FSM — a discussion message is purely observational (TestDiscussion_UserMessageIsNotAutoRevise).
+	// Never touches the stage FSM.
 	PostMessage(ctx context.Context, stageID string, post DiscussionPost) (messageID string, err error)
 }
 
@@ -62,7 +55,6 @@ const (
 	maxDiscussionMessageBodyByte = 16 << 10
 )
 
-// routeStageDiscussion handles GET|POST /api/stages/{id}/discussion, dispatched from routeStages.
 func (s *Server) routeStageDiscussion(w http.ResponseWriter, r *http.Request, stageID string) {
 	if s.discussionService == nil {
 		http.NotFound(w, r)

@@ -7,7 +7,7 @@ import (
 	"unicode/utf16"
 )
 
-// Icons of stages, runs and agents; docs/telegram-bot.md explains them.
+// docs/telegram-bot.md explains the icons.
 const (
 	iconWorking   = "🟢"
 	iconNeedsUser = "🟡"
@@ -18,7 +18,7 @@ const (
 
 const telegramTextLimit = 4096
 
-// textUnits counts UTF-16 units, the way Telegram measures a message.
+// Telegram measures a message in UTF-16 units.
 func textUnits(s string) int { return len(utf16.Encode([]rune(s))) }
 
 func textPrefix(s string, limit int) (string, string) {
@@ -47,7 +47,7 @@ func shortText(s string, limit int) string {
 	return part + "… [текст сокращён]"
 }
 
-// shortLabel fits a button: Telegram cuts longer labels at the screen edge anyway.
+// Telegram cuts longer labels at the screen edge.
 func shortLabel(s string, limit int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if textUnits(s) <= limit {
@@ -66,8 +66,7 @@ func onePart(s string, rows ...[]Button) View {
 	return view
 }
 
-// appendViewText keeps literal source text in order while respecting Telegram's
-// UTF-16 message limit. A control is added after its visible item is appended.
+// Keeps the text in order within Telegram's UTF-16 limit.
 func appendViewText(view *View, source string) {
 	for source != "" {
 		last := &view.Parts[len(view.Parts)-1]
@@ -122,8 +121,7 @@ func statusTime(t time.Time) string {
 	return t.UTC().Format("02.01.2006 15:04 UTC")
 }
 
-// A run key is a random local ID. Show the shortest prefix that distinguishes
-// it from the other registrations in this selector.
+// The shortest prefix that distinguishes the key from the others in this selector.
 func runKeyPrefix(key RunKey, runs []RunSummary) string {
 	s := string(key)
 	for n := min(8, len(s)); n < len(s); n++ {
@@ -162,7 +160,7 @@ func runButtonLabel(name, state string, r RunSummary, runs []RunSummary, selecte
 	return mark + visible + context
 }
 
-// maxHomeStages keeps the live card readable for a run with many stages.
+// Keeps the live card readable.
 const maxHomeStages = 25
 
 func RenderHome(c HomeCard) View {

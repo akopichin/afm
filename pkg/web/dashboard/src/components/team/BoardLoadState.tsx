@@ -6,11 +6,7 @@ type BoardLoadStateProps = {
   children: ReactNode
 }
 
-// BoardLoadState — what a board view shows around its content, so "no tasks" is never confused with "not
-// loaded" or "unavailable": loading and a first-load error replace the content (there is no snapshot to show),
-// a failed refresh keeps the last snapshot visible under a warning. Retry goes through the board's reload().
-// The content keeps one position in both ready and stale, so a failed refresh never remounts it (a typed task,
-// filters and open dialogs survive).
+// Keeps "no tasks" apart from "not loaded"; content stays in one position in ready and stale, so it never remounts.
 export function BoardLoadState({ board, children }: BoardLoadStateProps): ReactElement {
   if (board.status === 'loading') {
     return (

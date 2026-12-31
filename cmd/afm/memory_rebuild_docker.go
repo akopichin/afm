@@ -10,11 +10,9 @@ import (
 	"github.com/akopichin/afm/contracts/docker"
 )
 
-// rebuildDockerReExec перезапускает rebuild в Docker до захвата run/memory-локов; возвращает код выхода
-// контейнера.
+// До захвата run/memory-локов; возвращает код выхода контейнера.
 func rebuildDockerReExec(cfg config.Config, o rebuildOptions, absFlowPath, agentRoot, memDir, runDir string) error {
-	// IsDockerEnabled() уже возвращает false внутри любого контейнера (config.InContainer, включая
-	// AFM_IN_DOCKER=1) — отдельная проверка env здесь была бы избыточной.
+	// IsDockerEnabled() сам возвращает false внутри любого контейнера.
 	if !cfg.Docker.IsDockerEnabled() {
 		return nil
 	}
@@ -32,8 +30,7 @@ func rebuildDockerReExec(cfg config.Config, o rebuildOptions, absFlowPath, agent
 		}
 	}
 
-	// rebuild не выполняет стадий флоу — единственный агент, который нужно смонтировать/сгенерировать, это
-	// глобальный cfg.Client.Command.
+	// Стадии флоу не выполняются: нужен только агент cfg.Client.Command.
 	var recipes map[string]config.AgentRecipe
 	var generatedForMount map[string]bool
 	if cfg.Docker.IsAutoShim() {
@@ -71,13 +68,11 @@ func rebuildDockerReExec(cfg config.Config, o rebuildOptions, absFlowPath, agent
 		Recipes:         recipes,
 		SecretsFile:     cfg.Docker.SecretsFile,
 		MountCodexState: mountCodexState,
-		// DashboardPort/FileBrowserEnabled/FileRoots намеренно не заданы —
-		// rebuild не поднимает dashboard, портов пробрасывать не нужно.
+		// Dashboard не поднимается, поэтому порты и FileRoots не заданы.
 	})
 }
 
-// rebuildDockerArgs собирает аргументы из rebuildOptions с абсолютным путём флоу, независимым от CWD
-// контейнера. runID — ран, выбранный хостом: контейнер, выбирая сам, мог бы попасть на другой.
+// runID выбран хостом: контейнер сам мог бы выбрать другой ран.
 func rebuildDockerArgs(o rebuildOptions, runID, absFlowPath, absRoot string) []string {
 	args := []string{"memory", "rebuild", "--run", runID}
 	if o.DryRun {
@@ -97,27 +92,25 @@ func rebuildDockerArgs(o rebuildOptions, runID, absFlowPath, absRoot string) []s
 		args = append(args, "--worktree", o.Worktree)
 	}
 	args = append(args, absFlowPath)
-	// --dir должен быть абсолютным: относительный путь внутри контейнера
-	// резолвился бы относительно -w (absRoot) и мог бы задвоить вложенность.
+	// Относительный --dir внутри контейнера резолвился бы от -w и мог задвоить вложенность.
 	args = append(args, "--dir="+absRoot)
 	return args
 }
 
-// rebuildDockerPreflight проверяет, что каждый именованный путь физически виден внутри контейнера, который
-// поднимет docker.ReExec: под корнем проекта или под одним из docker.extra_mounts.
+// Пути должны быть видны в контейнере: под корнем проекта или docker.extra_mounts.
 func rebuildDockerPreflight(projectDir string, mounts config.ExtraMounts, named map[string]string) error {
 	reachable := append([]string{projectDir}, docker.ExtraMountContainerPaths(projectDir, mounts)...)
 	labels := make([]string, 0, len(named))
 	for label := range named {
 		labels = append(labels, label)
 	}
-	slices.Sort(labels) // детерминированный порядок сообщения об ошибке
+	slices.Sort(labels)
 	for _, label := range labels {
 		p := named[label]
 		if p == "" {
 			continue
 		}
-		// named-пути могут быть ОТНОСИТЕЛЬНЫМИ на обычном вызове, тогда как reachable — всегда абсолютные.
+		// Пути могут быть относительными, а reachable всегда абсолютные.
 		absP, err := filepath.Abs(p)
 		if err != nil {
 			return fmt.Errorf("docker: resolve %s %q: %w", label, p, err)
@@ -129,11 +122,9 @@ func rebuildDockerPreflight(projectDir string, mounts config.ExtraMounts, named 
 	return nil
 }
 
-// rebuildDockerMemoryWritable разрешает запись только под корнем проекта; extra_mounts монтируются
-// read-only.
+// extra_mounts монтируются read-only, писать можно только под корнем проекта.
 func rebuildDockerMemoryWritable(projectDir, memDir string) error {
-	// Defensive: normalize memDir to absolute too — in production memDir is already absolute, but a relative
-	// memDir must not silently misclassify as "outside".
+	// A relative memDir must not be misclassified as outside.
 	absMemDir, err := filepath.Abs(memDir)
 	if err != nil {
 		return fmt.Errorf("docker: resolve memory dir %q: %w", memDir, err)
@@ -148,7 +139,6 @@ func rebuildDockerMemoryWritable(projectDir, memDir string) error {
 		memDir, projectDir)
 }
 
-// isUnderAnyDir сообщает, лежит ли path внутри хотя бы одного из roots.
 func isUnderAnyDir(path string, roots []string) bool {
 	for _, r := range roots {
 		if engine.IsSubPath(r, path) {

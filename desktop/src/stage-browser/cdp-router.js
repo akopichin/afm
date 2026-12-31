@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 const CONTEXT = 'AFMDESKTOPSTAGECONTEXT';
 const OPENABLE = new Set(['http:', 'https:']);
-// Domains and methods that act on the whole browser, not on a page; a page session never needs them.
+// Act on the whole browser; a page session never needs them.
 const BROWSER_WIDE = /^(Browser|Storage|SystemInfo)\./;
 const PAGE_SESSION_TARGET_METHODS = new Set(['Target.setAutoAttach']);
 const newId = () => randomBytes(16).toString('hex').toUpperCase();
@@ -11,7 +11,7 @@ class CdpError extends Error {
   constructor(message, code = -32000) { super(message); this.code = code; }
 }
 
-// Only web pages may be opened; the shell, files and Chrome's own pages are not part of a stage.
+// The shell, files and Chrome's own pages are not part of a stage.
 export function stageURL(value) {
   if (value === undefined || value === '' || value === 'about:blank') return 'about:blank';
   let url;
@@ -20,12 +20,9 @@ export function stageURL(value) {
   return url.href;
 }
 
-// Speaks the browser endpoint of the Chrome DevTools protocol to one stage's client (AFM's chrome-devtools-mcp)
-// on top of pages the app owns. The client can only reach targets of this stage: a session id outside this
-// router is refused, and browser-wide commands that could reach beyond its pages are not implemented.
-//
-// A page is an EventEmitter with: id, info() -> {url, title}, send(method, params, sessionId) -> Promise,
-// close(), and the events 'event' (method, params, childSessionId), 'changed', 'popup' (url), 'closed'.
+// The client reaches only this stage's targets: foreign session ids are refused, browser-wide commands are absent.
+// A page is an EventEmitter: id, info() -> {url, title}, send(method, params, sessionId) -> Promise, close(),
+// events 'event' (method, params, childSessionId), 'changed', 'popup' (url), 'closed'.
 export class StageRouter {
   constructor({ createPage, send, product = 'Chrome/AFM-Desktop', onClose = () => {} }) {
     Object.assign(this, { createPage, emit: send, product, onClose });
@@ -61,7 +58,7 @@ export class StageRouter {
 
   get activePage() { return this.pages.get(this.active) ?? null; }
 
-  // A new client of the same stage (AFM relaunched its browser) starts clean; the pages stay.
+  // A relaunched browser starts clean; the pages stay.
   resetClient() {
     this.generation++;
     this.sessions.clear();
@@ -84,7 +81,7 @@ export class StageRouter {
     try { message = JSON.parse(text); } catch { return; }
     if (!message || typeof message !== 'object' || message.id === undefined) return;
     const { id, sessionId } = message;
-    // An answer that finishes after the client was replaced belongs to the old client and is dropped.
+    // An answer for a replaced client is dropped.
     const generation = this.generation;
     const reply = body => { if (generation === this.generation) this.emit({ id, ...(sessionId ? { sessionId } : {}), ...body }); };
     try { reply({ result: (await this.#dispatch(message)) ?? {} }); }

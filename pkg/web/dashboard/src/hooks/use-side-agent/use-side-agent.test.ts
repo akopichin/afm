@@ -6,12 +6,11 @@ import { SideAgentApiError, type ConversationResponse, type SendResponse } from 
 import type { SideAgentEvent } from '../../types/side-agent'
 import { buildReplyBody } from '../../lib/quote'
 
-// Готовый parsed-event (camelCase) для ответа getConversation.
 function parsed(seq: number, type: SideAgentEvent['type'], data: unknown, turnId = 't1'): SideAgentEvent {
   return { schemaVersion: 1, seq, conversationId: 'c1', turnId, timestamp: '2026-10-01T10:00:00Z', type, data } as SideAgentEvent
 }
 
-// Сырой wire-кадр (snake_case) для стрима — хук сам зовёт parseSideAgentEvent.
+// Wire-кадр (snake_case): хук сам зовёт parseSideAgentEvent.
 function wire(seq: number, type: string, data: unknown, turnId = 't1'): unknown {
   return { schema_version: 1, seq, conversation_id: 'c1', turn_id: turnId, type, timestamp: '2026-10-01T10:00:00Z', data }
 }
@@ -35,8 +34,7 @@ function makeDeps(convo: () => ConversationResponse = emptyConversation) {
     handlers = h
     return { close }
   })
-  // serverState после принятого Send становится running, чтобы последующий getConversation не откатил UI в
-  // idle.
+  // Чтобы последующий getConversation не откатил UI в idle.
   let serverState: 'idle' | 'running' | null = null
   const getConversation = vi.fn(async () => {
     const c = convo()
@@ -279,10 +277,10 @@ describe('useSideAgent', () => {
     sendMessage.mockRejectedValueOnce(new Error('network'))
     const { result } = renderHook(() => useSideAgent('r1', true, deps))
     await act(async () => { await result.current.send('hi') })
-    expect(result.current.requestState).toBe('idle') // not accepted
+    expect(result.current.requestState).toBe('idle')
     await act(async () => { await result.current.send('hi') })
     expect(sendMessage).toHaveBeenCalledTimes(2)
-    expect(sendMessage.mock.calls[0]?.[0]).toBe(sendMessage.mock.calls[1]?.[0]) // same id reused
+    expect(sendMessage.mock.calls[0]?.[0]).toBe(sendMessage.mock.calls[1]?.[0])
   })
 
   it('maps a SideAgentApiError code to a human-readable error', async () => {
@@ -303,7 +301,7 @@ describe('useSideAgent', () => {
     expect(result.current.requestState).toBe('running')
     act(() => {
       emit(wire(2, 'assistant_text', { text: 'answer' }))
-      emit(wire(2, 'assistant_text', { text: 'answer' })) // duplicate seq ignored
+      emit(wire(2, 'assistant_text', { text: 'answer' }))
     })
     expect(result.current.events.filter((e) => e.type === 'assistant_text')).toHaveLength(1)
     act(() => { emit(wire(3, 'turn_completed', {})) })
@@ -444,7 +442,7 @@ describe('useSideAgent', () => {
     act(() => { result.current.setDraft('first') })
     let sendPromise!: Promise<void>
     await act(async () => { sendPromise = result.current.send('first') })
-    // Пользователь печатает следующее сообщение, пока 202 ещё в полёте.
+    // Печатает, пока 202 ещё в полёте.
     act(() => { result.current.setDraft('second message') })
     await act(async () => {
       resolveSend(receipt({ turnId: 't1', state: 'running', cursor: 1 }))
@@ -481,7 +479,7 @@ describe('useSideAgent', () => {
       const { result } = renderHook(() => useSideAgent('r1', true, deps))
       await act(async () => { result.current.open() })
       await waitFor(() => expect(result.current.queue.map((m) => m.messageId)).toEqual(['b', 'c']))
-      expect(result.current.requestState).toBe('idle') // idle does not hide the queue
+      expect(result.current.requestState).toBe('idle')
       expect(sendMessage).not.toHaveBeenCalled()
     })
 
@@ -494,7 +492,7 @@ describe('useSideAgent', () => {
       act(() => { emit(wire(2, 'turn_completed', {}, 't1')) })
       expect(result.current.requestState).toBe('idle')
       expect(result.current.queue).toHaveLength(1)
-      expect(deps.openStream).toHaveBeenCalledTimes(1) // still connected
+      expect(deps.openStream).toHaveBeenCalledTimes(1)
       expect(result.current.isOpen).toBe(false)
     })
 
@@ -522,7 +520,7 @@ describe('useSideAgent', () => {
       act(() => { emit(wire(1, 'message_queued', { message_id: 'b', client_message_id: 'c-b', message: 'b' }, '')) })
       act(() => { result.current.removeQueued('b') })
       expect(result.current.removal).toEqual({ b: { status: 'removing' } })
-      act(() => { result.current.removeQueued('b') }) // repeated click: no second DELETE
+      act(() => { result.current.removeQueued('b') })
       expect(removeQueued).toHaveBeenCalledTimes(1)
       act(() => { emit(wire(2, 'message_cancelled', { message_id: 'b' }, '')) })
       await act(async () => { release() })
@@ -616,7 +614,6 @@ describe('useSideAgent', () => {
     })
   })
 
-  // --- T4.3: per-turn stage context ---
 
   it('defaults contextStageId to the ambient currentStageId', () => {
     const { deps } = makeDeps()
@@ -648,8 +645,7 @@ describe('useSideAgent', () => {
     expect(sendMessage).toHaveBeenCalledWith(expect.any(String), 'hello', 'frontend')
   })
 
-  // TestTurn_TargetFrozenAtSend — changing the dashboard's selected stage WHILE a send is in flight must not
-  // retroactively change what that already-dispatched request carries.
+  // Changing the stage mid-flight must not change the dispatched request.
   it('freezes the target at the moment of send: a later currentStageId change does not affect the in-flight request', async () => {
     const { deps, sendMessage } = makeDeps()
     let resolveSend!: (v: SendResponse) => void
@@ -661,20 +657,17 @@ describe('useSideAgent', () => {
 
     let sendPromise!: Promise<void>
     await act(async () => { sendPromise = result.current.send('hello') })
-    // The dashboard's selection changes WHILE the POST is in flight.
     rerender({ stageId: 'backend' })
-    expect(result.current.contextStageId).toBe('backend') // UI reflects the new ambient selection...
+    expect(result.current.contextStageId).toBe('backend')
     await act(async () => {
       resolveSend(receipt({ turnId: 't1', state: 'running', cursor: 1 }))
       await sendPromise
     })
-    // ...but the request that was already dispatched still carries the stage id captured at send-time.
     expect(sendMessage).toHaveBeenCalledWith(expect.any(String), 'hello', 'frontend')
   })
 
   it('an idle idempotent response (completed turn, window closed) applies idle state and catches up history', async () => {
-    // Повтор уже завершённого хода: POST отвечает state:'idle', нового SSE терминала не будет. Окно
-    // закрыто (keepAlive=false) → connection-эффект не бежит; догон должен сделать сам send.
+    // Повтор завершённого хода: idle и без нового SSE-терминала, догнать историю должен сам send.
     const completed = [
       parsed(1, 'turn_accepted', { message: 'q', client_message_id: 'c1' }, 'tdone'),
       parsed(2, 'assistant_text', { text: 'the answer' }, 'tdone'),
@@ -691,15 +684,14 @@ describe('useSideAgent', () => {
     }
     const { result } = renderHook(() => useSideAgent('r1', true, deps))
     await act(async () => { await result.current.send('q') })
-    await waitFor(() => expect(getConversation).toHaveBeenCalled()) // история догнана
-    expect(result.current.requestState).toBe('idle') // НЕ форсировано running
-    expect(result.current.events.some((e) => e.type === 'assistant_text')).toBe(true) // вывод восстановлен
+    await waitFor(() => expect(getConversation).toHaveBeenCalled())
+    expect(result.current.requestState).toBe('idle')
+    expect(result.current.events.some((e) => e.type === 'assistant_text')).toBe(true)
     expect(deps.openStream).not.toHaveBeenCalled() // окно закрыто → SSE не нужен
   })
 
   it('a stale idle catch-up does not overwrite a newer running turn', async () => {
-    // send A → idle с ОТЛОЖЕННЫМ догоном GET; пока он висит, send B принимается как running. Протухший
-    // idle-GET A при резолве НЕ должен вернуть состояние в idle или подменить turn_id.
+    // Протухший idle-GET от A не должен вернуть idle или подменить turn_id после send B.
     let resolveStaleGet!: (v: ConversationResponse) => void
     const getConversation = vi
       .fn<(afterSeq?: number, limit?: number) => Promise<ConversationResponse>>()
@@ -719,24 +711,23 @@ describe('useSideAgent', () => {
     const deps: SideAgentDeps = { getConversation, sendMessage, interrupt, removeQueued: vi.fn(), openStream: vi.fn(() => ({ close: vi.fn() })) }
 
     const { result } = renderHook(() => useSideAgent('r1', true, deps))
-    await act(async () => { await result.current.send('a') }) // A: idle, deferred catch-up GET in flight
+    await act(async () => { await result.current.send('a') })
     expect(result.current.requestState).toBe('idle')
-    await act(async () => { await result.current.send('b') }) // B: running (newer op)
+    await act(async () => { await result.current.send('b') })
     expect(result.current.requestState).toBe('running')
 
-    // Резолвим ПРОТУХШИЙ idle-GET от A — он должен быть отброшен по op.
+    // Отбрасывается по op.
     await act(async () => {
       resolveStaleGet(emptyConversation({ state: 'idle', events: [parsed(3, 'turn_completed', {}, 'tdone')], lastSeq: 3 }))
       await Promise.resolve()
     })
-    expect(result.current.requestState).toBe('running') // не откатилось в idle
+    expect(result.current.requestState).toBe('running')
     await waitFor(() => expect(result.current.activeSource).toEqual({ kind: 'modal' }))
     act(() => { result.current.interrupt() })
     expect(interrupt).toHaveBeenCalledWith('tnew') // Stop целит в НОВЫЙ ход, не в tdone
   })
 
   it('a stale idle history snapshot does not override a newer turn observed via SSE', async () => {
-    // Окно открыто. send A → idle с ОТЛОЖЕННЫМ догоном GET.
     let handlers: StreamHandlers | null = null
     let resolveStaleGet!: (v: ConversationResponse) => void
     const getConversation = vi
@@ -756,19 +747,19 @@ describe('useSideAgent', () => {
     await act(async () => { await result.current.send('a') }) // idle; deferred catch-up GET in flight
     expect(result.current.requestState).toBe('idle')
 
-    // Новый ход B приходит по SSE раньше ответа своего POST (op не поднят):
+    // Ход B приходит по SSE раньше ответа своего POST (op не поднят).
     act(() => {
       handlers!.onEvent(wire(6, 'turn_accepted', { message: 'b', client_message_id: 'cb' }, 'tnew'))
       handlers!.onEvent(wire(7, 'turn_started', { command: 'claude', context_format_version: 'v1' }, 'tnew'))
     })
     expect(result.current.requestState).toBe('running')
 
-    // Протухший idle-GET A резолвится (lastSeq 3 < cursor 7) — отбрасывается.
+    // lastSeq 3 < cursor 7: отбрасывается.
     await act(async () => {
       resolveStaleGet(emptyConversation({ state: 'idle', events: [parsed(3, 'turn_completed', {}, 'tdone')], lastSeq: 3 }))
       await Promise.resolve()
     })
-    expect(result.current.requestState).toBe('running') // не откатилось в idle
+    expect(result.current.requestState).toBe('running')
     act(() => { result.current.interrupt() })
     expect(interrupt).toHaveBeenCalledWith('tnew') // Stop целит в ход из SSE
   })
@@ -787,10 +778,9 @@ describe('useSideAgent', () => {
     act(() => { emit(wire(1, 'assistant_text', { text: 'kept' })) })
     await act(async () => { result.current.close() })
     expect(close).toHaveBeenCalled()
-    expect(result.current.events).toHaveLength(1) // state survives close
+    expect(result.current.events).toHaveLength(1)
   })
 
-  // quote — file comments attached from the file browser without pausing the flow.
   describe('quote', () => {
     it('starts as null', () => {
       const { deps } = makeDeps()
@@ -874,8 +864,6 @@ describe('useSideAgent', () => {
       act(() => { result.current.setDraft('hi') })
       let sendPromise: Promise<void> = Promise.resolve()
       await act(async () => { sendPromise = result.current.send('hi') })
-      // A second batch of file comments is attached while the first send (carrying Q1) is still awaiting
-      // its response.
       act(() => { result.current.openWith('Q2') })
       await act(async () => {
         resolveSend(receipt({ turnId: 't1', state: 'running', cursor: 1 }))
@@ -885,8 +873,7 @@ describe('useSideAgent', () => {
     })
 
     it('does not wipe a freshly-attached quote even when it is textually identical to the one that was sent', async () => {
-      // Guards against comparing quotes by string value instead of by attachment identity/generation: a
-      // second openWith() carrying the exact same text as the in-flight one must still survive.
+      // Quotes are compared by attachment identity, not string value: the same text attached again must survive.
       const { deps, sendMessage } = makeDeps()
       let resolveSend: (v: SendResponse) => void = () => {}
       sendMessage.mockImplementationOnce(() => new Promise((resolve) => { resolveSend = resolve }))

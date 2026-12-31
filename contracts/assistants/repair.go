@@ -11,12 +11,10 @@ import (
 	"github.com/akopichin/afm/contracts/jsonstrict"
 )
 
-// Bound the recursive syntax repairer independently of the larger valid-result limit.
+// Bounds the recursive syntax repairer, separately from the larger result limit.
 const maxCandidateRepairBytes = 16 * 1024
 
-// RepairResult returns a syntactically repaired candidate envelope, and ok=true when it found exactly one
-// plausible envelope object in raw and that candidate differs from raw. ok=false means "nothing worth
-// re-decoding".
+// RepairResult returns a repaired envelope; ok only if exactly one plausible object was found and it differs.
 func RepairResult(raw []byte) (fixed []byte, ok bool) {
 	if err := jsonstrict.EnforceMaxBytes(raw, MaxResultBytes); err != nil {
 		return nil, false
@@ -53,13 +51,13 @@ func RepairResult(raw []byte) (fixed []byte, ok bool) {
 	return fixed, true
 }
 
-// DecodeResultWithRepair retains the legacy API; RecoverResult also returns candidate bytes and provenance.
+// DecodeResultWithRepair is the legacy API; RecoverResult also returns bytes and provenance.
 func DecodeResultWithRepair(raw []byte) (env Envelope, repaired bool, err error) {
 	env, _, kind, err := RecoverResult(raw)
 	return env, kind != "", err
 }
 
-// RecoverResult never modifies raw and returns a candidate only after strict validation.
+// RecoverResult never modifies raw and returns only strictly validated candidates.
 func RecoverResult(raw []byte) (Envelope, []byte, jsonstrict.RepairKind, error) {
 	env, original := DecodeResult(raw)
 	if original == nil {
@@ -76,7 +74,7 @@ func RecoverResult(raw []byte) (Envelope, []byte, jsonstrict.RepairKind, error) 
 			return env, fixed, jsonstrict.SchemaNormalization, nil
 		}
 	}
-	// Raw control characters can coexist with a known misplaced field in a large valid envelope.
+	// Raw control characters can coexist with a misplaced field.
 	if fixed, changed := jsonstrict.RepairRawNewlines(raw); changed {
 		if normalized, ok := NormalizeResult(fixed); ok {
 			if env, err := DecodeResult(normalized); err == nil {
@@ -102,7 +100,7 @@ func RecoverResult(raw []byte) (Envelope, []byte, jsonstrict.RepairKind, error) 
 	return Envelope{}, nil, "", original
 }
 
-// NormalizeResult moves only a recognized finding recommendation, preserving its association and text.
+// NormalizeResult moves only a recognized finding recommendation.
 func NormalizeResult(raw []byte) ([]byte, bool) {
 	if jsonstrict.EnforceMaxBytes(raw, MaxResultBytes) != nil || jsonstrict.DecodeNoDuplicates(raw) != nil {
 		return nil, false
@@ -145,10 +143,7 @@ func NormalizeResult(raw []byte) ([]byte, bool) {
 	return fixed, err == nil
 }
 
-// containsKindKey reports whether span contains the envelope discriminator "kind" as an object key, accepting
-// all three spellings jsonrepair can normalise: "kind", 'kind' or bare kind, each followed by optional
-// whitespace and ':'. Over-matching is safe: a false second candidate only triggers the refusal the task
-// already gets today, and the strict decoder remains the final authority.
+// Over-matching is safe: it only causes a refusal, and the strict decoder is final.
 func containsKindKey(span []byte) bool {
 	s := string(span)
 	for _, form := range []string{`"kind"`, `'kind'`} {
@@ -162,9 +157,7 @@ func containsKindKey(span []byte) bool {
 	return containsBareKindKey(s)
 }
 
-// containsBareKindKey looks for an unquoted "kind" key (e.g. {kind: "result"}), which jsonrepair also
-// normalises. It requires a non-identifier boundary before "kind" (so it does not match inside a longer
-// identifier like "mykind") and a ':' (optionally preceded by whitespace) after it.
+// needs a boundary before "kind" (not "mykind") and ':' after
 func containsBareKindKey(s string) bool {
 	const key = "kind"
 	for idx := 0; ; {

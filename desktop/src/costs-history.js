@@ -3,9 +3,8 @@ import { desktopDir, Mutex, readJSON, writeAtomic } from './files.js';
 import { liveMs } from './costs.js';
 
 export const RETENTION_MS = 7 * 24 * 3600 * 1000;
-// Longer silence than this between two snapshots is an observation gap.
 export const GAP_MS = 5 * 60 * 1000;
-// Within the last hour every changed snapshot is kept (at most one per SAMPLE_MS); older ones are thinned to one per bucket.
+// Last hour keeps every changed snapshot (one per SAMPLE_MS max); older ones are thinned per bucket.
 export const SAMPLE_MS = 30 * 1000;
 export const MAX_SAMPLES = 2000;
 const RECENT_MS = 3600 * 1000;
@@ -13,10 +12,8 @@ const BUCKET_MS = 10 * 60 * 1000;
 const MAX_RUNS = 50;
 const FIELDS = ['elapsedMs', 'idleMs', 'workMs', 'tokens', 'usd'];
 
-// Aggregate snapshots of observed runs for the As of and Compare views, keyed by confirmed instance and run id so a
-// reused port or new process never joins two histories. A gap or reset is kept on the snapshot after it (`gapFrom`,
-// `breaks`) and a figure AFM cannot report is null in its snapshots; both sides of each are pinned, so thinning and
-// caps never join snapshots that were not continuous.
+// Keyed by instance and run id so a reused port never joins histories. Gaps and resets (`gapFrom`, `breaks`)
+// and unreported (null) figures are pinned, so thinning never joins non-continuous snapshots.
 export class CostsHistory {
   #runs = new Map();
   #lock = new Mutex();
@@ -34,11 +31,10 @@ export class CostsHistory {
     }
   }
 
-  // Records every observed run. A stale entry opens an outage that the next good snapshot closes as a gap.
   async record(entries, now, { hidePrices = false } = {}) {
     await this.load();
     let changed = false;
-    // Runs being followed right now keep their history; only the others can give up a place.
+    // Followed runs keep their history; only others can give up a place.
     const live = new Set(entries.filter(entry => !entry.stale).map(entry => entry.key));
     for (const entry of entries) {
       const run = this.#runs.get(entry.key);
@@ -49,7 +45,6 @@ export class CostsHistory {
     if (this.#prune(now, live) || changed) await this.#save();
   }
 
-  // The host or a run cannot be read: its history is unobserved from now on.
   async markOutage(keys, now) {
     await this.load();
     let changed = false;
@@ -57,8 +52,7 @@ export class CostsHistory {
     if (changed) await this.#save();
   }
 
-  // A new run needs a free place: the oldest retained run that is no longer followed gives it up. With none to give,
-  // the run waits unrecorded until one finishes or goes stale, so followed runs never push each other out.
+  // With no unfollowed run to evict, the new one waits, so followed runs never push each other out.
   #admit(live) {
     if (this.#runs.size < MAX_RUNS) return true;
     const victim = this.#oldestUnfollowed(live);
@@ -85,7 +79,6 @@ export class CostsHistory {
     const sample = sampleOf(entry, now, hidePrices);
     const run = existing ?? { name: entry.name, projectId: entry.projectId, startedAt: entry.startedAt, samples: [], outage: null, truncated: false };
     const last = run.samples.at(-1);
-    // Money the run no longer shows (AFM hides prices or accounting is off, or Desktop hides them) is removed.
     const hadMoney = sample.usd === undefined && run.samples.some(item => item.usd !== undefined);
     if (hadMoney) run.samples.forEach(forgetMoney);
     const gapFrom = run.outage ?? (last && now - last.t > GAP_MS ? last.t : null);
@@ -103,8 +96,7 @@ export class CostsHistory {
     return true;
   }
 
-  // Older snapshots keep one per bucket (plus every pinned one next to a gap or reset), so seven days stay covered.
-  // The cap drops the oldest snapshots, after which a period that needed them is partial.
+  // The cap drops the oldest snapshots, making periods that needed them partial.
   #thin(run, now) {
     const kept = [];
     for (const [index, sample] of run.samples.entries()) {
@@ -121,7 +113,6 @@ export class CostsHistory {
     }
   }
 
-  // Turning prices off in Desktop removes all money from memory and disk.
   async dropMoney() {
     await this.load();
     for (const run of this.#runs.values()) run.samples.forEach(forgetMoney);
@@ -137,7 +128,6 @@ export class CostsHistory {
       if (keep.length) Object.assign(run, { samples: keep, truncated: true });
       else this.#runs.delete(key);
     }
-    // A store loaded over the cap sheds only runs no longer followed.
     while (this.#runs.size > MAX_RUNS) {
       const victim = this.#oldestUnfollowed(live);
       if (victim === null) break;
@@ -149,7 +139,7 @@ export class CostsHistory {
 
   #save() {
     const runs = Object.fromEntries(this.#runs);
-    // Each save rewrites the retained history, so skip indentation for this store.
+    // Saves rewrite the whole history, so no indentation.
     return this.#lock.run(() => writeAtomic(this.file, JSON.stringify({ version: 2, runs }) + '\n'));
   }
 
@@ -157,21 +147,17 @@ export class CostsHistory {
 
   run(key) { return this.#runs.get(key) ?? null; }
 
-  // The figure as of the last snapshot at or before `to`, or null. An earlier reading is never used instead: a figure
-  // the last snapshot lacks was unknown then.
+  // Never falls back to an earlier reading: a figure the last snapshot lacks was unknown then.
   valueAt(key, field, to) {
     return this.#runs.get(key)?.samples.findLast(sample => sample.t <= to)?.[field] ?? null;
   }
 
-  // Whether Desktop was watching the run at `at`: a snapshot exists at or before it and it is either still being followed
-  // or the last snapshot is not older than one observation gap. Beyond that a finished run is no longer part of the picture.
   presentAt(key, at, following) {
     const samples = this.#runs.get(key)?.samples;
     if (!samples?.length || samples[0].t > at) return false;
     return following || at <= samples.at(-1).t + GAP_MS;
   }
 
-  // When the figures as of `at` were really read, and whether `at` falls into a stretch nobody observed.
   observation(key, at) {
     const run = this.#runs.get(key);
     const sample = run?.samples.findLast(item => item.t <= at);
@@ -181,7 +167,7 @@ export class CostsHistory {
     return { observedAt: sample.t, gap };
   }
 
-  // Keep the first and last readings per bucket, with their real times, so a gap does not erase older points.
+  // Keeps first and last readings per bucket, so a gap does not erase older points.
   recorded(key, field, from, to, buckets) {
     const run = this.#runs.get(key);
     if (!run) return [];
@@ -201,9 +187,7 @@ export class CostsHistory {
     }));
   }
 
-  // Growth of `field` for one run between `from` and `to`. `partial` means there was no snapshot at or before
-  // `from` and the run did not start inside the period, or older snapshots were dropped; `gaps` counts the stretches
-  // inside the period in which this field was not followed (see missedStretches), whose change is not counted.
+  // `partial`: no baseline at or before `from`, or older snapshots dropped; `gaps`: unfollowed stretches not counted.
   delta(key, field, from, to) {
     return this.deltas(key, field, [[from, to]])[0];
   }
@@ -211,7 +195,7 @@ export class CostsHistory {
   deltas(key, field, ranges) {
     const run = this.#runs.get(key);
     if (!run) return ranges.map(() => null);
-    // Every chart slice uses the same gaps, including stretches ending after that slice.
+    // Slices share the same gaps, including stretches ending after the slice.
     const stretches = missedStretches(run, field);
     const ordered = run.samples.every((sample, i, samples) => i === 0 || sample.t >= samples[i - 1].t);
     return ranges.map(([from, to]) => deltaWithin(run, field, from, to, stretches, ordered));
@@ -266,9 +250,7 @@ function deltaWithin(run, field, from, to, stretches, ordered) {
   return { value, observed, partial: !base && !covered, gaps, from: (base ?? first).t };
 }
 
-// Stretches in which `field` was not followed: unobserved time (including an outage still going on), snapshots without
-// the field (from its last reading before them to its next one, if any) and its resets. Built from every kept snapshot,
-// also those after the period asked about; overlapping stretches are one.
+// Unobserved time, snapshots lacking the field and resets; built from all snapshots, overlaps merged.
 function missedStretches(run, field) {
   const stretches = [];
   let last = null;
@@ -295,8 +277,7 @@ function missedStretches(run, field) {
   return joined;
 }
 
-// Marks the figures that went back in `sample` and pins both snapshots wherever a figure goes back, appears or
-// disappears, so the growth on either side and the stretch without it survive thinning. Returns whether it did.
+// Pins both snapshots where a figure goes back, appears or disappears, so thinning keeps the stretch.
 function markBreaks(last, sample) {
   const breaks = FIELDS.filter(field => sample[field] != null && last[field] != null && sample[field] < last[field]);
   const switched = FIELDS.some(field => (sample[field] == null) !== (last[field] == null));
@@ -305,8 +286,7 @@ function markBreaks(last, sample) {
   return breaks.length > 0 || switched;
 }
 
-// Version 1 kept gaps apart from the snapshots and could lose them, or the snapshot before a reset, when compacting:
-// the stretch before each snapshot it marked counts as unobserved, and a period without a baseline as partial.
+// v1 could lose gaps or pre-reset snapshots: marked stretches are unobserved, no baseline means partial.
 function fromVersion1(run) {
   const stored = new Map((run.gaps ?? []).map(gap => [gap.to, gap.from]));
   const samples = [];
@@ -321,7 +301,6 @@ function fromVersion1(run) {
   return { name: run.name, projectId: run.projectId, startedAt: run.startedAt, samples, outage: run.outage ?? null, truncated: true };
 }
 
-// Removes money and the marks about it, so nothing about prices stays once they are hidden.
 function forgetMoney(sample) {
   delete sample.usd;
   const breaks = sample.breaks?.filter(field => field !== 'usd');

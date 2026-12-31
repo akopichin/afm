@@ -17,8 +17,6 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// captureStream redirects *streamVar (os.Stdout or os.Stderr) for the duration of fn and returns everything
-// written to it. For capturing both streams at once, see captureOutput below.
 func captureStream(t *testing.T, streamVar **os.File, fn func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -41,19 +39,16 @@ func captureStream(t *testing.T, streamVar **os.File, fn func()) string {
 	return buf.String()
 }
 
-// captureStdout redirects os.Stdout for the duration of fn and returns everything written to it.
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	return captureStream(t, &os.Stdout, fn)
 }
 
-// captureStderr redirects os.Stderr for the duration of fn and returns everything written to it.
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
 	return captureStream(t, &os.Stderr, fn)
 }
 
-// writeEventsLog writes authoritative stage transitions, including multiple transitions per stage.
 func writeEventsLog(t *testing.T, runDir string, transitions []state.Transition) {
 	t.Helper()
 	if err := os.MkdirAll(runDir, 0755); err != nil {
@@ -138,7 +133,6 @@ func TestCheckDoesNotBlockOnActiveRunLock(t *testing.T) {
 	}
 }
 
-// TestCheckNoRuns verifies the error path when no run directories exist.
 func TestCheckNoRuns(t *testing.T) {
 	chdirTemp(t)
 
@@ -191,7 +185,6 @@ func TestLastLogAction_ReviewOnly(t *testing.T) {
 	}
 }
 
-// writeUsageLog writes usage.jsonl fixtures for read-only accounting checks.
 func writeUsageLog(t *testing.T, runDir string, recs []accounting.UsageRecord) {
 	t.Helper()
 	if err := os.MkdirAll(runDir, 0755); err != nil {
@@ -213,8 +206,7 @@ func writeUsageLog(t *testing.T, runDir string, recs []accounting.UsageRecord) {
 
 func TestCheckShowsCostColumnsAndTotal(t *testing.T) {
 	chdirTemp(t)
-	// Деньги показываются только при show_money (дефолт — скрыто); эта проверка
-	// именно про денежные колонки, поэтому явно включаем флаг.
+	// Деньги скрыты по умолчанию, а проверяются именно денежные колонки.
 	t.Setenv("AFM_ACCOUNTING_SHOW_MONEY", "1")
 
 	runDir := makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusDone)
@@ -358,7 +350,6 @@ func TestCheck_AccountingDisabledHidesCost(t *testing.T) {
 	}
 }
 
-// captureOutput captures stdout and stderr separately; check writes directly to process streams.
 func captureOutput(t *testing.T, fn func()) (stdout, stderr string) {
 	t.Helper()
 	outR, outW, err := os.Pipe()
@@ -460,8 +451,7 @@ func TestCheck_LoadErrorMatrix(t *testing.T) {
 	t.Run("other read error", func(t *testing.T) {
 		chdirTemp(t)
 		runDir := makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusDone)
-		// usage.jsonl as a DIRECTORY is a portable way to force a read error (EISDIR) without chmod, which is
-		// unstable across users/CI (e.g. root always bypasses permission bits).
+		// usage.jsonl as a directory forces a read error without chmod, which root bypasses.
 		if err := os.MkdirAll(filepath.Join(runDir, "usage.jsonl"), 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -536,14 +526,12 @@ func TestCoverageNote_SumsCountNotGroups(t *testing.T) {
 }
 
 func TestStatusColor_PausedGetsItsOwnColor(t *testing.T) {
-	// paused needs a human decision (Continue), same class as awaiting_approval — it must not fall into the
-	// same colorGray bucket as genuinely inert statuses like pending/ready.
+	// paused needs a human decision, so it must not look inert.
 	if got := statusColor(state.StatusPaused); got == colorGray {
 		t.Error("statusColor(paused) = colorGray, want a distinct attention color")
 	}
 }
 
-// A stage waiting for a provider usage limit is yellow, and LAST ACTION names the provider and until when (UTC).
 func TestCheck_AwaitingQuotaIsYellowAndNamesProviderAndUntil(t *testing.T) {
 	chdirTemp(t)
 	until := time.Date(2026, 10, 23, 23, 51, 0, 0, time.UTC)
@@ -574,7 +562,6 @@ func TestCheck_AwaitingQuotaIsYellowAndNamesProviderAndUntil(t *testing.T) {
 	}
 }
 
-// A stage paused out of a quota park shows why it is paused instead of the stale agent log line.
 func TestCheck_QuotaPausedShowsTheReason(t *testing.T) {
 	chdirTemp(t)
 	reset := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
@@ -601,8 +588,7 @@ func TestCheck_QuotaPausedShowsTheReason(t *testing.T) {
 	}
 }
 
-// A human Pause of a stage that waits for a limit leaves no pause reason: LAST ACTION must not promise a resume
-// at the old until, because only Continue probes now.
+// A manual Pause leaves no pause reason: only Continue probes, so no resume at the old until.
 func TestCheck_ManualPauseOfQuotaWaitDoesNotPromiseResumeAtUntil(t *testing.T) {
 	chdirTemp(t)
 	runDir := filepath.Join(".afm", "runs", "flow-20260101-120000")
@@ -631,8 +617,7 @@ func TestCheck_ManualPauseOfQuotaWaitDoesNotPromiseResumeAtUntil(t *testing.T) {
 	}
 }
 
-// An ordinary pause (not out of a quota park) keeps the normal LAST ACTION even though the stage still carries
-// its earlier quota series.
+// The stage still carries its earlier quota series.
 func TestCheck_OrdinaryPauseIgnoresCarriedQuota(t *testing.T) {
 	chdirTemp(t)
 	runDir := filepath.Join(".afm", "runs", "flow-20260101-120000")
@@ -659,7 +644,6 @@ func TestCheck_OrdinaryPauseIgnoresCarriedQuota(t *testing.T) {
 	}
 }
 
-// A run that declared no budget has no Budgets section; the table is unchanged.
 func TestCheck_NoBudgetsNoSection(t *testing.T) {
 	chdirTemp(t)
 	makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusDone)
@@ -676,8 +660,6 @@ func TestCheck_NoBudgetsNoSection(t *testing.T) {
 	}
 }
 
-// An unreadable budget journal is one note; the command and its exit code are unaffected, with accounting
-// display off as well.
 func TestCheck_BudgetReadFailureIsOneNote(t *testing.T) {
 	chdirTemp(t)
 	t.Setenv("AFM_ACCOUNTING", "0")
@@ -715,7 +697,7 @@ func TestLastLogAction_TruncatesByRunes(t *testing.T) {
 	}
 }
 
-// A long log is read from its end: the window may begin inside a rune, and the last line is still whole.
+// The tail window may begin inside a rune.
 func TestLastLogAction_ReadsOnlyTheTailOfALongLog(t *testing.T) {
 	dir := t.TempDir()
 	filler := strings.Repeat("жж жж жж\n", lastLogBlockBytes) // far more than the tail window, odd rune offsets
@@ -740,7 +722,7 @@ func TestLastLogAction_BlankLatestLogFallsBackToTheEarlierOne(t *testing.T) {
 	}
 }
 
-// A last line longer than the block read from the end still shows its beginning, not a slice of its middle.
+// Shows the beginning of the long line, not its middle.
 func TestLastLogAction_LongLastLineShowsItsBeginning(t *testing.T) {
 	dir := t.TempDir()
 	body := "earlier\nACTION: " + strings.Repeat("ж", 3*lastLogBlockBytes) + "\n\n"

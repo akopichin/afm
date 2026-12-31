@@ -80,7 +80,7 @@ func TestStageTimingView_FilledWithoutAccounting(t *testing.T) {
 	}
 }
 
-// open is read from the stored interval, so a finished run exposes none.
+// open comes from the stored interval, so a finished run exposes none.
 func TestBuildStageViews_TimingOpenAbsentAfterEndRun(t *testing.T) {
 	runDir := t.TempDir()
 	store, err := implstate.Open(runDir, []string{"s1"})

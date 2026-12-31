@@ -22,7 +22,6 @@ const (
 )
 
 // ErrResponseTooLarge means the dashboard returned more bytes than this SDK accepts.
-// No partial response is returned to the caller.
 var ErrResponseTooLarge = errors.New("afmsdk: response too large")
 
 // HTTPError exposes the status of a rejected dashboard request.
@@ -35,8 +34,7 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("afmsdk: dashboard HTTP %d: %s", e.StatusCode, e.Body)
 }
 
-// Connect opens an already running dashboard on the given local TCP port. It
-// neither checks a PID nor starts or owns an afm process.
+// Connect opens an already running dashboard on a local port; it does not own the afm process.
 func Connect(ctx context.Context, dashboardPort int) (*Run, error) {
 	if dashboardPort < 1 || dashboardPort > 65535 {
 		return nil, fmt.Errorf("afmsdk: invalid dashboard port %d", dashboardPort)

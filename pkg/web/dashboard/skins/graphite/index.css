@@ -1,5 +1,4 @@
-/* pkg/web/dashboard/skins/graphite/index.css — Graphite skin. Rules after @import win over base at equal
-   specificity by cascade order (same convention as coffee/goga). */
+/* Rules after @import win over base at equal specificity. */
 
 @import url("../base/tokens.css");
 @import url("../base/reset.css");
@@ -25,7 +24,7 @@
 @import url("../base/comments.css");
 
 :root[data-theme="dark"] {
-  /* === semantic tokens — graphite dark (authored natively) === */
+  /* semantic tokens: dark */
   --surface-canvas:        #0b111b;
   --surface-raised:        #111a27;
   --surface-overlay:       #141f2e;
@@ -37,8 +36,7 @@
 
   --text-primary:   #f5f7fb;
   --text-secondary: #b3bccb;
-  /* muted lifted from #758196 (4.44:1 on raised) to clear AA 4.5:1 for the
-     10.5–13px secondary text that uses it (stage ordinal/status, metric labels). */
+  /* Lifted for AA 4.5:1 on raised. */
   --text-muted:     #97a1b4;
 
   --accent-primary:     #5f78ff;
@@ -50,16 +48,14 @@
   --danger:             #f06b78;
   --danger-rgb:         240, 107, 120;
 
-  /* Violet cache-write segments stay distinct from indigo interaction and mint success colors. */
+  /* Distinct from indigo interaction and mint success. */
   --cost-cachewrite: #c084fc;
 
-  /* Dedicated cost tokens provide contrast on cost surfaces. */
   --cost-rail:        #97a1b4;
   --cost-rail-strong: #b3bccb;
   --cost-warning:     #f2b84b;
 
   --overlay-scrim:  rgba(0, 0, 0, 0.60);
-  /* Form borders, disabled text and the focus ring keep 3:1 on canvas and raised surfaces. */
   --text-disabled:  #6b768a;
   --control-border: #6b768a;
   --focus-ring:     var(--accent-primary);
@@ -72,8 +68,7 @@
   --font-ui:   "Geist Sans", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 
-  /* === legacy vars consumed by base/*.css — mapped onto the graphite palette,
-     as var() references to keep one source of truth where 1:1 === */
+  /* legacy vars consumed by base/*.css */
   --bg:       var(--surface-canvas);
   --bg-elev:  var(--surface-raised);
   --panel-bg: rgba(17, 26, 39, 0.92);   /* raised @ ~0.92 */
@@ -93,21 +88,18 @@
   --dialog-option-text:     #b9c4ff;
   --btn-cancel-dialog-text: #f4838d;
 
-  /* black scrim veil, same across themes/skins (not tinted, like coffee) */
   --overlay-scrim-rgb: 0, 0, 0;
 
-  /* legacy aliases */
   --text:     var(--ink);
   --text-dim: var(--ink-dim);
-  /* Stage time bar: work, waiting and paused must differ in hue — --accent-primary and --attention share one colour in most skins. */
+  /* Time bar: work, waiting and paused must differ in hue. */
   --cost-time-work:    #5f78ff;
   --cost-time-waiting: #f2b84b;
   --cost-time-paused:  #97a1b4;
 }
 
 :root[data-theme="light"] {
-  /* === semantic tokens — graphite light: cool paper + soft slate, white
-     elevated surfaces (NOT an inverted dark theme) === */
+  /* semantic tokens: light (not an inverted dark theme) */
   --surface-canvas:        #f3f5f9;
   --surface-raised:        #ffffff;
   --surface-overlay:       #ffffff;
@@ -119,14 +111,12 @@
 
   --text-primary:   #161b25;
   --text-secondary: #485366;
-  /* muted darkened from #7b879a (3.33:1 on canvas) to clear AA 4.5:1 for the
-     small secondary text (stage ordinal/status, metric labels, actor/gap). */
+  /* Darkened for AA 4.5:1 on canvas. */
   --text-muted:     #5a6577;
 
   --accent-primary:     #4d63d7;
   --accent-primary-rgb: 77, 99, 215;
-  /* attention darkened from #b96b08 (3.72:1 on canvas) to clear AA 4.5:1 where
-     it colors small status labels; still an unmistakable amber. */
+  /* Darkened for AA 4.5:1 on small status labels. */
   --attention:          #9c5a06;
   --attention-rgb:      156, 90, 6;
   --success:            #187d59;
@@ -134,17 +124,14 @@
   --danger:             #c44150;
   --danger-rgb:         196, 65, 80;
 
-  /* cost-ui increment2 (task-12): darkened for AA on the white/near-white
-     raised surface, still a clear violet next to accent-primary/success. */
+  /* Darkened for AA on the raised surface. */
   --cost-cachewrite: #9333ea;
 
-  /* Cost tokens for the light theme. */
   --cost-rail:        #5a6577;
   --cost-rail-strong: #485366;
   --cost-warning:     #9c5a06;
 
   --overlay-scrim:  rgba(15, 20, 30, 0.45);
-  /* Form borders, disabled text and the focus ring keep 3:1 on canvas and raised surfaces. */
   --text-disabled:  #848e9d;
   --control-border: #848e9d;
   --focus-ring:     var(--accent-primary);
@@ -157,7 +144,7 @@
   --font-ui:   "Geist Sans", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 
-  /* === legacy vars === */
+  /* legacy vars */
   --bg:       var(--surface-canvas);
   --bg-elev:  var(--surface-raised);
   --panel-bg: rgba(255, 255, 255, 0.92);
@@ -177,10 +164,8 @@
   --dialog-option-text:     #4455c1;
   --btn-cancel-dialog-text: #c44150;
 
-  /* same black scrim veil as dark (deliberately unchanged on light) */
   --overlay-scrim-rgb: 0, 0, 0;
 
-  /* legacy aliases */
   --text:     var(--ink);
   --text-dim: var(--ink-dim);
   --cost-time-work:    #4d63d7;
@@ -188,19 +173,18 @@
   --cost-time-paused:  #5a6577;
 }
 
-/* Override base fills with graphite RGB tokens; place rules after imports so the theme wins the cascade. */
+/* After the imports so the theme wins the cascade. */
 
 ::selection { background: rgba(var(--accent-primary-rgb), 0.28); }
 
-/* No lamp/radial decor: flat canvas in BOTH themes (identity from material,
-   not glow). */
+/* Flat canvas in both themes, no decor. */
 :root[data-theme="dark"] #main,
 :root[data-theme="light"] #main {
   background-image: none;
   background-color: var(--bg);
 }
 
-/* base/layout.css: progress bar, jump-latest, icon-btn */
+/* base/layout.css */
 .progress-bar { background: rgba(var(--accent-primary-rgb), 0.12); }
 .progress-fill {
   background: linear-gradient(90deg, rgba(var(--accent-primary-rgb), 0.30), var(--accent-primary));
@@ -210,11 +194,10 @@
 
 /* base/stages-list.css */
 .stage-item:hover { background: rgba(var(--accent-primary-rgb), 0.06); --text-muted: var(--text-secondary); }
-/* Спокойное выделение: равномерный тонкий тинт + левый акцент-маркер из base
-   (без градиента-«карточки» и без sweep). */
+/* Ровный тинт и акцент-маркер из base, без градиента и sweep. */
 .stage-item.active { background: rgba(var(--accent-primary-rgb), 0.08); --text-muted: var(--text-secondary); }
 
-/* base/plan-panel.css (only hardcoded bg fills; border-left already on tokens) */
+/* base/plan-panel.css */
 .line-commented [data-line].is-hover { background: rgba(var(--accent-primary-rgb), 0.05); --text-muted: var(--text-secondary); }
 .line-commented [data-line].has-comment { background: rgba(var(--attention-rgb), 0.09); --text-muted: var(--text-secondary); }
 .line-commented [data-line].has-comment.is-hover { background: rgba(var(--attention-rgb), 0.14); --text-muted: var(--text-secondary); }
@@ -242,7 +225,7 @@
   40%  { box-shadow: 0 0 0 1px rgba(var(--accent-primary-rgb), 0.55), 0 0 24px rgba(var(--accent-primary-rgb), 0.4), inset 0 0 16px rgba(var(--accent-primary-rgb), 0.12); }
   100% { box-shadow: 0 0 0 0 transparent, 0 0 0 transparent, inset 0 0 0 transparent; }
 }
-/* Retint dialog pending and option fills with theme RGB tokens. */
+/* dialog fills */
 .dialog-pending { background: linear-gradient(180deg, rgba(var(--accent-primary-rgb), 0.10), rgba(var(--accent-primary-rgb), 0.02)); --text-muted: var(--text-secondary); }
 .dialog-pending .dialog-options button:hover { box-shadow: 0 0 8px rgba(var(--accent-primary-rgb), 0.40); }
 .dialog-pending .dialog-options button.selected {
@@ -255,8 +238,8 @@
 .feed-entry { border-bottom-color: rgba(var(--accent-primary-rgb), 0.05); }
 .feed-entry:hover { background: rgba(var(--accent-primary-rgb), 0.05); --text-muted: var(--text-secondary); }
 
-/* base/layout.css — .resize-handle (pure rgba(183,135,255,X), not var). */
+/* base/layout.css: .resize-handle */
 .resize-handle { background: rgba(var(--accent-primary-rgb), 0.2); }
 
-/* base/plan-panel.css — .comment-remove (pure rgba(111,212,204,X), not var). */
+/* base/plan-panel.css: .comment-remove */
 .comment-remove { border-color: rgba(var(--accent-primary-rgb), 0.4); }

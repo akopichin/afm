@@ -1,5 +1,4 @@
-// Типизированный клиент к GET /api/usage/analytics — деталям «Models & agents». Один запрос = один вид из одной
-// ревизии; опрос и устаревшие ответы — забота хука use-usage-analytics.
+// Один запрос = один вид из одной ревизии; опрос и устаревшие ответы в use-usage-analytics.
 
 import {
   parseUsageAnalytics,
@@ -13,7 +12,7 @@ import {
   type UsageView,
 } from '../types/usage-analytics'
 
-// Пустая строка / null — параметр не передаётся. focusJob и cursor взаимоисключающи: отправляется focusJob.
+// Пустая строка или null не передаётся. focusJob и cursor взаимоисключающи: уходит focusJob.
 export type UsageRequest = {
   view: UsageView
   group: UsageGroup
@@ -28,8 +27,7 @@ export type UsageRequest = {
   focusJob: string
 }
 
-// UsageAnalyticsRequestError: status — HTTP-статус (200 для ответа неверной формы), code — машинный код из тела
-// 400/409 либо null.
+// status 200 — ответ неверной формы; code — из тела 400/409 либо null.
 export class UsageAnalyticsRequestError extends Error {
   constructor(
     public status: number,
@@ -41,7 +39,7 @@ export class UsageAnalyticsRequestError extends Error {
   }
 }
 
-// usageAnalyticsUrl кодирует значения фильтров через URLSearchParams: ID — значения параметров, а не пути.
+// ID идут значениями параметров, а не путём.
 export function usageAnalyticsUrl(request: UsageRequest): string {
   const params = new URLSearchParams({ view: request.view, group: request.group, scope: request.scope })
   const optional: [string, string | number | null][] = [

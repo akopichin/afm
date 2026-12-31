@@ -33,11 +33,8 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Остановка прохода: Shutdown, пока сервер жив; недренированный ран получает ровно один повтор — ещё один срок той же
-// длины (5 минут без запроса остановки, 30 s после Ctrl+C), затем сервер закрывается без ожидания, Close, код не 0.
-// Логику проверяет подставной ран с короткими сроками; дочерний `afm run --mode core` держит настоящий ход Assistant.
+// Shutdown при живом сервере, ровно один повтор, затем закрытие сервера, Close и код не 0.
 
-// stopCall — что увидел один вызов Shutdown.
 type stopCall struct {
 	doneAtStart bool          // контекст уже закончился, когда вызов начался
 	left        time.Duration // сколько оставалось до срока контекста в начале вызова
@@ -45,8 +42,7 @@ type stopCall struct {
 	err         error // ошибка контекста, когда вызов вернулся
 }
 
-// fakeStoppableRun — ран, который отвечает на Shutdown функцией теста и записывает порядок шагов остановки вместе с
-// шагами сервера (fakeServer).
+// Пишет порядок шагов остановки вместе с шагами fakeServer.
 type fakeStoppableRun struct {
 	mu       sync.Mutex
 	steps    []string
@@ -54,7 +50,7 @@ type fakeStoppableRun struct {
 	started  chan int // номер начатого вызова Shutdown
 	shutdown func(ctx context.Context, n int) error
 	close    func() error // nil — Close без ошибки
-	// serverDropped закрывается, когда остановка закрыла сервер без ожидания.
+	// Закрывается, когда остановка закрыла сервер без ожидания.
 	serverDropped chan struct{}
 }
 
@@ -101,7 +97,6 @@ func (f *fakeStoppableRun) recorded() ([]string, []stopCall) {
 	return slices.Clone(f.steps), slices.Clone(f.calls)
 }
 
-// fakeServer записывает шаги сервера в журнал подставного рана.
 type fakeServer struct{ run *fakeStoppableRun }
 
 func (s fakeServer) Shutdown(context.Context) error {
@@ -115,29 +110,25 @@ func (s fakeServer) Close() error {
 	return nil
 }
 
-// stopFake — stopRun подставного рана с его сервером.
 func stopFake(signal context.Context, run *fakeStoppableRun, periods stopPeriods, out io.Writer) error {
 	return stopRun(signal, run, fakeServer{run}, periods, out)
 }
 
-// stageAgentsRunning — ответ движка о незавершённых агентах стадий на контексте вызова.
 func stageAgentsRunning(ctx context.Context) error {
 	return &engine.NotDrainedError{Pending: []string{"stage agents"}, Err: ctx.Err()}
 }
 
-// assistantRunning — ответ движка о ходе Assistant, который не кончился за собственное ограниченное ожидание движка.
+// Ход не кончился за ограниченное ожидание самого движка.
 func assistantRunning(ctx context.Context) error {
 	return &engine.NotDrainedError{Pending: []string{"assistant"}, Err: ctx.Err()}
 }
 
-// untilPeriodEnds — вызов, который работник держит до конца срока.
 func untilPeriodEnds(ctx context.Context, _ int) error {
 	<-ctx.Done()
 	return stageAgentsRunning(ctx)
 }
 
-// stopRunCutByCtrlC — stopRun со сроком в час, который может закончить только Ctrl+C: остановка, не вернувшаяся за
-// десять секунд, означает, что Ctrl+C её не оборвал.
+// Не вернувшаяся за 10s остановка означает, что Ctrl+C её не оборвал.
 func stopRunCutByCtrlC(signal context.Context, t *testing.T, run *fakeStoppableRun, periods stopPeriods, out *bytes.Buffer) error {
 	t.Helper()
 	result := make(chan error, 1)
@@ -151,7 +142,6 @@ func stopRunCutByCtrlC(signal context.Context, t *testing.T, run *fakeStoppableR
 	}
 }
 
-// Ран, дренированный первым вызовом: сервер останавливается штатно (с ожиданием запросов), Close — последним.
 func TestStopRun_DrainedRunStopsTheServerThenClosesTheRun(t *testing.T) {
 	run := newFakeStoppableRun(func(context.Context, int) error { return nil })
 	var out bytes.Buffer
@@ -173,8 +163,7 @@ func TestStopRun_DrainedRunStopsTheServerThenClosesTheRun(t *testing.T) {
 	}
 }
 
-// Работник не освобождается: ровно один повтор с тем же сроком пути, сервер жив во время обоих сроков, затем его
-// соединения рвутся, Close, вывод называет незавершённых, ошибка доходит до вызывающего.
+// Повтор с тем же сроком, сервер жив оба срока.
 func TestStopRun_UndrainedRunIsRetriedOnceThenStoppedWithoutADrain(t *testing.T) {
 	const wantUnrequested, wantRequested = 80 * time.Millisecond, 40 * time.Millisecond
 	closeErr := &engine.NotDrainedError{Pending: []string{"stage agents"}}
@@ -226,7 +215,7 @@ func TestStopRun_UndrainedRunIsRetriedOnceThenStoppedWithoutADrain(t *testing.T)
 			}
 			first, retry := calls[0], calls[1]
 			if c.ctrlC {
-				// The owner already asked to stop: the first attempt does not wait, the Assistant is cut at once.
+				// The owner already asked to stop: the first attempt does not wait.
 				if !first.doneAtStart {
 					t.Errorf("first attempt = %+v, want it ended before it began", first)
 				}
@@ -243,7 +232,6 @@ func TestStopRun_UndrainedRunIsRetriedOnceThenStoppedWithoutADrain(t *testing.T)
 	}
 }
 
-// Повтор, который дренировал ран, — штатная остановка: сервер ждёт свои запросы, ошибки нет.
 func TestStopRun_RetryThatDrainsEndsTheStopNormally(t *testing.T) {
 	run := newFakeStoppableRun(func(ctx context.Context, n int) error {
 		if n == 1 {
@@ -267,8 +255,7 @@ func TestStopRun_RetryThatDrainsEndsTheStopNormally(t *testing.T) {
 	}
 }
 
-// Конец повтора окончателен. Вызов Shutdown, начатый внутри срока, ещё ждёт прерванный ход, когда срок кончается:
-// сервер закрывается сразу, а ход, кончившийся после срока, не делает остановку штатной. Close — после этого вызова.
+// Ход, кончившийся после срока, не делает остановку штатной; Close: после этого вызова.
 func TestStopRun_RetryEndsOnTimeWhileAShutdownCallStillWaits(t *testing.T) {
 	var run *fakeStoppableRun
 	run = newFakeStoppableRun(func(ctx context.Context, n int) error {
@@ -276,7 +263,7 @@ func TestStopRun_RetryEndsOnTimeWhileAShutdownCallStillWaits(t *testing.T) {
 			return untilPeriodEnds(ctx, n)
 		}
 		<-ctx.Done()
-		// The engine still waits for the turn; it ends only once the server is gone, or never.
+		// The turn ends only once the server is gone, or never.
 		select {
 		case <-run.serverDropped:
 			run.step("turn ended")
@@ -303,16 +290,14 @@ func TestStopRun_RetryEndsOnTimeWhileAShutdownCallStillWaits(t *testing.T) {
 	}
 }
 
-// Работа, которую называет движок, меняется за повтор: агенты стадии кончились, а прерванный ход Assistant ещё идёт.
-// Остановка без дренажа называет работу, о которой движок сообщил последней, — в ответе внутри срока или в ответе
-// вызова, который ещё ждал в конце срока, — а не работу из первого срока.
+// Называется работа из последнего ответа движка, а не из первого срока.
 func TestStopRun_ForcedStopNamesTheWorkTheEngineReportedLast(t *testing.T) {
 	cases := []struct {
 		name  string
 		retry func(run *fakeStoppableRun, ctx context.Context, n int) error // вызовы повтора, n ≥ 2
 	}{
 		{
-			// The engine named the Assistant within the retry; the next call waited for the turn past the retry.
+			// The next call waited for the turn past the retry.
 			name: "answer within the retry",
 			retry: func(run *fakeStoppableRun, ctx context.Context, n int) error {
 				if n == 2 {
@@ -322,7 +307,6 @@ func TestStopRun_ForcedStopNamesTheWorkTheEngineReportedLast(t *testing.T) {
 			},
 		},
 		{
-			// The stage agents ended near the end of the retry, and the same call still waited for the turn then.
 			name: "answer of the call still waiting",
 			retry: func(run *fakeStoppableRun, ctx context.Context, _ int) error {
 				<-ctx.Done()
@@ -356,8 +340,7 @@ func TestStopRun_ForcedStopNamesTheWorkTheEngineReportedLast(t *testing.T) {
 	}
 }
 
-// expiringRetry — повтор, срок которого кончает сам тест: Err сообщает конец срока, как только тест его объявил, а Done
-// не закрывается никогда. Так ответ вызова оказывается у drainUntil раньше, чем тот увидит конец срока.
+// Done не закрывается: ответ вызова доходит до drainUntil раньше, чем тот увидит конец срока.
 type expiringRetry struct {
 	context.Context
 	expired atomic.Bool
@@ -372,8 +355,7 @@ func (r *expiringRetry) Err() error {
 	return nil
 }
 
-// Ход кончился уже после конца повтора, и ответ «дренирован» готов раньше, чем drainUntil обработал конец срока: такой
-// дренаж запоздал и не засчитывается, остановка называет работу, о которой движок сообщил последней.
+// Запоздавший дренаж не засчитывается.
 func TestDrainUntil_DrainAnsweredAfterTheRetryEndedDoesNotCount(t *testing.T) {
 	retry := &expiringRetry{Context: context.Background()}
 	run := newFakeStoppableRun(func(context.Context, int) error {
@@ -392,8 +374,7 @@ func TestDrainUntil_DrainAnsweredAfterTheRetryEndedDoesNotCount(t *testing.T) {
 	}
 }
 
-// unnoticedDeadline — повтор, срок которого прошёл, а горутина таймера контекста ещё не отменила его: Deadline уже в
-// прошлом, Err даёт nil, Done не закрывается.
+// Срок прошёл, но таймер ещё не отменил контекст: Err nil, Done не закрыт.
 type unnoticedDeadline struct {
 	context.Context
 	deadline time.Time
@@ -403,8 +384,7 @@ func (r unnoticedDeadline) Deadline() (time.Time, bool) { return r.deadline, tru
 func (unnoticedDeadline) Done() <-chan struct{}         { return nil }
 func (unnoticedDeadline) Err() error                    { return nil }
 
-// Ход кончился сразу после срока повтора, когда контекст ещё не сообщил о его конце: срок решают часы, такой дренаж
-// запоздал и не засчитывается.
+// Срок решают часы, а не контекст.
 func TestDrainUntil_DrainAnsweredPastTheDeadlineBeforeTheContextNoticedDoesNotCount(t *testing.T) {
 	retry := unnoticedDeadline{Context: context.Background(), deadline: time.Now().Add(20 * time.Millisecond)}
 	run := newFakeStoppableRun(func(context.Context, int) error {
@@ -423,7 +403,6 @@ func TestDrainUntil_DrainAnsweredPastTheDeadlineBeforeTheContextNoticedDoesNotCo
 	}
 }
 
-// untilServerDropped — вызов, который движок держит, пока остановка не закрыла сервер, и затем отвечает answer.
 func untilServerDropped(run *fakeStoppableRun, answer error) error {
 	select {
 	case <-run.serverDropped:
@@ -432,11 +411,8 @@ func untilServerDropped(run *fakeStoppableRun, answer error) error {
 	return answer
 }
 
-// Движок ждёт прерванный ход Assistant лишь несколько секунд на вызов и отвечает «ещё идёт» раньше конца срока. Срок
-// ждёт сам: afm вызывает Shutdown снова, сервер жив, а ход, кончившийся до конца срока, даёт штатную остановку —
-// без второго объявления и без закрытия без дренажа.
+// Движок отвечает «ещё идёт» раньше конца срока: afm зовёт Shutdown снова, и это всё ещё штатная остановка.
 func TestStopRun_PeriodOutlastsTheEnginesBoundedWait(t *testing.T) {
-	// boundedWait — ответ движка о ходе, который не кончился за его собственное ожидание, пока срок ещё идёт.
 	boundedWait := func(ctx context.Context) error {
 		time.Sleep(10 * time.Millisecond)
 		return assistantRunning(ctx)
@@ -486,7 +462,6 @@ func TestStopRun_PeriodOutlastsTheEnginesBoundedWait(t *testing.T) {
 	}
 }
 
-// Ctrl+C во время длинного первого срока обрывает его сразу, а повтор ждёт короткий срок.
 func TestStopRun_CtrlCCutsTheLongAttemptAndTheRetryWaitsTheShortPeriod(t *testing.T) {
 	const wantRequested = 40 * time.Millisecond
 	signal, interrupt := context.WithCancel(context.Background())
@@ -518,7 +493,7 @@ func TestStopRun_CtrlCCutsTheLongAttemptAndTheRetryWaitsTheShortPeriod(t *testin
 	}
 }
 
-// Ctrl+C во время длинного повтора тоже обрывает его сразу: третьего срока нет, остановка идёт без дренажа.
+// Третьего срока нет.
 func TestStopRun_CtrlCDuringTheLongRetryStopsWithoutWaiting(t *testing.T) {
 	signal, interrupt := context.WithCancel(context.Background())
 	defer interrupt()
@@ -544,7 +519,6 @@ func TestStopRun_CtrlCDuringTheLongRetryStopsWithoutWaiting(t *testing.T) {
 	}
 }
 
-// Повтор — только для незавершённого дренажа: другая ошибка Shutdown сразу ведёт к остановке без дренажа.
 func TestStopRun_OtherShutdownErrorIsNotRetried(t *testing.T) {
 	run := newFakeStoppableRun(func(context.Context, int) error { return engine.ErrClosed })
 	var out bytes.Buffer
@@ -563,9 +537,7 @@ func TestStopRun_OtherShutdownErrorIsNotRetried(t *testing.T) {
 	}
 }
 
-// Остановка без дренажа рвёт соединения настоящего сервера раньше, чем Close рана: обработчик, который ещё читает тело
-// запроса, получает ошибку, а WebSocket, чья запись застряла на клиенте, который не читает, закрыт вместе с его
-// обработчиком, — пока Close задержан и ни один запрос до рана не доходит.
+// Соединения, и WebSocket с застрявшей записью, рвутся раньше Close: пока тот идёт, запросы до рана не доходят.
 func TestStopRun_ForcedStopDropsEveryConnectionBeforeTheRunCloses(t *testing.T) {
 	events := newPushedEvents()
 	srv, addr, readErr := serveStalledRequest(t, server.Config{
@@ -605,8 +577,7 @@ func TestStopRun_ForcedStopDropsEveryConnectionBeforeTheRunCloses(t *testing.T) 
 	}
 }
 
-// serveStalledRequest starts a real server from sc on a loopback port with a client whose request body never
-// arrives in full; readErr receives the handler's read error once its connection drops.
+// readErr receives the handler's read error once its connection drops.
 func serveStalledRequest(t *testing.T, sc server.Config) (srv *server.Server, addr string, readErr <-chan error) {
 	t.Helper()
 	reading := make(chan struct{})
@@ -632,7 +603,7 @@ func serveStalledRequest(t *testing.T, sc server.Config) (srv *server.Server, ad
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	// The body is announced longer than sent, so the handler keeps reading it.
+	// Announced longer than sent, so the handler keeps reading.
 	if _, err := fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: %s\r\nContent-Length: 100\r\n\r\npartial", addr); err != nil {
 		t.Fatal(err)
 	}
@@ -644,8 +615,7 @@ func serveStalledRequest(t *testing.T, sc server.Config) (srv *server.Server, ad
 	return srv, addr, readErrs
 }
 
-// После дренажа клиент, застрявший в теле запроса, не держит процесс: сервер ждёт запросы ограниченный срок, затем
-// рвёт соединения, ран всё равно закрывается, а остановка сообщает ошибку сервера.
+// Ран всё равно закрывается, остановка сообщает ошибку сервера.
 func TestStopRun_StalledClientCannotHoldTheServerStopAfterADrain(t *testing.T) {
 	srv, _, readErr := serveStalledRequest(t, server.Config{})
 	run := newFakeStoppableRun(func(context.Context, int) error { return nil })
@@ -681,8 +651,7 @@ func TestStopRun_StalledClientCannotHoldTheServerStopAfterADrain(t *testing.T) {
 	}
 }
 
-// pushedEvents — поток событий UI, который наполняет сам тест. Канал без буфера: отправка проходит, только когда
-// писатель WebSocket свободен.
+// Канал без буфера: отправка проходит, только когда писатель WebSocket свободен.
 type pushedEvents struct {
 	events       chan bus.Event
 	unsubscribed chan struct{}
@@ -696,8 +665,7 @@ func (p *pushedEvents) Subscribe(int) (uint64, <-chan bus.Event) { return 1, p.e
 func (p *pushedEvents) Unsubscribe(uint64)                       { close(p.unsubscribed) }
 func (p *pushedEvents) SubscriberDroppedCount(uint64) uint64     { return 0 }
 
-// blockWebSocketWrite подключает к /ws клиента, который не читает, и шлёт большие события, пока писатель сервера не
-// застрянет в записи ему: следующее событие он уже не берёт.
+// Клиент не читает, пока писатель сервера не застрянет и не перестанет брать события.
 func blockWebSocketWrite(t *testing.T, addr string, events *pushedEvents) *websocket.Conn {
 	t.Helper()
 	ws, resp, err := websocket.DefaultDialer.Dial("ws://"+addr+"/ws", nil)
@@ -722,8 +690,7 @@ func blockWebSocketWrite(t *testing.T, addr string, events *pushedEvents) *webso
 	return nil
 }
 
-// lateSignal — Ctrl+C, пришедший, пока выбирается повтор: первое чтение Err ещё видит nil, следующие — Canceled, а
-// Done уже закрыт.
+// Первое чтение Err ещё видит nil, следующие Canceled, Done уже закрыт.
 type lateSignal struct {
 	context.Context
 	reads atomic.Int32
@@ -745,8 +712,7 @@ func (s *lateSignal) Err() error {
 	return context.Canceled
 }
 
-// Ctrl+C посреди выбора повтора не оставляет длинный повтор, который он уже не может оборвать: срок, родитель и
-// объявление берутся из одного взгляда на сигнал.
+// Срок, родитель и объявление берутся из одного взгляда на сигнал.
 func TestRetryPeriod_CtrlCDuringTheChoiceNeverLeavesALongRetryItCannotEnd(t *testing.T) {
 	retry, cancel, waiting := retryPeriod(newLateSignal(), stopPeriods{unrequested: time.Hour, requested: time.Minute})
 	defer cancel()
@@ -757,8 +723,7 @@ func TestRetryPeriod_CtrlCDuringTheChoiceNeverLeavesALongRetryItCannotEnd(t *tes
 	}
 }
 
-// Ошибка остановки не даёт процессу выйти с 0 и не печатает справку, но не перебивает код, который ран уже выбрал;
-// обычная ошибка рана печатается сама.
+// Не перебивает уже выбранный код и не печатает справку.
 func TestWithStopError_KeepsTheRunsExitCode(t *testing.T) {
 	stopErr := &engine.NotDrainedError{Pending: []string{"assistant"}}
 	interrupted := &host.ExitError{Code: interruptedExitCode, Silent: true}
@@ -805,8 +770,7 @@ func TestWithStopError_KeepsTheRunsExitCode(t *testing.T) {
 	}
 }
 
-// Цикл, чья остановка не дренировала ран, — последний: следующий цикл не начинается, код выхода — исход цикла
-// (прерывание между циклами остаётся 130), но не 0.
+// Код выхода: исход цикла (130 между циклами), но не 0.
 func TestRepeatLoop_StopThatDidNotDrainStartsNoNextCycle(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -849,10 +813,7 @@ func TestRepeatLoop_StopThatDidNotDrainStartsNoNextCycle(t *testing.T) {
 	}
 }
 
-// --- настоящий ран: ход Assistant держит остановку ---
-
-// Последний цикл, чья остановка не дренировала ран, не запускает финальную очистку keep_runs: как при любой ошибке, все
-// раны остаются — и когда повторение кончилось по max_cycles, и когда его остановил бюджет.
+// Как при любой ошибке, все раны остаются.
 func TestRepeatLoop_StopThatDidNotDrainKeepsEveryRun(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -894,8 +855,7 @@ func TestRepeatLoop_StopThatDidNotDrainKeepsEveryRun(t *testing.T) {
 	}
 }
 
-// heldAssistant — подставной Assistant, чей ход переживает SIGINT (записывает его) и кончается, только когда тест
-// его отпустит: пока ход идёт, движок не может дренировать ран.
+// Ход переживает SIGINT и кончается, только когда тест отпустит: до тех пор движок не дренирует ран.
 type heldAssistant struct {
 	pidFile, interrupted, released string
 }
@@ -917,8 +877,7 @@ func newHeldAssistant(t *testing.T, fx *coreFixture) *heldAssistant {
 	return a
 }
 
-// startTurn отправляет Assistant сообщение и ждёт, пока его ход запустит подставной процесс; группа процесса
-// убивается в cleanup, если afm её оставил.
+// Группа процесса убивается в cleanup, если afm её оставил.
 func (a *heldAssistant) startTurn(t *testing.T, base string) {
 	t.Helper()
 	sendAssistantMessage(t, base, "r4-held-turn")
@@ -950,7 +909,7 @@ func (a *heldAssistant) wasInterrupted() bool {
 	return err == nil
 }
 
-// sendAssistantMessage отправляет сообщение в чат Assistant так же, как модальное окно dashboard.
+// Как модальное окно dashboard.
 func sendAssistantMessage(t *testing.T, base, clientMessageID string) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, base+"/api/side-agent/messages",
@@ -970,8 +929,7 @@ func sendAssistantMessage(t *testing.T, base, clientMessageID string) {
 	}
 }
 
-// runtimeState читает /api/runtime без требования готовности: во время остановки ран уже не готов.
-// apiAnswers сообщает, принимает ли ещё HTTP-сервер дочернего afm запросы.
+// Без требования готовности: во время остановки ран уже не готов.
 func apiAnswers(base string) bool {
 	client := http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get(base + "/api/runtime")
@@ -994,18 +952,15 @@ func runtimeState(t *testing.T, base string) (runID string, ready bool) {
 
 const retryAfterCtrlC = "afm: shutdown: assistant still running; waiting up to 30s more\n"
 
-// childRequestedDrain — короткий срок после Ctrl+C у дочернего afm: короче 5 s, которые движок ждёт прерванный ход
-// Assistant за один вызов Shutdown, поэтому повтор кончается, пока этот вызов ещё ждёт.
+// Короче 5 s ожидания движка за один вызов: повтор кончается, пока вызов ещё ждёт.
 const childRequestedDrain = time.Second
 
-// shortRetryAfterCtrlC — объявление повтора со сроком childRequestedDrain.
 const shortRetryAfterCtrlC = "afm: shutdown: assistant still running; waiting up to 1s more\n"
 
-// engineAssistantWait — дольше, чем движок ждёт прерванный ход Assistant за один вызов Shutdown (5 s).
+// Дольше 5 s, которые движок ждёт прерванный ход за один вызов Shutdown.
 const engineAssistantWait = 6 * time.Second
 
-// Между циклами остановку никто не просил: Shutdown ждёт ход Assistant, не прерывая его, API первого рана отвечает
-// всё это время, а после конца хода сервер закрывается и следующий цикл поднимает свой на том же порту.
+// Остановку никто не просил: ход не прерывается, API отвечает, следующий цикл поднимается на том же порту.
 func TestCoreChild_StopBetweenCyclesWaitsForTheAssistantTurnWithTheAPIUp(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 2}"}))
@@ -1042,9 +997,7 @@ func TestCoreChild_StopBetweenCyclesWaitsForTheAssistantTurnWithTheAPIUp(t *test
 	requirePortFree(t, fx.port)
 }
 
-// После Ctrl+C ход Assistant, переживший прерывание, даёт один повтор со сроком 30 s. Ход кончается позже, чем движок
-// ждёт его за один вызов Shutdown, но в пределах срока: API отвечает всё это время, процесс выходит с 0, порт и
-// журнал рана освобождены.
+// Ход кончается позже 5 s ожидания движка, но в пределах повтора: выход 0.
 func TestCoreChild_InterruptedStopRetriesWithTheAPIUpUntilTheTurnEnds(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
@@ -1082,9 +1035,7 @@ func TestCoreChild_InterruptedStopRetriesWithTheAPIUpUntilTheTurnEnds(t *testing
 	_ = lock.Close()
 }
 
-// Ход, который переживает повтор: срок кончается, пока движок ещё ждёт ход в начатом вызове Shutdown. Сервер
-// закрывается в конце срока, а ход, кончившийся после него, не делает остановку штатной: ровно один повтор, afm
-// называет Assistant и выходит с 1 вместо 0 обычного конца core.
+// Ход переживает повтор: выход 1 вместо 0 обычного конца core.
 func TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
@@ -1098,7 +1049,7 @@ func TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne(t *testing.T
 	}
 
 	child.waitOutput(t, shortRetryAfterCtrlC)
-	// Past the retry, while the engine still waits up to 5 s for the turn in the call the retry began.
+	// Past the retry, while the engine still waits up to 5 s in the call the retry began.
 	time.Sleep(2 * childRequestedDrain)
 	if apiAnswers(fx.base()) {
 		t.Fatal("/api/runtime still answers after the retry ended")
@@ -1118,8 +1069,7 @@ func TestCoreChild_StuckWorkerIsStoppedAfterOneRetryWithExitCodeOne(t *testing.T
 	requirePortFree(t, fx.port)
 }
 
-// Ctrl+C в паузе между циклами, а ход Assistant не кончается за срок: остановка идёт без дренажа и называет Assistant,
-// следующий цикл не начинается, а код выхода остаётся кодом прерывания 130.
+// Код выхода остаётся 130.
 func TestCoreChild_InterruptBetweenCyclesWithAStuckWorkerExits130(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 2}"}))

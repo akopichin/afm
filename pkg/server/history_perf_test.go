@@ -9,11 +9,9 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// Status polling reads helper gates from the snapshot without scanning task logs.
-
 func TestHistory_DozensOfAssistantsDoNotMakeStatusPollScanAllLogs(t *testing.T) {
 	const stageID = "impl"
-	const taskCount = 40 // "dozens"
+	const taskCount = 40
 
 	dir := t.TempDir()
 	store, err := implstate.Open(dir, []string{stageID})
@@ -36,12 +34,7 @@ func TestHistory_DozensOfAssistantsDoNotMakeStatusPollScanAllLogs(t *testing.T) 
 		}
 	}
 
-	// Attach "dozens" of required tasks to the SAME stage — all but the last already closed their gate
-	// (completed, no verdict needed for this projection path), the LAST one failed and is what the barrier is
-	// actually waiting on. Deliberately NOT creating <dir>/assistants/<taskID>/* at all for ANY of them: if
-	// BuildStageViews ever needed to open/read a task's on-disk log to answer "is this stage blocked", this
-	// test would fail outright (file not found) rather than merely run slow — a stronger, non-flaky guarantee
-	// than a wall-clock timing assertion.
+	// No task directories on purpose: a projection that reads task logs fails here instead of being slow.
 	for i := 0; i < taskCount; i++ {
 		taskID := "t" + string(rune('a'+i%26)) + string(rune('0'+i/26))
 		appendControl(implstate.Control{

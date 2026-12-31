@@ -1,4 +1,3 @@
-/* Run metrics layout and popover, using semantic theme tokens. */
 
 .run-metrics {
   position: relative; /* anchor for the overflow popover */
@@ -8,7 +7,6 @@
   min-width: 0;
 }
 
-/* A metric is a label over its value, no icon. */
 .metric {
   display: flex;
   flex-direction: column;
@@ -17,7 +15,7 @@
   line-height: 1.4;
 }
 
-/* Смешанный регистр как в макете (Started/Elapsed/…), не капслок. */
+/* Не капслок. */
 .metric-label {
   margin-bottom: 4px;
   font-size: 12px;
@@ -36,7 +34,6 @@
 .metric-value svg { flex-shrink: 0; }
 button.metric:hover .metric-value { color: var(--accent-text); }
 
-/* Est. cost / Est. */
 .metric-cost,
 .metric-tokens {
   background: none;
@@ -56,7 +53,6 @@ button.metric:hover .metric-value { color: var(--accent-text); }
   outline-offset: 2px;
 }
 
-/* Show reason tooltips on hover and keyboard focus; reduced-motion disables the transition. */
 .metric-cost[data-tooltip] {
   position: relative;
 }
@@ -95,7 +91,7 @@ button.metric:hover .metric-value { color: var(--accent-text); }
   }
 }
 
-/* Amber marker — a coverage gap or an unavailable accounting store. */
+/* Amber marker: coverage gap or unavailable accounting store. */
 .metric-marker {
   position: absolute;
   top: -2px;
@@ -106,7 +102,7 @@ button.metric:hover .metric-value { color: var(--accent-text); }
   background: var(--attention);
 }
 
-/* Share one hidden aria-describedby reason node between inline and popover tiles to avoid duplicate IDs. */
+/* One shared aria-describedby node avoids duplicate IDs. */
 .metric-cost-reason {
   position: absolute;
   width: 1px;
@@ -119,7 +115,6 @@ button.metric:hover .metric-value { color: var(--accent-text); }
   border: 0;
 }
 
-/* Overflow control: a "⋯" button that pops the full four-metric list. */
 .metrics-more {
   display: none;
   align-items: center;
@@ -155,12 +150,10 @@ button.metric:hover .metric-value { color: var(--accent-text); }
 .metrics-popover .metric { flex-direction: row; align-items: baseline; gap: 12px; }
 .metrics-popover .metric-label { margin: 0; min-width: 72px; }
 
-/* Responsive contract: collapse order keeps Started + Elapsed inline longest, folding the rest behind the
-   "⋯" popover in this order: Idle + Backoff first, then Est. cost/tokens — down to the app's narrow-viewport
-   breakpoint (900px, shared with header.css/layout.css/side-agent.css). Below that, the center zone has no
-   room left to hide things behind a button without losing information the user needs at a glance, so the
-   bar wraps onto more lines instead (T7.6: "stay visible, wrapping not disappearing") and the now-redundant
-   "⋯" button goes away again. */
+/*
+ * Below 1280px metrics fold into "⋯" (Idle and Backoff first). Below 900px they wrap instead and "⋯" goes away:
+ * nothing may be hidden there.
+ */
 @media (max-width: 1279px) {
   .run-metrics { gap: 18px; }
   .run-metrics > .metric[data-metric="idle"],
@@ -180,9 +173,7 @@ button.metric:hover .metric-value { color: var(--accent-text); }
   .metrics-more { display: none; }
 }
 
-/* Phone: one row with Elapsed / Idle / Est. tokens / Est. cost; Started and Backoff stay reachable in the
-   "⋯" popover, which lists every metric. Label and value share a row to save height; tappable tiles keep a
-   44px target. */
+/* Phone: one row; Started and Backoff stay in the "⋯" popover. */
 @media (max-width: 600px) {
   .run-metrics {
     flex-wrap: nowrap;
@@ -192,14 +183,12 @@ button.metric:hover .metric-value { color: var(--accent-text); }
   }
   .run-metrics > .metric[data-metric="started"],
   .run-metrics > .metric[data-metric="backoff"] { display: none; }
-  /* Centered, not baseline: the 44px tappable tiles would otherwise pin their text to the top of the box and
-     sit above Elapsed/Idle. */
+  /* Centered: baseline would leave the 44px tappable tiles sitting higher. */
   .run-metrics > .metric { flex-direction: row; align-items: center; gap: 7px; min-width: 0; }
   .run-metrics > .metric .metric-label { margin: 0; font-size: 11px; }
   .run-metrics > .metric .metric-value { font-size: 11px; }
   .metric-cost,
   .metric-tokens { min-height: 44px; }
-  /* Borderless: the 44px target stays, without a large empty box next to the metrics. */
   .metrics-more {
     display: inline-flex;
     width: 44px;
@@ -209,8 +198,7 @@ button.metric:hover .metric-value { color: var(--accent-text); }
   .metrics-popover { max-width: calc(100vw - 24px); }
 }
 
-/* The hidden tooltip, centred on the tile, still counts as page overflow up to ~640px wide. Anchor it to the
-   tile's right edge instead; 72px leaves room for the tile's right-hand neighbours so its left edge stays on screen. */
+/* The hidden tooltip counts as page overflow, so anchor it to the tile's right edge. */
 @media (max-width: 700px) {
   .metric-cost[data-tooltip]::after {
     left: auto;

@@ -1,5 +1,4 @@
-// Презентация «бокового» разговора в тех же FeedItem/FeedGroup, что и лента стадий — чтобы
-// переиспользовать FeedGroupView/Markdown БЕЗ подделки событий стадии.
+// Те же FeedItem/FeedGroup, что у ленты стадий, без подделки событий стадии.
 
 import { errorCodeToMessage, type SideAgentEvent } from '../../types/side-agent'
 import { formatEventGap, groupFeedItems, type FeedGroup, type FeedItem } from '../feed-workspace/feed-view-model'
@@ -9,8 +8,7 @@ type Row = Mapped & { key: string }
 
 const userMessage = (text: string): Mapped => ({ actor: 'user', side: 'right', tone: 'neutral', kind: 'message', text, mono: false })
 
-// mapSideAgentEvent — единственная точка соответствия «тип события беседы → строки презентации».
-// queuedTexts — тексты message_queued по message_id: групповой ход показывает их как отдельные реплики.
+// queuedTexts по message_id: групповой ход показывает их отдельными репликами.
 function mapSideAgentEvent(event: SideAgentEvent, queuedTexts: ReadonlyMap<string, string>): Row[] {
   const key = `seq:${event.seq}`
   switch (event.type) {
@@ -23,23 +21,19 @@ function mapSideAgentEvent(event: SideAgentEvent, queuedTexts: ReadonlyMap<strin
           return text === undefined ? [] : [{ ...userMessage(text), key: `${key}:${id}` }]
         })
       }
-      // Реплика пользователя — справа, обычным текстом (как agent_note в ленте
-      // стадий): введённые `*`/`#`/URL не должны менять вид сообщения.
+      // Обычным текстом: введённые `*`, `#`, URL не должны менять вид сообщения.
       return event.data.sourceMessageId !== undefined
         ? [{ key, actor: 'user', side: 'left', tone: 'neutral', kind: 'message', text: event.data.message, mono: false,
             authorLabel: `From ${event.data.sourceSenderName || event.data.sourceSenderId || 'Unknown sender'}` }]
         : [{ ...userMessage(event.data.message), key }]
     }
     case 'assistant_text':
-      // Ответ агента — слева, как markdown (заголовки/код/таблицы), тем же
-      // санитайзером, что и проза стадий.
       return [{ key, actor: 'agent', side: 'left', tone: 'neutral', kind: 'message', text: event.data.text, mono: false, markdown: true }]
     case 'tool_action': {
       const { tool, detail } = event.data
       return [{ key, actor: 'agent', side: 'left', tone: 'neutral', kind: 'tool', text: `${tool}${detail !== '' ? `: ${detail}` : ''}`, mono: true }]
     }
     case 'turn_failed': {
-      // Код → короткий человекочитаемый текст.
       const label = errorCodeToMessage(event.data.code)
       const { message } = event.data
       return [{ key, actor: 'system', side: 'left', tone: 'danger', kind: 'status', text: message !== '' ? `${label}: ${message}` : label, mono: false }]
@@ -61,8 +55,6 @@ function mapSideAgentEvent(event: SideAgentEvent, queuedTexts: ReadonlyMap<strin
   }
 }
 
-// toSideAgentFeedItems — события беседы → FeedItem[]. gap считается ровно как в ленте стадий
-// (formatEventGap).
 export function toSideAgentFeedItems(events: SideAgentEvent[]): FeedItem[] {
   const queuedTexts = new Map<string, string>()
   for (const e of events) if (e.type === 'message_queued') queuedTexts.set(e.data.messageId, e.data.message)
@@ -92,8 +84,6 @@ export function toSideAgentFeedItems(events: SideAgentEvent[]): FeedItem[] {
   return items
 }
 
-// sideAgentFeedGroups — готовые группы для FeedGroupView (тот же groupFeedItems,
-// что у ленты стадий: сливает подряд идущие строки одной стороны/актора).
 export function sideAgentFeedGroups(events: SideAgentEvent[]): FeedGroup[] {
   return groupFeedItems(toSideAgentFeedItems(events))
 }

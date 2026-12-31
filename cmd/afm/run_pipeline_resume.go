@@ -19,16 +19,14 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// pipelinePlan is the outcome of preflight: which package version this process runs, and whether it continues a
-// recorded run or starts a new one.
 type pipelinePlan struct {
 	setup    pipelineSetup
-	resume   *pipeline.Binding // the run to continue; nil starts a new one
+	resume   *pipeline.Binding // nil starts a new run
 	runName  string
 	worktree string
 	forceNew bool
-	notices  []string // continuation notices, printed with the banner
-	others   []string // other unfinished runs of this pipeline that the plan did not pick
+	notices  []string // printed with the banner
+	others   []string // unfinished runs of this pipeline the plan did not pick
 }
 
 func (p *pipelinePlan) mode() string {
@@ -38,22 +36,20 @@ func (p *pipelinePlan) mode() string {
 	return "new run"
 }
 
-// planInput is what preflight needs from the command line and the loaded base configuration.
 type planInput struct {
 	source   pipeline.Source
 	options  *pipelineOptions
 	base     config.Config
-	worktree string // the --worktree value, empty without the flag
+	worktree string // the --worktree value
 	clear    worktree.ClearMode
 	forceNew bool // a task starts a new run without discarding the worktree
 }
 
-// continuesRun — the start may continue a recorded run: no clear flag and no task.
+// No clear flag and no task.
 func (in planInput) continuesRun() bool { return in.clear == worktree.ClearNone && !in.forceNew }
 
-// planPipelineRun decides, before any worktree or run exists, which snapshot to use and whether to continue a run:
-// only one whose binding matches the source and --worktree and that the engine would reopen. Otherwise the source
-// is resolved afresh, and an unfinished run of that name which this pipeline does not own stops the start.
+// Continues only a binding matching source and --worktree that the engine would reopen.
+// An unfinished run of that name that this pipeline does not own stops the start.
 func planPipelineRun(ctx context.Context, in planInput) (*pipelinePlan, error) {
 	if in.continuesRun() {
 		choice, err := findResumable(ctx, in)
@@ -81,8 +77,7 @@ func planPipelineRun(ctx context.Context, in planInput) (*pipelinePlan, error) {
 	return &pipelinePlan{setup: setup, runName: runName, worktree: in.worktree, forceNew: true}, nil
 }
 
-// refuseForeignUnfinishedRun stops a start that the engine would turn into a continuation of a run this pipeline
-// invocation does not own: it would run the new package's flow over foreign progress.
+// The engine would run the new package's flow over that progress.
 func refuseForeignUnfinishedRun(runName string, f *flow.Flow) error {
 	saved, err := engine.SavedRunFor(worktree.ClearNone, runsDir(), runName, f)
 	if err != nil {
@@ -95,15 +90,13 @@ func refuseForeignUnfinishedRun(runName string, f *flow.Flow) error {
 		"continue it with the same --pipeline and --worktree, start separately with --worktree <new name>, or discard it with --worktree-clear", runName, runsDir())
 }
 
-// resumeChoice is the recorded run a start will continue, with the snapshot it must continue on.
 type resumeChoice struct {
 	binding pipeline.Binding
 	loaded  loadedPipeline
 	others  []string
 }
 
-// findResumable returns the binding whose run the engine would reopen for this command, or nil. The engine tells
-// which run that is (SavedRun.RunID). A binding whose snapshot cannot be read stops the start only when it is that run.
+// The engine names the run it reopens; an unreadable snapshot stops the start only for that run.
 func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 	bindings, readErr := pipeline.ReadBindings(pipeline.BindingsDir(absRootDir()))
 	if readErr != nil {
@@ -115,7 +108,7 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 	for _, b := range pipeline.FindBindings(bindings, in.source.Identity(), in.worktree) {
 		loaded, err := loadBoundSnapshot(ctx, b)
 		if err != nil {
-			// A finished run cannot be continued and needs no snapshot; a run that is gone needs none either.
+			// Finished and gone runs need no snapshot.
 			if done, _ := isSuccessfulRun(runsDir(), b.RunID); done || !runExists(b.RunID) {
 				continue
 			}
@@ -154,8 +147,7 @@ func findResumable(ctx context.Context, in planInput) (*resumeChoice, error) {
 	return &chosen, nil
 }
 
-// snapshotStopsStart tells whether the lost snapshot of b's run stops the start, that is whether the engine reopens
-// it. The package's stages are unknown, so one is declared: a run interrupted before its journal got a stage counts.
+// One stage is declared, as the package's are unknown: a run with an empty journal still counts.
 func snapshotStopsStart(b pipeline.Binding, reopened map[string]string) (bool, error) {
 	runID, asked := reopened[b.RunName]
 	if !asked {
@@ -168,7 +160,7 @@ func snapshotStopsStart(b pipeline.Binding, reopened map[string]string) (bool, e
 	return runID == b.RunID, nil
 }
 
-// reopenedRunID is the run a start under runName reopens, empty when it starts a new one.
+// Empty when it starts a new one.
 func reopenedRunID(runName string, f *flow.Flow) (string, error) {
 	saved, err := engine.SavedRunFor(worktree.ClearNone, runsDir(), runName, f)
 	if err != nil {
@@ -177,7 +169,6 @@ func reopenedRunID(runName string, f *flow.Flow) (string, error) {
 	return saved.RunID(), nil
 }
 
-// unreadableBinding is a binding of an unfinished run whose snapshot cannot be loaded.
 type unreadableBinding struct {
 	binding pipeline.Binding
 	err     error
@@ -188,8 +179,7 @@ func runExists(runID string) bool {
 	return err == nil
 }
 
-// loadBoundSnapshot reads the snapshot a run was started on, with the stage packs its binding pinned. A missing Git
-// snapshot is rebuilt from the recorded commit in the local cache; a local one cannot be: its source may have changed.
+// A missing Git snapshot is rebuilt from the cached commit; a local one cannot be, its source may have changed.
 func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline, error) {
 	packs := bindingPacks(b)
 	packs.Continue = continueRunIn(filepath.Join(runsDir(), b.RunID))
@@ -217,7 +207,7 @@ func loadBoundSnapshot(ctx context.Context, b pipeline.Binding) (loadedPipeline,
 	return loadPipelineSnapshot(ctx, fetched.Snapshot.Dir, packs)
 }
 
-// resumePlan builds the continuation of a chosen run: its recorded snapshot with the options of THIS command.
+// The recorded snapshot with the options of this command.
 func resumePlan(ctx context.Context, in planInput, choice *resumeChoice) (*pipelinePlan, error) {
 	b := choice.binding
 	setup, err := assemblePipeline(in.base, choice.loaded, b.Source, b.Commit, in.options)
@@ -232,8 +222,7 @@ func resumePlan(ctx context.Context, in planInput, choice *resumeChoice) (*pipel
 	return &pipelinePlan{setup: setup, resume: &b, runName: b.RunName, worktree: in.worktree, notices: notices, others: choice.others}, nil
 }
 
-// ensureRunUnlocked fails before the engine opens a run that a live afm process holds: the engine would silently
-// start a different run, which this plan did not predict.
+// The engine would silently start a different run than the plan predicted.
 func ensureRunUnlocked(runDir string) error {
 	if implstate.RunLockHeld(runDir) {
 		return fmt.Errorf("run %s is held by another afm process; stop it or wait before continuing", filepath.Base(runDir))
@@ -241,8 +230,6 @@ func ensureRunUnlocked(runDir string) error {
 	return nil
 }
 
-// resumeNotices lists what a user should know about a continuation: a changed local source, options that differ
-// from the last start, and a client switch on an interactive stage whose saved session the new client cannot use.
 func resumeNotices(ctx context.Context, in planInput, b pipeline.Binding, setup pipelineSetup, runDir string) []string {
 	var notices []string
 	if in.source.Ref != "" && in.source.Ref != b.Source.Ref {
@@ -258,8 +245,7 @@ func resumeNotices(ctx context.Context, in planInput, b pipeline.Binding, setup 
 	return notices
 }
 
-// localSourceChange compares the source directory now with the content the run started on. It is best effort: a
-// source that cannot be read now simply yields no notice, since the run continues on its snapshot regardless.
+// Best effort: the run continues on its snapshot regardless.
 func localSourceChange(ctx context.Context, b pipeline.Binding) string {
 	cacheRoot, err := pipelinesCacheRoot()
 	if err != nil {
@@ -273,8 +259,7 @@ func localSourceChange(ctx context.Context, b pipeline.Binding) string {
 		b.Source.Location, b.ContentSHA256, fetched.Snapshot.SHA256)
 }
 
-// optionsNotices warns when a run that used an options file is continued without it or with another file. The same
-// file with new contents is the normal edit-and-continue case and stays quiet. Options are never reapplied silently.
+// The same file with new contents is the normal case and stays quiet. Options are never reapplied silently.
 func optionsNotices(recorded *pipeline.OptionsRef, current *pipelineOptions) []string {
 	switch {
 	case recorded == nil:
@@ -287,8 +272,7 @@ func optionsNotices(recorded *pipeline.OptionsRef, current *pipelineOptions) []s
 	return nil
 }
 
-// interactiveSwitchNotices warns about interactive stages that are not done and whose command now runs another
-// client: the saved session id goes to the new client, which cannot continue the old client's conversation.
+// The new client cannot continue the old client's saved session.
 func interactiveSwitchNotices(b pipeline.Binding, setup pipelineSetup, runDir string) []string {
 	current, err := recipeRecords(setup.loaded.Flow, setup.cfg)
 	if err != nil {
@@ -300,7 +284,7 @@ func interactiveSwitchNotices(b pipeline.Binding, setup pipelineSetup, runDir st
 	}
 	stages := slices.Clip(setup.loaded.Flow.Stages)
 	for _, added := range rs.DynamicStages {
-		if added.Stage.Template != "" { // its command is the package's, like that of a stage of the flow
+		if added.Stage.Template != "" { // its command is the package's, like a flow stage's
 			stages = append(stages, added.Stage)
 		}
 	}
@@ -320,7 +304,6 @@ func interactiveSwitchNotices(b pipeline.Binding, setup pipelineSetup, runDir st
 	return notices
 }
 
-// printNotices writes the continuation notices and the other unfinished runs.
 func (p *pipelinePlan) printNotices(w io.Writer) {
 	for _, n := range p.notices {
 		_, _ = fmt.Fprintf(w, "afm: notice: %s\n", n)

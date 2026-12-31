@@ -10,8 +10,7 @@ import { ExecutorBadge } from '../ExecutorBadge'
 import type { ReportCache } from './report-cache'
 import { BudgetEditButton } from '../budget-dialog/BudgetEditButton'
 
-// Листовые рендеры ленты: общие для FeedGroupView (беседа с side-agent, рамочные пузыри) и для строк
-// виртуального списка. Состояние раскрытий в них либо локальное, либо приходит от вызывающего.
+// Общие для FeedGroupView и строк виртуального списка.
 
 export const ACTOR_LABEL: Record<FeedActor, string> = {
   agent: 'Agent',
@@ -20,14 +19,14 @@ export const ACTOR_LABEL: Record<FeedActor, string> = {
 }
 export const STAGE_AGENT_ROLE = 'Stage agent'
 
-// The chip sits inline after a row's text: inline-block lets its width cap and ellipsis apply there.
+// inline-block, so the chip's width cap and ellipsis apply inline.
 const INLINE_BADGE_STYLE: CSSProperties = { display: 'inline-block', marginLeft: 8, verticalAlign: 'middle' }
 
-// Число ретраев + бэкофф загрузки картинки. Контракт immutable → ретраить можно тем же URL.
+// Контракт immutable: ретраить можно тем же URL.
 const MAX_IMAGE_RETRIES = 3
 const IMAGE_RETRY_BACKOFF_MS = 800
 
-// ImageRetries — счётчик повторов загрузки картинок, который держит вызывающий: он переживает размонтаж строки.
+// Держит вызывающий: переживает размонтаж строки.
 export type ImageRetries = { attempts: ReadonlyMap<string, number>; onRetry: (url: string) => void }
 
 type FeedImageProps = {
@@ -36,8 +35,7 @@ type FeedImageProps = {
   retries?: ImageRetries
 }
 
-// FeedImage — настоящий <img> для маркера [AFM image: <name>]. src целиком строит фронт из stageId+name
-// через encodeURIComponent (никакой строки из данных агента в атрибуте — инъекции нет).
+// src строится только из stageId и name через encodeURIComponent: инъекции из данных агента нет.
 export function FeedImage({ stageId, name, retries }: FeedImageProps): ReactElement {
   const [localAttempt, setLocalAttempt] = useState(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -54,7 +52,6 @@ export function FeedImage({ stageId, name, retries }: FeedImageProps): ReactElem
   const src = attempt === 0 ? base : `${base}?retry=${attempt}`
 
   const handleError = () => {
-    // Исчерпали попытки или ретрай уже запланирован — ничего не делаем.
     if (attempt >= MAX_IMAGE_RETRIES || timer.current !== null) return
     timer.current = setTimeout(() => {
       timer.current = null
@@ -66,14 +63,12 @@ export function FeedImage({ stageId, name, retries }: FeedImageProps): ReactElem
   return <img className="feed-image" src={src} loading="lazy" alt="agent image" onError={handleError} />
 }
 
-// ReportView — тело раскрытого отчёта verify: загрузка, ошибка или текст.
 function ReportView({ state }: { state: { text: string } | 'failed' | 'loading' }): ReactElement {
   if (state === 'failed') return <div className="verify-report-error">Failed to load report</div>
   if (state === 'loading') return <div className="verify-report-loading">Loading…</div>
   return <div className="verify-report-body md" dangerouslySetInnerHTML={{ __html: renderPlainMarkdown(state.text) }} />
 }
 
-// VerifyReportLink — раскрывающаяся ссылка "Show full report" под строкой verify_result; состояние локальное.
 export function VerifyReportLink({ stageId, verificationId }: { stageId: string; verificationId: string }): ReactElement {
   const [open, setOpen] = useState(false)
   const [content, setContent] = useState<string | null>(null)
@@ -108,8 +103,7 @@ type ReportToggleProps = {
   cache: ReportCache
 }
 
-// ReportToggle — та же ссылка, но открытость держит вызывающий, а текст — общий кэш отчётов: после ухода строки
-// с экрана отчёт открыт и не запрашивается заново. Слишком большой для кэша отчёт живёт только в смонтированной строке.
+// Открытость и кэш текста у вызывающего. Слишком большой для кэша отчёт живёт только в смонтированной строке.
 export function ReportToggle({ stageId, verificationId, open, onToggle, cache }: ReportToggleProps): ReactElement {
   const [fetched, setFetched] = useState<{ key: string; text: string } | null>(null)
   const [failed, setFailed] = useState(false)
@@ -140,34 +134,27 @@ export function ReportToggle({ stageId, verificationId, open, onToggle, cache }:
 
 type FeedItemRowProps = {
   item: FeedItem
-  // timeInHead — время первой строки стоит в шапке автора, строка его не повторяет.
+  // Время уже в шапке автора.
   timeInHead: boolean
   imagePolicy: 'stage' | 'none'
   onOpenDialog?: (stageId: string, phase: string, id: string) => void
-  // onReplyToThought — выбрать мысль агента для ответа. quoteRestarts — без mesh ответ на мысль — это перезапуск
-  // с цитатой, и кнопка ↩ называет именно это действие.
+  // Без mesh ответ на мысль — перезапуск с цитатой, и ↩ называет это действие.
   onReplyToThought?: (key: string, text: string) => void
   quoteRestarts: boolean
-  // activeReplyKey — ключ выбранной мысли: ровно одна строка получает is-reply-target.
   activeReplyKey: string | null
-  // entering — самая свежая строка играет анимацию появления один раз.
   entering: boolean
   onEntered?: () => void
   imageRetries?: ImageRetries
-  // report — ссылка на отчёт verify под самой строкой.
   report?: ReactNode
 }
 
-// FeedItemRow — одно событие ленты: кнопка перехода к диалогу, мысль агента с ответом или обычная строка.
 export function FeedItemRow({ item, timeInHead, imagePolicy, onOpenDialog, onReplyToThought, quoteRestarts, activeReplyKey, entering, onEntered, imageRetries, report }: FeedItemRowProps): ReactElement {
   const isMd = item.markdown === true
   const isThought = item.kind === 'message' && isMd
   const isInteractiveRow = (item.navigable === true && onOpenDialog !== undefined) || (isThought && onReplyToThought !== undefined)
-  // Класс feed-item--enter + одноразовый обработчик animationend.
   const enterCls = entering ? ' feed-item--enter' : ''
   const className = `feed-item feed-kind-${item.kind} tone-${item.tone}${item.mono ? ' mono' : ''}${isMd ? ' feed-item-markdown' : ''}${enterCls}`
-  // Чистим флаг только когда закончилась анимация САМОЙ строки, а не всплывшая анимация потомка:
-  // target===currentTarget надёжно в браузере и в jsdom.
+  // Только анимация самой строки, не всплывшая от потомка.
   const onAnimEnd = entering
     ? (e: ReactAnimationEvent<HTMLElement>) => { if (e.target === e.currentTarget) onEntered?.() }
     : undefined
@@ -175,11 +162,10 @@ export function FeedItemRow({ item, timeInHead, imagePolicy, onOpenDialog, onRep
     <>
       {isMd ? (
         imagePolicy === 'none' ? (
-          // imagePolicy='none': [AFM image: …]-маркеры не раскрываются в <FeedImage> — у беседы
-          // нет каталога артефактов стадии, строить per-stage URL некуда.
+          // У беседы нет каталога артефактов стадии, per-stage URL строить некуда.
           <div className="feed-item-text md" dangerouslySetInnerHTML={{ __html: renderPlainMarkdownCached(item.text) }} />
         ) : (
-          // Нарратив агента — markdown. Нейтральный рендерер (без plan-обёрток), html:false → без XSS.
+          // html:false, XSS нет.
           <div className="feed-item-segments">
             {splitImageMarkers(item.text).map((seg, i) =>
               seg.type === 'md' ? (
@@ -219,8 +205,7 @@ export function FeedItemRow({ item, timeInHead, imagePolicy, onOpenDialog, onRep
       </button>
     )
   }
-  // Мысль агента — репляибл ТОЛЬКО когда есть onReplyToThought. Отдельная реальная кнопка ↩ даёт
-  // клавиатурную активацию/фокус-ринг бесплатно (без ручного keydown).
+  // Реальная кнопка ↩ даёт клавиатуру и фокус-ринг.
   if (onReplyToThought !== undefined && isThought) {
     const selected = item.key === activeReplyKey
     return (
@@ -247,7 +232,6 @@ export function FeedItemRow({ item, timeInHead, imagePolicy, onOpenDialog, onRep
       </div>
     )
   }
-  // Отчёт verify — ПОД самой строкой, а не внутри неё: тот же приём, что и feed-item-segments.
   return (
     <div className={`feed-item-with-report${item.budgetEditable === true ? ' feed-item-with-budget' : ''}`} data-feed-item="">
       <div className={className} onAnimationEnd={onAnimEnd}>{content}</div>
@@ -257,8 +241,7 @@ export function FeedItemRow({ item, timeInHead, imagePolicy, onOpenDialog, onRep
   )
 }
 
-// useToolCountBump — номер всплеска счётчика серии: растёт, когда число вызовов выросло внутри той же области.
-// Первое значение и смена области (стадия, фильтр) — тихий baseline; уменьшение только обновляет baseline.
+// Первое значение, смена стадии или фильтра и уменьшение — тихий baseline.
 function useToolCountBump(count: number, scope: string): { bump: number; playing: boolean; onBumpEnd: () => void } {
   const [state, setState] = useState<{ scope: string | undefined; count: number; bump: number; playing: boolean }>({ scope: undefined, count, bump: 0, playing: false })
   if (state.scope !== scope) {
@@ -271,7 +254,6 @@ function useToolCountBump(count: number, scope: string): { bump: number; playing
   return { bump: state.bump, playing: state.playing, onBumpEnd }
 }
 
-// ToolSummaryLabel — подпись свёрнутой серии: число вызовов (анимируется, когда серия выросла) и имена инструментов.
 export function ToolSummaryLabel({ items, countScope = '' }: { items: FeedItem[]; countScope?: string }): ReactElement {
   const { count, label, names } = toolRunSummary(items)
   const { bump, playing, onBumpEnd } = useToolCountBump(count, countScope)
@@ -285,7 +267,6 @@ export function ToolSummaryLabel({ items, countScope = '' }: { items: FeedItem[]
   )
 }
 
-// ToolCallLine — строка одного вызова инструмента внутри раскрытой серии.
 export function ToolCallLine({ item }: { item: FeedItem }): ReactElement {
   const { name, detail } = toolCall(item)
   return (
@@ -315,15 +296,14 @@ export function shallowEqual(a: object | undefined, b: object | undefined): bool
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === (b as typeof a)[key])
 }
 
-// TOOL_RUN_WINDOW — сколько вызовов раскрытой серии side-agent монтируется сразу; остальные открывает «Show earlier».
+// Сколько вызовов монтируется сразу; остальные открывает «Show earlier».
 const TOOL_RUN_WINDOW = 150
 
-// ToolRun — подряд идущие вызовы инструментов в беседе side-agent: одна свёрнутая полоса вместо строки на
-// каждый вызов; строки монтируются только в раскрытом виде и ограничены окном (виртуальной ленты тут нет).
+// Строки монтируются только в раскрытом виде и ограничены окном: виртуальной ленты здесь нет.
 const ToolRun = memo(function ToolRun({ items, countScope = '' }: { items: FeedItem[]; countScope?: string }): ReactElement {
   const [open, setOpen] = useState(false)
   const [limit, setLimit] = useState(TOOL_RUN_WINDOW)
-  // Строки добавляются выше читаемого: после показа более ранних вызовов скролл сдвигается на их высоту.
+  // Строки добавляются выше читаемого: скролл сдвигается на их высоту.
   const scrollBefore = useRef<{ scroller: HTMLElement; height: number; top: number } | null>(null)
   useLayoutEffect(() => {
     const saved = scrollBefore.current
@@ -361,25 +341,21 @@ const ToolRun = memo(function ToolRun({ items, countScope = '' }: { items: FeedI
 
 type FeedGroupViewProps = {
   group: FeedGroup
-  // Assistant history can label the source stage of a group.
   showStageBadges: boolean
-  // systemAuthorLabel — подпись системного автора в карточке истории (messageCard); imagePolicy — см. FeedWorkspaceProps.
   systemAuthorLabel?: string
   imagePolicy?: 'stage' | 'none'
   onOpenDialog?: (stageId: string, phase: string, id: string) => void
   onReplyToThought?: (key: string, text: string) => void
   quoteRestarts?: boolean
   activeReplyKey?: string | null
-  // enteringKey — the feed key of the single newest row that should play the entrance animation.
   enteringKey?: string | null
   onEntered?: () => void
-  // toolCountScope — what a tool run's count belongs to (the feed's stage and filter). Another scope starts the
-  // count over without a bump: a filter can merge two runs into one without any new call.
+  // Another scope restarts the count without a bump: a filter can merge two runs without any new call.
   toolCountScope?: string
   messageCard?: boolean
 }
 
-// Items are rebuilt on every event, so a group is compared by content: only a group that changed re-renders.
+// Items are rebuilt on every event, so compare groups by content.
 function sameGroupProps(prev: FeedGroupViewProps, next: FeedGroupViewProps): boolean {
   const { group: prevGroup, ...prevRest } = prev
   const { group: nextGroup, ...nextRest } = next
@@ -388,19 +364,14 @@ function sameGroupProps(prev: FeedGroupViewProps, next: FeedGroupViewProps): boo
   return sameGroup && shallowEqual(prevRest, nextRest)
 }
 
-// FeedGroupView — одна группа целиком: стейдж-агент — строка автора и тело без рамки, события флоу — тихие строки,
-// пользователь и карточки истории — пузырь с шапкой. Лента стадии режет группы на строки сама, группу целиком
-// отдаёт рамочный пузырь пользователя и беседа side-agent.
 export const FeedGroupView = memo(FeedGroupViewImpl, sameGroupProps)
 
 function FeedGroupViewImpl({ group, showStageBadges, systemAuthorLabel = 'Flow', imagePolicy = 'stage', onOpenDialog, onReplyToThought, quoteRestarts = false, activeReplyKey = null, enteringKey = null, onEntered, toolCountScope, messageCard = false }: FeedGroupViewProps): ReactElement {
-  // Подпись автора: agent/user — фиксированные, system — параметризуемая (боковой
-  // чат заменяет «Flow» своей подписью, см. systemAuthorLabel).
+  // system-подпись параметризуема: боковой чат заменяет «Flow».
   const authorLabel = group.authorLabel ?? (group.actor === 'system' || (messageCard && group.actor === 'agent') ? systemAuthorLabel : ACTOR_LABEL[group.actor])
   const firstItem = group.items[0]
   const isStageAgent = !messageCard && group.actor === 'agent'
   const isFlow = !messageCard && group.actor === 'system'
-  // The first row's time sits in the author row, so that row does not repeat it.
   const timeInHead = messageCard || isStageAgent
   const framed = messageCard || group.actor === 'user'
   const firstTime = firstItem && <MessageTime timestamp={firstItem.ts} gap={firstItem.gap} firstEvent={firstItem.firstEvent} focusable />

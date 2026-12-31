@@ -14,15 +14,12 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// stubCostProvider возвращает заданный CostBundle без реального Store.
 type stubCostProvider struct {
 	bundle accounting.CostBundle
 }
 
 func (p stubCostProvider) CostSnapshot() accounting.CostBundle { return p.bundle }
 
-// newTestServerWithAccounting — как setupTestServerWithWS, но с явно заданным
-// Config.Accounting (nil-провайдер тестируется через обычный setupTestServer).
 func newTestServerWithAccounting(t *testing.T, provider accounting.CostProvider) *Server {
 	t.Helper()
 	runDir := t.TempDir()
@@ -71,8 +68,6 @@ func TestHandleStatus_AccountingFieldsOmittedWhenProviderNil(t *testing.T) {
 	}
 }
 
-// TestHandleStatus_AccountingFieldsPresentWhenProviderSet — с подключённым
-// провайдером все четыре поля появляются в JSON и несут значения bundle.
 func TestHandleStatus_AccountingFieldsPresentWhenProviderSet(t *testing.T) {
 	bundle := accounting.CostBundle{
 		Health:   accounting.HealthOK,

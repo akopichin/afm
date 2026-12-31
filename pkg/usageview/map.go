@@ -6,8 +6,7 @@ import (
 	"github.com/akopichin/afm/contracts/accounting"
 )
 
-// Mapping of the accounting read model to the wire types. It always fills tokens and money; ForMode
-// removes what the display mode must not show, so no field is dropped here by accident.
+// The mapping always fills tokens and money; only ForMode removes what the mode must not show.
 
 func NewHealth(h accounting.AnalyticsHealth) Health {
 	return Health{Usage: string(h.Usage), Jobs: string(h.Jobs), StartFailedJobs: h.StartFailed}
@@ -97,7 +96,7 @@ func NewTimeline(tl accounting.Timeline) Timeline {
 	return out
 }
 
-// WithoutStages is the catalog without the given stage IDs: insertion points a reader does not see.
+// Hidden stages are insertion points a reader does not see.
 func (c Catalog) WithoutStages(hidden map[string]bool) Catalog {
 	c.Stages = slices.DeleteFunc(slices.Clone(c.Stages), func(s StageRef) bool { return hidden[s.ID] })
 	return c

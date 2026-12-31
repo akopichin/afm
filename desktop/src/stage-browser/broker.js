@@ -12,17 +12,15 @@ import { StageRouter, stageURL } from './cdp-router.js';
 import { writeWrapper, writeMcpWrapper } from './install.js';
 import { lineFramer, MAX_MESSAGE } from './wire.js';
 
-// AFM names a stage browser's profile directory <epoch>__<stage>; the epoch is random per run process.
+// AFM names the profile dir <epoch>__<stage>; the epoch is random per run process.
 const PROFILE = /^(b-[0-9a-f]{8})__([A-Za-z0-9_.-]+)$/;
 
 export const brokerFile = home => path.join(desktopDir(home), 'stage-browser.json');
 
-// Stage browsers of this app: a private socket the companion executables (AFM's "Chrome") connect to, one
-// page-backed router per stage, and the lifetime rules. Nothing here is reachable from the network, from the
-// shell page or from another stage.
+// Nothing here is reachable from the network, the shell page or another stage.
 export class StageBrowsers extends EventEmitter {
-  // createBackend(entry) -> { createPage(url), show(page, bounds), hide(), dispose() }
-  // inspect(entry, runs) -> { runKey, stageId, ended } | null, how a stage is tied to its run.
+  // createBackend(entry) -> {createPage(url), show(page, bounds), hide(), dispose()};
+  // inspect(entry, runs) -> {runKey, stageId, ended} | null.
   constructor({ home, createBackend, inspect, launcher, graceMs = 20000, helloMs = 5000, maxStages = 8, product }) {
     super();
     Object.assign(this, { home, createBackend, inspect, launcher, graceMs, helloMs, maxStages, product });
@@ -31,7 +29,6 @@ export class StageBrowsers extends EventEmitter {
     this.reconciling = null;
   }
 
-  // Idempotent: the wrapper executable and broker file exist, and the socket accepts companions.
   start() { return (this.starting ??= this.#listen()); }
 
   async #listen() {
@@ -46,10 +43,9 @@ export class StageBrowsers extends EventEmitter {
     return this.wrapper;
   }
 
-  // The environment that makes runs of the host Desktop starts use this broker for their browser stages.
   async hostEnv(basePath = process.env.PATH) {
     const chrome = await this.start();
-    // The shipped chrome-devtools-mcp goes first on PATH so AFM finds it without any external install.
+    // First on PATH so AFM needs no external chrome-devtools-mcp.
     const searchPath = this.mcpWrapper ? { PATH: [path.dirname(this.mcpWrapper), basePath].filter(Boolean).join(path.delimiter) } : {};
     return { AFM_CHROME_EXECUTABLE: chrome, ...searchPath };
   }
@@ -93,7 +89,7 @@ export class StageBrowsers extends EventEmitter {
     const key = match[0];
     let entry = this.entries.get(key);
     if (entry) {
-      // A relaunched browser of the same stage and process gets its pages back; any other process never does.
+      // Only the same stage and process gets its pages back.
       if (entry.pid !== request.pid) throw Error('This stage browser belongs to another process.');
       clearTimeout(entry.graceTimer);
       entry.socket?.destroy();
@@ -129,7 +125,7 @@ export class StageBrowsers extends EventEmitter {
     return entry;
   }
 
-  // The companion went away: AFM may relaunch it for the same stage soon, so the pages wait a short while.
+  // AFM may relaunch it soon, so pages wait a short while.
   #disconnected(entry) {
     entry.socket = null;
     entry.graceTimer = setTimeout(() => this.release(entry), this.graceMs);
@@ -146,7 +142,6 @@ export class StageBrowsers extends EventEmitter {
     this.emit('change');
   }
 
-  // Stage browsers that are tied to a run; the page and its view stay while the user looks elsewhere.
   list() {
     return [...this.entries.values()].filter(entry => entry.runKey).map(entry => {
       const page = entry.router.activePage?.info() ?? { url: '', title: '' };
@@ -154,7 +149,6 @@ export class StageBrowsers extends EventEmitter {
     });
   }
 
-  // Ties new stages to their runs and releases the ones whose stage or run has ended. Idle cost is zero.
   reconcile(runs) {
     if (!this.entries.size) return Promise.resolve();
     this.reconciling ??= Promise.all([...this.entries.values()].map(async entry => {
@@ -167,10 +161,8 @@ export class StageBrowsers extends EventEmitter {
     return this.reconciling;
   }
 
-  // A new window needs the existing pages added to it again.
   reattach() { for (const entry of this.entries.values()) entry.backend.reattach?.(); }
 
-  // Shows the stage's active page at the bounds, or hides everything. Unknown handles are ignored.
   place(handle, bounds) {
     for (const entry of this.entries.values()) {
       if (entry.handle === handle && bounds) entry.backend.show(entry.router.activePage, bounds);
@@ -178,7 +170,6 @@ export class StageBrowsers extends EventEmitter {
     }
   }
 
-  // Gives the keyboard to the stage's page, so the Live tab can be used without a mouse.
   focus(handle) {
     for (const entry of this.entries.values()) if (entry.handle === handle) entry.backend.focus?.(entry.router.activePage);
   }

@@ -11,7 +11,7 @@ import (
 	"sync"
 )
 
-// journalFile is the part of *os.File the writer uses; tests inject disk failures through it.
+// lets tests inject disk failures
 type journalFile interface {
 	Write(p []byte) (int, error)
 	Sync() error
@@ -19,19 +19,16 @@ type journalFile interface {
 	Close() error
 }
 
-// Store is the single live writer of a journal. Write failures latch it unavailable
-// and never fail the agent run that triggered them.
+// Store is the single live writer. Write failures latch it unavailable and never fail the agent run.
 type Store struct {
 	mu     sync.Mutex
 	f      journalFile // nil once the store is unavailable or closed
 	j      *journal
-	err    error // why the store is unavailable
+	err    error
 	closed bool
 }
 
-// Open opens <dir>/agent-jobs.jsonl for append. A new file gets a header from h; an existing
-// header is kept and a torn tail is cut off. The Store is never nil: with a non-nil err it
-// is unavailable (see Err) and Append only reports that.
+// Open keeps an existing header and cuts a torn tail. Store is never nil: on error it is unavailable.
 func Open(dir string, h Header) (*Store, error) {
 	path := filepath.Join(dir, FileName)
 	data, err := os.ReadFile(path)
@@ -42,7 +39,7 @@ func Open(dir string, h Header) (*Store, error) {
 	j, validEnd := replay(data)
 	fresh := len(bytes.TrimSpace(data[:validEnd])) == 0
 	if fresh {
-		// A crash between creating the file and writing its header leaves nothing to keep.
+		// a crash between creating the file and writing the header
 		j, validEnd = newJournal(), 0
 		if h.RecordingStartedAt.IsZero() || h.BaseOffsetMS < 0 {
 			return unavailable(j, ReasonCorruptHeader, fmt.Errorf("%w: header needs a start time", ErrInvalidRecord))
@@ -81,7 +78,7 @@ func (s *Store) writeHeader(dir string) error {
 	return syncDir(dir)
 }
 
-// unavailable returns a store that never writes. The caller's run keeps going without a journal.
+// returns a store that never writes, so the run goes on
 func unavailable(j *journal, reason string, err error) (*Store, error) {
 	j.reasons[reason] = true
 	return &Store{j: j, err: err}, err
@@ -92,7 +89,7 @@ func (s *Store) latchAndReport(err error) (*Store, error) {
 	return s, err
 }
 
-// latch marks the store unavailable after a failed write; call with mu held (or before sharing).
+// call with mu held, or before sharing
 func (s *Store) latch(err error) {
 	s.err = err
 	s.j.reasons[ReasonIOFailed] = true
@@ -102,7 +99,6 @@ func (s *Store) latch(err error) {
 	}
 }
 
-// write appends one line and makes it durable.
 func (s *Store) write(line []byte) error {
 	if _, err := s.f.Write(append(line, '\n')); err != nil {
 		return err
@@ -110,9 +106,7 @@ func (s *Store) write(line []byte) error {
 	return s.f.Sync()
 }
 
-// Append records a fact durably before making it visible in snapshots. A repeat of a stored
-// fact is a no-op; a different fact for the same job returns ErrConflictingRecord and is not
-// applied. A write failure latches the store unavailable.
+// Append is durable before visible. A repeat is a no-op; a conflicting fact returns ErrConflictingRecord.
 func (s *Store) Append(rec Record) error {
 	rec = rec.normalized()
 	if err := rec.validate(); err != nil {
@@ -147,7 +141,7 @@ func (s *Store) Append(rec Record) error {
 	return nil
 }
 
-// Snapshot returns an immutable view; it stays valid and unchanged after later appends.
+// Snapshot stays unchanged after later appends.
 func (s *Store) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -161,7 +155,7 @@ func (s *Store) Err() error {
 	return s.err
 }
 
-// Close closes the file. It is safe to call twice; snapshots keep working.
+// Close may be called twice; snapshots keep working.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -174,9 +168,7 @@ func (s *Store) Close() error {
 	return err
 }
 
-// Load reads a journal without touching the file. A missing file is not an error: the
-// snapshot reports ReasonNoJournal (a legacy run). Everything else wrong with the file
-// is reported through Health.
+// Load never touches the file; a missing file is ReasonNoJournal in Health, not an error.
 func Load(dir string) (Snapshot, error) {
 	data, err := os.ReadFile(filepath.Join(dir, FileName))
 	if errors.Is(err, fs.ErrNotExist) {

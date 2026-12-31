@@ -29,7 +29,6 @@ describe('withStageDiscussion — the stage conversation log in the feed', () =>
   })
 
   it('the journal seq orders the two readers when both have it — not the clock', () => {
-    // The legacy post was journaled between m1 and m2, although its timestamp says otherwise.
     const { messages } = withStageDiscussion(
       [mesh('m1', 1, { seq: 10 }), mesh('m2', 2, { seq: 30 })],
       [post('dm-x', 9, { seq: 20 })],

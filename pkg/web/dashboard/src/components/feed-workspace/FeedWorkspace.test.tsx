@@ -15,7 +15,7 @@ import type { SideAgentEvent } from '../../types/side-agent'
 const ev = (type: string, payload: unknown, stageId: string, timestamp: string): AfmEvent =>
   ({ type, payload, stageId, timestamp }) as AfmEvent
 
-// A FeedGroupView series (a <details>) mounts its calls once the browser's toggle event follows opening.
+// <details> mounts its calls on the toggle event that follows opening.
 function openDetails(root: ParentNode = document): void {
   root.querySelectorAll('details').forEach((details) => {
     act(() => {
@@ -25,7 +25,6 @@ function openDetails(root: ParentNode = document): void {
   })
 }
 
-// A series' calls are rows of the list only while it is open: its summary button opens it.
 function openToolGroups(root: ParentNode = document): void {
   root.querySelectorAll<HTMLElement>('button.feed-tool-summary[aria-expanded="false"]').forEach((button) => fireEvent.click(button))
 }
@@ -43,7 +42,6 @@ describe('FeedWorkspace', () => {
     ]
     const { container } = render(<FeedWorkspace events={events} stageId={null} />)
     openToolGroups(container)
-    // The agent's series is a summary row and a call row; the user's framed group is one row.
     const groups = [...container.querySelectorAll('.feed-group')]
     expect(groups.map((group) => group.getAttribute('data-actor'))).toEqual(['agent', 'agent', 'user'])
     expect(groups[0]).toHaveClass('feed-left')
@@ -62,8 +60,7 @@ describe('FeedWorkspace', () => {
   })
 
   describe('aboveFeed slot next to the composer', () => {
-    // The caller keys the slot by stage id and the composer is keyed by noteTarget (the same id): the two keys must
-    // not meet among the section's children, or React orphans the previous slot's DOM.
+    // Slot and composer keys are the same stage id: as siblings they would make React orphan the slot's DOM.
     const meshLike = { roster: { enabled: true, probed: true, participants: [], threads: [] }, profiles: [], stages: [], pick: null }
     const layouts = [
       ['legacy layout, no filter row', undefined],
@@ -117,12 +114,10 @@ describe('FeedWorkspace', () => {
       expect(summaries).toHaveLength(1)
       expect(summaries[0]).toHaveAttribute('aria-expanded', 'false')
       expect(summaries[0]).toHaveTextContent('3 tool calls · read, edit')
-      // A closed series has no call rows at all.
       expect(container.querySelectorAll('.feed-tool-rows .feed-item')).toHaveLength(0)
       openToolGroups(container)
       expect(summaries[0]).toHaveAttribute('aria-expanded', 'true')
       expect(container.querySelectorAll('.feed-tool-rows .feed-item')).toHaveLength(3)
-      // The agent's message is the row before the series.
       const rowKeys = [...container.querySelectorAll('[data-virtual-row-key]')]
       expect(rowKeys[0]).toHaveTextContent('Working on it')
       expect(rowKeys[1]?.querySelector('button.feed-tool-summary')).not.toBeNull()
@@ -213,11 +208,9 @@ describe('FeedWorkspace', () => {
       const { container, rerender } = render(<FeedWorkspace events={[tool(1), tool(2)]} stageId="s1" />)
       rerender(<FeedWorkspace events={[tool(1), tool(2)]} stageId="s1" />)
       expect(bumping(container)).toHaveLength(0)
-      // A message splits the feed: the second run is new, the first is unchanged.
       rerender(<FeedWorkspace events={[tool(1), tool(2), text(3), tool(4)]} stageId="s1" />)
       expect(container.querySelectorAll('.feed-tool-summary')).toHaveLength(2)
       expect(bumping(container)).toHaveLength(0)
-      // The run only loses calls.
       rerender(<FeedWorkspace events={[tool(1)]} stageId="s1" />)
       expect(bumping(container)).toHaveLength(0)
     })
@@ -229,7 +222,7 @@ describe('FeedWorkspace', () => {
       expect(bumping(container)).toHaveLength(0)
     })
 
-    // A filter can glue two runs into one without any new call: the number grows, but not by an agent call.
+    // A filter can glue two runs into one: the number grows, but not by an agent call.
     describe('with the feed filter', () => {
       const participants = [
         { id: 'user', kind: 'user', scope: 'run', display_name: 'You', reachable: true },
@@ -287,7 +280,6 @@ describe('FeedWorkspace', () => {
     )
     openToolGroups(container)
     const times = Array.from(container.querySelectorAll('time.message-time'))
-    // The flow line, the stage agent's author row (the time of its first row), then the two tool calls.
     expect(times).toHaveLength(4)
     expect(times.map((time) => time.querySelector('.message-time-clock')?.textContent)).toEqual(['14:31', '14:31', '14:31', '14:33'])
     expect(times.map((time) => time.querySelector('.message-time-gap')?.textContent)).toEqual(['+0s', '+7s', '+7s', '+2m'])
@@ -332,8 +324,7 @@ describe('FeedWorkspace', () => {
     expect(container.textContent).toContain('Мысль агента')
   })
 
-  // Реальный кейс из вывода стадии review (goga): агент пишет заголовок, жирный текст и
-  // markdown-таблицу. Раньше это отрисовывалось сырым текстом («сломанный md рендер»).
+  // Реальный вывод стадии review раньше отрисовывался сырым markdown.
   it('renders agent markdown narrative as real markdown (heading, table, bold, code)', () => {
     const detail = [
       'Ревью задачи завершено. ✅',
@@ -362,7 +353,6 @@ describe('FeedWorkspace', () => {
     expect(strong).toContain('Критичных и High-находок нет.')
     const codes = Array.from(container.querySelectorAll('code')).map((el) => el.textContent)
     expect(codes).toContain('task.md')
-    // Не должно быть сырых markdown-маркеров как текста.
     expect(container.textContent).not.toContain('## Итог')
   })
 
@@ -374,7 +364,6 @@ describe('FeedWorkspace', () => {
     expect(container.textContent).toContain('**literal**')
   })
 
-  // --- FeedWorkspace — тупой рендерер: рендерит переданные events как есть ---
 
   it('renders exactly the events it is given (no internal filtering)', () => {
     const events = [
@@ -383,7 +372,7 @@ describe('FeedWorkspace', () => {
     ]
     render(<FeedWorkspace events={events} stageId="early" />)
     openToolGroups()
-    // both rows present — FeedWorkspace does not filter by stageId anymore
+    // FeedWorkspace does not filter by stageId.
     expect(screen.getByText(/early/)).toBeInTheDocument()
     expect(screen.getByText(/noise/)).toBeInTheDocument()
   })
@@ -406,7 +395,7 @@ describe('FeedWorkspace', () => {
   })
 
   describe('systemAuthorLabel + imagePolicy (Side agent parameterization)', () => {
-    // Регрессия: [AFM image: …] раскрывается в stage-картинку; флоу-строки идут без подписи «Flow».
+    // Регрессия: [AFM image: …] раскрывается в картинку; у флоу-строк нет подписи «Flow».
     it('defaults: flow lines carry no author label and image markers render as <img>', () => {
       const events = [
         ev('stage_status_changed', 'running', '', '2026-07-10T10:00:00Z'),
@@ -443,7 +432,6 @@ describe('FeedWorkspace', () => {
         ev('agent_action', { tool: 'text', detail: 'Third thought' }, 's1', '2026-07-10T10:00:04Z'),
       ]
       const { container } = render(<FeedWorkspace events={events} stageId="s1" />)
-      // Rows: thought, series (the same group, no author row of its own), thought, thought.
       const groups = Array.from(container.querySelectorAll('.feed-group[data-actor="agent"]'))
       expect(groups).toHaveLength(4)
       const authored = groups.filter((group) => group.querySelector('.feed-author-row') !== null)
@@ -475,7 +463,7 @@ describe('FeedWorkspace', () => {
 
   })
 
-  // --- Навигация по diалог-элементам (dialog_question/dialog_answer) ---
+  // --- Навигация по диалог-элементам ---
 
   it('navigable-элемент (dialog_question) рендерится кнопкой и вызывает onOpenDialog с координатами вопроса', () => {
     const events = [
@@ -486,7 +474,7 @@ describe('FeedWorkspace', () => {
     const button = screen.getByRole('button', { name: /what next\?/ })
     expect(button.tagName).toBe('BUTTON')
     expect(button).toHaveClass('feed-item-navigable')
-    // The time of the group's first row is in the author row, outside the button, so it may take focus.
+    // The time sits outside the button, so it may take focus.
     expect(button.querySelector('time.message-time')).toBeNull()
     const time = container.querySelector('.feed-author-row time.message-time')
     expect(time).toHaveAttribute('tabindex', '0')
@@ -511,7 +499,7 @@ describe('FeedWorkspace', () => {
     const onOpenDialog = vi.fn()
     render(<FeedWorkspace events={events} stageId="s1" onOpenDialog={onOpenDialog} />)
     openToolGroups()
-    // The series button is the only button: the call line itself does not open a dialog.
+    // The series button is the only one: a call line does not open a dialog.
     expect(screen.queryByRole('button', { name: /read_file x\.ts/ })).not.toBeInTheDocument()
     expect(screen.getByText('read_file').closest('.feed-item')?.tagName).toBe('DIV')
   })
@@ -525,7 +513,7 @@ describe('FeedWorkspace', () => {
     expect(screen.getByText('what next?').closest('.feed-item')?.tagName).toBe('DIV')
   })
 
-  // --- Картинки, произведённые агентом ([AFM image: <name>]) ---
+  // --- Картинки агента ([AFM image: <name>]) ---
 
   describe('agent images', () => {
     afterEach(() => vi.useRealTimers())
@@ -540,7 +528,6 @@ describe('FeedWorkspace', () => {
       expect(img?.getAttribute('src')).toBe('/api/stages/s1/artifacts/chart.png')
       expect(img?.getAttribute('alt')).toBe('agent image')
       expect(img?.getAttribute('loading')).toBe('lazy')
-      // Окружающий текст отрендерен как markdown.
       expect(container.textContent).toContain('before text')
       expect(container.querySelector('h2')?.textContent).toContain('after')
     })
@@ -584,7 +571,7 @@ describe('FeedWorkspace', () => {
           vi.advanceTimersByTime(5000)
         })
       }
-      // Гоняем ошибки заведомо больше, чем максимум попыток.
+      // Ошибок заведомо больше максимума попыток.
       for (let i = 0; i < 6; i++) fail()
 
       const img = container.querySelector('img.feed-image') as HTMLImageElement
@@ -601,14 +588,13 @@ describe('FeedWorkspace', () => {
 
       const wrap = container.querySelector('.feed-item-segments')
       expect(wrap).not.toBeNull()
-      // Порядок детей обёртки: md(before) → img → md(after).
       const kids = Array.from(wrap!.children)
       expect(kids).toHaveLength(3)
       expect(kids[0]?.tagName).toBe('DIV')
       expect(kids[0]?.textContent).toContain('before')
       expect(kids[1]?.tagName).toBe('IMG')
       expect(kids[2]?.textContent).toContain('after')
-      // timestamp — отдельный элемент РЯДА, не внутри колонки сегментов.
+      // timestamp — элемент ряда, не колонки сегментов.
       expect(wrap!.querySelector('.message-time')).toBeNull()
     })
 
@@ -734,7 +720,7 @@ describe('FeedWorkspace', () => {
     })
   })
 
-  // --- Ответ на мысль агента (repliable thoughts) ---
+  // --- Ответ на мысль агента ---
 
   const thoughtItem = (over: Partial<FeedItem> = {}): FeedItem => ({
     key: 'k1',
@@ -760,7 +746,7 @@ describe('FeedWorkspace', () => {
   })
 
   describe('FeedGroupView — reading-position marker', () => {
-    // Focus mode holds the message in the middle of the Feed by this marker: every row kind must carry it.
+    // Focus mode holds the message by this marker: every row kind must carry it.
     it('every row kind is marked as one Feed item', () => {
       const rows: FeedItem[] = [
         thoughtItem({ key: 'thought' }),
@@ -774,7 +760,6 @@ describe('FeedWorkspace', () => {
       openDetails(container)
       const children = Array.from(container.querySelector('.feed-rows')?.children ?? [])
       expect(children.length).toBeGreaterThanOrEqual(4)
-      // A tool run is a container: its summary and every call row are the items.
       for (const child of children) {
         if (child.matches('details')) {
           expect(child.querySelector('summary')).toHaveAttribute('data-feed-item')
@@ -815,7 +800,6 @@ describe('FeedWorkspace', () => {
         <FeedGroupView group={groupOf([first, thoughtItem({ ts: Date.parse('2026-10-21T05:31:09Z'), gap: '9s' })])}
           showStageBadges={false} onReplyToThought={vi.fn()} />,
       )
-      // The first row's time is in the author row; a later thought keeps its own time inside the row.
       const row = container.querySelectorAll('.feed-thought-row')[1]
       expect(row?.querySelector('time.message-time')).toBeInTheDocument()
       expect(row?.querySelector('time.message-time')).not.toHaveAttribute('tabindex')
@@ -867,7 +851,6 @@ describe('FeedWorkspace', () => {
       const { container } = render(<FeedGroupView group={groupOf([thoughtItem()])} showStageBadges={false} />)
       expect(screen.queryByRole('button', { name: /reply to this thought/i })).toBeNull()
       expect(container.querySelector('.feed-thought-row')).toBeNull()
-      // Но текст мысли по-прежнему отрисован как markdown.
       expect(screen.getByText('мысль агента')).toBeInTheDocument()
     })
   })
@@ -924,21 +907,21 @@ describe('FeedWorkspace', () => {
       const { rerender } = render(<FeedWorkspace events={[
         ev('agent_action', { tool: 'text', detail: 'a' }, 's1', '2026-01-01T00:00:00Z'),
       ]} stageId="s1" />)
-      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0) // baseline
+      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)
       rerender(<FeedWorkspace events={[
         ev('agent_action', { tool: 'text', detail: 'a' }, 's1', '2026-01-01T00:00:00Z'),
         ev('agent_action', { tool: 'text', detail: 'b' }, 's1', '2026-01-01T00:00:01Z'),
       ]} stageId="s1" />)
       const entering = document.querySelectorAll('.feed-item--enter')
-      expect(entering.length).toBe(1)                                   // exactly the newest row
+      expect(entering.length).toBe(1)
       expect(entering[0]?.textContent).toContain('b')
     })
 
     it('does not animate a reconnect re-sync that leaves the newest message unchanged', () => {
       const a = ev('agent_action', { tool: 'text', detail: 'a' }, 's1', '2026-01-01T00:00:00Z')
       const b = ev('agent_action', { tool: 'text', detail: 'b' }, 's1', '2026-01-01T00:00:01Z')
-      const { rerender } = render(<FeedWorkspace events={[a, b]} stageId="s1" />) // baseline, last = b reconnect re-sync: history prepends an older row and re-keys 'a' with an
-      // interpolated timestamp, but the newest message (content 'b') is unchanged:
+      const { rerender } = render(<FeedWorkspace events={[a, b]} stageId="s1" />) // baseline
+      // The prepend re-keys 'a', but the newest message is unchanged.
       rerender(<FeedWorkspace events={[
         ev('agent_action', { tool: 'text', detail: 'older' }, 's1', '2025-12-31T23:59:59Z'),
         ev('agent_action', { tool: 'text', detail: 'a' }, 's1', '2026-01-01T00:00:00.5Z'),
@@ -951,17 +934,16 @@ describe('FeedWorkspace', () => {
       const histRow = ev('agent_action', { tool: 'text', detail: 'H' }, 's1', '2026-01-01T00:00:00Z')
       const liveRow = ev('agent_action', { tool: 'text', detail: 'L' }, 's1', '2026-01-01T00:00:02Z')
       const { rerender } = render(<FeedWorkspace events={[histRow]} stageId="s1" />) // baseline
-      rerender(<FeedWorkspace events={[histRow, liveRow]} stageId="s1" />)           // L animates
+      rerender(<FeedWorkspace events={[histRow, liveRow]} stageId="s1" />) // L animates
       const row = document.querySelector('.feed-item--enter') as HTMLElement
       expect(row).not.toBeNull()
-      fireEvent.animationEnd(row)                                                    // entrance done (its own animationend)
-      // A backfill prepends (regroups), but the newest message (L) is unchanged:
+      fireEvent.animationEnd(row) // entrance done
       rerender(<FeedWorkspace events={[
         ev('agent_action', { tool: 'text', detail: 'M' }, 's1', '2026-01-01T00:00:01Z'),
         histRow,
         liveRow,
       ]} stageId="s1" />)
-      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)          // no replay
+      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0) // no replay
     })
 
     it('does not animate on a stage switch', () => {
@@ -980,51 +962,47 @@ describe('FeedWorkspace', () => {
       expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)
     })
 
-    // The decision MUST key on CONTENT, not the feed key. A key-based signal would animate here; a content
-    // one must not.
+    // The decision must key on content, not the feed key.
     it('decides by content not the feed key: a re-keyed but content-unchanged newest row does not animate', () => {
       const mk = (detail: string) => ev('agent_action', { tool: 'text', detail }, 's1', '2026-01-01T00:00:00Z')
-      const { rerender } = render(<FeedWorkspace events={[mk('x'), mk('same')]} stageId="s1" />) // baseline; newest 'same' = key #1
+      const { rerender } = render(<FeedWorkspace events={[mk('x'), mk('same')]} stageId="s1" />) // newest 'same' = key #1
       expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)
-      rerender(<FeedWorkspace events={[mk('y'), mk('x'), mk('same')]} stageId="s1" />)           // prepend shifts newest to key #2
-      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)                       // content unchanged -> no animate
+      rerender(<FeedWorkspace events={[mk('y'), mk('x'), mk('same')]} stageId="s1" />) // prepend shifts newest to key #2
+      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)
     })
 
-    // The entrance clears ONLY on the row's own animationend, never on a bubbled child animation.
+    // A bubbled child animation must not clear the entrance.
     it('clears the entrance on the row’s own animationend, not a bubbled child animation', () => {
       const first = ev('agent_action', { tool: 'text', detail: 'a' }, 's1', '2026-01-01T00:00:00Z')
       const events = [first, ev('agent_action', { tool: 'text', detail: 'b' }, 's1', '2026-01-01T00:00:01Z')]
-      const { rerender } = render(<FeedWorkspace events={[first]} stageId="s1" />) // baseline
-      rerender(<FeedWorkspace events={events} stageId="s1" />)                       // 'b' animates
+      const { rerender } = render(<FeedWorkspace events={[first]} stageId="s1" />)
+      rerender(<FeedWorkspace events={events} stageId="s1" />)
       const row = document.querySelector('.feed-item--enter') as HTMLElement
       expect(row).not.toBeNull()
       const child = row.querySelector('.feed-item-text') as HTMLElement
       expect(child).not.toBeNull()
-      fireEvent.animationEnd(child)                                                     // bubbles up — must be ignored
+      fireEvent.animationEnd(child) // bubbles up, must be ignored
       rerender(<FeedWorkspace events={events} stageId="s1" />)
-      expect(document.querySelectorAll('.feed-item--enter').length).toBe(1)             // still armed
-      fireEvent.animationEnd(document.querySelector('.feed-item--enter') as HTMLElement) // row's own end
+      expect(document.querySelectorAll('.feed-item--enter').length).toBe(1)
+      fireEvent.animationEnd(document.querySelector('.feed-item--enter') as HTMLElement)
       rerender(<FeedWorkspace events={events} stageId="s1" />)
-      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)             // cleared
+      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)
     })
 
-    // Per-branch wiring: the entrance class + its self-clearing onAnimationEnd must be present on ALL
-    // three row branches, not just the default div.
+    // All three row branches must carry the class and self-clear.
     it('animates and self-clears a navigable (dialog) newest row (button branch)', () => {
       const q1 = ev('dialog_question', { phase: 'planning', id: 'q1', title: 'first?' }, 's1', '2026-01-01T00:00:00Z')
       const q2 = ev('dialog_question', { phase: 'planning', id: 'q2', title: 'second?' }, 's1', '2026-01-01T00:00:01Z')
-      const { rerender } = render(<FeedWorkspace events={[q1]} stageId="s1" onOpenDialog={vi.fn()} />) // baseline
-      rerender(<FeedWorkspace events={[q1, q2]} stageId="s1" onOpenDialog={vi.fn()} />)                  // q2 animates
+      const { rerender } = render(<FeedWorkspace events={[q1]} stageId="s1" onOpenDialog={vi.fn()} />)
+      rerender(<FeedWorkspace events={[q1, q2]} stageId="s1" onOpenDialog={vi.fn()} />)
       const row = document.querySelector('.feed-item--enter')
       expect(row?.tagName).toBe('BUTTON')
       expect(row).toHaveClass('feed-item-navigable')
-      fireEvent.animationEnd(row as HTMLElement)                                                        // its own end
+      fireEvent.animationEnd(row as HTMLElement)
       rerender(<FeedWorkspace events={[q1, q2]} stageId="s1" onOpenDialog={vi.fn()} />)
-      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)                              // cleared
+      expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)
     })
 
-    // The reply-able thought branch renders through its own <div className="… feed-item-thought">; it too
-    // must carry the entrance class and self-clear.
     it('animates and self-clears a reply-able thought newest row (thought branch)', () => {
       const onSendNote = vi.fn().mockResolvedValue(undefined)
       const t1 = ev('agent_action', { tool: 'text', detail: 'первая мысль' }, 's1', '2026-01-01T00:00:00Z')
@@ -1038,8 +1016,7 @@ describe('FeedWorkspace', () => {
       expect(document.querySelectorAll('.feed-item--enter').length).toBe(0)
     })
 
-    // Signature must be collision-free: two DIFFERENT tuples that would share a '|'-join must produce
-    // DIFFERENT signatures, else a genuinely-new newest row fails to animate.
+    // Different tuples sharing a '|'-join must give different signatures.
     it('feedItemSignature does not collide for different tuples that share a |-join', () => {
       const a = feedItemSignature({ stageId: 'x', kind: 'tool', actor: 'agent', text: 'message|user|z' })
       const b = feedItemSignature({ stageId: 'x|tool|agent', kind: 'message', actor: 'user', text: 'z' })
@@ -1049,8 +1026,7 @@ describe('FeedWorkspace', () => {
 })
 
 
-// atScroll — the feed scroller with a fixed layout (jsdom has none), scrolled to scrollTop. The list is virtualized by
-// a mock viewport, so the offsets stay inside the first rows' overscan: scrolled further, its rows would be unmounted.
+// jsdom has no layout. The list is virtualized: offsets stay within the first rows' overscan or rows unmount.
 function atScroll(container: HTMLElement, scrollTop: number, scrollHeight = 1000): HTMLElement {
   const scroll = container.querySelector('.feed-scroll') as HTMLElement
   Object.defineProperties(scroll, { scrollHeight: { value: scrollHeight, configurable: true }, clientHeight: { value: 200, configurable: true } })
@@ -1058,12 +1034,10 @@ function atScroll(container: HTMLElement, scrollTop: number, scrollHeight = 1000
   return scroll
 }
 
-// atBottom — the feed scrolled to the end of its 500px of content.
 const atBottom = (container: HTMLElement): HTMLElement => atScroll(container, 300, 500)
 
-// scrollUp — a reader's wheel gesture that leaves the feed 500px above its end.
 function scrollUp(container: HTMLElement): HTMLElement {
-  // The reader stood at the end before the gesture: the list direction comes from where the scroller moved.
+  // The list direction comes from where the scroller moved.
   const scroll = atScroll(container, 800)
   fireEvent.scroll(scroll)
   scroll.scrollTop = 300
@@ -1083,7 +1057,6 @@ it('starts tool calls collapsed and leaves the reading position alone when expan
   fireEvent.scroll(scroll)
   fireEvent.click(summary)
   expect(summary).toHaveAttribute('aria-expanded', 'true')
-  // Opening is a reading action: the feed lets go of the bottom and says so.
   expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
   rerender(<FeedWorkspace events={[...events, ev('agent_action', { tool: 'text', detail: 'new message' }, 's1', '2026-01-01T00:00:01Z')]} stageId="s1" />)
   expect(scroll.scrollTop).toBe(300)
@@ -1121,7 +1094,7 @@ describe('reading position around an expanded tool group', () => {
     expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeInTheDocument()
     fireEvent.click(summaryOf(container))
     expect(summaryOf(container)).toHaveAttribute('aria-expanded', 'false')
-    // The collapse is judged after the layout: the list stands at its end on the next frame, with no scroll event.
+    // The collapse is judged after layout, on the next frame.
     await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())))
     expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull()
 
@@ -1132,13 +1105,12 @@ describe('reading position around an expanded tool group', () => {
   it('judges a collapse after the layout: the list stands 331px from the end at the click and at the end later, with no scroll event', async () => {
     const events = [call('step 1', 0)]
     const { container, rerender } = render(<FeedWorkspace events={events} stageId="s1" />)
-    // Expanded content stands 331px below the viewport.
     const scroll = atScroll(container, 800, 1331)
     fireEvent.click(summaryOf(container))
     fireEvent.click(summaryOf(container))
     expect(screen.getByRole('button', { name: /Jump to latest/ })).toBeInTheDocument()
     rerender(<FeedWorkspace events={[...events, call('step 2', 1)]} stageId="s1" />)
-    // The collapsed content ends at the bottom; the scroller does not move, so nothing is scrolled.
+    // The scroller does not move, so nothing is scrolled.
     Object.defineProperty(scroll, 'scrollHeight', { value: 1000, configurable: true })
     await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())))
     expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull()

@@ -147,7 +147,7 @@ describe('useStatus', () => {
     expect(byId.get('s2')?.verify).toBeUndefined()
     expect(byId.get('s3')?.verify).toBeUndefined()
     expect(byId.get('s4')?.verify).toBeUndefined()
-    // step/command защитно коэрсятся (0/''), но валидная phase всё равно даёт запись.
+    // step/command коэрсятся в 0/'', но валидная phase даёт запись.
     expect(byId.get('s5')?.verify).toEqual({ step: 0, command: '', phase: 'running' })
   })
 
@@ -165,8 +165,7 @@ describe('useStatus', () => {
     expect(normalizeStatus({ unknown_command_name: 7 }).unknownCommandName).toBe('Unknown')
   })
 
-  // accepted_stalemate — синтезированный afm терминальный ПРИНЯТЫЙ исход должен пережить нормализацию
-  // /api/status, иначе бейдж стадии пропадёт.
+  // Синтезированный afm исход должен пережить нормализацию, иначе бейдж пропадёт.
   test('парсит verify phase accepted_stalemate (review_patience) без отбрасывания', () => {
     const raw = {
       flow_name: 'demo',
@@ -194,8 +193,7 @@ describe('useStatus', () => {
     expect(byId.get('s2')?.preNote).toBe('')
   })
 
-  // T7.9: awaiting_assistants_blocked различает «помощник ещё работает» (false/отсутствует) от «нужно решение
-  // человека» (true) — дашборд рисует actionable attention только во втором случае.
+  // true только когда нужно решение человека, а не пока помощник работает.
   test('парсит awaiting_assistants_blocked, дефолт false при отсутствии/мусоре', () => {
     const raw = {
       flow_name: 'demo',
@@ -343,7 +341,7 @@ describe('useStatus', () => {
   })
 
   test('CRITICAL: discards a stale response that resolves after a newer request was issued', async () => {
-    // Живой баг: несколько значимых WS-событий подряд issue несколько независимых fetch.
+    // Несколько значимых WS-событий подряд дают независимые fetch.
     let callIndex = 0
     const deferred: Array<(data: unknown) => void> = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
@@ -356,15 +354,13 @@ describe('useStatus', () => {
     const { result } = renderHook(() => useStatus())
     await waitFor(() => expect(deferred[0]).toBeDefined())
 
-    // Второй (более новый) запрос issued до того, как первый успел резолвиться.
     result.current.refresh()
     await waitFor(() => expect(deferred[1]).toBeDefined())
 
-    // Резолвим НЕ по порядку: новый запрос отвечает первым.
     deferred[1]!({ flow_name: 'newer', stages: [] })
     await waitFor(() => expect(result.current.flowName).toBe('newer'))
 
-    // Устаревший запрос отвечает последним — не должен откатить состояние назад.
+    // Устаревший запрос отвечает последним и не должен откатить состояние.
     deferred[0]!({ flow_name: 'stale', stages: [] })
     await new Promise((r) => setTimeout(r, 10))
     expect(result.current.flowName).toBe('newer')
@@ -433,7 +429,7 @@ describe('useStatus', () => {
 
     const status = normalizeStatus(raw)
 
-    expect(status.stages.map((s) => s.id)).toEqual(['b', 'a']) // order preserved, not sorted
+    expect(status.stages.map((s) => s.id)).toEqual(['b', 'a'])
     expect(status.stages[0]).toMatchObject({
       id: 'b', name: 'Stage B', status: 'running', autonomous: true, showPlan: false, showDialog: true,
     })
@@ -621,19 +617,15 @@ describe('useStatus', () => {
       ],
       idle_accumulated_ms: 0,
       backoff_accumulated_ms: 0,
-      // NO accounting, NO coverage_issues, NO cost on stages, NO run_cost/run_overhead_cost
+      // NO accounting, NO coverage_issues, NO cost fields
     }
 
     const status = normalizeStatus(raw)
 
-    // accounting должен быть {supported: false} для старого бэкенда
     expect(status.accounting).toEqual({ supported: false })
-    // coverageIssues должен быть пустым массивом
     expect(status.coverageIssues).toEqual([])
-    // runCost и runOverheadCost отсутствуют (undefined)
     expect(status.runCost).toBeUndefined()
     expect(status.runOverheadCost).toBeUndefined()
-    // Стадии не имеют cost
     expect(status.stages[0]?.cost).toBeUndefined()
     expect(status.stages[1]?.cost).toBeUndefined()
   })
@@ -743,24 +735,20 @@ describe('useStatus', () => {
 
     const status = normalizeStatus(raw)
 
-    // accounting должен быть {supported: true, health: 'ok', hasData: true}.
-    // show_money отсутствует в raw → showMoney дефолтит в false.
+    // show_money отсутствует, showMoney дефолтит в false.
     expect(status.accounting).toEqual({ supported: true, health: 'ok', hasData: true, showMoney: false })
 
-    // runCost должен быть маппирован
     expect(status.runCost).toBeDefined()
     expect(status.runCost?.displayCost).toBe('$0.50')
     expect(status.runCost?.coverage).toBe('partial')
     expect(status.runCost?.estimatedCostUsd).toBe(0.50)
     expect(status.runCost?.cacheHitRatio).toBe(0.2)
 
-    // runOverheadCost должен быть маппирован
     expect(status.runOverheadCost).toBeDefined()
     expect(status.runOverheadCost?.displayCost).toBe('$0.08')
     expect(status.runOverheadCost?.coverage).toBe('none')
     expect(status.runOverheadCost?.cacheHitRatio).toBeNull()
 
-    // coverageIssues должны быть маппированы
     expect(status.coverageIssues).toHaveLength(2)
     expect(status.coverageIssues[0]).toMatchObject({
       kind: 'unpriced',
@@ -773,7 +761,6 @@ describe('useStatus', () => {
       phase: 'implementation',
     })
 
-    // Stage cost должен быть маппирован
     expect(status.stages[0]?.cost).toBeDefined()
     expect(status.stages[0]?.cost?.displayCost).toBe('$0.42')
     expect(status.stages[0]?.cost?.coverage).toBe('full')
@@ -785,9 +772,8 @@ describe('useStatus', () => {
   test('normalizeStatus reads version from obj.version and defaults to "" when missing/non-string', () => {
     expect(normalizeStatus({ flow_name: 'demo', stages: [], version: 'v1.1.28' }).version).toBe('v1.1.28')
     expect(normalizeStatus({ flow_name: 'demo', stages: [], version: 'dev' }).version).toBe('dev')
-    // Отсутствует → '' (старый бэкенд без поля version).
+    // Старый бэкенд без version.
     expect(normalizeStatus({ flow_name: 'demo', stages: [] }).version).toBe('')
-    // Не строка → '' (защитно).
     expect(normalizeStatus({ flow_name: 'demo', stages: [], version: 42 }).version).toBe('')
   })
 
@@ -796,18 +782,17 @@ describe('useStatus', () => {
     expect(tokyo.timeZone).toBe('Asia/Tokyo')
     expect(tokyo.utcOffsetMinutes).toBe(540)
 
-    // Новый бэкенд с неопознанной зоной: имя пустое, но подписанный offset сохраняется (включая 0 и отрицательные).
+    // Неопознанная зона: имя пустое, но offset сохраняется.
     const offsetOnly = normalizeStatus({ flow_name: 'f', stages: [], time_zone: '', utc_offset_minutes: -210 })
     expect(offsetOnly.timeZone).toBe('')
     expect(offsetOnly.utcOffsetMinutes).toBe(-210)
     expect(normalizeStatus({ flow_name: 'f', stages: [], time_zone: '', utc_offset_minutes: 0 }).utcOffsetMinutes).toBe(0)
 
-    // Старый бэкенд без обоих полей → '' и null (сигнал для browser-local fallback в провайдере).
+    // null это сигнал для browser-local fallback.
     const older = normalizeStatus({ flow_name: 'f', stages: [] })
     expect(older.timeZone).toBe('')
     expect(older.utcOffsetMinutes).toBeNull()
 
-    // Неверные типы трактуются как отсутствие.
     const bad = normalizeStatus({ flow_name: 'f', stages: [], time_zone: 42, utc_offset_minutes: 'x' })
     expect(bad.timeZone).toBe('')
     expect(bad.utcOffsetMinutes).toBeNull()
@@ -898,7 +883,6 @@ describe('useStatus', () => {
         { id: 'e', status: 'running' },
         { id: 'f', status: 'running', timing: 'oops' },
         { id: 'g', status: 'running', timing: { started: 'yes', complete: true } },
-        // Полные данные без числа в сумме не превращаются в выдуманный ноль.
         { id: 'h', status: 'running', timing: { started: true, complete: true, work_ms: 5 } },
         { id: 'i', status: 'running', timing: { started: true, complete: true, work_ms: 5, approval_ms: 0, helpers_ms: 0, backoff_ms: 0, scheduling_ms: 0, paused_ms: 0, open: { kind: 'bogus', since: '2026-10-30T20:44:12Z' } } },
       ],

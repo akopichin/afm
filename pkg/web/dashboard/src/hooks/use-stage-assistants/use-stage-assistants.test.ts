@@ -95,12 +95,7 @@ describe('useStageAssistants', () => {
     expect(result.current.s1?.count).toBe(1)
   })
 
-  // TestTree_NotRebuiltOnEveryPoll (T4a.8, dev-plan.md §19.4): a poll tick whose response is byte-identical
-  // to the one before it must not rebuild the tree — the SAME StageAssistantsSummary object (and its `roots`
-  // array) comes back out, so a memoized consumer downstream would not re-render either. Fake timers are
-  // installed BEFORE renderHook (not after, like the pre-existing "transient fetch error" test above) and
-  // advanced with advanceTimersByTimeAsync — the SAME pattern use-status.test.ts already relies on — so the
-  // poll's own setInterval is actually under fake-timer control and genuinely fires a second time.
+  // Fake timers go in before renderHook, so the poll's setInterval is under their control.
   it('reuses the SAME summary object when a poll tick changes nothing', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ tasks: [wire({ id: 't1', status: 'running' })] }))
@@ -115,7 +110,7 @@ describe('useStageAssistants', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000)
     })
-    expect(result.current.s1).toBe(first) // same reference — not rebuilt
+    expect(result.current.s1).toBe(first)
   })
 
   it('maps the on_message request fields and refreshes the summary when only they change', async () => {
@@ -166,7 +161,7 @@ describe('useStageAssistants', () => {
       provider: 'claude', window: 'five_hour', source: 'structured', until: '2026-10-23T17:02:06Z', resetAt: '', pauseReason: '',
     })
     expect(result.current.s1?.tasks[1]?.quota).toBeUndefined()
-    // парк с квотой — не «внимание человека»: помощник ждёт сам
+    // Помощник ждёт квоту сам.
     expect(result.current.s1?.hasAttention).toBe(false)
   })
 
@@ -207,12 +202,7 @@ describe('useStageAssistants', () => {
     expect(result.current.s1?.tasks[0]?.status).toBe('completed')
   })
 
-  // TestHistory_StaleResponsesInvalidatedOnStageTaskRunSwitch (T11.2) — the same useFilePreview-style
-  // monotonic-generation guard, here protecting against an EARLIER poll tick's response landing AFTER a
-  // LATER tick's response already updated state. setInterval fires load() again without waiting for the
-  // previous call's Promise.all to settle, so under real network jitter a slow first response can arrive
-  // after a fast second one — before this fix, nothing stopped the stale first response from silently
-  // overwriting the fresher data.
+  // setInterval does not wait for the previous load, so a slow earlier tick can land after a later one.
   it('TestHistory_StaleResponsesInvalidatedOnStageTaskRunSwitch', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let resolveFirst: (v: Response) => void = () => {}
@@ -220,7 +210,6 @@ describe('useStageAssistants', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       callCount++
       if (callCount === 1) {
-        // The FIRST poll's fetch never resolves until the test explicitly does so, below.
         return new Promise<Response>((resolve) => { resolveFirst = resolve })
       }
       return jsonResponse({ tasks: [wire({ id: 't1', status: 'completed' })] })
@@ -228,7 +217,7 @@ describe('useStageAssistants', () => {
 
     const { result } = renderHook(() => useStageAssistants(['s1'], true))
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0) // first poll fires; its fetch is still pending
+      await vi.advanceTimersByTimeAsync(0)
     })
     expect(result.current.s1).toBeUndefined()
 
@@ -237,13 +226,13 @@ describe('useStageAssistants', () => {
     })
     expect(result.current.s1?.tasks[0]?.status).toBe('completed')
 
-    // The stale FIRST poll's response finally arrives, carrying OLDER data.
+    // The stale first response, with older data.
     await act(async () => {
       resolveFirst(jsonResponse({ tasks: [wire({ id: 't1', status: 'running' })] }))
       await Promise.resolve()
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(result.current.s1?.tasks[0]?.status).toBe('completed') // must NOT be clobbered back to the stale value
+    expect(result.current.s1?.tasks[0]?.status).toBe('completed')
   })
 })

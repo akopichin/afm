@@ -1,6 +1,5 @@
 import type { AssistantActivityEntry } from '../../types/assistant-activity'
 
-// What a tool or message row shows besides its text. 'none' is a plain message or a legacy static line.
 export type ActivityRowState =
   | 'none'
   | 'running'
@@ -14,7 +13,7 @@ export type ActivityRowState =
   | 'answer_submitted'
 
 export type ActivityRow = {
-  // React key and scroll anchor: stable while the row's entry is replaced by a newer revision.
+  // Stable while a newer revision replaces the entry.
   key: string
   entry: AssistantActivityEntry
   state: ActivityRowState
@@ -37,9 +36,7 @@ function span(from: string | undefined, to: string | undefined): number | null {
   return Number.isFinite(ms) && ms >= 0 ? ms : null
 }
 
-// projectActivity merges the updates of one item into one row at its first position, whatever the arrival order.
-// A tool without a finish is "running" only in the task's latest invocation and turn; otherwise it is "not received"
-// (or "interrupted" when the invocation says so).
+// A tool without a finish is "running" only in the latest invocation and turn, else "not received" or "interrupted".
 export function projectActivity(entries: AssistantActivityEntry[], taskRunning: boolean, currentTurn?: number): ActivityRow[] {
   const invocationOutcome = new Map<string, string>()
   let latestInvocation = ''
@@ -93,8 +90,7 @@ export function projectActivity(entries: AssistantActivityEntry[], taskRunning: 
   })
 }
 
-// latestAction is the newest message or tool update in arrival order; merged rows keep their first position, so
-// the last row is not the newest action. Invocation closures are control records, not actions.
+// Arrival order: merged rows keep their first position, so the last row is not the newest. Closures are not actions.
 export function latestAction(entries: AssistantActivityEntry[]): AssistantActivityEntry | null {
   for (let i = entries.length - 1; i >= 0; i--) {
     if (entries[i]?.kind !== 'invocation_finished') return entries[i] ?? null

@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// An agent can append to an image after it passed the checks: what is served stays the checked bytes.
 func TestOpenImage_ServesOnlyTheCheckedBytesOfAGrowingFile(t *testing.T) {
 	var pic bytes.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, 4, 4))

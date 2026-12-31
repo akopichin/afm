@@ -8,8 +8,7 @@ type BudgetsSectionProps = { stageIds: string[] }
 
 type Row = { scope: string; view: BudgetView | undefined; nested: 'helper' | 'run_agent' | null }
 
-// BudgetsSection — раздел Budgets вкладки Cost: все области рана (Run, run agents под ним, стадии с помощниками), у каждой
-// «Edit». Не зависит от accounting: лимит можно задать и увидеть при скрытой аналитике, и здесь же — до порога 80%.
+// Не зависит от accounting: лимит можно задать при скрытой аналитике и до порога 80%.
 export function BudgetsSection({ stageIds }: BudgetsSectionProps): ReactElement | null {
   const { enabled, views, names, stageOf } = useBudgetUi()
   if (!enabled) return null
@@ -23,7 +22,7 @@ export function BudgetsSection({ stageIds }: BudgetsSectionProps): ReactElement 
     const scope = `stage:${id}`
     rows.push({ scope, view: views.get(scope), nested: null }, ...helpersOf(id))
   }
-  // Помощник стадии, которой нет в списке (или у задачи нет известной стадии), всё равно виден.
+  // Помощник неизвестной стадии всё равно виден.
   const shown = new Set(rows.map((r) => r.scope))
   for (const v of all) if (!shown.has(v.scope)) rows.push({ scope: v.scope, view: v, nested: v.kind === 'run_agent' ? 'run_agent' : v.kind === 'helper' ? 'helper' : null })
 

@@ -23,7 +23,6 @@ describe('toFeedItems — mapping (parity with the old feed formatting)', () => 
     expect(items[2]).toMatchObject({ text: 'agent implementation completed', tone: 'success', kind: 'success' })
     expect(items[3]).toMatchObject({ text: 'approved', actor: 'user', side: 'right', tone: 'success' })
     expect(items[4]).toMatchObject({ text: 'post-hook failed: boom', tone: 'danger' })
-    // Неизвестный тип — падать нельзя, показываем сам тип.
     expect(items[5]).toMatchObject({ text: 'custom_unknown', actor: 'system' })
   })
 
@@ -71,7 +70,6 @@ describe('toFeedItems — mapping (parity with the old feed formatting)', () => 
       ev('dialog_question', { phase: 'planning', id: 'q1', title: 'ask' }, 's1', '2026-07-10T10:00:04Z'),
     ])
     expect(items[0]?.markdown).toBe(true)
-    // Обычный tool, заметка пользователя и оба dialog-элемента — plain (markdown не выставлен).
     expect(items[1]?.markdown).toBeUndefined()
     expect(items[2]?.markdown).toBeUndefined()
     expect(items[3]?.markdown).toBeUndefined()
@@ -168,8 +166,7 @@ describe('verify_started/verify_result — наблюдательные собы
     expect(items).toHaveLength(1)
     expect(items[0]).toMatchObject({ actor: 'system', tone: 'success', kind: 'success' })
     expect(items[0]?.text).toBe('Verify passed (step 2) · Codex: всё хорошо')
-    // Ссылка на полный отчёт строится из id стадии + verification_id, а не из абсолютного report_path —
-    // присутствие report_path в payload лишь СИГНАЛ "отчёт есть".
+    // Ссылка строится из id стадии и verification_id; report_path в payload лишь сигнал, что отчёт есть.
     expect(items[0]?.reportVerificationId).toBe('v-1')
   })
 
@@ -191,7 +188,7 @@ describe('verify_started/verify_result — наблюдательные собы
       ev('verify_result', { verification_id: 'v-1', step: 1, kind: 'agent', command: 'codex', verdict: 'inconclusive', reason: 'не удалось проверить' }, 's1', '2026-07-10T10:00:03Z'),
     ])
     expect(items[0]).toMatchObject({ tone: 'warning' })
-    expect(items[0]?.reportVerificationId).toBeUndefined() // inconclusive никогда не пишет report.md
+    expect(items[0]?.reportVerificationId).toBeUndefined()
   })
 
   it('verify_result verdict=accepted_stalemate (review_patience) renders as a success row naming the reason', () => {
@@ -225,14 +222,11 @@ describe('verify_started/verify_result — наблюдательные собы
   it('keys verify_started/verify_result by verification_id+step so a reload replay never duplicates a row', () => {
     const started = ev('verify_started', { verification_id: 'v-1', step: 1, kind: 'agent', command: 'codex' }, 's1', '2026-07-10T10:00:00Z')
     const result = ev('verify_result', { verification_id: 'v-1', step: 1, kind: 'agent', command: 'codex', verdict: 'pass', reason: 'ok' }, 's1', '2026-07-10T10:00:00Z')
-    // Одинаковый timestamp (реалистично при replay из notices.jsonl с грубой
-    // гранулярностью) не должен схлопнуть два РАЗНЫХ события в один ключ.
+    // Одинаковый timestamp (replay из notices.jsonl) не должен схлопнуть разные события.
     const items = toFeedItems([started, result])
     expect(items).toHaveLength(2)
     expect(new Set(items.map((i) => i.key)).size).toBe(2)
 
-    // Тот же список, прогнанный дважды — ключи стабильны и не плодят occurrence-суффиксы, если внутри
-    // одного toFeedItems-вызова verification_id+step не повторяется.
     const again = toFeedItems([started, result])
     expect(again.map((i) => i.key)).toEqual(items.map((i) => i.key))
   })
@@ -320,7 +314,6 @@ describe('verify_retry — наблюдательное предупрежден
 
   it('keys a verify_retry row by verification_id+step+attempt so a reload replay never duplicates it', () => {
     const retry = ev('verify_retry', { verification_id: 'v-1', step: 1, kind: 'agent', command: 'codex', attempt: 1, reason: 'x' }, 's1', '2026-07-10T10:00:00Z')
-    // Один и тот же attempt, прогнанный дважды — один и тот же стабильный ключ, не плодит дубликатов.
     const first = toFeedItems([retry])
     const again = toFeedItems([retry])
     expect(first[0]?.key).toBe(`verify:v-1:1:retry:1`)
@@ -508,10 +501,8 @@ describe('auto_answered — dialog:true делает авто-ответ нав�
       phase: 'implementation',
       id: 'q7',
     })
-    // Текст несёт сам ответ, чтобы строку можно было отличить от вопроса.
     expect(items[0]?.text).toContain('Option B (recommended)')
-    // Это НЕ ответ человека (dialog_answer, actor:'user', справа) — визуально
-    // отличается: системный автоматический ответ слева, не в mono-стиле.
+    // Системный авто-ответ, а не ответ человека.
     expect(items[0]?.side).toBe('left')
     expect(items[0]?.mono).toBe(false)
   })
@@ -556,7 +547,6 @@ describe('agent_note — заметка агенту справа своим т�
       text: 'Учти что API возвращает 500',
       mono: false,
     })
-    // navigable опущен → FeedGroupView отрендерит обычный <div>, не кнопку.
     expect(items[0]?.navigable).toBeUndefined()
   })
 })
@@ -571,8 +561,6 @@ describe('groupFeedItems', () => {
         ev('agent_action', { tool: 'b' }, 's1', '2026-07-10T10:00:03Z'),
       ]),
     )
-    // system+agent для s1 — оба left, но actor различается (system vs agent) →
-    // это два разных пузыря; затем user (right); затем снова agent (left).
     expect(groups.map((g) => `${g.side}:${g.actor}`)).toEqual([
       'left:system',
       'left:agent',
@@ -646,22 +634,18 @@ describe('script_output stream / script_failed / hook_failed stderr tail (Task 7
     expect(item?.markdown).toBeUndefined()
   })
 
-  // Fix 4: untrusted stderr tail must not break out of its code fence or
-  // trigger an image/file fetch via splitImageMarkers.
+  // An untrusted stderr tail must not break out of its fence or trigger a file fetch.
   it('script_failed: a ``` line in the tail widens the fence and an embedded [AFM image:] marker is neutralized, not extracted', () => {
     const tail = 'before\n```\n[AFM image: x.png]\nafter'
     const item = toFeedItems([ev('script_failed', { error: 'exit status 1', stderr_tail: tail }, 's1', '2026-09-23T10:00:00Z')])[0]
     expect(item).toBeDefined()
     const text = item?.text ?? ''
 
-    // The fence must be longer than the longest backtick run in the tail (3),
-    // so an embedded ``` line can never close the block early.
+    // Longer than the longest backtick run in the tail.
     expect(text).toMatch(/````+/)
-    // Marker text is still literally present (readable), but not as an exact
-    // "[AFM image:" match — i.e. neutralized, not stripped.
+    // Neutralized, not stripped.
     expect(text).toContain('image: x.png]')
     expect(text.includes('[AFM image:')).toBe(false)
-    // The rest of the tail content survives untouched.
     expect(text).toContain('before')
     expect(text).toContain('after')
   })
@@ -802,15 +786,7 @@ describe('mesh_* — Agent Mesh notice events (T7.2): real presentation rows, no
   })
 })
 
-// Agent Mesh Phase 8, T8.2 ("the Feed scenario"): the backend companion
-// (pkg/orchestrator/agentcomm_feed_test.go's TestFeed_UserDiscussionThenQAClarification_NoRevisionNoHelperNoGate)
-// drives an existing run-scoped QA asking the "impl" stage a clarification mid-exchange — this fixture feeds
-// the exact mesh_* notice sequence that chain durably publishes (participants join, a thread opens between
-// QA and the stage, QA's question, the stage's reply, the reply's delivery receipt) through the SAME
-// toFeedItems/groupFeedItems this file's own T7.2 unit tests already cover one event at a time, proving the
-// WHOLE story reads correctly together: both sides of the exchange are distinguishable, nothing collapses
-// into the untyped fallback, and a reload replay (the identical events arriving a second time, exactly like
-// re-deriving the feed from events.jsonl on refresh) never duplicates a row.
+// Replaying the same events, as a page refresh does, must not duplicate a row.
 describe('T8.2 — the Feed scenario: QA clarifying with a stage renders as one coherent exchange', () => {
   const qaClarifiesWithStage = (): AfmEvent[] => [
     ev('mesh_participant', { participant_id: 'run:qa' }, '', '2026-10-18T10:00:00Z'),
@@ -842,9 +818,7 @@ describe('T8.2 — the Feed scenario: QA clarifying with a stage renders as one 
     expect(answer?.kind).toBe('message')
     expect(answer?.text).toContain('stage:impl')
     expect(answer?.text).toContain('t-clarify')
-    // Neither sender is the fixed human "user" id, so the mapping's own user/agent split (mesh_message's own
-    // doc comment) correctly sides BOTH on 'agent' — distinct messages, same side, exactly like two colleagues
-    // talking to each other with no human in the exchange.
+    // Neither sender is the human "user" id.
     expect(ask).toMatchObject({ actor: 'agent', side: 'left' })
     expect(answer).toMatchObject({ actor: 'agent', side: 'left' })
   })
@@ -865,10 +839,7 @@ describe('T8.2 — the Feed scenario: QA clarifying with a stage renders as one 
 
   it('groups into one exchange: the roster/thread chatter and the two-message conversation are each their own bubble', () => {
     const groups = groupFeedItems(toFeedItems(qaClarifiesWithStage()))
-    // mesh_participant x2 + mesh_thread are all actor:'system' → one bubble; the two mesh_message rows are
-    // actor:'agent' → a second bubble (groupFeedItems groups by side+stageId+actor only, not by sender
-    // identity — so QA's question and the stage's reply land in the SAME visual bubble, exactly like any other
-    // pair of consecutive agent-side feed rows); the trailing receipt is actor:'system' again → a third bubble.
+    // Groups by side, stage and actor, not by sender, so the question and the reply share a bubble.
     expect(groups.map((g) => `${g.side}:${g.actor}`)).toEqual(['left:system', 'left:agent', 'left:system'])
     expect(groups[1]?.items).toHaveLength(2)
   })

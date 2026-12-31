@@ -1,8 +1,5 @@
-// Типы «бокового» разговора с агентом: форма события журнала, типизированные нагрузки по типу события,
-// состояние разговора и коды ошибок.
 
-// Каталог типов событий журнала. Неизвестный тип приходящего события → событие
-// отбрасывается (parseSideAgentEvent → null), поток при этом не рвётся.
+// Неизвестный тип отбрасывается (parseSideAgentEvent -> null), поток не рвётся.
 export const SIDE_AGENT_EVENT_TYPES = [
   'turn_accepted',
   'turn_started',
@@ -18,8 +15,7 @@ export const SIDE_AGENT_EVENT_TYPES = [
 
 export type SideAgentEventType = (typeof SIDE_AGENT_EVENT_TYPES)[number]
 
-// Коды отказа запроса — часть контракта API. Любой незнакомый код трактуется errorCodeToMessage как общий
-// отказ, а не как ошибка.
+// Часть контракта API; незнакомый код это общий отказ, а не ошибка.
 export const SIDE_AGENT_ERROR_CODES = [
   'busy',
   'invalid_message',
@@ -37,7 +33,6 @@ export const SIDE_AGENT_ERROR_CODES = [
 
 export type SideAgentErrorCode = (typeof SIDE_AGENT_ERROR_CODES)[number]
 
-// errorCodeToMessage — короткий человекочитаемый текст для кода ошибки.
 export function errorCodeToMessage(code: string): string {
   switch (code) {
     case 'busy':
@@ -69,7 +64,6 @@ export function errorCodeToMessage(code: string): string {
   }
 }
 
-// --- Типизированные нагрузки по типу события (camelCase, нормализованы из wire) ---
 
 export type TurnAcceptedData = {
   message: string
@@ -78,7 +72,7 @@ export type TurnAcceptedData = {
   sourceThreadId?: string
   sourceSenderId?: string
   sourceSenderName?: string
-  // Групповой ход: message и clientMessageId пусты, тексты лежат в событиях message_queued.
+  // Групповой ход: message и clientMessageId пусты, тексты в message_queued.
   messageIds?: string[]
   stageId?: string
 }
@@ -92,8 +86,7 @@ export type TurnCompletedData = Record<string, never>
 export type TurnFailedData = { code: string; message: string }
 export type TurnInterruptedData = { reason: string }
 
-// Конверт одной записи журнала + дискриминированная по type нагрузка — после
-// parseSideAgentEvent потребитель сужает data по e.type без каста.
+// Сужается по e.type без каста.
 type SideAgentEventEnvelope = {
   schemaVersion: number
   seq: number
@@ -128,8 +121,7 @@ function isEventType(value: unknown): value is SideAgentEventType {
   return typeof value === 'string' && (SIDE_AGENT_EVENT_TYPES as readonly string[]).includes(value)
 }
 
-// parseEventData нормализует нагрузку по типу события (wire snake_case →
-// camelCase), защитно подставляя пустые значения для отсутствующих/битых полей.
+// wire snake_case -> camelCase; битые поля пустые.
 function parseEventData(type: SideAgentEventType, raw: unknown): SideAgentEvent['data'] {
   const d = isRecord(raw) ? raw : {}
   switch (type) {
@@ -164,7 +156,6 @@ function parseEventData(type: SideAgentEventType, raw: unknown): SideAgentEvent[
   }
 }
 
-// parseSideAgentEvent приводит один сырой конверт к SideAgentEvent.
 export function parseSideAgentEvent(raw: unknown): SideAgentEvent | null {
   const obj = isRecord(raw) ? raw : null
   if (obj === null) return null
@@ -178,7 +169,6 @@ export function parseSideAgentEvent(raw: unknown): SideAgentEvent | null {
     turnId: str(obj.turn_id),
     timestamp: str(obj.timestamp),
   }
-  // type + соответствующая ему data собраны вместе — рантайм-корреляция верна,
-  // TS о ней судить не может, поэтому единичный каст на границе разбора.
+  // TS не видит корреляцию type и data, отсюда один каст на границе разбора.
   return { ...envelope, type: obj.type, data: parseEventData(obj.type, obj.data) } as SideAgentEvent
 }

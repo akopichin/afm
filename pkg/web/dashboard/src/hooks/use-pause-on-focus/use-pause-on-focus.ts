@@ -2,29 +2,22 @@ import { useCallback, useRef, useState } from 'react'
 
 const STORAGE_KEY = 'afm.pauseOnFocus'
 
-// OpState: pausing ждёт подтверждения, owned разрешает снять свою паузу, resuming ждёт Continue; нет ключа
-// — нет владения.
+// pausing ждёт подтверждения, owned разрешает снять свою паузу, resuming ждёт Continue.
 type OpState = 'pausing' | 'owned' | 'resuming'
 
-// PauseOnFocusApi — «поставить стадию на паузу, пока пишу заметку». Только три готовых вызова — без новых
-// эндпоинтов и без изменений бэкенда.
 export type PauseOnFocusApi = {
   enabled: boolean
   setEnabled: (v: boolean) => void
-  // isOwned — стадия, пауза которой ПОДТВЕРЖДЕНА нами (op === 'owned'). Баннер
-  // паузы = status==='paused' && isOwned.
+  // Пауза подтверждена нами; по ней показывается баннер.
   isOwned: (stageId: string) => boolean
-  // hasActiveOp — есть ЛЮБАЯ незавершённая операция (pausing|owned|resuming). Композер держим
-  // смонтированным всё это время, чтобы не потерять черновик — в т.ч. на весь in-flight Send.
+  // Композер держим смонтированным всё это время, включая Send, чтобы не потерять черновик.
   hasActiveOp: (stageId: string) => boolean
-  // shouldSuppressAttention — не давать нашей же паузе авто-открыть attention и
-  // выкинуть пользователя из композера. Равно hasActiveOp.
+  // Чтобы своя пауза не открыла attention и не выкинула из композера.
   shouldSuppressAttention: (stageId: string) => boolean
   onFocus: (stageId: string, status: string) => void
   onBlur: (stageId: string, hasDraft: boolean) => void
   resumeNow: (stageId: string) => void
-  // reconcile — safety-net сверка ИДЛОВОГО 'owned' с авторитетным статусом: терминал → снять; running
-  // ПОСЛЕ наблюдённой паузы → снять.
+  // Только для 'owned': терминал снимает, running после увиденной паузы тоже.
   reconcile: (stages: { id: string; status: string }[]) => void
   handleSend: (stageId: string, text: string) => Promise<void>
 }
@@ -47,18 +40,16 @@ function readStored(): boolean {
 export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpoch = 0 }: Deps): PauseOnFocusApi {
   const [enabled, setEnabledState] = useState<boolean>(readStored)
 
-  // Всё per-стадийное состояние — refs (синхронный доступ, без гонок с React-
-  // батчингом); version зеркалит в React для перерисовки селекторов.
+  // Refs: синхронный доступ без гонок с батчингом; version перерисовывает.
   const opsRef = useRef<Map<string, OpState>>(new Map())
   const pendingRef = useRef<Map<string, Promise<unknown>>>(new Map())
   const resumingRef = useRef<Map<string, Promise<void>>>(new Map())
   const sawPausedRef = useRef<Map<string, boolean>>(new Map())
   const genRef = useRef<Map<string, number>>(new Map())
-  // resumedRef — стадии, для которых continue в ТЕКУЩЕМ эпизоде владения уже прошёл успешно. Сбрасывается
-  // в clearOp (конец эпизода) и onFocus (новый эпизод).
+  // continue этого эпизода уже прошёл.
   const resumedRef = useRef<Set<string>>(new Set())
   const epochRef = useRef(runEpoch)
-  // A repeated stage id in another run must neither inherit ownership nor receive old request tails.
+  // Тот же stage id в другом ране не наследует владение и старые хвосты запросов.
   if (epochRef.current !== runEpoch) {
     epochRef.current = runEpoch
     opsRef.current.clear()
@@ -74,8 +65,7 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
   const bump = useCallback((): void => setVersion((v) => v + 1), [])
 
   const curGen = useCallback((stageId: string): number => genRef.current.get(stageId) ?? 0, [])
-  // nextGen — открыть новую интенцию: инкремент gen лочит все прежние in-flight
-  // развязки этой стадии (их curGen-проверки перестанут совпадать).
+  // Новый gen отсекает все прежние in-flight развязки стадии.
   const nextGen = useCallback((stageId: string): number => {
     const g = (genRef.current.get(stageId) ?? 0) + 1
     genRef.current.set(stageId, g)
@@ -90,8 +80,7 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
     [bump],
   )
 
-  // clearOp — снять владение И ИНВАЛИДИРОВАТЬ gen: любая ещё висящая развязка
-  // (напр. просроченный revise.catch) увидит несовпадение gen и ничего не тронет.
+  // Инвалидирует и gen: висящая развязка ничего не тронет.
   const clearOp = useCallback(
     (stageId: string): void => {
       sawPausedRef.current.delete(stageId)
@@ -112,12 +101,11 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
     try {
       await p
     } catch {
-      /* pause отклонился — обработано в onFocus.catch */
+      // pause отклонён: обработано в onFocus.catch
     }
   }, [])
 
-  // continueOnce — single-flight сам HTTP-continue: параллельные вызовы (blur +
-  // click «Resume now») делят один запрос. Op'ом управляют вызывающие.
+  // Single-flight: blur и «Resume now» делят один запрос.
   const continueOnce = useCallback(
     (stageId: string): Promise<void> => {
       const existing = resumingRef.current.get(stageId)
@@ -125,7 +113,7 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
       const p = continueStage(stageId)
         .then(() => {
           if (!isCurrentRun()) return
-          resumedRef.current.add(stageId) // эпизод снят с паузы — второй continue не нужен
+          resumedRef.current.add(stageId)
         })
         .finally(() => {
           if (!isCurrentRun()) return
@@ -137,8 +125,7 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
     [continueStage, isCurrentRun],
   )
 
-  // resume — снять НАШУ паузу (отмена без отправки). Новая интенция (nextGen) лочит любой конкурентный
-  // in-flight Send этой стадии, чтобы его хвост не тронул op. Снятие/откат драйвит промис.
+  // Отмена без отправки; nextGen не даёт хвосту Send тронуть op.
   const resume = useCallback(
     async (stageId: string): Promise<void> => {
       await awaitPending(stageId)
@@ -146,8 +133,7 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
       if (!opsRef.current.has(stageId)) return
       const g = nextGen(stageId)
       setOp(stageId, 'resuming')
-      // Уже сняли с паузы в этом эпизоде (напр. Send-continue прошёл, а теперь toggle-off) — второй
-      // continue не шлём (он бы 400-ил «уже running»), просто снимаем владение.
+      // Второй continue вернул бы 400, просто снимаем владение.
       if (resumedRef.current.has(stageId)) {
         clearOp(stageId)
         return
@@ -158,8 +144,7 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
         if (curGen(stageId) === g) clearOp(stageId)
       } catch (err: unknown) {
         if (!isCurrentRun()) return
-        // Continue не удался (стадия всё ещё paused) — откат в 'owned' для повтора,
-        // только если интенция всё ещё наша.
+        // Откат в 'owned' для повтора, если интенция ещё наша.
         if (curGen(stageId) === g && opsRef.current.get(stageId) === 'resuming') setOp(stageId, 'owned')
         console.error('Failed to resume stage on pause-on-focus:', err)
       }
@@ -173,10 +158,9 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
       try {
         localStorage.setItem(STORAGE_KEY, v ? 'true' : 'false')
       } catch {
-        /* приватный режим/недоступный storage — просто не персистим */
+        /* storage недоступен: не персистим */
       }
-      // Выключение toggle снимает паузу со всех «наших» стадий. Запросы шлём ВНЕ
-      // setState-апдейтера (StrictMode-safe); дедуп в continueOnce страхует.
+      // Запросы вне setState-апдейтера (StrictMode).
       if (!v) {
         for (const id of [...opsRef.current.keys()]) {
           void resume(id)
@@ -190,9 +174,9 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
     (stageId: string, status: string): void => {
       if (!isCurrentRun()) return
       if (!enabled || status !== 'running') return
-      if (opsRef.current.has(stageId)) return // уже есть операция — не дублируем
+      if (opsRef.current.has(stageId)) return // уже есть операция
       sawPausedRef.current.delete(stageId)
-      resumedRef.current.delete(stageId) // новый эпизод владения
+      resumedRef.current.delete(stageId)
       const g = nextGen(stageId)
       setOp(stageId, 'pausing')
       const p = pauseStage(stageId)
@@ -200,8 +184,7 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
       p.then(() => {
         if (!isCurrentRun()) return
         pendingRef.current.delete(stageId)
-        // Промоутим в owned только если это ВСЁ ЕЩЁ тот же эпизод и он всё ещё
-        // pausing (Send/blur мог увести в resuming, новый onFocus — сменить gen).
+        // Только если эпизод тот же и ещё pausing: Send/blur или новый onFocus могли его сменить.
         if (curGen(stageId) === g && opsRef.current.get(stageId) === 'pausing') setOp(stageId, 'owned')
       }).catch((err: unknown) => {
         if (!isCurrentRun()) return
@@ -215,8 +198,7 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
 
   const onBlur = useCallback(
     (stageId: string, hasDraft: boolean): void => {
-      // Уход из пустого поля = отмена: возобновляем. С черновиком — оставляем паузу
-      // (пользователь ещё пишет, Send потом сам возобновит).
+      // С черновиком паузу оставляем: Send потом сам возобновит.
       if (hasDraft) return
       if (!opsRef.current.has(stageId)) return
       void resume(stageId)
@@ -229,15 +211,13 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
   const reconcile = useCallback(
     (stages: { id: string; status: string }[]): void => {
       for (const { id, status } of stages) {
-        // Только ИДЛОВОЕ 'owned'.
         if (opsRef.current.get(id) !== 'owned') continue
 
         if (status === 'done' || status === 'failed') {
           clearOp(id)
           continue
         }
-        // Наблюдённая пауза → только после неё 'running' трактуется как внешний
-        // Continue, а не как устаревший до-паузный снапшот /api/status.
+        // 'running' считается внешним Continue только после увиденной паузы, а не из старого снапшота.
         if (status === 'paused' || status === 'revising') {
           if (sawPausedRef.current.get(id) !== true) {
             sawPausedRef.current.set(id, true)
@@ -255,21 +235,18 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
 
   const handleSend = useCallback(
     async (stageId: string, text: string): Promise<void> => {
-      // High #1: дождаться ещё не завершившейся паузы, иначе continue/revise обгонят её.
+      // Дождаться паузы, иначе continue/revise обгонят её.
       await awaitPending(stageId)
       if (!isCurrentRun()) return
       if (!opsRef.current.has(stageId)) {
-        // Владения нет — обычная доставка заметки живому агенту.
         await reviseStage(stageId, text)
         return
       }
       const g = nextGen(stageId)
-      setOp(stageId, 'resuming') // держим композер на весь in-flight Send (High #1) continued: стадия снята с паузы. Если эпизод уже
-      // резюмирован (blur/resume-now успели) — второй continue не шлём.
+      setOp(stageId, 'resuming') // Композер держим весь in-flight Send; если эпизод уже резюмирован, второй continue не шлём.
       let continued = resumedRef.current.has(stageId)
       if (!continued) {
-        // Single-flight continue (может уже идти из blur/resume-now) — терпим отказ:
-        // устаревшее владение (стадия уже running → 400) не мешает доставке заметки.
+        // Отказ терпим: 400 от уже running стадии не мешает доставке заметки.
         try {
           await continueOnce(stageId)
           continued = true
@@ -283,15 +260,13 @@ export function usePauseOnFocus({ pauseStage, continueStage, reviseStage, runEpo
         await reviseStage(stageId, text)
       } catch (err: unknown) {
         if (!isCurrentRun()) return
-        // Доставка не удалась.
         if (curGen(stageId) === g) {
           if (continued) clearOp(stageId)
           else setOp(stageId, 'owned')
         }
         throw err
       }
-      // Успех: заметка доставлена, стадия снята с паузы. Снимаем владение СРАЗУ
-      // (драйвится промисом, не polling) — если интенция ещё наша.
+      // Владение снимаем сразу по промису, а не по polling.
       if (isCurrentRun() && curGen(stageId) === g) clearOp(stageId)
     },
     [awaitPending, nextGen, continueOnce, reviseStage, curGen, setOp, clearOp, isCurrentRun],

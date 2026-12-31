@@ -13,7 +13,6 @@ import (
 	"github.com/akopichin/afm/pkg/usageview"
 )
 
-// pointRun is a finished stage and an insertion point after it that ended in the given status.
 func pointRun(t *testing.T, end state.StageStatus) *Sources {
 	t.Helper()
 	_, runDir, _ := newAfmRoot(t, reportRunID, "plan", "tasks")
@@ -48,7 +47,7 @@ func reportedStages(r *Report) (stages, catalog []string) {
 	return stages, catalog
 }
 
-// A reader counts the stages and the time of the report as work; a point is neither.
+// A point is neither work nor time in the report.
 func TestBuildLeavesOutAHiddenInsertionPoint(t *testing.T) {
 	src := pointRun(t, state.StatusDone)
 	src.State.Stages["plan"] = stageWithTiming(100, 0, 0, 0, 0, 0)
@@ -74,7 +73,7 @@ func TestBuildShowsAFailedInsertionPoint(t *testing.T) {
 	}
 }
 
-// A budget pause of the run gives the point a scope that stays in the journal after the point is done.
+// A budget pause of the run leaves the point a scope in the journal.
 func TestBuildLeavesOutTheBudgetOfAHiddenInsertionPoint(t *testing.T) {
 	const declared = `{"seq":9,"kind":"operation_committed","schema_version":1,"operation_id":"declare","actor":{},"target":{},` +
 		`"payload":{"op_kind":"budget_declare","effects":[` +
@@ -101,7 +100,6 @@ func TestBuildLeavesOutTheBudgetOfAHiddenInsertionPoint(t *testing.T) {
 	}
 }
 
-// A person who names the point asks for it.
 func TestBuildOfAHiddenInsertionPointAskedByName(t *testing.T) {
 	r := mustBuild(t, pointRun(t, state.StatusDone), Options{Mode: usageview.ModeNoMoney, StageID: "tasks"})
 	if stages, _ := reportedStages(r); !slices.Equal(stages, []string{"tasks"}) {

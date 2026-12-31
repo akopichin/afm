@@ -17,8 +17,7 @@ describe('useStickToBottom', () => {
     Object.defineProperty(el, 'scrollHeight', { value: 500, configurable: true })
     el.scrollTop = 0
 
-    // Simulates DialogChannel: the container mounts (ref callback fires) only after history/pending
-    // content is already in the DOM, unlike a container that's always mounted from the first render.
+    // Like DialogChannel: the container mounts with its content already there.
     act(() => {
       result.current.ref(el)
     })
@@ -37,17 +36,15 @@ describe('useStickToBottom', () => {
     act(() => {
       result.current.ref(el)
     })
-    expect(el.scrollTop).toBe(500) // stuck to bottom on attach
+    expect(el.scrollTop).toBe(500)
 
-    // A targeted navigation scrolls up AND releases stick.
     act(() => {
       el.scrollTop = 120
       result.current.release()
     })
     expect(result.current.stick).toBe(false)
 
-    // Content grows (MutationObserver fires). With stick released, it must NOT
-    // yank scrollTop back to the bottom — the user stays where they navigated.
+    // With stick released it must not yank back to the bottom.
     await act(async () => {
       Object.defineProperty(el, 'scrollHeight', { value: 900, configurable: true })
       el.appendChild(document.createElement('div'))
@@ -56,7 +53,7 @@ describe('useStickToBottom', () => {
     expect(el.scrollTop).toBe(120)
   })
 
-  // Content shrinking (a collapsed <details>) moves no scrollbar, so no scroll event re-decides stick.
+  // Shrinking content fires no scroll event.
   describe('recheck()', () => {
     function released(scrollTop: number): { el: HTMLDivElement; hook: { current: ReturnType<typeof useStickToBottom<HTMLDivElement>> } } {
       const { result } = renderHook(() => useStickToBottom<HTMLDivElement>())
@@ -121,7 +118,6 @@ describe('useStickToBottom', () => {
   describe('a hidden container that is shown again', () => {
     afterEach(() => vi.unstubAllGlobals())
 
-    // stubResize installs a ResizeObserver whose callback the test fires by hand.
     function stubResize(): { fire: () => void } {
       let callback: (() => void) | null = null
       vi.stubGlobal('ResizeObserver', class {
@@ -132,7 +128,7 @@ describe('useStickToBottom', () => {
       return { fire: () => callback?.() }
     }
 
-    // box — a scroll container whose layout the test controls (jsdom has no layout).
+    // jsdom has no layout.
     function box(): { el: HTMLDivElement; layout: (scrollHeight: number, clientHeight: number) => void } {
       const el = document.createElement('div')
       const size = { scrollHeight: 0, clientHeight: 0 }
@@ -153,7 +149,7 @@ describe('useStickToBottom', () => {
       })
       expect(result.current.stick).toBe(false)
 
-      // Hidden: no layout, and the browser reports scrollTop 0.
+      // Hidden: no layout, scrollTop reads 0.
       layout(0, 0)
       act(() => {
         el.scrollTop = 0
@@ -166,7 +162,7 @@ describe('useStickToBottom', () => {
       act(() => resize.fire())
       expect(el.scrollTop).toBe(900)
 
-      // A wider window wraps less text: the old offset no longer fits.
+      // A wider window wraps less: the old offset no longer fits.
       layout(0, 0)
       act(() => resize.fire())
       layout(1000, 400)

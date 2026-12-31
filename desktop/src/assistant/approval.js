@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const MAX_LINE = 16 * 1024;
 
-// Approvals travel over a socket in a private temp directory: the provider's MCP bridge asks, the app window answers.
+// The provider's MCP bridge asks over a socket in a private temp dir; the app window answers.
 export class ApprovalServer {
   #server;
   #dir;
@@ -36,7 +36,6 @@ export class ApprovalServer {
         let reply = { approved: false };
         try {
           const answer = await this.onRequest(JSON.parse(buffer.slice(0, end)), socket);
-          // A local request (watch tools) answers with data, an approval with a yes or no.
           reply = answer !== null && typeof answer === 'object' ? { result: answer } : { approved: answer === true };
         } catch (error) { reply = { approved: false, error: String(error?.message ?? error).slice(0, 500) }; }
         socket.end(JSON.stringify(reply) + '\n');
@@ -55,7 +54,6 @@ export class ApprovalServer {
   }
 }
 
-// Bridge side, for requests the app answers with data. Rejects with the app's reason, or when nobody answers.
 export function askLocal(address, request, timeout = 30 * 1000, signal) {
   return new Promise((resolve, reject) => {
     const socket = net.connect(address);
@@ -86,7 +84,7 @@ export function askLocal(address, request, timeout = 30 * 1000, signal) {
   });
 }
 
-// Bridge side. No answer, a broken socket or a timeout all mean "not approved".
+// No answer, a broken socket or a timeout all mean "not approved".
 export function askApproval(address, request, timeout = 10 * 60 * 1000) {
   return new Promise(resolve => {
     const socket = net.connect(address);

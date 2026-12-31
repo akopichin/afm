@@ -19,7 +19,6 @@ func fullMetrics() Metrics {
 	return Metrics{Jobs: 1, Spend: fullSpend()}
 }
 
-// hasKey reports whether the key occurs as a JSON object key at any depth.
 func hasKey(t *testing.T, v any, key string) bool {
 	t.Helper()
 	raw, err := json.Marshal(v)
@@ -45,7 +44,7 @@ func hasKey(t *testing.T, v any, key string) bool {
 					return true
 				}
 			}
-		default: // scalars have no keys
+		default:
 		}
 		return false
 	}

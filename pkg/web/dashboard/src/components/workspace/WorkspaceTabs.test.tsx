@@ -20,7 +20,6 @@ describe('WorkspaceTabs', () => {
     expect(attn.className).toContain('glow')
     expect(attn.querySelector('.workspace-tab-count')).toHaveTextContent('2')
     expect(attn.querySelector('.attn-glyph')).toBeNull()
-    // Feed активна, attention — нет.
     expect(attn).toHaveAttribute('aria-selected', 'false')
   })
 

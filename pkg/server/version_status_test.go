@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// TestStatus_VersionSurfaced проверяет сквозной путь Config → New → Server →
-// /api/status: заданная версия бинарника доходит до JSON под ключом "version".
 func TestStatus_VersionSurfaced(t *testing.T) {
 	srv := newTestServer(t, Config{Version: "v1.2.3"})
 	if got := decodeStatus(t, srv).Version; got != "v1.2.3" {

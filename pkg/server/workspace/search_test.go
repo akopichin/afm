@@ -30,8 +30,8 @@ func TestSearch_MatchesRankingHidingAndSkips(t *testing.T) {
 	mustMkdirAll(t, filepath.Join(dir, ".git"))
 	mustWriteFile(t, filepath.Join(dir, "pkg", "server", "workspace", "workspace.go"), "package w")
 	mustWriteFile(t, filepath.Join(dir, "pkg", "server", "workspace", "list.go"), "package w")
-	mustWriteFile(t, filepath.Join(dir, "node_modules", "left-pad", "workspace.js"), "x") // must be skipped
-	mustWriteFile(t, filepath.Join(dir, ".git", "workspace"), "x")                        // must be hidden
+	mustWriteFile(t, filepath.Join(dir, "node_modules", "left-pad", "workspace.js"), "x")
+	mustWriteFile(t, filepath.Join(dir, ".git", "workspace"), "x")
 	if err := os.Symlink("/etc", filepath.Join(dir, "workspace-link")); err != nil {
 		t.Fatal(err)
 	}
@@ -49,8 +49,6 @@ func TestSearch_MatchesRankingHidingAndSkips(t *testing.T) {
 			t.Errorf("non-file/non-selectable in results: %+v", e)
 		}
 	}
-	// workspace.go (basename match, tier ≤2) ranks above list.go (path-only, tier 3).
-	// node_modules/*, .git/*, and the symlink never appear.
 	want := []string{"pkg/server/workspace/workspace.go", "pkg/server/workspace/list.go"}
 	if len(paths) != len(want) {
 		t.Fatalf("paths = %v, want %v", paths, want)
@@ -104,16 +102,14 @@ func TestSearch_TruncatesAtScanBudget(t *testing.T) {
 
 func TestSearch_Top200IsGloballyRanked(t *testing.T) {
 	dir := t.TempDir()
-	// A depth-1 directory whose NAME contains the query → every file inside is
-	// a tier-3 (path-only) match, all scanned before deeper levels.
+	// All shallow path-only matches are scanned before deeper levels.
 	weakDir := filepath.Join(dir, "needle_dir")
 	mustMkdirAll(t, weakDir)
 	const weakCount = 12
 	for i := 0; i < weakCount; i++ {
 		mustWriteFile(t, filepath.Join(weakDir, fmt.Sprintf("f%03d.txt", i)), "x")
 	}
-	// The strong match sits three levels deep, so BFS reaches it only after all
-	// the shallow weak matches: basename "needle.go" is a tier-1 prefix match.
+	// BFS reaches the strong match only after the shallow weak ones.
 	deep := filepath.Join(dir, "sub", "deep")
 	mustMkdirAll(t, deep)
 	mustWriteFile(t, filepath.Join(deep, "needle.go"), "package deep")
@@ -178,8 +174,6 @@ func TestSearch_ScanBudgetBoundary(t *testing.T) {
 	})
 }
 
-// TestSearch_CancelledContextAborts guards finding #2: a cancelled context
-// stops the walk with the context error instead of returning partial results.
 func TestSearch_CancelledContextAborts(t *testing.T) {
 	dir := t.TempDir()
 	for i := 0; i < 20; i++ {

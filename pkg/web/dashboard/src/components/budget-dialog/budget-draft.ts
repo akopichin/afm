@@ -1,6 +1,6 @@
 import type { BudgetOverride, BudgetPolicy, BudgetSpec, BudgetView } from '../../types/budget'
 
-// Черновик окна бюджета: что пользователь ввёл, и его проверка. Лимиты не пересчитываются — только разбор ввода.
+// Лимиты не пересчитываются, только разбор ввода.
 
 export type DraftMode = 'declared' | 'custom' | 'unlimited'
 
@@ -19,7 +19,7 @@ const MAX_USD = 1e9
 const TOKENS_HINT = 'Use a number like 500k, 1.5m or 120000'
 const USD_HINT = 'Use a USD amount like 10 or 12.50'
 
-// parseTokensInput — «500k», «1.5m» или целое число; пустая строка — метрика без лимита.
+// «500k», «1.5m» или целое; пустая строка — без лимита.
 export function parseTokensInput(text: string): { value: number | undefined; error?: string } {
   const t = text.trim().toLowerCase()
   if (t === '') return { value: undefined }
@@ -40,7 +40,7 @@ export function parseTokensInput(text: string): { value: number | undefined; err
   return { value }
 }
 
-// parseUsdInput — «10», «$10», «12.50»; пустая строка — метрика без лимита.
+// «10», «$10», «12.50»; пустая строка — без лимита.
 export function parseUsdInput(text: string): { value: number | undefined; error?: string } {
   const t = text.trim().replace(/^\$/, '').replace(/\$$/, '')
   if (text.trim() === '') return { value: undefined }
@@ -61,7 +61,7 @@ function specToDraft(spec: BudgetSpec | null | undefined): Pick<BudgetDraft, 'to
   return { tokens: tokensToInput(spec?.tokens), usd: spec?.moneyUsd === undefined ? '' : String(spec.moneyUsd), policy: spec?.stopPolicy ?? 'hard' }
 }
 
-// draftFromView — черновик, равный текущему override области; поля custom засеяны действующим лимитом.
+// Поля custom засеяны действующим лимитом.
 export function draftFromView(view: BudgetView): BudgetDraft {
   const seed = specToDraft(view.override.spec ?? view.effective ?? view.base)
   switch (view.override.kind) {
@@ -101,7 +101,7 @@ export function sameOverride(a: BudgetOverride, b: BudgetOverride): boolean {
   return a.kind === b.kind && (a.kind !== 'limit' || sameSpec(a.spec, b.spec))
 }
 
-// isDraftClean — черновик не меняет сохранённый override; невалидный ввод чистым не считается.
+// Невалидный ввод чистым не считается.
 export function isDraftClean(draft: BudgetDraft, view: BudgetView): boolean {
   const { override } = resolveDraft(draft)
   return override !== null && sameOverride(override, view.override)

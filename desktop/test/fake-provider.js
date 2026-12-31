@@ -1,5 +1,4 @@
-// A deterministic stand-in for the claude and codex CLIs. Behaviour comes from FAKE_* variables, and every
-// real invocation records its argv, working directory and stdin so tests can inspect them.
+// Stand-in for claude and codex CLIs: FAKE_* drive it; argv, cwd and stdin are recorded.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -48,7 +47,7 @@ ${old ? '' : '      --dangerously-bypass-approvals-and-sandbox\n                
       --image <FILE>                    Attach an image
 `;
 
-// `codex exec resume` lists fewer flags than `exec`; FAKE_RESUME_STRICT=1 makes it list the fewest. The fake refuses what its help omits.
+// FAKE_RESUME_STRICT=1 lists the fewest resume flags; the fake refuses what its help omits.
 const CODEX_RESUME_HELP = `Usage: codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]
   -c, --config <key=value>              Override a configuration value
   -s, --sandbox <SANDBOX_MODE>          Select the sandbox policy
@@ -69,7 +68,7 @@ if (env.FAKE_RECORD) {
     hasSecret: Object.values(env).includes(env.FAKE_SECRET ?? '\0'), secretVars: Object.keys(env).filter(name => env[name] === env.FAKE_SECRET) }) + '\n');
 }
 
-// A resumed session keeps its id; a fresh one gets a new one (FAKE_SESSION fixes it for a test).
+// A resumed session keeps its id; FAKE_SESSION fixes a new one.
 const resumed = kind === 'codex' ? (args[0] === 'exec' && args[1] === 'resume' ? args.at(-2) : null) : (args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null);
 const SID = resumed ?? env.FAKE_SESSION ?? 'fake-' + Math.random().toString(36).slice(2, 10);
 if (kind === 'codex' && resumed) {
@@ -88,7 +87,6 @@ const say = (kind === 'codex' ? text => codexMessage('m' + Math.random(), text) 
 const finish = (ok = true, text = '') => kind === 'codex' ? out(ok ? { type: 'turn.completed' } : { type: 'turn.failed', error: { message: text } })
   : out({ type: 'result', session_id: SID, subtype: ok ? 'success' : 'error', is_error: !ok, result: text });
 
-// The AFM tool bridge named in the provider's own config, as the real CLI would start it.
 function bridgeSpec(name = 'afm') {
   if (kind === 'claude') {
     const file = args[args.indexOf('--mcp-config') + 1];
@@ -127,29 +125,27 @@ if (scenario === 'external-mcp') {
   if (kind === 'claude') out({ type: 'assistant', message: { content: [{ type: 'text', text: 'Hello world' }] } });
   finish();
 } else if (scenario === 'flood') {
-  // Many small deltas with no pause: the shape of a fast model, used by the performance script.
   if (kind === 'claude') out({ type: 'stream_event', event: { type: 'message_start' } });
   for (let i = 0; i < Number(env.FAKE_DELTAS ?? 5000); i++) say('word' + i + ' ');
   finish();
 } else if (scenario === 'native-fail') {
-  // Does real work (a command or a tool) and only then fails, even with a message that looks like a rejected session.
+  // Works first and only then fails, even with a message that looks like a rejected session.
   if (env.FAKE_MARKER) appendFileSync(env.FAKE_MARKER, 'ran\n');
   if (kind === 'codex') out({ type: 'item.completed', item: { id: 'c1', type: 'command_execution', command: 'touch x', status: 'completed' } });
   else out({ type: 'assistant', session_id: SID, message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'touch x' } }] } });
   finish(false, resumed ? `No conversation found with session ID: ${resumed}` : 'boom');
   process.exit(1);
 } else if (scenario === 'echo-session') {
-  // Says its session id, then ends on the start of it, which only the end of the reply shows to be harmless.
+  // Ends on the start of the id, which only the end of the reply shows harmless.
   say('Session: ' + SID + ' ends ' + SID.slice(0, -1)); finish();
 } else if (scenario === 'split-session') {
-  // The id arrives in two deltas, further apart than Desktop's delta batching interval.
+  // Two deltas, further apart than Desktop's batching interval.
   const half = Math.ceil(SID.length / 2);
   say('Session: ' + SID.slice(0, half)); await delay(100);
   if (env.FAKE_HANG_AFTER_SPLIT === '1') setInterval(() => {}, 1000);
   else { say(SID.slice(half) + ' done'); finish(); }
 } else if (scenario === 'split-around') {
-  // The id is split around a tool call or, with FAKE_BETWEEN=approval, around a request for the user's approval
-  // whose summary names the id and FAKE_SECRET, as the bridge does for a tool's arguments.
+  // Splits the id around a tool call, or an approval (FAKE_BETWEEN) whose summary names it and FAKE_SECRET.
   const half = Math.ceil(SID.length / 2);
   say('Session: ' + SID.slice(0, half));
   if (env.FAKE_BETWEEN === 'approval') {
@@ -167,17 +163,16 @@ if (scenario === 'external-mcp') {
       out({ type: 'user', session_id: SID, message: { content: [{ type: 'tool_result', tool_use_id: 'x1', is_error: false, content: 'none' }] } });
     }
     await delay(100);
-    // FAKE_AFTER replaces the rest of the id with text that turns out not to be one ('' says nothing more).
+    // FAKE_AFTER replaces the rest of the id with non-id text ('' says nothing more).
     const after = env.FAKE_AFTER ?? SID.slice(half) + ' done';
     if (after) say(after);
   }
   finish();
 } else if (scenario === 'session-prefix') {
-  // The whole reply is the start of the session id; Claude repeats it in its result, as the real CLI does.
   const text = SID.slice(0, Number(env.FAKE_PREFIX ?? 1));
   say(text); finish(true, text);
 } else if (scenario === 'leak-session') {
-  // Names the session id (and FAKE_MENTION, an earlier one) in a tool call, its result, text and the error.
+  // Names the id (and FAKE_MENTION) in a tool call, its result, text and the error.
   const ids = [SID, env.FAKE_MENTION].filter(Boolean).join(' ');
   if (kind === 'codex') {
     out({ type: 'item.started', item: { id: 'x1', type: 'mcp_tool_call', tool: 'afm_runs_list', arguments: { note: ids } } });
@@ -203,7 +198,6 @@ if (scenario === 'external-mcp') {
   process.on('SIGTERM', () => { if (env.FAKE_TERM_FILE) writeFileSync(env.FAKE_TERM_FILE, 'term'); process.exit(143); });
   setInterval(() => {}, 1000);
 } else if (scenario === 'bridge') {
-  // Acts like the provider does: starts the AFM tool bridge named in its own config and calls tools through it.
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
   const spec = bridgeSpec();

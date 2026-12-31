@@ -11,8 +11,7 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// recordingClaudeOnPATH installs a claude that records its argv (one per line) and environment, and returns the
-// two files it writes.
+// records argv and environment into the two returned files
 func recordingClaudeOnPATH(t *testing.T) (argsFile, envFile string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -25,8 +24,7 @@ func recordingClaudeOnPATH(t *testing.T) (argsFile, envFile string) {
 	return argsFile, envFile
 }
 
-// A Claude recipe wrapper hands the caller's arguments on as they are (the hook's --settings JSON stays one
-// argument) and leaves the descriptor path in the environment: inside AFM's own re-exec nothing crosses Docker.
+// --settings JSON stays one argument and the descriptor path stays in env
 func TestClaudeWrapper_KeepsTheStopHookSettingsAndDescriptor(t *testing.T) {
 	argsFile, envFile := recordingClaudeOnPATH(t)
 	dir, err := CreateWrappers([]WrapperSpec{{Command: "glm", Model: "glm-5", AuthTo: "ANTHROPIC_AUTH_TOKEN", Bare: true}})
@@ -60,8 +58,7 @@ func TestClaudeWrapper_KeepsTheStopHookSettingsAndDescriptor(t *testing.T) {
 	}
 }
 
-// The Codex wrapper execs the shim with the caller's environment and arguments; it neither sets nor unsets any
-// hook variable, so the hook definition afm computed in the same container reaches `codex exec` through the shim.
+// the hook definition from the same container must reach `codex exec`
 func TestCodexWrapper_LeavesTheStopHookEnvironmentAlone(t *testing.T) {
 	stubCodexOnPATH(t)
 	dir, err := CreateWrappers([]WrapperSpec{{Type: config.RecipeTypeCodex, Command: "codex", Model: "gpt-5.1-codex"}})

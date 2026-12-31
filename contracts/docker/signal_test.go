@@ -21,8 +21,7 @@ func TestDefaultExecFunc_ForwardsSignalToChild(t *testing.T) {
 		resultErr <- defaultExecFunc("/bin/sh", []string{"sh", "-c", script}, os.Environ())
 	}()
 
-	// Даём defaultExecFunc время зарегистрировать signal.Notify и запустить дочерний процесс, прежде чем
-	// слать сигнал самому текущему процессу (симулирует Ctrl-C/kill хостовому afm).
+	// дать defaultExecFunc зарегистрировать signal.Notify и запустить дочерний процесс
 	time.Sleep(200 * time.Millisecond)
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatalf("Kill: %v", err)
@@ -38,9 +37,7 @@ func TestDefaultExecFunc_ForwardsSignalToChild(t *testing.T) {
 			t.Errorf("exit code = %d, want 42 (child's trap handler exit code)", exitErr.Code)
 		}
 	case <-time.After(5 * time.Second):
-		// 5s — щедрый запас против медленной доставки сигналов в некоторых песочницах, но уже не 30s:
-		// дочерний скрипт сам поллит trap каждые 0.05s, так что нормальная доставка укладывается в
-		// доли секунды.
+		// запас на медленную доставку сигналов в песочницах
 		t.Fatal("defaultExecFunc did not return within 5s after SIGTERM — signal was not forwarded, child left running orphaned")
 	}
 

@@ -1,7 +1,7 @@
 import type { Stage } from '../types'
 import { STAGE_TIME_KINDS, type StageTimeKind } from '../types/stage'
 
-// Секунды стадии по видам времени; waiting и time считаются из тех же целых, поэтому сумма в UI всегда сходится.
+// waiting и time из тех же целых, поэтому суммы в UI сходятся.
 export type StageTimeView = {
   workSec: number
   approvalSec: number
@@ -9,22 +9,21 @@ export type StageTimeView = {
   backoffSec: number
   schedulingSec: number
   pausedSec: number
-  // waitingSec — approval + helpers + backoff + scheduling.
+  // approval + helpers + backoff + scheduling
   waitingSec: number
-  // timeSec — work + waiting + paused.
+  // work + waiting + paused
   timeSec: number
 }
 
 export type StageTimes = {
-  // null — времени нет: стадия не стартовала или время неизвестно (см. incompleteIds).
+  // null: не стартовала или время неизвестно (см. incompleteIds).
   byStage: Map<string, StageTimeView | null>
-  // Время неизвестно: неполные данные или нет timing (старый сервер); остальные null-стадии не стартовали.
+  // Неполные данные или нет timing; остальные null не стартовали.
   incompleteIds: ReadonlySet<string>
-  // true, если итоги исключили хотя бы одну неполную стадию.
+  // Из итогов исключена неполная стадия.
   partial: boolean
-  // Сумма тех же целых секунд по стадиям с известным временем.
   totals: StageTimeView
-  // false — известного времени нет ни у одной стадии, а неизвестное есть: итоги «—», а не нули.
+  // false: итоги «—», а не нули.
   totalsKnown: boolean
 }
 
@@ -37,13 +36,12 @@ const LEAF_FIELDS: Record<StageTimeKind, 'workSec' | 'approvalSec' | 'helpersSec
   paused: 'pausedSec',
 }
 
-// hasOpenTiming — есть ли стадия с интервалом, который ещё идёт; без неё часы стадий тикать не должны.
+// Без открытого интервала часы тикать не должны.
 export function hasOpenTiming(stages: readonly Stage[]): boolean {
   return stages.some((stage) => stage.timing?.open !== undefined)
 }
 
-// stageTimes считает время стадий на момент nowMs. Живая часть открытого интервала добавляется только к его
-// виду и только при live (иначе — сервер или стоп-кадр после сбоя), потом каждый вид округляется вниз до секунд.
+// Живая часть добавляется только при live, округление вниз по каждому виду после этого.
 export function stageTimes(stages: readonly Stage[], nowMs: number, live: boolean): StageTimes {
   const byStage = new Map<string, StageTimeView | null>()
   const incompleteIds = new Set<string>()
@@ -52,7 +50,7 @@ export function stageTimes(stages: readonly Stage[], nowMs: number, live: boolea
 
   for (const stage of stages) {
     const timing = stage.timing
-    // Новый сервер присылает timing у каждой стадии; без него (старый сервер, битый ответ) факт старта не узнать — время неизвестно.
+    // Без timing (старый сервер, битый ответ) факт старта неизвестен.
     if (timing !== undefined && !timing.started) {
       byStage.set(stage.id, null)
       continue
@@ -90,8 +88,7 @@ function withSums(leaves: Leaves): StageTimeView {
   return { ...leaves, waitingSec, timeSec: leaves.workSec + waitingSec + leaves.pausedSec }
 }
 
-// formatStageDuration: `0s`, `0m 45s`, `3m 05s`, `1h 02m 03s`; часы без верхнего предела. null — `—`:
-// времени нет (не стартовала / неполные данные), в отличие от честных `0s`.
+// null даёт `—`, в отличие от честных `0s`.
 export function formatStageDuration(seconds: number | null): string {
   if (seconds === null) return '—'
   const total = Math.max(0, Math.floor(seconds))

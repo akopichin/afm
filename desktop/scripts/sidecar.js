@@ -1,5 +1,4 @@
-// Builds the AFM executable Desktop bundles, for this machine's OS and CPU, from the checked-out branch.
-// The output is the one place the package build looks first: dist/sidecars/<platform>-<arch>/afm.
+// The package build looks here first: dist/sidecars/<platform>-<arch>/afm.
 import { execFileSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';

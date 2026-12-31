@@ -8,7 +8,6 @@ import { eventually } from './support.js';
 const fake = fileURLToPath(new URL('./fake-provider.js', import.meta.url));
 const bridgeScript = fileURLToPath(new URL('../src/assistant/bridge.js', import.meta.url));
 
-// A disposable home with fake `claude` and `codex` executables on a private PATH.
 export async function providerHome(t, vars = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'assistant-'));
   const bin = path.join(home, 'bin');
@@ -28,7 +27,7 @@ export async function providerHome(t, vars = {}) {
   return { home, bin, env, record, invocations, clients };
 }
 
-// Credentials Desktop can identify. A provider session is only resumed under one of these, never under a native CLI login.
+// A provider session is resumed only under one of these, never a native CLI login.
 export const API_KEYS = { ANTHROPIC_API_KEY: 'sk-ant-session-test-key-0001', OPENAI_API_KEY: 'sk-session-test-key-0001' };
 
 export const stubContext = (extra = {}) => ({

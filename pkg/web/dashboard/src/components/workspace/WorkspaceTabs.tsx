@@ -1,7 +1,6 @@
 import { useRef, type ReactElement, type KeyboardEvent } from 'react'
 import type { AttentionKind } from '../../hooks/use-workspace-view'
 
-// WorkspaceTabDescriptor — одна вкладка воркспейса.
 export type WorkspaceTabDescriptor = {
   id: string
   label: string
@@ -16,8 +15,7 @@ type WorkspaceTabsProps = {
   onSelect: (id: string) => void
 }
 
-// WorkspaceTabs — верхние вкладки единого воркспейса. Тупой презентационный компонент: набор вкладок и
-// активная вкладка вычисляются вызывающим (App.tsx).
+// Вкладки и активную вычисляет App.tsx.
 export function WorkspaceTabs({ tabs, activeId, onSelect }: WorkspaceTabsProps): ReactElement {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
 

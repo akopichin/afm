@@ -3,26 +3,20 @@ import { FlowApiError, setStageNote } from '../../api/run-client'
 import type { Stage } from '../../types'
 import { PasteableTextarea } from '../pasteable-textarea'
 
-// The part of a stage the note block depends on.
 export type StageNoteStage = Pick<Stage, 'id' | 'status' | 'isScript' | 'preNote' | 'timing'>
 
 export type StageNotePresentation = 'expanded' | 'compact'
-// The user's choice together with whether the stage had started when it was made, so a stage that started since
-// then gets its one automatic collapse.
+// started на момент выбора: стадии, стартовавшей позже, положено одно авто-сворачивание.
 export type StageNotePreference = { presentation: StageNotePresentation; started: boolean }
 
 type StageNoteProps = {
   stage: StageNoteStage
-  // initialDraft — the unsaved text the caller kept for this stage; present means the editor opens with it. Read only
-  // on mount: the component keeps the live text itself, so typing does not re-render the caller.
+  // Read only on mount: the live text stays here, so typing does not re-render the caller.
   initialDraft?: string
-  // onDraftChange mirrors the editor text to the caller's store; null drops the draft.
   onDraftChange: (stageId: string, text: string | null) => void
-  // initialPresentation — the choice the caller remembered for this stage; read only on mount, like initialDraft.
   initialPresentation?: StageNotePreference
-  // onPresentationChange mirrors the presentation to the caller's store; it is never called while typing.
   onPresentationChange?: (stageId: string, preference: StageNotePreference) => void
-  // onChanged — the server was reached (saved, or the stage turned out to have started): reload the status.
+  // The server was reached (saved, or the stage had started): reload the status.
   onChanged: () => void
 }
 
@@ -54,7 +48,7 @@ function ChevronIcon({ expanded }: { expanded: boolean }): ReactElement {
   )
 }
 
-// Older servers send no timing: any status past pending/ready then means the stage has started.
+// Older servers send no timing: any status past pending/ready means started.
 function hasStarted(stage: StageNoteStage): boolean {
   return stage.timing?.started ?? (stage.status !== 'pending' && stage.status !== 'ready')
 }
@@ -63,26 +57,23 @@ function defaultPresentation(started: boolean): StageNotePresentation {
   return started ? 'compact' : 'expanded'
 }
 
-// Only a 409 means the note reached the disk; the body is plain text, so the UI words each failure by status.
+// Only a 409 means the note reached the disk; the body is plain text, so failures are worded by status.
 function failureText(status: number | undefined, stageStillPending: boolean): string {
   if (status === 409) return SAVED_BUT_STARTED
   if (status === 400 && !stageStillPending) return NOT_SAVED_STARTED
   return NOT_SAVED
 }
 
-// The note a user attaches to a stage before it starts. Before the start it is editable; afterwards it is shown
-// read only, and an editor left open turns read only with an explicit way to discard its draft. It opens as a card
-// before the start and as a one-line row afterwards; the header button switches between the two.
+// Editable before the start, read only after it; an editor left open can discard its draft.
 export function StageNote({ stage, initialDraft, initialPresentation, onDraftChange, onPresentationChange, onChanged }: StageNoteProps): ReactElement | null {
   const [text, setText] = useState<string | null>(initialDraft ?? null)
-  // Sticky: Retry puts a started stage back to pending, and a missing timing must not undo the start — not even
-  // across a remount, hence the remembered fact.
+  // Sticky: Retry returns a stage to pending and missing timing must not undo the start, even across a remount.
   const [startSeen, setStartSeen] = useState(() => initialPresentation?.started === true || hasStarted(stage))
   const [presentation, setPresentation] = useState<StageNotePresentation>(() => {
     if (initialDraft !== undefined && !startSeen) return 'expanded'
     return initialPresentation?.started === startSeen ? initialPresentation.presentation : defaultPresentation(startSeen)
   })
-  // The text just saved, with the preNote it replaced: the status refresh lags the save, and any other preNote wins.
+  // The status refresh lags the save; any other preNote wins.
   const [justSaved, setJustSaved] = useState<{ note: string; replaced: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -101,13 +92,12 @@ export function StageNote({ stage, initialDraft, initialPresentation, onDraftCha
   const startSeenRef = useRef(startSeen)
   startSeenRef.current = startSeen
 
-  // Set on every setup: StrictMode runs the cleanup once and re-runs the effect on the same instance.
+  // Set on every setup: StrictMode re-runs the effect on the same instance.
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  // Focus is requested together with the state change that renders its target, and applied once after that commit —
-  // a request left over must not pull focus later.
+  // Applied once after the commit: a request left over must not pull focus later.
   useEffect(() => {
     const targets = { trigger: triggerRef.current, editor: editorRef.current, toggle: toggleRef.current }
     const target = pendingFocus.current === null ? null : targets[pendingFocus.current]
@@ -115,20 +105,18 @@ export function StageNote({ stage, initialDraft, initialPresentation, onDraftCha
     target?.focus({ preventScroll: true })
   })
 
-  // The first observed start collapses the card once. Done while rendering, before the commit removes the old body,
-  // so the focus check still sees where focus was; the draft, the error and a running save are not touched.
+  // Done while rendering, before the old body is removed, so the focus check still sees where focus was.
   if (!startSeen && hasStarted(stage)) {
     setStartSeen(true)
     setPresentation('compact')
     if (sectionRef.current?.contains(document.activeElement)) pendingFocus.current = 'toggle'
   }
 
-  // Mirrors every presentation or start change to the caller; typing changes neither.
   useEffect(() => {
     onPresentationChange?.(stage.id, { presentation, started: startSeen })
   }, [stage.id, presentation, startSeen, onPresentationChange])
 
-  // Retired for good once the server note moves on, so a later change by someone else is never masked.
+  // So a later change by someone else is never masked.
   useEffect(() => {
     if (justSaved !== null && stage.preNote !== justSaved.replaced) setJustSaved(null)
   }, [justSaved, stage.preNote])
@@ -159,7 +147,7 @@ export function StageNote({ stage, initialDraft, initialPresentation, onDraftCha
     onDraftChange(stage.id, value)
   }
 
-  // The request outlives the component if the user switches stage; only its UI effects are skipped then.
+  // The request outlives a stage switch; only its UI effects are skipped.
   async function save(value: string): Promise<void> {
     setSaving(true)
     setError(null)
@@ -175,7 +163,7 @@ export function StageNote({ stage, initialDraft, initialPresentation, onDraftCha
       return
     }
     onChanged()
-    // A gone component must not clear the draft a newer instance of this stage may already hold.
+    // A gone component must not clear the draft of a newer instance.
     if (!mounted.current) return
     onDraftChange(stage.id, null)
     setJustSaved({ note: value, replaced: latestStage.current.preNote })
@@ -200,7 +188,7 @@ export function StageNote({ stage, initialDraft, initialPresentation, onDraftCha
   }
 
   const expanded = presentation === 'expanded'
-  // Collapsing is local, so it must not hide a live editor or an in-flight save; expanding is always allowed.
+  // Collapsing must not hide a live editor or an in-flight save.
   const collapseLocked = expanded && ((editing && editable) || saving)
   const preview = note.replace(/\s+/g, ' ').trim()
 

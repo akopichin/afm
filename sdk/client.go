@@ -15,14 +15,11 @@ import (
 
 // Config controls how a Client launches and manages afm runs.
 type Config struct {
-	// Binary is the path to the afm executable. A name without a path separator, and the empty default "afm",
-	// is resolved from PATH in New.
+	// Binary is the path to the afm executable; a bare name, "afm" by default, is resolved from PATH in New.
 	Binary string
-	// MaxConcurrent caps the number of afm run subprocesses this Client will
-	// have active at once. Zero means unlimited.
+	// MaxConcurrent caps the afm subprocesses active at once. Zero means unlimited.
 	MaxConcurrent int
-	// Mode selects the afm launch mode. The zero value and ModeDashboard start the dashboard as before;
-	// ModeCore starts the API-only core.
+	// Mode selects the afm launch mode; the zero value is ModeDashboard.
 	Mode Mode
 }
 
@@ -34,8 +31,7 @@ type Client struct {
 	sem        chan struct{}
 }
 
-// New builds a Client from cfg, resolving the afm binary from PATH if
-// cfg.Binary is empty.
+// New builds a Client from cfg.
 func New(cfg Config) (*Client, error) {
 	if err := cfg.Mode.validate(); err != nil {
 		return nil, err
@@ -93,13 +89,12 @@ func (c *Client) acquire(ctx context.Context) (func(), error) {
 
 // StartOptions are the optional inputs of StartWithOptions; the zero value starts afm as Start does.
 type StartOptions struct {
-	// Task is the initial task handed to the agents on top of the flow prompt. afm reads it from stdin, so
-	// the text never appears in the process list. A task always starts a new run instead of resuming one.
+	// Task is the initial task on top of the flow prompt; it always starts a new run.
+	// afm reads it from stdin, so the text never appears in the process list.
 	Task string
 }
 
-// runArgs passes --mode only for core so binaries without the flag still start in dashboard mode, and --task
-// only when there is a task.
+// --mode is passed only for core: binaries without the flag still start in dashboard mode.
 func (c *Client) runArgs(workDir, flowPath string, port int, opts StartOptions) []string {
 	args := []string{"run", "--dir", workDir, "--port", strconv.Itoa(port)}
 	if c.mode == ModeCore {
@@ -111,7 +106,7 @@ func (c *Client) runArgs(workDir, flowPath string, port int, opts StartOptions) 
 	return append(args, flowPath)
 }
 
-// Start launches afm and waits until the API is usable; ModeCore needs a ready core, never a silent dashboard.
+// Start launches afm and waits until the API is usable.
 // On failure the process is reaped and the slot freed before return, and workDir is kept.
 func (c *Client) Start(ctx context.Context, flowPath, workDir string) (*Run, error) {
 	return c.StartWithOptions(ctx, flowPath, workDir, StartOptions{})

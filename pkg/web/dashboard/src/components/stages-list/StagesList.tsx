@@ -16,34 +16,25 @@ type StagesListProps = {
   times?: StageTimes
   selectedStageId: string | null
   onSelect: (stageId: string) => void
-  // canAddStage — capabilities.add_stage; показывает кнопку «Add stage» внизу рейла. onAddStage открывает
-  // диалог добавления динамической стадии (App владеет модалкой).
+  // capabilities.add_stage; диалогом владеет App.
   canAddStage?: boolean
   onAddStage?: () => void
-  // Прогресс прогона — компактно в шапке рейла. Пришёл сюда из удалённого футера (план §5.2).
   progressDone?: number
   progressTotal?: number
-  // accounting — состояние учёта затрат с бэкенда.
   accounting: AccountingState
-  // version — версия afm: тихая моно-строка, прибитая к низу рейла. Опциональна, чтобы существующие
-  // вызовы/тесты без неё оставались валидными; пустая/undefined → футер не рендерится.
   version?: string
-  // assistants — per-stage helper-task tree + aggregate, from useStageAssistants' OWN poll (not /api/status —
-  // see AGENTS.md: the status payload stays un-fattened). Absent/undefined stage id → no data yet or
-  // capability off; omitting the whole prop (existing callers/tests) renders the rail exactly as before.
+  // From useStageAssistants' own poll, not /api/status (kept slim); no id means no data or capability off.
   assistants?: Record<string, StageAssistantsSummary>
   selectedTaskId?: string | null
   onSelectTask?: (stageId: string, taskId: string) => void
-  // statusAvailable — свежесть /api/status из useStatus: пока он устарел, счётчик ожидания лимита замирает.
+  // Пока /api/status устарел, счётчик ожидания лимита замирает.
   statusAvailable?: boolean
-  // collaborationEnabled — capabilities.collaboration: без неё хаб объявленных помощников не показывается.
   collaborationEnabled?: boolean
-  // runEpoch — смена рана пересоздаёт орбиты, чтобы не оставлять открытое состояние от прошлого рана.
+  // Смена рана пересоздаёт орбиты, чтобы открытое состояние не переехало.
   runEpoch?: number
 }
 
-// verifyBadgeGlyph/verifyBadgeTitle — единая точка презентации индикатора: один нейтральный глиф "AI
-// verify", цвет несёт data-phase, полный текст — в title.
+// Один нейтральный глиф: цвет несёт data-phase, полный текст в title.
 function verifyPhaseLabel(phase: StageVerify['phase']): string {
   switch (phase) {
     case 'running':
@@ -61,8 +52,7 @@ function verifyPhaseLabel(phase: StageVerify['phase']): string {
   }
 }
 
-// verifyBadgeTitle: a named check reads "AI verify · Code review · Codex Reviewer: passed", a legacy one keeps its
-// step number and shows the command (shell, unless a skin hides raw commands) or the executor (AI).
+// A legacy check keeps its step number and shows the command (shell, unless a skin hides it) or the executor (AI).
 function verifyBadgeTitle(verify: StageVerify, unknownPrefix: string): string {
   const { subject, named, executor } = presentVerifyStep(verify, unknownPrefix)
   const isRawCommand = !named && executor === null
@@ -71,60 +61,46 @@ function verifyBadgeTitle(verify: StageVerify, unknownPrefix: string): string {
   return `${what.filter((part) => part !== undefined && part !== '').join(' · ')}: ${verifyPhaseLabel(verify.phase)}`
 }
 
-// isStaleRunningVerify — defensive gate: the pulsing "running" verify badge is only true while the stage
-// itself is running. A verify pass that is interrupted (terminal stage, usage-limit wait, pause, retry)
-// leaves `running` in the durable verify state until the next verify event, so on any other status the badge
-// is stale; hide it rather than pulse amber beside a done/parked dot.
+// An interrupted verify leaves `running` durable: on any other stage status the badge is stale.
 function isStaleRunningVerify(status: Stage['status'], phase: StageVerify['phase']): boolean {
   return status !== 'running' && phase === 'running'
 }
 
-// progressState — цвет сегмента полоски прогресса: готово / идёт сейчас / остальное.
 function progressState(status: Stage['status']): 'done' | 'active' | '' {
   if (status === 'done') return 'done'
   return status === 'running' || status === 'planning' || status === 'revising' || status === 'retrying' ? 'active' : ''
 }
 
-// Статусы, для которых имеет смысл плейсхолдер «оценка ожидается» — стадия
-// реально гоняет агента ПРЯМО СЕЙЧАС (а не просто ждёт человека/бэкоффа).
+// Статусы, где агент работает прямо сейчас, а не ждёт человека или backoff.
 const COST_PENDING_STATUSES: ReadonlySet<Stage['status']> = new Set(['planning', 'running', 'revising'])
 
-// Accessible cost description distinguishes full, partial, and absent pricing coverage.
 function costA11yText(displayCost: string, coverage: Coverage): string {
   if (coverage === 'none') return 'Estimated cost unavailable'
   const suffix = coverage === 'partial' ? ', partial pricing coverage' : ''
   return `Estimated cost ${displayCost}${suffix}`
 }
 
-// railCost показывает стоимость или pending-индикатор оценки, учитывая showMoney, health и статус стадии.
 function railCost(stage: Stage, accounting: AccountingState): { text: string; a11y: string; pending?: boolean } | null {
-  // show_money выключен → в рейле не показываем ни стоимость, ни плейсхолдер оценки: деньги спрятаны всюду
-  // в дашборде (токены в рейле не показываются вовсе, только в шапке/таблице Cost).
   if (!(accounting.supported && accounting.showMoney)) return null
   if (stage.cost != null) {
     return { text: stage.cost.displayCost, a11y: costA11yText(stage.cost.displayCost, stage.cost.coverage) }
   }
   const canEstimate = !stage.isScript && accounting.supported && accounting.health === 'ok' && COST_PENDING_STATUSES.has(stage.status)
   if (!canEstimate) return null
-  // pending — маленький спиннер вместо текста (сам символ рисуется в CSS);
-  // text пустой, чтобы визуальная ветка не показывала ничего лишнего рядом.
   return { text: '', a11y: 'Estimated cost pending', pending: true }
 }
 
-// Прикрепить помощника можно к любой стадии с агентом, которая ещё не достигла терминального статуса
-// (остальные сервер отвергает — см. orchestrator.Attach). Кнопка живёт в шапке стадии.
+// Остальные статусы сервер отвергает (orchestrator.Attach).
 export function canAttachHelper(stage: Stage, collaborationEnabled: boolean): boolean {
   return collaborationEnabled && !runsNoAgent(stage) && stage.status !== 'done' && stage.status !== 'failed'
 }
 
-// Левая панель: список стадий с выбором активной.
 export function StagesList({
   stages, times, selectedStageId, onSelect, progressDone, progressTotal, accounting,
   version, assistants, selectedTaskId, onSelectTask, canAddStage = false, onAddStage, statusAvailable = true,
   collaborationEnabled = false, runEpoch = 0,
 }: StagesListProps): ReactElement {
-  // useId нельзя звать внутри stages.map — берём одну базу на компонент и добавляем к ней индекс строки,
-  // чтобы id стоимостного спана оставался уникальным и стабильным для React.
+  // useId нельзя звать внутри map: одна база плюс индекс.
   const costIdBase = useId()
   const unknownPrefix = useUnknownCommandName()
   const prevStatus = useRef<Record<string, string>>({})
@@ -146,8 +122,7 @@ export function StagesList({
       newly.forEach((id) => next.add(id))
       return next
     })
-    // Отдельный таймер на каждую стадию, чтобы повторный прогон эффекта от обычного поллинга не отменял
-    // отложенную очистку другой стадии — иначе just-done залипал бы навсегда.
+    // Таймер на стадию: повторный эффект от поллинга не должен отменить чужую очистку.
     newly.forEach((id) => {
       if (timers.current[id] !== undefined) window.clearTimeout(timers.current[id])
       timers.current[id] = window.setTimeout(() => {
@@ -161,7 +136,6 @@ export function StagesList({
     })
   }, [stages])
 
-  // Чистим все висящие таймеры только при размонтировании.
   useEffect(() => {
     const t = timers.current
     return () => {
@@ -169,13 +143,9 @@ export function StagesList({
     }
   }, [])
 
-  // expandedBranches — какие стадии (по id стадии) и/или задачи (по task_id, для будущей рекурсии) сейчас
-  // показывают свою ветку помощников развёрнутой. Один Set на оба уровня: узел с детьми сам решает,
-  // развёрнут ли ОН, по собственному id — глубина не зашита числом (dev-plan.md T3.9).
+  // Один Set для стадий и задач (по task_id): глубина не ограничена.
   const [expandedBranches, setExpandedBranches] = useState<Set<string>>(new Set())
-  // autoExpandedStages — стадии, чья ветка уже получила свой ОДИН автоматический авто-разворот при первом
-  // появлении помощников. Без этой памяти ручное сворачивание пользователем откатывалось бы назад на
-  // каждом следующем поллинге (useStageAssistants обновляет assistants каждые 3с).
+  // Авто-разворот один раз: иначе ручное сворачивание откатывалось бы каждым поллингом.
   const autoExpandedStages = useRef<Set<string>>(new Set())
   useEffect(() => {
     if (assistants === undefined) return
@@ -218,20 +188,16 @@ export function StagesList({
       <div className="stages-scroll">
         <ul id="stages-list" className="stages-list">
         {stages.map((stage, index) => {
-          // railCost — null означает «пустой рейл»: ни фигуры, ни описания. costId существует, только пока
-          // есть что описывать — иначе aria-describedby указывал бы в никуда.
+          // null: пустой рейл. costId есть только пока есть что описывать, иначе aria-describedby в никуда.
           const time = formatStageDuration(times?.byStage.get(stage.id)?.timeSec ?? null)
           const timeId = `${costIdBase}-time-${index}`
           const timeDescription = times?.incompleteIds.has(stage.id) ? 'Stage time unavailable: incomplete timing' : `Stage time ${time}`
           const cost = railCost(stage, accounting)
           const costId = cost !== null ? `${costIdBase}-cost-${index}` : undefined
-          // summary — this stage's helper-task tree from its OWN poll (useStageAssistants), not /api/status.
-          // null (prop never passed, or stage not in the map yet) and {count:0} both render no branch.
           const summary = assistants?.[stage.id] ?? null
           const hasBranch = summary !== null && summary.count > 0
           const isExpandedBranch = hasBranch && expandedBranches.has(stage.id)
-          // awaitingAssistantsBlocked (T7.9) — true only when awaiting_assistants' own required gate needs a
-          // human decision, not merely "a helper is still working" (see attentionKindFor's own doc comment).
+          // True only when the required gate needs a human, not while a helper is still working.
           const awaitingAssistantsBlocked = isGateBlocked(stage)
           return (
           <Fragment key={stage.id}>
@@ -241,10 +207,7 @@ export function StagesList({
             data-status={stage.status}
             data-attention={attentionKindFor(stage) !== null ? 'true' : undefined}
           >
-            {/* Сама строка — настоящая <button> (Enter/Space/focus-visible из
-                коробки): рейл — основной способ открыть стадию, поэтому он
-                обязан быть доступен с клавиатуры. Бейджи и переключатель helper-ветки —
-                соседи в .stage-actions: вложенные интерактивные элементы недопустимы. */}
+            {/* Настоящая <button> для клавиатуры; бейджи и переключатель соседи, не вложены. */}
             <button
               type="button"
               className="stage-row"
@@ -263,8 +226,6 @@ export function StagesList({
                 </span>
                 <span className="dot-num" aria-hidden="true">{index + 1}</span>
               </span>
-              {/* Две строки: id стадии жирным (длинный name — в подсказке) и слово статуса под ним; статус
-                  читается и скринридером из accessible name кнопки. */}
               <span className="stage-label">
                 <span className="stage-name" title={stage.name !== '' ? stage.name : undefined}>{stage.id}</span>
                 <span className="stage-status-line">
@@ -273,8 +234,7 @@ export function StagesList({
                 </span>
               </span>
             </button>
-            {/* Единый трейлинг-слот: бейджи и переключатель ветки. Отдельная от .stage-row
-                ячейка, чтобы индикаторы не меняли accessible name кнопки строки. */}
+            {/* Вне .stage-row, чтобы индикаторы не меняли accessible name кнопки. */}
             <span id={timeId} className="stage-time-sr">{timeDescription}</span>
             <span className="stage-actions">
             {stage.status === 'awaiting_user_input' && <span className="dialog-badge" title="Awaiting your reply">💬</span>}
@@ -314,10 +274,7 @@ export function StagesList({
                 🔎
               </span>
             )}
-            {/* Стоимость — тихий моно-спан. Видимая цифра
-                помечена aria-hidden (тон/ellipsis не несут собственного
-                смысла для скринридера); полное предложение — в спрятанном
-                узле, на который указывает aria-describedby строки. */}
+            {/* Видимая цифра aria-hidden, полная фраза в скрытом узле aria-describedby. */}
             {cost !== null && (
               <span className="stage-cost">
                 {cost.pending
@@ -334,13 +291,12 @@ export function StagesList({
                   aria-label={isExpandedBranch ? `Collapse helper tasks for ${stage.id}` : `Expand helper tasks for ${stage.id}`}
                   aria-expanded={isExpandedBranch}
                   onClick={(e) => {
-                    e.stopPropagation() // не триггерить onSelect клика по строке
+                    e.stopPropagation()
                     toggleBranch(stage.id)
                   }}
                 >
                   <span aria-hidden="true">{isExpandedBranch ? '▾' : '▸'}</span>
-                  {/* Свёрнутая ветка показывает агрегат: счётчик задач + флаг внимания (кто-то на паузе,
-                      ждёт решения). Развёрнутая ветка уже показывает сами строки ниже — агрегат ей не нужен. */}
+                  {/* Только свёрнутая ветка показывает агрегат. */}
                   {!isExpandedBranch && (
                     <span
                       className="assistant-branch-aggregate"

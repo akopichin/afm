@@ -3,8 +3,7 @@ import { useEffect } from 'react'
 const FLASH_TITLE = '⚠ Нужно действие — afm Dashboard'
 const FLASH_INTERVAL_MS = 1500
 
-// Мигает document.title когда вкладка в фоне и active=true (стадия ждёт юзера).
-// При возврате на вкладку (visibilitychange) — восстанавливает исходный title.
+// Пока вкладка в фоне и стадия ждёт юзера.
 export function useTitleFlash(active: boolean): void {
   useEffect(() => {
     if (!active) return

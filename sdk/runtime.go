@@ -9,17 +9,15 @@ import (
 
 const supportedRuntimeProtocol = 1
 
-// runtimeInfo mirrors the /api/runtime response.
 type runtimeInfo struct {
 	ProtocolVersion int    `json:"protocol_version"`
 	Mode            string `json:"mode"`
 	RunID           string `json:"run_id"`
 	Ready           bool   `json:"ready"`
-	// InstanceID is empty for an afm that predates the field.
-	InstanceID string `json:"instance_id"`
+	InstanceID      string `json:"instance_id"`
 }
 
-// fetchRuntime reads /api/runtime; found is false for an afm that predates the endpoint (404).
+// found is false for an afm that predates the endpoint (404).
 func (r *Run) fetchRuntime(ctx context.Context) (info runtimeInfo, found bool, err error) {
 	err = r.getJSON(ctx, "/api/runtime", &info)
 	var httpErr *HTTPError
@@ -32,7 +30,7 @@ func (r *Run) fetchRuntime(ctx context.Context) (info runtimeInfo, found bool, e
 	return info, true, nil
 }
 
-// check rejects runtimes this SDK cannot drive; an empty mode is tolerated like a missing endpoint.
+// An empty mode is tolerated like a missing endpoint.
 func (info runtimeInfo) check() error {
 	switch Mode(info.Mode) {
 	case "", ModeDashboard:
@@ -46,7 +44,6 @@ func (info runtimeInfo) check() error {
 	return fmt.Errorf("%w: unknown mode %q", ErrIncompatibleRuntime, info.Mode)
 }
 
-// detectMode records the runtime mode of an already running afm (Connect, Attach).
 func (r *Run) detectMode(ctx context.Context) error {
 	info, found, err := r.fetchRuntime(ctx)
 	if err != nil {
@@ -63,7 +60,7 @@ func (r *Run) detectMode(ctx context.Context) error {
 	return nil
 }
 
-// loadInstanceID remembers the process id /api/runtime reports. It is best effort: a run without one still works.
+// Best effort: a run without an instance id still works.
 func (r *Run) loadInstanceID(ctx context.Context) {
 	if info, found, err := r.fetchRuntime(ctx); err == nil && found {
 		r.instanceID = info.InstanceID

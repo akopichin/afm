@@ -1,4 +1,4 @@
-// Test fixtures for typed board tasks: the server's task view with only the fields a test cares about set.
+// Only the fields a test cares about.
 import type { MeshBoardTask, MeshBoardTaskAssignment } from '../api/mesh-client'
 
 export function typedAssignment(overrides: Partial<MeshBoardTaskAssignment> & Pick<MeshBoardTaskAssignment, 'id' | 'participant_id'>): MeshBoardTaskAssignment {

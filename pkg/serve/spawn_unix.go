@@ -7,7 +7,7 @@ import (
 	"syscall"
 )
 
-// detach puts the child in its own session: it must survive the host and must not receive the terminal's signals.
+// Own session: the child must survive the host and not receive the terminal's signals.
 func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }

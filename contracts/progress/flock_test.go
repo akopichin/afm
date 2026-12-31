@@ -21,7 +21,7 @@ func TestTryLock_BusyReturnsSentinel(t *testing.T) {
 }
 
 func TestTryLock_OpenErrorNotBusy(t *testing.T) {
-	// parent dir does not exist -> open fails -> NOT ErrLockBusy
+	// A missing parent dir fails the open, which is not ErrLockBusy.
 	p := filepath.Join(t.TempDir(), "missing", ".lock")
 	l, _ := NewLock(p)
 	err := l.TryLock()

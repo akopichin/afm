@@ -81,7 +81,6 @@ func lineCount(t *testing.T, dir string) int {
 
 func hasReason(h Health, reason string) bool { return slices.Contains(h.Reasons, reason) }
 
-// headerLine and recordLine build raw journal lines without going through Store.
 func headerLine(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -188,7 +187,7 @@ func TestAppendedRecordsRoundTripThroughLoad(t *testing.T) {
 
 func TestSnapshotIsImmutable(t *testing.T) {
 	s := openStore(t, t.TempDir())
-	// Three records leave spare capacity in the store's backing array (cap 4).
+	// leaves spare capacity in the store's backing array
 	mustAppend(t, s, startedRecord("job-1"), startedRecord("job-2"), startedRecord("job-3"))
 
 	first := s.Snapshot()
@@ -197,7 +196,7 @@ func TestSnapshotIsImmutable(t *testing.T) {
 		t.Fatalf("old snapshot grew to %d records", len(first.Records))
 	}
 
-	// Appending to the caller's copy must not overwrite the record the store just added.
+	// must not overwrite the store's record
 	_ = append(first.Records, startedRecord("intruder"))
 	second := s.Snapshot()
 	if len(second.Records) != 4 || second.Records[3].Type != TypeFinished {
@@ -419,7 +418,6 @@ func TestOpenRejectsFreshHeaderWithoutStartTime(t *testing.T) {
 	}
 }
 
-// failingFile injects the write and fsync failures a real disk can produce.
 type failingFile struct {
 	journalFile
 	failWrite, failSync bool

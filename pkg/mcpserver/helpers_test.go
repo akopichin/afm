@@ -21,7 +21,7 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// fakeRun is a run whose state a test edits; Snapshot fails the test once the service was closed.
+// Snapshot fails the test once the service was closed.
 type fakeRun struct {
 	t      *testing.T
 	mu     sync.Mutex
@@ -68,7 +68,6 @@ func (f *fakeRun) setStatus(id string, status state.StageStatus) {
 	f.setStage(id, state.StageState{Status: status})
 }
 
-// fakeBus is the dashboard bus: a test pushes impulses and raises the drop count by hand.
 type fakeBus struct {
 	ch      chan bus.Event
 	dropped atomic.Uint64
@@ -82,15 +81,15 @@ func (b *fakeBus) Unsubscribe(uint64)                       { b.unsubs.Add(1) }
 func (b *fakeBus) SubscriberDroppedCount(uint64) uint64     { return b.dropped.Load() }
 func (b *fakeBus) impulse()                                 { b.ch <- bus.Event{Type: bus.EventStageStatusChanged} }
 
-// fakeCommands records calls; Approve exists only to fail the test if anything ever reaches the legacy path.
+// Approve only fails the test if the legacy path is reached.
 type fakeCommands struct {
 	t     *testing.T
 	mu    sync.Mutex
 	calls []string
 	err   error
-	// ctxErr is the context error seen by the last Revise/Retry/Pause/Continue.
+	// Seen by the last Revise/Retry/Pause/Continue.
 	ctxErr error
-	// after runs before a command returns, like the engine changing the run while it applies the command.
+	// Runs before a command returns, like the engine changing the run while applying it.
 	after func(call string)
 }
 
@@ -105,7 +104,6 @@ func (c *fakeCommands) record(call string, err error) error {
 	return err
 }
 
-// recordCtx also keeps the context error the command was given.
 func (c *fakeCommands) recordCtx(ctx context.Context, call string) error {
 	c.mu.Lock()
 	c.ctxErr = ctx.Err()
@@ -147,7 +145,7 @@ type fakeApproval struct {
 	approveErr error
 	approved   []control.ApproveExpectedRequest
 	snapshots  int
-	// onApprove runs before ApproveExpected returns, like the engine moving the run while it decides.
+	// Like the engine moving the run while it decides.
 	onApprove func()
 }
 
@@ -159,7 +157,7 @@ func (a *fakeApproval) ApprovalSnapshot(_ context.Context, stageID string) (cont
 		return control.ApprovalSnapshot{}, a.snapErr
 	}
 	snap := a.snaps[stageID]
-	// Like the engine, a snapshot names its run and stage; a test sets other values to model a mismatch.
+	// Like the engine, a snapshot names its run and stage; other values model a mismatch.
 	if snap.RunID == "" {
 		snap.RunID = "run-1"
 	}
@@ -210,7 +208,7 @@ func (b *fakeBudgets) List(context.Context) ([]budget.View, error) {
 	return append([]budget.View(nil), b.views...), nil
 }
 
-// failList makes every later List fail with err, like the engine once its command admission closed.
+// Like the engine once its command admission closed.
 func (b *fakeBudgets) failList(err error) {
 	b.mu.Lock()
 	b.listErr = err
@@ -236,7 +234,6 @@ type fakeCost struct{ bundle accounting.CostBundle }
 
 func (c fakeCost) CostSnapshot() accounting.CostBundle { return c.bundle }
 
-// harness is one service wired to fakes and a fake clock.
 type harness struct {
 	t        *testing.T
 	svc      *Service
@@ -249,7 +246,6 @@ type harness struct {
 	budgets  *fakeBudgets
 }
 
-// newHarness builds a service with every collaborator faked; tune edits the config before New.
 func newHarness(t *testing.T, groups string, tune ...func(*Config)) *harness {
 	t.Helper()
 	g, err := ParseGroups(groups)
@@ -272,7 +268,7 @@ func newHarness(t *testing.T, groups string, tune ...func(*Config)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The wait for Run is the cleanup: handlers must be gone before the reader may be torn down.
+	// Handlers must be gone before the reader is torn down.
 	t.Cleanup(func() {
 		if err := h.svc.Close(context.Background()); err != nil {
 			t.Error(err)
@@ -282,7 +278,6 @@ func newHarness(t *testing.T, groups string, tune ...func(*Config)) *harness {
 	return h
 }
 
-// writeFile writes content under the run directory, creating parents.
 func (h *harness) writeFile(rel, content string) {
 	h.t.Helper()
 	path := filepath.Join(h.dir, rel)
@@ -294,12 +289,10 @@ func (h *harness) writeFile(rel, content string) {
 	}
 }
 
-// ask writes a pending question the way the agent's ask_user does.
 func (h *harness) ask(stageID, id, question string) {
 	h.writeFile(stageID+"/planning."+id+".question.json", `{"id":"`+id+`","question":"`+question+`","options":["a","b"]}`)
 }
 
-// connect opens a real MCP client session over HTTP.
 func (h *harness) connect(t *testing.T, opts *sdkmcp.ClientOptions) *sdkmcp.ClientSession {
 	t.Helper()
 	ts := httptest.NewServer(h.svc)
@@ -313,7 +306,6 @@ func (h *harness) connect(t *testing.T, opts *sdkmcp.ClientOptions) *sdkmcp.Clie
 	return session
 }
 
-// decode reads a tool result's structured body into v, whether it came from the server side or a client.
 func decode(t *testing.T, res *sdkmcp.CallToolResult, v any) {
 	t.Helper()
 	raw, err := json.Marshal(res.StructuredContent)
@@ -325,7 +317,6 @@ func decode(t *testing.T, res *sdkmcp.CallToolResult, v any) {
 	}
 }
 
-// errCode returns the code of a failed result; it fails the test if the result succeeded.
 func errCode(t *testing.T, res *sdkmcp.CallToolResult) string {
 	t.Helper()
 	if !res.IsError {
@@ -348,7 +339,6 @@ func toolNames(t *testing.T, session *sdkmcp.ClientSession) []string {
 	return names
 }
 
-// fakeCostSwitch is a cost provider whose total a test moves.
 type fakeCostSwitch struct {
 	mu     sync.Mutex
 	tokens uint64
@@ -382,7 +372,6 @@ func controlSnapWithPlan(revision, plan string) control.ApprovalSnapshot {
 	return control.ApprovalSnapshot{Revision: control.ApprovalRevision(revision), PlanMarkdown: plan}
 }
 
-// status builds the status the way afm_run_status does; it fails the test when the model cannot be built.
 func (h *harness) status() statusResult {
 	h.t.Helper()
 	res, err := h.svc.buildStatus(context.Background())

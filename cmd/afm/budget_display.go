@@ -16,7 +16,7 @@ const (
 	snapshotMark   = " (snapshot of a live run)"
 )
 
-// budgetLabel names a scope for people; scope IDs are the only identity the CLI has without a live run.
+// Scope IDs are the only identity the CLI has without a live run.
 func budgetLabel(v budget.View) string {
 	switch v.Kind {
 	case budget.ViewRun:
@@ -31,8 +31,7 @@ func budgetLabel(v budget.View) string {
 	return string(v.Scope)
 }
 
-// budgetFigures is "spent / limit" for every limited metric, the reached one first. Money shows only for a
-// money limit, and "(incomplete)" says some usage could not be priced.
+// The reached metric goes first; "(incomplete)" means some usage could not be priced.
 func budgetFigures(v budget.View) string {
 	if v.Effective == nil {
 		return "tokens " + groupDigits(v.Spent.Tokens) + " · no limit"
@@ -73,7 +72,6 @@ var budgetHoldText = map[budget.HoldReason]string{
 	budget.HoldAccountingUnavailable: "accounting unavailable",
 }
 
-// budgetState is what the budget does to the scope right now.
 func budgetState(v budget.View) string {
 	switch {
 	case v.Hold != nil:
@@ -106,7 +104,7 @@ func budgetPolicy(v budget.View) string {
 	return string(v.Effective.Normalize().StopPolicy)
 }
 
-// printBudgets writes the Budgets section; snapshot marks the numbers of a run that is still going.
+// snapshot marks the numbers of a run that is still going.
 func printBudgets(w io.Writer, views []budget.View, snapshot bool) {
 	if len(views) == 0 {
 		return
@@ -121,7 +119,6 @@ func printBudgets(w io.Writer, views []budget.View, snapshot bool) {
 	}
 }
 
-// printBudgetsMarkdown is the Budgets section of `afm report`.
 func printBudgetsMarkdown(w io.Writer, views []budget.View, snapshot bool) {
 	if len(views) == 0 {
 		return
@@ -136,8 +133,7 @@ func printBudgetsMarkdown(w io.Writer, views []budget.View, snapshot bool) {
 	}
 }
 
-// loadRunBudgets reads the budget views of a run without the writer lock. A read failure is reported as one
-// note and never fails the command.
+// No writer lock. A read failure is one note and never fails the command.
 func loadRunBudgets(w io.Writer, runDir string) []budget.View {
 	views, err := engine.BudgetViewsOffline(runDir)
 	if err != nil {
@@ -147,7 +143,6 @@ func loadRunBudgets(w io.Writer, runDir string) []budget.View {
 	return views
 }
 
-// printBudgetsUnavailable keeps a broken journal from failing the command.
 func printBudgetsUnavailable(w io.Writer, err error) {
 	_, _ = fmt.Fprintf(w, "\nBudgets: unavailable (%s)\n", strings.ReplaceAll(err.Error(), "\n", " "))
 }

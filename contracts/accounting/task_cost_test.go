@@ -6,9 +6,7 @@ import (
 	"testing"
 )
 
-// TestUsage_OldRecordsStillParse proves a pre-T3.8 usage.jsonl line (no task_id/root_stage_id/
-// parent_task_id/execution_id/profile_id at all) still parses cleanly — the new fields are all omitempty
-// and zero-valued.
+// Old usage.jsonl lines without task fields still parse.
 func TestUsage_OldRecordsStillParse(t *testing.T) {
 	dir := t.TempDir()
 	oldLine := `{"record_version":1,"stage_id":"backend","phase":"implementation","metered":true,"priced":true,"estimated_cost_usd":0.5,"tokens":{"uncached_input":100,"output":50}}` + "\n"
@@ -77,16 +75,13 @@ func TestCost_RunTotalCountsInvocationOnce(t *testing.T) {
 		t.Fatalf("RunSummary CostUSD = %v, want %v (each invocation counted exactly once)", run.CostUSD, want)
 	}
 
-	// The same conclusion must hold from the task-cost view: the root task's subtree cost (which already
-	// includes its child) must NOT be added a second time to get the run total — summing per-task
-	// SubtreeCostUSD across ALL tasks would double count a child under both itself and its parent.
+	// A root's subtree cost includes its child, so summing all subtrees would double count.
 	costs := ComputeTaskCosts(l.Records(), map[string]string{"c1": "p1"})
 	naiveDoubleCount := costs["p1"].SubtreeCostUSD + costs["c1"].SubtreeCostUSD
 	if naiveDoubleCount == run.CostUSD {
 		t.Fatal("test fixture degenerate: naive double-count accidentally equals the correct total")
 	}
 	if run.CostUSD*2 == naiveDoubleCount {
-		// Expected shape of the double-count bug, just documenting it is NOT what RunSummary does.
 		t.Log("confirmed: summing every task's SubtreeCostUSD would double count; RunSummary avoids this")
 	}
 }
@@ -94,8 +89,7 @@ func TestCost_RunTotalCountsInvocationOnce(t *testing.T) {
 func TestCost_SideAgentNamespaceUntouched(t *testing.T) {
 	r := NewResolver(PricingConfig{})
 	l := &Ledger{}
-	// Side-agent cost: recorded via the plain (non-task) Append/BuildRecord path, stage_id set to its own
-	// label, no task_id — mirrors cmd/afm/run_side_agent.go's acct.Append(obs, sideAgentAcctLabel, ...).
+	// Side-agent usage is recorded without a task_id.
 	sideRec := BuildRecord(r, obsGLM(), "side_agent", "side_agent", "")
 	l.Add(sideRec)
 	taskRec := BuildTaskRecord(r, obsGLM(), TaskMeta{TaskID: "t1", RootStageID: "impl"}, "check", "")

@@ -50,21 +50,18 @@ process.argv.forEach(receiveLibraryLink);
 
 const home = os.homedir();
 const root = app.getAppPath();
-// Files excluded from the asar archive live next to it.
 const unpacked = file => file.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 let window;
 let dashboardViews;
-// Stage browsers: runs started by the host Desktop starts open their browser stage inside the app.
 const stageBrowsers = new StageBrowsers({
   home, inspect: createInspector(), product: 'Chrome/' + process.versions.chrome,
   launcher: {
     node: process.execPath, script: path.join(root, 'src/stage-browser/companion-main.js'), env: { ELECTRON_RUN_AS_NODE: '1' },
-    // Loose files, not the asar archive: the pinned chrome-devtools-mcp is started like any Node program.
+    // Loose files: the pinned chrome-devtools-mcp is started like any Node program.
     mcp: { node: process.execPath, script: unpacked(path.join(root, 'node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js')), env: { ELECTRON_RUN_AS_NODE: '1', CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: '1', CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: '1' } },
   },
   createBackend: () => electronBackend({ electron: { WebContentsView, session }, window: () => window, shortcut: action => window?.webContents.send('live:shortcut', action), blocked: afmOrigins }),
 });
-// Origins of AFM's own servers: the host endpoint and every run's API and dashboard.
 function afmOrigins() {
   const runs = [...(workspace.snapshot?.projects ?? []).flatMap(project => project.runs), ...(workspace.snapshot?.unassigned ?? [])];
   return [desktop.host.state.endpoint, ...runs.map(run => run.apiUrl)].filter(Boolean);
@@ -82,9 +79,9 @@ const pipelineOptions = new PipelineOptions({home, environment, unlockSSH, proje
   serveConfig: desktop.serveConfig, binary: () => afmBinary(app.isPackaged ? process.resourcesPath : undefined)});
 const entry = pathToFileURL(path.join(root, 'renderer/index.html')).href;
 const origins = new DashboardOrigins();
-// The run page the renderer shows right now (null on Live or Home); a banner for it would only repeat what is on screen.
+// A banner for the run page on screen would only repeat it (null on Live or Home).
 let shownRun = null;
-// A banner that is not referenced can be garbage-collected before the user sees or clicks it.
+// An unreferenced banner can be garbage-collected before it is seen or clicked.
 const banners = new Set();
 const notifier = new Notifier({ home, show: showBanner, settings: {enabled: false, kinds: {}},
   visible: item => Boolean(window?.isFocused() && shownRun === item.runKey),
@@ -94,7 +91,6 @@ const notifier = new Notifier({ home, show: showBanner, settings: {enabled: fals
   } : undefined,
   claimed: (item, snapshot) => watchTasks.covers(item.kind, item.runKey) });
 const costs = new Costs({ history: new CostsHistory(desktop.home), readReport: run => desktop.runs.report(run.runId, run.instanceId) });
-// Background watch tasks keep the one hidden-window poll running while any of them is active.
 let publishWatch;
 const watchBanners = createWatchBanners({ show: banner => showBanner(banner), visible: result => Boolean(window?.isFocused() && shownRun === result.runKey) });
 const watchTasks = new WatchService({ home, onActiveChange: () => { workspace.wake(); repeatingTasks.wake(); }, onChange: () => publishWatch?.(), onResult: (task, result) => watchBanners.result(task, result), onSummaryDue: task => summaries.run(task).catch(error => console.error('Watch report:', error)), onError: error => console.error('Watch tasks were not saved:', error) });
@@ -102,9 +98,7 @@ const workspace = new Workspace({ desktop, stageBrowsers, costs, watchHidden: ()
 watchTasks.load().then(async () => { workspace.wake(); await repeatingTasks.load(); }).catch(error => console.error('Watch tasks:', error));
 desktop.prefs.get().then(prefs => costs.setHidePrices(prefs.hidePrices)).catch(() => {});
 const loadNotificationSettings = () => desktop.prefs.get().then(prefs => notifier.setSettings(prefs.notifications, workspace.snapshot?.attention));
-// A stage browser appearing or going away changes the Live tabs at once, not at the next poll.
 stageBrowsers.on('change', () => workspace.refresh().catch(() => {}));
-// A Finder-launched app lacks the login shell's PATH; it is read once, when the assistant first needs it.
 let loginPath;
 const assistantKeyFile = id => path.join(desktopDir(home), 'assistant', 'secrets', id + '.bin');
 const assistant = new Assistant({
@@ -130,7 +124,6 @@ const assistant = new Assistant({
   bridge: { command: process.execPath, script: path.join(root, 'src/assistant/bridge.js'), env: { ELECTRON_RUN_AS_NODE: '1' } },
 });
 
-// The scheduled report asks the assistant for a read-only reply and falls back to the plain collected facts.
 const summaries = new SummaryRunner({ watch: watchTasks, ask: (id, prompt) => assistant.summarize(id, prompt), onReport: (task, report) => watchBanners.report(task, report) });
 const repeatingTasks = new RepeatingTasks({ store: watchTasks.store, execute: task => assistant.runRepeating(task),
   deliver: async (task, text) => {
@@ -218,9 +211,9 @@ handle('workspace:get', () => workspace.get());
 handle('workspace:refresh', () => workspace.refresh());
 handle('costs:get', () => costs.view());
 handle('costs:period', (from, to, buckets, options) => costs.period(Number(from), Number(to), Math.min(48, Math.max(0, Number(buckets) || 0)), options ?? {}));
-// Watching starts the extra status reads at once; the renderer stops it when Home and Costs are both off screen.
+// The renderer stops watching when Home and Costs are off screen.
 handle('costs:watch', watched => { costs.setWatched(watched); if (costs.watched) workspace.refresh().catch(() => {}); });
-// A folder only a run knows about has no Home entry yet; its details are readable because the host listed it.
+// A folder only a run knows has no Home entry; readable because the host listed it.
 handle('projects:details', async (id, folder) => {
   try { return await desktop.projectDetails(id); }
   catch (error) {
@@ -245,7 +238,7 @@ handle('prefs:environment', async changes => {
   assistant.resetDetections();
   return prefs;
 });
-// Imports again now, so a broken shell file is reported where the user pressed Refresh.
+// Import now, so a broken shell file is reported at Refresh.
 handle('prefs:environment-refresh', async () => {
   if (quitting) throw Error('Desktop is quitting, so the environment was not refreshed.');
   refreshEnvironment();
@@ -259,7 +252,6 @@ handle('host:status', () => desktop.host.state);
 handle('host:restart', confirm => desktop.host.restart({confirmExternal: confirm === true}));
 handle('runs:list', async () => desktop.host.runs());
 handle('runs:project', id => desktop.runs.forProject(id));
-// The same verified origin serves the embedded dashboard and the user's own browser.
 handle('runs:open', async (id,instanceId,external) => {
   const origin=await desktop.runs.open(id,instanceId);
   if (external) await shell.openExternal(origin);
@@ -291,7 +283,6 @@ handle('runtime:open-docker', async () => {
   if (error) throw Error(error);
 });
 handle('runs:start', async request => {
-  // The first renderer sent a folder and a worktree name; accept it by registering the folder as a project.
   const projectId = request.projectId ?? (await desktop.projects.add(request.folder)).id;
   const explicit = request.explicit ?? (request.worktree ? 'worktree' : undefined);
   const worktree = request.worktree ?? undefined;
@@ -307,7 +298,7 @@ handle('runs:start', async request => {
     const launch = await desktop.runs.start({...request, projectId, explicit, worktree});
     return await desktop.runs.waitForLaunch(launch);
   }
-  // Error codes do not survive IPC, so a host Desktop did not start is reported as data the UI can confirm.
+  // Error codes do not survive IPC, so an external host is returned as data.
   catch (error) { if (error.code === 'external_host') return {status: 'external_host', message: error.message}; throw error; }
 });
 handle('runs:launch-log', async id => {
@@ -370,7 +361,7 @@ handle('live:layout', async (bounds, stage) => {
   sampleView.place(bounds);
   await sampleView.ready;
 });
-// The broker is cheap but not needed on the first-paint path, and it is off when the user turned stage browsers off.
+// Not needed for first paint; off when the user disabled stage browsers.
 function startStageBrowsers(){
   if(demo)return;
   desktop.prefs.get().then(prefs=>prefs.stageBrowser?stageBrowsers.start():null).catch(error=>console.error('Stage browser broker:',error));
@@ -384,9 +375,9 @@ workspace.onChange(pushWorkspace);
 costs.onChange(view => window?.webContents.send('costs:update', view));
 workspace.onChange(snapshot => notifier.onSnapshot(snapshot).catch(error => console.error('Notifications:', error)));
 workspace.onPoll(snapshot => watchTasks.onSnapshot(snapshot));
-// The renderer registers its banner listener while loading, so every opener waits for the same load.
+// The renderer adds its banner listener while loading, so every opener waits for that load.
 let windowLoaded = Promise.resolve();
-// Only the newest banner click navigates when several arrive while the window is still loading.
+// Only the newest banner click navigates while the window is loading.
 let latestTarget = null;
 async function showWindow() {
   if (!window) { windowLoaded = openWindow(); await windowLoaded; stageBrowsers.reattach(); return; }
@@ -403,7 +394,6 @@ function showBanner({ title, body, runKey, stageId, watchTaskId, itemId }) {
   banner.on('close', () => banners.delete(banner));
   banner.on('failed', (_event, error) => { banners.delete(banner); console.error('Notification failed:', error); });
   banner.on('click', () => {
-    // A stage request keeps the run and stage path; a watch result or summary opens in Tasks. The overflow banner only brings Desktop forward.
     const target = runKey ? { channel: 'notice:open', payload: { runKey, stageId } } : watchTaskId ? { channel: 'watch:open', payload: { taskId: watchTaskId, itemId } } : null;
     latestTarget = target;
     showWindow().then(() => { if (target && latestTarget === target) window?.webContents.send(target.channel, target.payload); }).catch(console.error);
@@ -439,7 +429,7 @@ function openWindow(){
 }
 app.whenReady().then(async () => {
   if (process.platform === 'darwin') {
-    // Keep the native menu actions available while leaving Command-H and Command-M to Desktop.
+    // Keep native menu actions but leave Command-H and Command-M to Desktop.
     const macMenu = Menu.getApplicationMenu().items.map(menu => ({
       label: menu.label,
       submenu: menu.submenu.items.map(item => {
@@ -581,16 +571,14 @@ app.whenReady().then(async () => {
   console.error(error);
   app.exit(1);
 });
-// Clicking the Dock icon brings a hidden or minimized window back and refreshes at once, so nothing shown is stale.
 app.on('activate',()=>{if(app.isReady())showWindow().then(()=>workspace.refresh()).catch(console.error)});
-// Quit waits for assistant providers to stop (SIGTERM, then SIGKILL after the grace period), at most a few seconds.
-// Shells still importing the environment are killed at once; their retries could outlast that deadline.
+// Quit waits a few seconds for providers; environment shells are killed at once, retries could outlast that.
 let quitting=false;
 app.on('before-quit',event=>{
   if(quitting)return;
   event.preventDefault();quitting=true;
   stopEnvironmentImports();const repeatingClosed=repeatingTasks.close();const summariesClosed=summaries.close();stageBrowsers.close();workspace.close();costs.close();
-  // Cancelling the Assistant ends a running report; watch tasks are saved only after that report stored its last change.
+  // Cancelling the assistant ends a running report; watch tasks are saved only after it stored its last change.
   const watchSaved=Promise.allSettled([assistant.close(),summariesClosed,repeatingClosed]).then(()=>watchTasks.flush()).catch(error=>console.error('Watch tasks were not saved on Quit:',error));
   const settled=Promise.allSettled([watchSaved,desktop.close()]);
   Promise.race([settled,new Promise(resolve=>setTimeout(resolve,6000))]).finally(()=>app.quit());

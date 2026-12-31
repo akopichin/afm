@@ -27,9 +27,6 @@ function renderDialog(overrides: Partial<Parameters<typeof AttachAssistantDialog
   return { onConfirmed, onCancel }
 }
 
-// AttachAssistantDialog (+ ActionCard) is the Feed's attach preview: shows the assignment, the Configured
-// executor, the stage binding and the adviser/required mode before a helper is actually created, and confirms
-// via the attach-and-send composite (attachAndSendMesh).
 describe('AttachAssistantDialog', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -39,7 +36,7 @@ describe('AttachAssistantDialog', () => {
     const attachSpy = vi.spyOn(meshClient, 'attachAndSendMesh')
     renderDialog()
 
-    // "QA Engineer" appears twice: Role, and Task (the title falls back to the role when none is given).
+    // Twice: Role, and Task (the title falls back to the role).
     expect(screen.getAllByText('QA Engineer').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('Configured executor')).toBeInTheDocument()
     expect(screen.getByText('Claude Code')).toHaveAttribute('title', 'Claude Code\nCommand: claude')
@@ -54,8 +51,7 @@ describe('AttachAssistantDialog', () => {
     expect(screen.getByText('Codex Reviewer (stage)')).toBeInTheDocument()
   })
 
-  // TestCard_DoubleSubmitCreatesOneTask — a client-side guard (disable the button immediately on first
-  // click) in ADDITION to the server's own idempotency: two rapid clicks must issue at most one request.
+  // The client guard comes on top of server idempotency.
   test('TestCard_DoubleSubmitCreatesOneTask', async () => {
     const attachSpy = vi.spyOn(meshClient, 'attachAndSendMesh').mockResolvedValue({
       task_id: 't-1', participant_id: 'helper:t-1', thread_id: 'mt-1', message_id: 'm-1',
@@ -72,7 +68,6 @@ describe('AttachAssistantDialog', () => {
     expect(attachSpy).toHaveBeenCalledTimes(1)
   })
 
-  // "Attach and send" issues exactly one POST carrying the assignment text and the stage id.
   test('Attach and send issues exactly one request carrying the assignment text and the stage id', async () => {
     const attachSpy = vi.spyOn(meshClient, 'attachAndSendMesh').mockResolvedValue({
       task_id: 't-1', participant_id: 'helper:t-1', thread_id: 'mt-1', message_id: 'm-1',
@@ -93,7 +88,6 @@ describe('AttachAssistantDialog', () => {
     )
   })
 
-  // Cancel creates neither task nor message and issues no request at all.
   test('Cancel creates nothing and issues no request', () => {
     const attachSpy = vi.spyOn(meshClient, 'attachAndSendMesh')
     const { onCancel } = renderDialog()
@@ -109,8 +103,6 @@ describe('AttachAssistantDialog', () => {
     expect(screen.getByRole('dialog', { name: 'Attach helper' })).toBeInTheDocument()
   })
 
-  // TestCard_ThemesAndFocus — focus-trap (Tab wraps within the dialog), Escape closes (cancels), and the
-  // initial focus lands on a visible, focusable element inside the dialog.
   test('TestCard_ThemesAndFocus', () => {
     const { onCancel } = renderDialog()
 
@@ -121,8 +113,7 @@ describe('AttachAssistantDialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  // An unknown/ambiguous handle, an unavailable profile, or an exceeded quota renders the server error with
-  // no partial attach — onConfirmed never fires, so nothing optimistic lands in the roster/feed.
+  // No optimistic entry in roster or feed after a server error.
   test('a server error renders in-dialog with no partial attach', async () => {
     vi.spyOn(meshClient, 'attachAndSendMesh').mockRejectedValue(new Error('quota exceeded'))
     const { onConfirmed } = renderDialog()
@@ -134,7 +125,6 @@ describe('AttachAssistantDialog', () => {
     expect(screen.getByRole('button', { name: /attach and send/i })).not.toBeDisabled()
   })
 
-  // A re-submit after a slow/failed response reuses the SAME request_id — no duplicate helper.
   test('retry after a server error reuses the same request_id', async () => {
     const attachSpy = vi
       .spyOn(meshClient, 'attachAndSendMesh')
@@ -154,8 +144,7 @@ describe('AttachAssistantDialog', () => {
     expect(firstCall?.[0].requestId).toBe(secondCall?.[0].requestId)
   })
 
-  // The composer owns the request's lifecycle, so it hands the dialog its own sender; the dialog still owns the
-  // request id and the error.
+  // The composer sends, the dialog still owns the request id and the error.
   describe('with a send prop from the composer', () => {
     const result = { task_id: 't-1', participant_id: 'helper:t-1', thread_id: 'mt-1', message_id: 'm-1' }
 
@@ -194,8 +183,7 @@ describe('AttachAssistantDialog', () => {
     expect(screen.getByRole('button', { name: /attach and send/i })).toBeDisabled()
   })
 
-  // Profiles are polled, so an open preview must follow the role: a stale enabled button would attach to a
-  // helper the server now refuses, and the reason would never be shown.
+  // Profiles are polled, so a stale enabled button would attach a refused helper without showing why.
   describe('profile availability while the preview is open', () => {
     function renderRerenderable(maxDepth?: number) {
       const attachSpy = vi.spyOn(meshClient, 'attachAndSendMesh')
@@ -223,7 +211,7 @@ describe('AttachAssistantDialog', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('QA Engineer: claude is not on PATH')
       fireEvent.click(button)
       expect(attachSpy).not.toHaveBeenCalled()
-      // The assignment stays visible so the draft is not lost.
+      // The draft must not be lost.
       expect(screen.getByText('Please review')).toBeInTheDocument()
     })
 
@@ -240,7 +228,7 @@ describe('AttachAssistantDialog', () => {
       expect(screen.getByText('Please review')).toBeInTheDocument()
     })
 
-    // Every blocking reason is shown on its own: the depth warning must not hide why the role is unusable.
+    // The depth warning must not hide why the role is unusable.
     test('at the depth limit, an unavailable role still shows both the depth warning and the reason', () => {
       const { attachSpy, rerenderWith } = renderRerenderable(0)
       expect(screen.getAllByRole('alert')).toHaveLength(1)

@@ -12,8 +12,7 @@ import (
 	"testing"
 )
 
-// The stages a plan adds reach the readers of a running run by themselves, in the place of their insertion point, and
-// the point stays out of what a person counts.
+// The insertion point itself stays out of what a person counts.
 func TestAddedStagesTakeThePlaceOfTheirInsertionPoint(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // no global config layer
 	fx := newModeFixture(t, modeCore, "report-parity.yaml", "")
@@ -57,7 +56,6 @@ stages:
 		t.Errorf("stages before the insertion = %v, want %v", got, want)
 	}
 
-	// A stage put before the one that waits for the point waits for the same planned stages.
 	preview := fx.mustPost("/api/run/graph/preview", `{"kind": "insert_before", "target_id": "check", "id": "extra", "command": "claude", "prompt": "p"}`)
 	if want := `"depends_on":["tasks"],"planned_in":{"tasks":"plan/stages.json"}`; !strings.Contains(preview, want) {
 		t.Errorf("preview = %s, want %s", preview, want)

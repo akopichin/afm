@@ -1,5 +1,4 @@
-// Package mcp implements the MCP (Model Context Protocol) HTTP server
-// for the afm ask_user tool, plus per-phase dialog persistence.
+// Package mcp keeps the per-phase question and answer files of the dialog tool.
 package mcp
 
 import (
@@ -43,8 +42,7 @@ type Answer struct {
 	AutoAnswered bool   `json:"auto_answered,omitempty"`
 }
 
-// Entry is a grouped Q/A pair for reading. Answer is nil when the question
-// is still open.
+// Entry is a grouped Q/A pair; Answer is nil while the question is open.
 type Entry struct {
 	ID           string
 	TS           string
@@ -73,8 +71,7 @@ func AppendAnswer(path string, a Answer) error {
 	return appendLine(path, a)
 }
 
-// ReadDialog reads all records and groups them by ID into Entries in
-// chronological order of the first question.
+// ReadDialog groups records by ID into Entries, ordered by first question.
 func ReadDialog(path string) ([]Entry, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
@@ -127,8 +124,7 @@ func ReadDialog(path string) ([]Entry, error) {
 			}
 			if e, ok := byID[q.ID]; ok {
 				if e.Answer != nil && e.Question != "" {
-					// A COMPLETE prior exchange exists for this id and a fresh question line arrived — the agent reused
-					// the id for a NEW question.
+					// A question line after a complete exchange means the agent reused the id for a new question.
 					e.TS = q.TS
 					e.Question = q.Question
 					e.Options = q.Options
@@ -138,8 +134,7 @@ func ReadDialog(path string) ([]Entry, error) {
 					e.FromOptions = false
 					e.AutoAnswered = false
 				} else {
-					// Same incarnation: either the answer line arrived before the question line or a still-unanswered
-					// question was rewritten. Fill in / refresh the question fields, leaving any answer untouched.
+					// The answer may have arrived first, or an open question was rewritten: keep the answer.
 					e.TS = q.TS
 					e.Question = q.Question
 					e.Options = q.Options
@@ -165,7 +160,7 @@ func ReadDialog(path string) ([]Entry, error) {
 	return out, nil
 }
 
-// FindEntry returns the entry with the given id, or nil if not present.
+// FindEntry returns the entry with the given id, or nil.
 func FindEntry(path, id string) (*Entry, error) {
 	entries, err := ReadDialog(path)
 	if err != nil {
@@ -179,10 +174,8 @@ func FindEntry(path, id string) (*Entry, error) {
 	return nil, nil
 }
 
-// appendMu serializes concurrent writers of dialog.jsonl.
 var appendMu sync.Mutex
 
-// appendLine opens the file with O_APPEND and writes one JSON record + \n.
 func appendLine(path string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -212,12 +205,11 @@ type QuestionFile struct {
 	Question    string
 	Options     []string
 	AllowCustom bool
-	// Malformed is true when the file's JSON could not be parsed even after jsonrepair.
+	// Malformed is true when the JSON could not be parsed even after jsonrepair.
 	Malformed bool
 }
 
-// FindUnansweredQuestions scans stageDir for *.question.json files that do not
-// have a matching *.answer.json. Filenames must follow "<phase>.<id>.question.json".
+// FindUnansweredQuestions returns "<phase>.<id>.question.json" files of stageDir that have no answer file.
 func FindUnansweredQuestions(stageDir string) ([]QuestionFile, error) {
 	return scanUnansweredQuestions(stageDir, nil)
 }
@@ -249,7 +241,7 @@ func scanUnansweredQuestions(stageDir string, beforeRepair func()) ([]QuestionFi
 
 		answerPath := strings.TrimSuffix(qPath, ".question.json") + ".answer.json"
 		if _, statErr := os.Stat(answerPath); statErr == nil {
-			continue // already answered
+			continue
 		}
 
 		raw, readErr := readQuestionFile(qPath)
@@ -274,8 +266,7 @@ func scanUnansweredQuestions(stageDir string, beforeRepair func()) ([]QuestionFi
 			}
 		}
 
-		// The FILENAME id is authoritative — it's what the agent's polling loop derives its answer path from and
-		// what the answerPath existence check above already keys off.
+		// The filename id is authoritative: the agent's polling loop derives the answer path from it.
 		if id == "" {
 			continue
 		}
@@ -323,7 +314,7 @@ func DecodeQuestion(raw []byte) (QuestionPayload, error) {
 	return q, nil
 }
 
-// RecoverQuestion bounds syntax repair and returns accepted bytes without changing the original input.
+// RecoverQuestion repairs syntax without changing the input and returns the accepted bytes.
 func RecoverQuestion(raw []byte) (QuestionPayload, []byte, jsonstrict.RepairKind, error) {
 	q, original := DecodeQuestion(raw)
 	if original == nil {
@@ -382,7 +373,6 @@ func quoteQuestionKeys(raw []byte) []byte {
 			case b == '"':
 				inString = false
 			default:
-				// Any other byte inside a string is content.
 			}
 		} else {
 			switch b {
@@ -391,7 +381,6 @@ func quoteQuestionKeys(raw []byte) []byte {
 			case '{', ',':
 				keyPosition = true
 			default:
-				// Other bytes keep the current key position.
 			}
 		}
 	}
@@ -417,7 +406,7 @@ func persistQuestionRepair(path string, raw, fixed []byte, source jsonstrict.Rep
 	return true, memory.AtomicWrite(path+"."+rawHash+".recovery.json", receipt)
 }
 
-// CommitQuestionRepair fences both local and model candidates against a newer question or an answer.
+// CommitQuestionRepair fences repair candidates against a newer question or an answer.
 func CommitQuestionRepair(path string, raw, fixed []byte) (bool, error) {
 	questionRepairMu.Lock()
 	defer questionRepairMu.Unlock()
@@ -479,16 +468,13 @@ func CanParseQuestion(raw []byte) bool {
 	return err == nil
 }
 
-// autoAnswerFallbackText is the answer afm synthesizes for an open question
-// (no options, only allow_custom) in a non-interactive stage.
+// Answer synthesized for an open question without options in a non-interactive stage.
 const autoAnswerFallbackText = "Прими самое релевантное решение автономно или предложи варианты ответов"
 
-// autoAnswerMarkers are the case-insensitive substrings that mark an option as the recommended default,
-// checked in option order — the first option carrying ANY of these markers wins.
+// Markers of the recommended option; the first option carrying any of them wins.
 var autoAnswerMarkers = []string{"(recommended)", "(default)", "(рекомендую)", "(рекомендуется)", "(по умолчанию)"}
 
-// PickAutoAnswer chooses a recommended option, otherwise the first option or fixed fallback text when
-// options are absent.
+// PickAutoAnswer picks a recommended option, else the first one, else the fallback text.
 func PickAutoAnswer(q QuestionFile) (answer string, fromOptions bool) {
 	if len(q.Options) == 0 {
 		return autoAnswerFallbackText, false
@@ -501,8 +487,7 @@ func PickAutoAnswer(q QuestionFile) (answer string, fromOptions bool) {
 	return q.Options[0], true
 }
 
-// stripRecommendedMarker reports whether opt carries any autoAnswerMarkers substring and, if so, returns
-// opt with the marker removed.
+// stripRecommendedMarker returns opt without the marker and whether it had one.
 func stripRecommendedMarker(opt string) (string, bool) {
 	lower := strings.ToLower(opt)
 	for _, m := range autoAnswerMarkers {
@@ -530,8 +515,7 @@ func WriteAnswerFile(stageDir, phase, id, answer string, fromOptions bool) error
 		return fmt.Errorf("marshal answer: %w", err)
 	}
 
-	// O_EXCL atomically creates-and-checks-existence in one step, preventing a TOCTOU race where two
-	// concurrent writers both see the file missing and both try to create it.
+	// O_EXCL: two concurrent writers must not both create the file.
 	f, err := os.OpenFile(answerPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
 		return err
@@ -558,8 +542,7 @@ func DialogPath(stageDir, phase string) string {
 	return filepath.Join(stageDir, phase+".dialog.jsonl")
 }
 
-// WriteAnswer atomically creates <stageDir>/<phase>.<id>.answer.json and best-effort appends the answer to
-// <phase>.dialog.jsonl for UI history.
+// WriteAnswer creates the answer file and best-effort appends it to <phase>.dialog.jsonl.
 func WriteAnswer(stageDir, phase, id, answer string, fromOptions, autoAnswered bool) error {
 	if err := WriteAnswerFile(stageDir, phase, id, answer, fromOptions); err != nil {
 		return err
@@ -573,8 +556,7 @@ func WriteAnswer(stageDir, phase, id, answer string, fromOptions, autoAnswered b
 	return nil
 }
 
-// askOrder parses the strict q<N> form: the id must be 'q' followed by one or more digits and nothing
-// else. foo2/bar10/qX are NOT numeric — they fall back to lexical order in AskOrderLess.
+// askOrder parses only the strict q<N> form; anything else is ordered lexically.
 func askOrder(id string) (int, bool) {
 	if len(id) < 2 || id[0] != 'q' {
 		return 0, false
@@ -586,13 +568,12 @@ func askOrder(id string) (int, bool) {
 	}
 	n, err := strconv.Atoi(id[1:])
 	if err != nil {
-		return 0, false // overflow → treat as non-numeric
+		return 0, false // overflow → non-numeric
 	}
 	return n, true
 }
 
-// AskOrderLess orders question ids by the q<N> convention the interactive prompt mandates: numeric suffix
-// order, a numeric id before a non-numeric one, else lexical.
+// AskOrderLess: q<N> by number, numeric before non-numeric, else lexical.
 func AskOrderLess(a, b string) bool {
 	na, oka := askOrder(a)
 	nb, okb := askOrder(b)
@@ -611,8 +592,7 @@ func AskOrderLess(a, b string) bool {
 	}
 }
 
-// phaseRank orders phases by their lifecycle position using flow.Phases. A higher rank is a later,
-// more-recently-active phase.
+// phaseRank: a higher rank is a later, more recently active phase.
 func phaseRank(phase string) int {
 	for i, p := range flow.Phases() {
 		if string(p) == phase {
@@ -624,15 +604,13 @@ func phaseRank(phase string) int {
 
 func questionBefore(a, b QuestionFile) bool {
 	if a.Phase != b.Phase {
-		// Prefer the later phase's question: earlier open questions are stale and can hide the active agent's
-		// question.
+		// Earlier phases' open questions are stale and can hide the active agent's question.
 		return phaseRank(a.Phase) > phaseRank(b.Phase)
 	}
 	return AskOrderLess(a.ID, b.ID)
 }
 
-// SelectCurrentQuestion returns the oldest unanswered question in qs — the one the agent's sequential
-// polling loop is blocked on and the ONLY one afm should surface / accept an answer for.
+// SelectCurrentQuestion returns the only question afm surfaces and accepts: the one the agent's loop is blocked on.
 func SelectCurrentQuestion(qs []QuestionFile) (QuestionFile, bool) {
 	var cur QuestionFile
 	found := false
@@ -645,8 +623,7 @@ func SelectCurrentQuestion(qs []QuestionFile) (QuestionFile, bool) {
 	return cur, found
 }
 
-// CurrentQuestion is the FS-backed convenience wrapper for server read/answer paths. It propagates the
-// FindUnansweredQuestions error so callers can fail closed.
+// CurrentQuestion reads it from disk; the error is returned so callers can fail closed.
 func CurrentQuestion(stageDir string) (QuestionFile, bool, error) {
 	qs, err := FindUnansweredQuestions(stageDir)
 	if err != nil {

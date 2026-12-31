@@ -21,29 +21,25 @@ const (
 	maxSnapshotBytes = 256 << 20
 )
 
-// Snapshot is an immutable copy of the declared package resources, stored under its content hash.
 type Snapshot struct {
 	Dir    string `json:"dir"`
 	SHA256 string `json:"sha256"`
 }
 
-// SnapshotsRoot is where snapshots live inside the pipelines cache root.
 func SnapshotsRoot(cacheRoot string) string { return filepath.Join(cacheRoot, snapshotsDir) }
 
 type snapshotEntry struct {
-	rel  string // slash-separated path inside the package
+	rel  string // slash-separated, inside the package
 	dir  bool
 	exec bool
 }
 
-// Contents is what a package snapshot holds: Files (the manifest among them) must be regular files, Resources are
-// files or directories copied with everything under them.
+// Files must be regular files; Resources are copied with everything under them.
 type Contents struct {
 	Files     []string
 	Resources []string
 }
 
-// contents of a pipeline package: its manifest, entrypoint and agents file plus the declared resources.
 func (m Manifest) contents() Contents {
 	files := []string{ManifestFile, m.Entrypoint}
 	if m.Agents != "" {
@@ -52,13 +48,11 @@ func (m Manifest) contents() Contents {
 	return Contents{Files: files, Resources: m.Resources}
 }
 
-// BuildSnapshot copies the manifest's resources (plus manifest, entrypoint and agents) from srcRoot into
-// <cacheRoot>/snapshots/<sha256>. An existing snapshot with the same content is reused, never rewritten.
+// An existing snapshot with the same content is reused, never rewritten.
 func BuildSnapshot(srcRoot string, m Manifest, cacheRoot string) (Snapshot, error) {
 	return BuildSnapshotOf(srcRoot, m.contents(), cacheRoot)
 }
 
-// BuildSnapshotOf is BuildSnapshot for a package of any kind, whose manifest lists c.
 func BuildSnapshotOf(srcRoot string, c Contents, cacheRoot string) (Snapshot, error) {
 	src, err := os.OpenRoot(srcRoot)
 	if err != nil {
@@ -86,8 +80,7 @@ func BuildSnapshotOf(srcRoot string, c Contents, cacheRoot string) (Snapshot, er
 	if err := copyEntries(src, tmp, entries); err != nil {
 		return Snapshot{}, err
 	}
-	// Hashing the staged copy, not the source, makes the hash describe exactly what is published even if the
-	// source changes while it is being copied.
+	// Hashing the staged copy makes the hash match what is published even if the source changes meanwhile.
 	sum, err := hashTree(tmp)
 	if err != nil {
 		return Snapshot{}, err
@@ -118,7 +111,6 @@ func reuseExisting(snap Snapshot) error {
 	return os.Chmod(snap.Dir, 0o555)
 }
 
-// VerifySnapshot recomputes the content hash of dir and checks that it is the directory's own name.
 func VerifySnapshot(dir string) (string, error) {
 	sum, err := hashTree(dir)
 	if err != nil {
@@ -130,8 +122,7 @@ func VerifySnapshot(dir string) (string, error) {
 	return sum, nil
 }
 
-// collectEntries resolves the declared files and resources to a sorted, de-duplicated list, rejecting anything that
-// is not a plain file or directory reached without a symlink.
+// Rejects anything that is not a plain file or directory reached without a symlink.
 func collectEntries(src *os.Root, c Contents) ([]snapshotEntry, error) {
 	declared := append(slices.Clone(c.Files), c.Resources...)
 
@@ -208,7 +199,7 @@ func copyEntries(src *os.Root, dst string, entries []snapshotEntry) error {
 	return nil
 }
 
-// copyFile copies a regular file of at most budget bytes, refusing a link or special file put in its place after the walk.
+// Refuses a link or special file put in place after the walk.
 func copyFile(src *os.Root, rel, dst string, exec bool, budget int64) (int64, error) {
 	in, err := openNoFollow(src, rel)
 	if err != nil {
@@ -240,8 +231,7 @@ func copyFile(src *os.Root, rel, dst string, exec bool, budget int64) (int64, er
 	return n, copyErr
 }
 
-// hashTree hashes (path, type, exec bit, size, bytes) of every entry in sorted order. A snapshot containing a link
-// or special file fails verification, including one swapped in after the walk listed a regular file.
+// Fails on a link or special file, including one swapped in after the walk.
 func hashTree(dir string) (string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -280,7 +270,7 @@ func hashTree(dir string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// hashFile hashes a regular file's header and bytes, both taken from the opened file rather than the walk.
+// Header and bytes come from the opened file, not the walk.
 func hashFile(h io.Writer, root *os.Root, rel string) error {
 	f, err := openNoFollow(root, rel)
 	if err != nil {
@@ -305,8 +295,7 @@ func hashFile(h io.Writer, root *os.Root, rel string) error {
 	return err
 }
 
-// makeReadOnly strips write permission, deepest directories first so the walk can still enter them. It goes
-// through an os.Root so a swapped symlink cannot redirect a chmod outside the snapshot.
+// Deepest first so the walk can enter; os.Root keeps a swapped symlink from redirecting chmod outside.
 func makeReadOnly(dir string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -343,7 +332,6 @@ func makeReadOnly(dir string) error {
 	return nil
 }
 
-// removeTree deletes a tree that makeReadOnly may have locked.
 func removeTree(dir string) error {
 	if root, err := os.OpenRoot(dir); err == nil {
 		_ = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {

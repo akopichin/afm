@@ -11,15 +11,14 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// browserGuard refuses a foreign Origin before the upgrade, so the Origin rule lives in one place.
+// browserGuard refuses a foreign Origin before the upgrade.
 var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
-// maxClientFrameBytes caps what the server reads from a client: the dashboard sends no data frames, only control ones.
+// The dashboard sends no data frames, only control ones.
 const maxClientFrameBytes = 4 << 10
 
-// Дефолтные keepalive-таймауты (применяются в New, если Config не задаёт).
 // pingPeriod < pongWait, иначе сервер порвёт живых клиентов.
 const (
 	defaultWSPongWait   = 60 * time.Second
@@ -27,7 +26,6 @@ const (
 	defaultWSWriteWait  = 10 * time.Second
 )
 
-// handleWebSocket апгрейдит соединение и стримит UIBus-события клиенту.
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -49,7 +47,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer close(writerDone)
 		s.writePump(conn, id, ch, done)
-		// Nothing reaches this client any more; closing ends readPump now, not at the pong deadline.
+		// Closing ends readPump now, not at the pong deadline.
 		_ = conn.Close()
 	}()
 	s.readPump(conn)
@@ -57,7 +55,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	<-writerDone
 }
 
-// readPump дренирует входящие фреймы. Нужны сами read-вызовы, чтобы gorilla обрабатывала pong/close.
+// Read-вызовы нужны, чтобы gorilla обрабатывала pong/close.
 func (s *Server) readPump(conn *websocket.Conn) {
 	conn.SetReadLimit(maxClientFrameBytes)
 	_ = conn.SetReadDeadline(time.Now().Add(s.wsPongWait))
@@ -71,7 +69,7 @@ func (s *Server) readPump(conn *websocket.Conn) {
 	}
 }
 
-// writePump — единственный писатель в conn. Select по событиям / тикеру / done / shutdown сервера.
+// Единственный писатель в conn.
 func (s *Server) writePump(conn *websocket.Conn, id uint64, ch <-chan bus.Event, done <-chan struct{}) {
 	ticker := time.NewTicker(s.wsPingPeriod)
 	defer ticker.Stop()
@@ -84,7 +82,7 @@ func (s *Server) writePump(conn *websocket.Conn, id uint64, ch <-chan bus.Event,
 		case <-done:
 			return
 		case <-s.done:
-			// Shutdown: http.Server не трогает hijacked-соединения, поэтому close frame шлём сами.
+			// http.Server не трогает hijacked-соединения, поэтому close frame шлём сами.
 			_ = conn.WriteControl(
 				websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.CloseGoingAway, "server shutting down"),
@@ -116,7 +114,7 @@ func (s *Server) writePump(conn *websocket.Conn, id uint64, ch <-chan bus.Event,
 				return
 			}
 		case <-ticker.C:
-			// ping — control-фрейм (клиент auto-pong); heartbeat — text (виден в JS).
+			// ping: control-фрейм (авто-pong); heartbeat: text, виден в JS.
 			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(s.wsWriteWait)); err != nil {
 				return
 			}
@@ -128,16 +126,15 @@ func (s *Server) writePump(conn *websocket.Conn, id uint64, ch <-chan bus.Event,
 	}
 }
 
-// webSocketSet holds the open /ws connections, so Close can drop them: a writePump blocked on a slow client sees no
-// shutdown signal, and readPump waits for the client until its read deadline.
+// For Close: a writePump blocked on a slow client sees no shutdown signal.
 type webSocketSet struct {
 	mu       sync.Mutex
 	conns    map[*websocket.Conn]struct{}
-	closed   bool           // closeAll ran: no connection is added any more
-	handlers sync.WaitGroup // handlers of the connections in conns
+	closed   bool // closeAll ran: no more adds
+	handlers sync.WaitGroup
 }
 
-// add registers conn and its handler; false once closeAll ran, and the handler must not serve conn.
+// false once closeAll ran: the handler must not serve conn.
 func (w *webSocketSet) add(conn *websocket.Conn) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -152,14 +149,12 @@ func (w *webSocketSet) add(conn *websocket.Conn) bool {
 	return true
 }
 
-// count is the number of open connections.
 func (w *webSocketSet) count() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return len(w.conns)
 }
 
-// remove ends the handler of conn.
 func (w *webSocketSet) remove(conn *websocket.Conn) {
 	w.mu.Lock()
 	delete(w.conns, conn)
@@ -167,8 +162,7 @@ func (w *webSocketSet) remove(conn *websocket.Conn) {
 	w.handlers.Done()
 }
 
-// closeAll drops every connection without a close frame and waits for their handlers: a dropped connection fails the
-// write and the read that block them.
+// No close frame: dropping the connection fails the blocked write and read.
 func (w *webSocketSet) closeAll() {
 	w.mu.Lock()
 	w.closed = true

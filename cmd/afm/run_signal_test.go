@@ -24,10 +24,9 @@ import (
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
-// Сигнал остановки дочернего `afm run` — SIGINT или SIGTERM (docker stop, супервизор, отмена CI) — в любой момент,
-// подготовка тоже, ведёт к одной и той же остановке: отложенные очистки выполняются, дочерние процессы не остаются.
+// SIGINT или SIGTERM в любой момент, и в подготовке: отложенные очистки выполняются, дочерних процессов нет.
 
-// watchAgentPID ждёт pid из pidFile и убивает процесс в cleanup, если afm его оставил.
+// Убивает процесс в cleanup, если afm его оставил.
 func watchAgentPID(t *testing.T, pidFile string) int {
 	t.Helper()
 	var pid int
@@ -43,7 +42,7 @@ func watchAgentPID(t *testing.T, pidFile string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A pid freed and reused by an unrelated process belongs to another group, so the pair is checked first.
+	// A freed pid may be reused by an unrelated process in another group.
 	t.Cleanup(func() {
 		if got, err := syscall.Getpgid(pid); err == nil && got == pgid {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
@@ -74,8 +73,7 @@ func requireNoRegistryRecord(t *testing.T, home string) {
 	}
 }
 
-// blockingGit puts a git first in PATH that hangs on the command matching the shell pattern and runs the real git
-// otherwise; the returned PATH entry and the hung git's pid file are for the child's environment.
+// git hangs on the command matching the shell pattern and runs the real git otherwise.
 func blockingGit(t *testing.T, pattern string) (pathEnv, pidFile string) {
 	t.Helper()
 	realGit, err := exec.LookPath("git")
@@ -101,7 +99,6 @@ func requireStoppedBeforeTheRun(t *testing.T, fx *coreFixture, child *afmChild) 
 	}
 }
 
-// SIGTERM во время работы стадии — та же остановка, что Ctrl+C: агент стадии завершён, порт отпущен, код 130.
 func TestCoreChild_SIGTERMStopsTheRunLikeCtrlC(t *testing.T) {
 	fx := newCoreFixture(t)
 	pidFile := filepath.Join(t.TempDir(), "agent.pid")
@@ -120,7 +117,6 @@ func TestCoreChild_SIGTERMStopsTheRunLikeCtrlC(t *testing.T) {
 	requirePortFree(t, fx.port)
 }
 
-// Сигнал во время загрузки --task по URL сразу прерывает загрузку: запись реестра удалена, ран не создан, код 130.
 func TestRunChild_StopDuringTaskFetchCleansUp(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
@@ -147,7 +143,7 @@ func TestRunChild_StopDuringTaskFetchCleansUp(t *testing.T) {
 	if code := child.exitCode(t); code != interruptedExitCode {
 		t.Fatalf("exit code = %d, want %d; output:\n%s", code, interruptedExitCode, child.out.String())
 	}
-	// The fetch's own timeout is taskFetchTimeout; the stop must not wait for it.
+	// The stop must not wait for the fetch's own timeout.
 	if took := time.Since(signalled); took >= taskFetchTimeout/2 {
 		t.Errorf("afm exited %s after the signal: the stop did not interrupt the fetch", took)
 	}
@@ -155,8 +151,7 @@ func TestRunChild_StopDuringTaskFetchCleansUp(t *testing.T) {
 	requireStoppedBeforeTheRun(t, fx, child)
 }
 
-// Сигнал во время `git worktree add` завершает git вместе с afm, а не оставляет его работать без блокировки флоу;
-// запись реестра удалена.
+// git не должен остаться работать без блокировки флоу.
 func TestRunChild_StopDuringWorktreeCreationEndsGit(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
@@ -180,8 +175,6 @@ func TestRunChild_StopDuringWorktreeCreationEndsGit(t *testing.T) {
 	requireStoppedBeforeTheRun(t, fx, child)
 }
 
-// Сигнал во время загрузки пакета --pipeline сразу прерывает `git fetch`, а не ждёт его срока: git завершён, запись
-// реестра удалена, ран не создан, код 130.
 func TestRunChild_StopDuringPipelinePreparationEndsTheFetch(t *testing.T) {
 	fx := newCoreFixture(t)
 	pathEnv, pidFile := blockingGit(t, "*fetch*")
@@ -207,8 +200,7 @@ func TestRunChild_StopDuringPipelinePreparationEndsTheFetch(t *testing.T) {
 	requireStoppedBeforeTheRun(t, fx, child)
 }
 
-// startDockerHostChild starts `afm run --task` of fx as the host of a Docker run, with script as the docker command,
-// and returns it with its HOME and the directory of the fake docker; the space in it keeps the script's quoting honest.
+// The space in the fake docker's directory keeps the script's quoting honest.
 func startDockerHostChild(t *testing.T, fx *coreFixture, script string, env ...string) (child *afmChild, home, bin string) {
 	t.Helper()
 	bin = filepath.Join(t.TempDir(), "fake bin")
@@ -237,12 +229,11 @@ func requireNoTaskSnapshots(t *testing.T, fx *coreFixture) {
 	}
 }
 
-// Сигнал во время подготовки Docker re-exec (здесь — проба образа браузера) — обычная остановка до запуска: проба
-// завершена, файл задачи и запись реестра удалены, `docker run` не запускался, код 130.
+// Проба образа браузера идёт в подготовке, до `docker run`.
 func TestRunChild_StopBeforeTheContainerStartsCleansUp(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
-	chrome := filepath.Join(t.TempDir(), "chrome")                                     // the preflight only checks for an executable; nothing launches it
+	chrome := filepath.Join(t.TempDir(), "chrome")                                     // the preflight only checks for an executable
 	if err := os.WriteFile(chrome, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // test fixture: an executable stub
 		t.Fatal(err)
 	}
@@ -277,12 +268,11 @@ touch "$state/container.started"
 	}
 }
 
-// Сигнал после старта контейнера docker.ReExec пересылает ему один раз, хотя afm тоже его ловит; afm ждёт контейнер,
-// выходит с его кодом и выполняет очистки.
+// Ровно один раз, хотя afm тоже его ловит.
 func TestRunChild_StopAfterTheContainerStartedReachesItOnce(t *testing.T) {
 	fx := newCoreFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
-	// docker records every TERM and ends only when the test releases it.
+	// Records every TERM and ends only when the test releases it.
 	const script = `#!/bin/sh
 state=$(dirname "$0")
 trap 'echo TERM >> "$state/signals"' TERM
@@ -321,8 +311,7 @@ exit 42
 	requireNoTaskSnapshots(t, fx)
 }
 
-// Стоп, который пришёл во время подготовки, но ни один её шаг не заметил, останавливает команду до запуска: нет ни
-// рана, ни контейнера, код 130.
+// Стоп, не замеченный ни одним шагом подготовки, всё равно останавливает до запуска.
 func TestRun_StopRequestedDuringPreparationStartsNothing(t *testing.T) {
 	for _, inDocker := range []bool{false, true} {
 		t.Run(fmt.Sprintf("docker=%t", inDocker), func(t *testing.T) {
@@ -339,7 +328,7 @@ func TestRun_StopRequestedDuringPreparationStartsNothing(t *testing.T) {
 				})
 				t.Cleanup(docker.ResetExecFunc)
 			}
-			// The owner's signal already came: every step ran, none of them looked at the context.
+			// The signal already came and no step looked at the context.
 			stopped, stop := context.WithCancel(context.Background())
 			stop()
 			root := newRootCmd()

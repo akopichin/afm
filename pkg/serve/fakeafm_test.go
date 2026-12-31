@@ -19,8 +19,7 @@ import (
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
-// The test binary doubles as the afm that the host spawns: TestMain hands control to fakeAFM when the
-// environment says so, so tests run real child processes without a built afm.
+// The test binary doubles as the spawned afm, so tests run real child processes.
 const fakeEnv = "SERVE_FAKE_AFM"
 
 func init() {
@@ -29,7 +28,6 @@ func init() {
 	}
 }
 
-// fakeReport is what the fake child writes about itself to SERVE_FAKE_OUT.
 type fakeReport struct {
 	Args     []string `json:"args"`
 	Env      []string `json:"env"`
@@ -40,8 +38,8 @@ type fakeReport struct {
 	Task     string   `json:"task"`
 }
 
-// SERVE_FAKE_BEHAVIOR: hold (default), crash (exit 3), silent, finish (exit 0 soon), unready, stubborn (unready,
-// ignores SIGINT), early (record without endpoint), docker-orphan (Docker record that outlives the process).
+// SERVE_FAKE_BEHAVIOR: hold (default), crash (exit 3), silent, finish (exit 0 soon), unready, stubborn (ignores
+// SIGINT), early (record without endpoint), docker-orphan (Docker record that outlives the process).
 func fakeAFM(args []string) int {
 	flags := map[string]string{}
 	for i := 0; i < len(args); i++ {

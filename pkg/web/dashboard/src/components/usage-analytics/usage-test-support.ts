@@ -4,7 +4,7 @@ import type { UsageAnalyticsController } from '../../hooks/use-usage-analytics'
 import { initialQuery, resolveQuery } from '../../hooks/use-usage-analytics/usage-analytics-state'
 import { parseUsageAnalytics, type UsageAnalytics } from '../../types/usage-analytics'
 
-// Golden JSON of the Go contract: the views are tested against the exact bytes the server tests pin.
+// Golden JSON of the Go contract: the exact bytes the server tests pin.
 const fixtureFiles = import.meta.glob('../../../../../server/testdata/usage-analytics/*.json', {
   eager: true,
   query: '?raw',
@@ -23,7 +23,6 @@ export function fixture(name: string): UsageAnalytics {
   return data
 }
 
-// answerFor is the server's answer to request, taken from the named golden fixture with the echoed query rewritten.
 export function answerFor(request: UsageRequest, name: string): UsageAnalytics {
   const query = {
     view: request.view, group: request.group, scope: request.scope, stage_id: request.stageId || undefined,
@@ -35,7 +34,6 @@ export function answerFor(request: UsageRequest, name: string): UsageAnalytics {
   return data
 }
 
-// controllerFor builds the controller the views get: the query is what the fixture answered, every action is a spy.
 export function controllerFor(data: UsageAnalytics | null, overrides: Partial<UsageAnalyticsController> = {}): UsageAnalyticsController {
   const answered = data?.query
   const mode = data?.mode ?? 'full'

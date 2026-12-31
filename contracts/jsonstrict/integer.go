@@ -6,7 +6,7 @@ import (
 	"math/big"
 )
 
-// Integer accepts integral JSON numbers regardless of decimal or exponent spelling.
+// Integer accepts integral JSON numbers in any decimal or exponent spelling.
 type Integer int
 
 func (i *Integer) UnmarshalJSON(raw []byte) error {
@@ -17,7 +17,7 @@ func (i *Integer) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &number); err != nil {
 		return err
 	}
-	// Enough precision for every input digit prevents a fractional value rounding to an integer.
+	// Enough precision for every digit keeps a fraction from rounding to an integer.
 	value, _, err := big.ParseFloat(number.String(), 10, uint(len(raw)*4+64), big.ToNearestEven)
 	if err != nil {
 		return err

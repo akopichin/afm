@@ -6,8 +6,7 @@ import (
 	"os"
 )
 
-// readQuestionFile refuses a FIFO, device, symlink or hard link unread, as the engine does: a polled scan must not
-// block, read without end or repair a file shared with another name. A larger question is malformed anyway.
+// A polled scan must not block, read without end or repair a file shared with another name (FIFO, device, links).
 func readQuestionFile(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|openNoFollowNonBlocking, 0)
 	if err != nil {

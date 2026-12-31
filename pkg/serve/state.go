@@ -22,40 +22,37 @@ const (
 	stateDirMode    = 0o700
 	stateFileMode   = 0o600
 	stateSchemaVer  = 1
-	// Matches the dotted temp of linkReceipt and the undotted one of fsutil.AtomicWriteFile: Go's * takes a leading dot.
+	// Matches temps of linkReceipt (dotted) and fsutil.AtomicWriteFile: Go's * takes a leading dot.
 	staleTmpGlobName = "*.tmp-*"
 )
 
-// stateDirs are the state directory itself and its subdirectories.
 var stateDirs = []string{"", launchesDirName, logsDirName, tasksDirName}
 
 var errLocked = errors.New("host lock is held")
 
-// errHostClosed refuses a write after Close: the lock is released, and the next host may already own the state.
+// After Close the next host may already own the state.
 var errHostClosed = errors.New("the host has released its state directory")
 
-// HostInfo is host.json: who owns the state directory and where its MCP gateway listens.
+// host.json: who owns the state directory and where its MCP gateway listens.
 type HostInfo struct {
 	PID       int       `json:"pid"`
 	Endpoint  string    `json:"endpoint,omitempty"`
 	StartedAt time.Time `json:"started_at"`
 }
 
-// LockedError reports that another host owns the state directory; Info is what that host wrote to host.json.
+// Info is what the owning host wrote to host.json.
 type LockedError struct{ Info HostInfo }
 
 func (e *LockedError) Error() string {
 	return fmt.Sprintf("afm serve is already running (pid %d, endpoint %q)", e.Info.PID, e.Info.Endpoint)
 }
 
-// Attached is an externally started run the host only observes.
 type Attached struct {
 	Endpoint   string `json:"endpoint"`
 	RunID      string `json:"run_id"`
 	InstanceID string `json:"instance_id,omitempty"`
-	// RunsDir is where the run's directories live, when a registry record told; afm_run_report reads from it.
-	RunsDir string `json:"runs_dir,omitempty"`
-	// PreviousRunIDs are the earlier repeat cycles the host learned of; attaching again keeps them.
+	// From a registry record; afm_run_report reads from it.
+	RunsDir        string    `json:"runs_dir,omitempty"`
 	PreviousRunIDs []string  `json:"previous_run_ids,omitempty"`
 	AttachedAt     time.Time `json:"attached_at"`
 }
@@ -68,7 +65,6 @@ func (a *Attached) setBinding(b runBinding) {
 	a.RunID, a.PreviousRunIDs, a.RunsDir = b.RunID, b.PreviousRunIDs, b.RunsDir
 }
 
-// DefaultDir is ~/.afm/serve.
 func DefaultDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -77,7 +73,7 @@ func DefaultDir() (string, error) {
 	return filepath.Join(home, ".afm", "serve"), nil
 }
 
-// Host is the single writer of the state directory; it holds host.lock until Close.
+// The single writer of the state directory; holds host.lock until Close.
 type Host struct {
 	dir  string
 	lock *os.File
@@ -87,8 +83,7 @@ type Host struct {
 	info   HostInfo
 }
 
-// AcquireHost creates the state directory (0700), takes host.lock and publishes host.json. When another host
-// holds the lock the error is a *LockedError carrying that host's host.json.
+// Creates the directory 0700; a held lock gives *LockedError with the holder's host.json.
 func AcquireHost(dir string, pid int, now time.Time) (*Host, error) {
 	for _, sub := range stateDirs {
 		if err := mkdirPrivate(filepath.Join(dir, sub)); err != nil {
@@ -115,7 +110,7 @@ func AcquireHost(dir string, pid int, now time.Time) (*Host, error) {
 	return h, nil
 }
 
-// SetEndpoint rewrites host.json; the endpoint is known only after the gateway listens.
+// The endpoint is known only after the gateway listens.
 func (h *Host) SetEndpoint(endpoint string) error {
 	if err := h.lockWriter(); err != nil {
 		return err
@@ -125,8 +120,7 @@ func (h *Host) SetEndpoint(endpoint string) error {
 	return writeJSON(filepath.Join(h.dir, hostInfoFile), h.info)
 }
 
-// Close removes host.json and releases the lock once the writes in flight are done; later writes are refused.
-// The children keep running, and their reapers keep waiting for them, but only the next host records their end.
+// Waits for writes in flight. Children keep running, but only the next host records their end.
 func (h *Host) Close() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -142,7 +136,6 @@ func (h *Host) Close() error {
 	return err
 }
 
-// lockWriter takes the writer lock of a host that still owns the state directory; the caller unlocks h.mu.
 func (h *Host) lockWriter() error {
 	h.mu.Lock()
 	if h.closed {
@@ -154,7 +147,7 @@ func (h *Host) lockWriter() error {
 
 func (h *Host) release() { h.lock.Close() }
 
-// LogPath and TaskPath are fixed by launch id so recovery finds them without extra records.
+// Fixed by launch id so recovery finds them without extra records.
 func (h *Host) LogPath(launchID string) string {
 	return filepath.Join(h.dir, logsDirName, launchID+".log")
 }
@@ -163,7 +156,6 @@ func (h *Host) TaskPath(launchID string) string {
 	return filepath.Join(h.dir, tasksDirName, launchID+".md")
 }
 
-// LoadAttached returns the recorded attached runs; none recorded is not an error.
 func (h *Host) LoadAttached() ([]Attached, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -175,8 +167,7 @@ func (h *Host) LoadAttached() ([]Attached, error) {
 	return doc.Attached, err
 }
 
-// UpdateAttached applies change to the recorded attached runs and saves the result. The read, the change and
-// the write happen under one lock, so concurrent updates never overwrite each other.
+// Read, change and write happen under one lock.
 func (h *Host) UpdateAttached(change func(list []Attached) []Attached) error {
 	if err := h.lockWriter(); err != nil {
 		return err
@@ -195,8 +186,7 @@ type attachedDoc struct {
 	Attached      []Attached `json:"attached"`
 }
 
-// removeStaleTmp drops the temp files a crash left before their link or rename, in every state directory; the lock
-// makes this safe. Only names are matched: the path of the state directory may hold glob characters.
+// Safe under the lock. Only names are matched: the directory path may hold glob characters.
 func (h *Host) removeStaleTmp() error {
 	for _, sub := range stateDirs {
 		dir := filepath.Join(h.dir, sub)

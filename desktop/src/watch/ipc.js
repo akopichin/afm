@@ -1,6 +1,6 @@
 import { taskView } from './index.js';
 
-// Renderer-facing watch calls. The page names a task by id only; every change is stored before the call returns.
+// The page names a task by id only; changes are stored before the call returns.
 export function registerWatchIpc(handle, watch, publish) {
   const changed = async change => { const task = taskView(change()); await watch.flush(); return task; };
   handle('watch:list', () => watch.list().map(taskView));

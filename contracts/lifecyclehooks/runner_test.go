@@ -37,7 +37,6 @@ func TestBuildEnv_Modes(t *testing.T) {
 	cfg := DispatcherConfig{RunID: "r"}
 	p := BuildPayload(cfg, Event{Type: EventFlowStarted}, "id")
 
-	// spec-дефолт: без inherit_env → минимальное окружение (UNRELATED НЕ виден)
 	e1 := buildEnv(Hook{ID: "h"}, cfg, p)
 	if hasEnvKey(e1, "UNRELATED_KEY") {
 		t.Fatal("default must be minimal env (no ambient leakage)")
@@ -45,12 +44,10 @@ func TestBuildEnv_Modes(t *testing.T) {
 	if !hasEnvKey(e1, "PATH") || !hasEnv(e1, "AFM_HOOK_EVENT", "flow_started") {
 		t.Fatalf("minimal must include PATH + AFM_*: %v", e1)
 	}
-	// с Env → минимальное + резолвнутый секрет
 	e2 := buildEnv(Hook{ID: "h", Env: map[string]SecretRef{"T": "env:X"}, ResolvedEnv: map[string]string{"T": "secret"}}, cfg, p)
 	if hasEnvKey(e2, "UNRELATED_KEY") || !hasEnv(e2, "T", "secret") {
 		t.Fatalf("env-hook: minimal + resolved: %v", e2)
 	}
-	// inherit_env: true → наследование + resolved, но БЕЗ transport-переменных
 	e3 := buildEnv(Hook{ID: "h", InheritEnv: true, Env: map[string]SecretRef{"T": "env:X"}, ResolvedEnv: map[string]string{"T": "secret"}}, cfg, p)
 	if !hasEnv(e3, "UNRELATED_KEY", "leak-me") || !hasEnv(e3, "T", "secret") {
 		t.Fatal("inherit_env:true must inherit AND include resolved")
@@ -176,8 +173,7 @@ func TestRunCommand_FinalFailure(t *testing.T) {
 
 func TestRunCommand_TimeoutKillsProcessGroup(t *testing.T) {
 	dir := t.TempDir()
-	// скрипт порождает внучка sleep и сам висит: kill только прямого ребёнка
-	// оставил бы pipe открытым (урок из pkg/executor — killProcessGroup).
+	// Внук sleep держит pipe открытым, если убить только прямого ребёнка.
 	script := writeScript(t, dir, "hang.sh", `#!/bin/sh
 sleep 30 &
 sleep 30
@@ -224,8 +220,7 @@ func TestAfmVars_FlowCycle(t *testing.T) {
 	}
 }
 
-// Вложенный `afm run` из hook-а repeat-рана наследует чужой AFM_FLOW_CYCLE; hook не-repeat рана не должен его видеть
-// вовсе (переменная отсутствует, а не пустая: `${AFM_FLOW_CYCLE+x}` должен быть пуст).
+// Переменная должна отсутствовать, а не быть пустой.
 func TestBuildEnv_FlowCycle(t *testing.T) {
 	t.Setenv("AFM_FLOW_CYCLE", "99")
 	build := func(inherit bool, cycle int) []string {
@@ -267,7 +262,7 @@ func TestBuildEnv_BaseEnvReplacesTheProcessEnvironment(t *testing.T) {
 func TestRunCommand_LookPathFindsTheShell(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out")
-	// A "shell" that only records it ran: the process PATH would find the real sh instead.
+	// The process PATH would find the real sh.
 	shell := writeScript(t, dir, "fake-sh", "#!/bin/sh\necho fake-shell > \""+out+"\"\n")
 	var asked string
 	cfg := DispatcherConfig{RunID: "r", RootDir: dir, LookPath: func(file string) (string, error) {

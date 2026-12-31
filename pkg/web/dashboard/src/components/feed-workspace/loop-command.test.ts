@@ -6,8 +6,7 @@ describe('isLoopCommandDraft', () => {
   it.each(['/loop', '/loop ', '/loop 5m @qa check', '/loop\n5m', '/loop\tlist', ' /loop 5m', '\n/loop 5m'])('treats %j as a loop command', (draft) => {
     expect(isLoopCommandDraft(draft)).toBe(true)
   })
-  // Leading whitespace is still recognized (above): a paste that starts with a blank line/space must not fall
-  // through to an ordinary message, which would send the literal `/loop ...` text instead of running it.
+  // A pasted leading blank line must not send the literal `/loop ...` as a message.
   it.each(['/loops', '/loop5m', 'say /loop 5m', '/Loop 5m', 'loop', ''])('keeps %j an ordinary message', (draft) => {
     expect(isLoopCommandDraft(draft)).toBe(false)
   })
@@ -54,7 +53,6 @@ describe('parseLoopCommand — add', () => {
   ])('rejects %j', (draft, error) => {
     const parsed = parseLoopCommand(draft)
     if (error === null) {
-      // A flag after the target is simply prompt text.
       expect(parsed).toMatchObject({ ok: true, command: { untilStageEnd: false, prompt: '--until-stage-end x' } })
       return
     }
@@ -62,8 +60,7 @@ describe('parseLoopCommand — add', () => {
     expect(parsed.ok === false && parsed.error).toMatch(error)
   })
 
-  // A resolved @target stays visible while the prompt is still being typed: the composer reads it off the
-  // failed parse instead of hiding the target row just because the command as a whole isn't done yet.
+  // The composer reads the resolved @target off the failed parse.
   it('carries the already-resolved target on the one failure that can follow it — a missing prompt', () => {
     expect(parseLoopCommand('/loop 5m @qa')).toMatchObject({ ok: false, target: 'qa' })
     expect(parseLoopCommand('/loop 5m @qa   \n ')).toMatchObject({ ok: false, target: 'qa' })

@@ -7,10 +7,10 @@ const (
 	runtimeModeDashboard   = "dashboard"
 )
 
-// RuntimeInfo описывает режим процесса для /api/runtime; нулевое значение читается как «dashboard, не готов».
+// Нулевое значение читается как «dashboard, не готов».
 type RuntimeInfo struct {
 	Mode string
-	// InstanceID отличает процесс от другого на том же порту; пустой — поле не отдаётся.
+	// Отличает процессы на одном порту; пустой не отдаётся.
 	InstanceID string
 	Ready      func() bool
 }
@@ -23,7 +23,7 @@ type runtimeResponse struct {
 	InstanceID      string `json:"instance_id,omitempty"`
 }
 
-// handleRuntime отдаёт клиентам (SDK) режим, готовность и id рана без путей, токенов и PID.
+// Без путей, токенов и PID.
 func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet {

@@ -17,8 +17,7 @@ import (
 	"github.com/akopichin/afm/contracts/budget"
 )
 
-// The AFM composition with the real engine: budgets decided by the engine, served by the HTTP API, held without
-// ending the process and kept across a restart. The agent is a script with scripted token usage, no LLM.
+// AFM with the real engine and HTTP API; the agent is a script with scripted token usage, no LLM.
 
 const (
 	// 85 tokens warn, 30 more pass the limit of 100, then a small turn completes the stage.
@@ -27,7 +26,6 @@ const (
 	budgetStillLimited = "budget_still_limited"
 )
 
-// budgetFixture is a core-mode fixture whose stage build declares a hard limit of 100 tokens.
 type budgetFixture struct {
 	*modeFixture
 }
@@ -39,7 +37,7 @@ func newBudgetFixture(t *testing.T, flowFile, tokens string, doneAt int) *budget
 	return &budgetFixture{fx}
 }
 
-// startWithoutAPI runs afm like `afm run --port 0`: no dashboard, nobody to raise a limit.
+// `--port 0`: nobody can raise a limit.
 func (fx *budgetFixture) startWithoutAPI() *afmChild {
 	fx.t.Helper()
 	child := startAfmChild(fx.t, fx.root, fx.env, "run", fx.flowPath, "--dir", fx.root, "--port", "0")
@@ -81,7 +79,6 @@ type budgetUpdateBody struct {
 	ResumeError *budgetResumeErrorBody `json:"resume_error"`
 }
 
-// noticeRow is a journal row of notices.jsonl.
 type noticeRow struct {
 	Type string     `json:"type"`
 	Data noticeData `json:"data"`
@@ -115,7 +112,6 @@ func (fx *budgetFixture) waitHeld(scope string) budget.View {
 	return view
 }
 
-// notices returns the "<type>/<data.kind>" of every budget notice of the run, in order.
 func noticeKinds(t *testing.T, runDir string) []string {
 	t.Helper()
 	file, err := os.Open(filepath.Join(runDir, "notices.jsonl"))
@@ -135,8 +131,7 @@ func noticeKinds(t *testing.T, runDir string) []string {
 	return out
 }
 
-// A held run keeps the API up, an update with resume continues the same run, and the four notice types are
-// what the dashboard keys on.
+// The four notice types are what the dashboard keys on.
 func TestBudgetIntegration_HoldKeepsAPIUpAndUpdateResumesTheSameRun(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
 	child := fx.start()
@@ -151,13 +146,13 @@ func TestBudgetIntegration_HoldKeepsAPIUpAndUpdateResumesTheSameRun(t *testing.T
 		t.Fatalf("a held run ended the process:\n%s", child.out.String())
 	default:
 	}
-	// The budget view gets its hold before the stage FSM reaches paused, so wait for the status.
+	// The budget view gets its hold before the stage FSM reaches paused.
 	fx.waitStage("build", "paused")
 	if !strings.Contains(string(fx.status().Capabilities), `"budgets":true`) {
 		t.Errorf("capabilities = %s, want budgets on", fx.status().Capabilities)
 	}
 
-	// Raising the limit below the spend saves it but cannot continue: the partial result is a 200.
+	// Raising below the spend saves the limit but cannot continue: a partial 200.
 	partial := fx.update(limitUpdate(budgetStage, 0, 50, `,"resume":true`))
 	if partial.View.Revision != 1 || partial.View.Override.Spec.Tokens != 50 || partial.ResumeError == nil || partial.ResumeError.Code != budgetStillLimited {
 		t.Fatalf("partial update = %+v, resume error %+v", partial, partial.ResumeError)
@@ -178,7 +173,7 @@ func TestBudgetIntegration_HoldKeepsAPIUpAndUpdateResumesTheSameRun(t *testing.T
 		t.Errorf("run id changed from %s to %s", runID, got)
 	}
 
-	// The lowered limit of 50 is reached at once, which is a second limit_reached before the final update.
+	// The lowered limit of 50 is reached at once: a second limit_reached before the final update.
 	want := []string{
 		"budget_warning/warning", "budget_limit_reached/limit_reached", "budget_updated/updated",
 		"budget_limit_reached/limit_reached", "budget_updated/updated", "budget_resumed/resumed",
@@ -193,7 +188,6 @@ func TestBudgetIntegration_HoldKeepsAPIUpAndUpdateResumesTheSameRun(t *testing.T
 	}
 }
 
-// A manual Continue of a stage its budget holds is a conflict that names the hold, and the stage stays paused.
 func TestBudgetIntegration_ContinueOfAHeldStageIsAConflict(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
 	fx.waitReady(fx.start())
@@ -211,7 +205,6 @@ func TestBudgetIntegration_ContinueOfAHeldStageIsAConflict(t *testing.T) {
 	}
 }
 
-// A stage added while the run's budget holds the work is a conflict that names the run's hold; no stage is added.
 func TestBudgetIntegration_AddedStageUnderARunHoldIsAConflict(t *testing.T) {
 	fx := newBudgetFixture(t, "budget-run.yaml", budgetScript, 3)
 	fx.waitReady(fx.start())
@@ -235,7 +228,6 @@ func TestBudgetIntegration_AddedStageUnderARunHoldIsAConflict(t *testing.T) {
 	}
 }
 
-// Ctrl+C while held drains cleanly; a restart continues the same run with the spend and the hold it had.
 func TestBudgetIntegration_InterruptWhileHeldThenReopenKeepsSpendAndLimit(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
 	child := fx.start()
@@ -262,7 +254,6 @@ func TestBudgetIntegration_InterruptWhileHeldThenReopenKeepsSpendAndLimit(t *tes
 	}
 }
 
-// Without a dashboard nobody can raise a limit: the process lists the held scope and exits 75.
 func TestBudgetIntegration_HeldRunWithoutAPIExits75(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
 	child := fx.startWithoutAPI()
@@ -277,7 +268,6 @@ func TestBudgetIntegration_HeldRunWithoutAPIExits75(t *testing.T) {
 	}
 }
 
-// The stopped run is readable without a writer lock: check and report name the scope, the figures and the hold.
 func TestBudgetIntegration_CheckAndReportShowTheHeldRun(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
 	if code := fx.startWithoutAPI().exitCode(t); code != budgetHeldExitCode {
@@ -326,8 +316,7 @@ func TestBudgetIntegration_RepeatStopsAfterTheLimitIsReached(t *testing.T) {
 	}
 }
 
-// Saving to flow.yaml writes the base the file declares, but the engine does not carry that base across a
-// restart (engine gap): a runtime change made after the export is replaced by the file's value on reopen.
+// Engine gap: the flow.yaml base is not carried across a restart, so the file replaces a later runtime change.
 func TestBudgetIntegration_RuntimeChangeAfterExportIsReplacedByTheFileOnReopen(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
 	child := fx.start()
@@ -350,7 +339,7 @@ func TestBudgetIntegration_RuntimeChangeAfterExportIsReplacedByTheFileOnReopen(t
 		t.Fatalf("exit code = %d", code)
 	}
 
-	// The file's 400 is above the spend of 115, so the reopened run releases the hold and finishes by itself.
+	// The file's 400 is above the spend of 115, so the reopened run releases the hold by itself.
 	second := fx.start()
 	fx.waitReady(second)
 	fx.waitRunStatus("finished")

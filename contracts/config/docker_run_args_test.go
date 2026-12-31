@@ -64,7 +64,7 @@ func TestDockerRunArgs_Rejected(t *testing.T) {
 	}
 }
 
-// A value may hold spaces and further "=": only the flag name is checked.
+// only the flag name is checked
 func TestDockerRunArgs_ValueIsNotInterpreted(t *testing.T) {
 	want := []string{"--env=GREETING=hello world", "--volume=/data/my models:/models", "--add-host=db:host-gateway"}
 	cfg, err := LoadFrom(t.TempDir(), writeLayer(t, "docker:\n  run_args:\n    - '"+strings.Join(want, "'\n    - '")+"'\n"))

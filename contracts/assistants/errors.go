@@ -1,48 +1,40 @@
 package assistants
 
-// ErrorCode — стабильный машинный код ошибки collaboration-API (§13.3). Строковая
-// константа, а не int-enum: код уходит в HTTP-ответы и журнал, должен остаться
-// читаемым и не смещаться при рефакторинге/добавлении новых кодов.
+// ErrorCode: стабильный код ошибки collaboration-API; строка, потому что уходит в HTTP и журнал.
 type ErrorCode string
 
 const (
-	// CodeFeatureDisabled — collaboration выключен конфигурацией (флоу/проект/глобально).
+	// CodeFeatureDisabled: collaboration выключен конфигурацией.
 	CodeFeatureDisabled ErrorCode = "feature_disabled"
-	// CodeCapabilityUnavailable — запрошенная возможность (например, Browser) недоступна
-	// выбранному профилю/агенту.
+	// CodeCapabilityUnavailable: возможность недоступна профилю или агенту.
 	CodeCapabilityUnavailable ErrorCode = "capability_unavailable"
-	// CodeStaleRevision — операция ссылается на устаревшую ревизию политики/контекста.
+	// CodeStaleRevision: устаревшая ревизия политики или контекста.
 	CodeStaleRevision ErrorCode = "stale_revision"
-	// CodeInvalidStatus — переход запрошен из статуса, из которого он невозможен.
+	// CodeInvalidStatus: переход из этого статуса невозможен.
 	CodeInvalidStatus ErrorCode = "invalid_status"
-	// CodeFlowPaused — операция недоступна, пока флоу/стадия на паузе.
+	// CodeFlowPaused: флоу или стадия на паузе.
 	CodeFlowPaused ErrorCode = "flow_paused"
-	// CodeRunFinalizing — ран уже заканчивается, новые задачи помощников не принимаются.
+	// CodeRunFinalizing: ран заканчивается, новые задачи не принимаются.
 	CodeRunFinalizing ErrorCode = "run_finalizing"
-	// CodeBudgetExceeded — исчерпан бюджет (стоимость/число задач/т.п.).
+	// CodeBudgetExceeded: бюджет исчерпан.
 	CodeBudgetExceeded ErrorCode = "budget_exceeded"
-	// CodeDelegationDepthExceeded — новая задача превысила разрешённую глубину делегирования.
+	// CodeDelegationDepthExceeded: превышена глубина делегирования.
 	CodeDelegationDepthExceeded ErrorCode = "delegation_depth_exceeded"
-	// CodeInvalidParent — указанный родитель не проходит инварианты дерева задач (см. tree.go).
+	// CodeInvalidParent: родитель не проходит инварианты дерева задач.
 	CodeInvalidParent ErrorCode = "invalid_parent"
-	// CodeAncestorInactive — предок задачи уже не активен (завершён/отменён), создавать
-	// от его имени потомков нельзя.
+	// CodeAncestorInactive: предок задачи уже не активен.
 	CodeAncestorInactive ErrorCode = "ancestor_inactive"
-	// CodeActorNotAllowed — операция требует конкретного происхождения actor'а (например, T7.6's waiver:
-	// только человек, никогда результат самой модели).
+	// CodeActorNotAllowed: операция разрешена не этому actor'у (например, только человеку).
 	CodeActorNotAllowed ErrorCode = "actor_not_allowed"
-	// CodeExecutorNotPermitted — Этап 10 (T10.2, "no self elevation"): помощник пытается делегировать ребёнку
-	// профиль с МЕНЕЕ строгой read-only-гарантией, чем у него самого (см. ReadonlyEnforcement.WeakerThan).
-	// Применяется только когда делегирует сам помощник (actor.Kind == assistant) — явное, уже подтверждённое
-	// действие человека/бокового агента этим правилом не ограничено (та же оговорка, что у self-match выше).
+	// CodeExecutorNotPermitted: помощник не может делегировать профилю с более слабой read-only-гарантией.
+	// На явные действия человека и бокового агента не распространяется.
 	CodeExecutorNotPermitted ErrorCode = "executor_not_permitted"
-	// CodeNotFound — запрос ссылается на то, чего нет: неизвестный тред, участник, сообщение.
+	// CodeNotFound: неизвестный тред, участник, сообщение.
 	CodeNotFound ErrorCode = "not_found"
-	// CodeInvalidRequest — запрос некорректен по форме: пустые/повторяющиеся адресаты, адресат не в треде,
-	// неполное условие ожидания и т.п. Reason объясняет, что исправить.
+	// CodeInvalidRequest: неверная форма запроса; Reason объясняет, что исправить.
 	CodeInvalidRequest ErrorCode = "invalid_request"
-	// CodeSpendLimitReached — денежный лимит бюджета достигнут, новая работа в этой области не допускается.
+	// CodeSpendLimitReached: достигнут денежный лимит.
 	CodeSpendLimitReached ErrorCode = "spend_limit_reached"
-	// CodeRatesMissing — денежный лимит задан, но у модели нет явного тарифа, потратить в рамках лимита нельзя.
+	// CodeRatesMissing: денежный лимит есть, а явного тарифа у модели нет.
 	CodeRatesMissing ErrorCode = "rates_missing"
 )

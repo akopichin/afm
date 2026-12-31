@@ -25,17 +25,15 @@ const (
 	statusTimeout      = 3 * time.Second
 )
 
-// HostGroups are the permissions of the host's own MCP endpoint: the write groups of a single run's endpoint
-// (applied to forwarded calls) plus runs, which allows starting, attaching, cancelling and releasing.
+// The write groups of a run's endpoint plus runs: starting, attaching, cancelling and releasing.
 type HostGroups struct {
 	Child mcpserver.Groups
 	Runs  bool
 }
 
-// AllHostGroups enables every group, the default.
 func AllHostGroups() HostGroups { return HostGroups{Child: mcpserver.AllGroups(), Runs: true} }
 
-// ParseHostGroups reads "reply,stages,runs"; read alone means read-only.
+// "read" alone means read-only.
 func ParseHostGroups(csv string) (HostGroups, error) {
 	var rest []string
 	var out HostGroups
@@ -59,7 +57,6 @@ func ParseHostGroups(csv string) (HostGroups, error) {
 	return out, nil
 }
 
-// GatewayConfig wires the host's MCP endpoint.
 type GatewayConfig struct {
 	Inventory  *Inventory
 	Launcher   *Launcher
@@ -67,41 +64,36 @@ type GatewayConfig struct {
 	Sessions   *Sessions
 	Groups     HostGroups
 	Version    string
-	// SessionTimeout ends a client session that no POST reached for so long, and KeepAlive spaces the pings that keep
-	// a listening client's session alive; zero means 30 minutes and mcpserver.KeepAliveEvery.
+	// Zero means 30 minutes and mcpserver.KeepAliveEvery.
 	SessionTimeout time.Duration
 	KeepAlive      time.Duration
 }
 
-// Gateway is the host's MCP endpoint: its own run-management tools plus the tools and resources of every
-// owned run, forwarded to the run's own endpoint under a run_id.
+// Run-management tools plus the tools and resources of every owned run, forwarded under a run_id.
 type Gateway struct {
 	cfg    GatewayConfig
 	server *sdkmcp.Server
 	http   *sdkmcp.StreamableHTTPHandler
-	// closing ends with Close, and with it every request the gateway sends its clients.
+	// Ends with Close, and with it every request sent to clients.
 	closing   context.Context
 	stopSends context.CancelFunc
 
 	mu      sync.Mutex
 	watched map[*sdkmcp.ServerSession]bool // host sessions whose disconnect releases their subscriptions
-	// unrecorded are the subscribes in flight by URI: the SDK records their subscriber only after it answers them.
+	// Subscribes in flight: the SDK records the subscriber only after answering.
 	unrecorded map[string]map[*unrecordedSubscriber]struct{}
-	// changing are the subscribes and unsubscribes in flight by client and URI; the channel closes when one ends.
-	changing map[subscriptionKey]chan struct{}
-	// subscribed runs after a subscription was made, before the SDK records its subscriber; tests hold it there.
+	changing   map[subscriptionKey]chan struct{}
+	// Test hook: runs before the SDK records the subscriber.
 	subscribed func()
 }
 
-// NewGateway registers the tools and resources.
 func NewGateway(cfg GatewayConfig) *Gateway {
 	g := &Gateway{cfg: cfg}
 	g.closing, g.stopSends = context.WithCancel(context.Background())
 	g.server = sdkmcp.NewServer(&sdkmcp.Implementation{Name: "afm-serve", Version: cfg.Version}, &sdkmcp.ServerOptions{
 		SubscribeHandler:   g.subscribe,
 		UnsubscribeHandler: g.unsubscribe,
-		// A client's answer to a ping is a POST and keeps a listening session; a failed ping closes nothing, since a
-		// client without a notification stream cannot receive pings at all: the idle timeout decides.
+		// A failed ping closes nothing: a client without a notification stream can't get pings; the idle timeout decides.
 		KeepAlive:                 cmp.Or(cfg.KeepAlive, mcpserver.KeepAliveEvery),
 		KeepAliveFailureThreshold: math.MaxInt,
 	})
@@ -116,12 +108,9 @@ func NewGateway(cfg GatewayConfig) *Gateway {
 	return g
 }
 
-// Handler serves /mcp behind the loopback guard.
 func (g *Gateway) Handler() http.Handler { return server.LocalGuard(g.http) }
 
-// Close ends the sessions to runs and then the host's client sessions; the runs themselves keep going. The run
-// sessions go first: closing a host session waits for its running calls, and a forwarded wait only ends when
-// its run session does.
+// Run sessions go first: closing a host session waits for its calls, and a forwarded wait ends only with them.
 func (g *Gateway) Close() {
 	g.stopSends()
 	g.cfg.Sessions.Close()
@@ -130,8 +119,7 @@ func (g *Gateway) Close() {
 	}
 }
 
-// endWith ends every request a session sends once done ends: closing a session waits for them, and a ping the peer
-// never answers would otherwise hold the close for half the keep-alive period.
+// Closing a session waits for its requests, and an unanswered ping would hold it for half the keep-alive.
 func endWith(done context.Context) sdkmcp.Middleware {
 	return func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
@@ -144,7 +132,7 @@ func endWith(done context.Context) sdkmcp.Middleware {
 	}
 }
 
-// toolFailure is the structured body of a failed call, shaped like the failures of a run's own endpoint.
+// Shaped like the failures of a run's own endpoint.
 type toolFailure struct {
 	Code         string   `json:"code"`
 	Kind         string   `json:"kind"`
@@ -191,7 +179,6 @@ const (
 	kindNotFound = "not_found"
 )
 
-// failure names an error the way clients branch on it.
 func failure(err error) *sdkmcp.CallToolResult {
 	var (
 		changed     *RunChangedError
@@ -231,7 +218,6 @@ func failure(err error) *sdkmcp.CallToolResult {
 	case errors.Is(err, ErrInvalidRequest):
 		f.Code, f.Kind = kindInvalid, kindInvalid
 	default:
-		// Anything else stays "internal" with the error's own message.
 	}
 	return f.result()
 }

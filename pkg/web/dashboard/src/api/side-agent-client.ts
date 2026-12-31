@@ -1,4 +1,3 @@
-// Типизированный клиент к /api/side-agent[/...] — «боковой» разговор с агентом.
 
 import { parseSideAgentEvent, type SideAgentEvent } from '../types/side-agent'
 
@@ -20,7 +19,6 @@ export type MessageState = 'queued' | 'running' | 'completed' | 'failed' | 'inte
 
 export type ActiveSourceWire = { kind: 'modal' } | { kind: 'mesh'; senderId: string; senderName: string } | null
 
-// QueuedSnapshot — запись очереди из GET-снимка.
 export type QueuedSnapshot = {
   messageId: string
   clientMessageId: string
@@ -30,7 +28,6 @@ export type QueuedSnapshot = {
   seq: number
 }
 
-// ConversationResponse — форма GET /api/side-agent.
 export type ConversationResponse = {
   conversationId: string
   runId: string
@@ -47,8 +44,7 @@ export type ConversationResponse = {
   hasMore: boolean
 }
 
-// SendResponse — форма 202 POST /api/side-agent/messages. messageState — состояние самой записи, state —
-// разговора; failed (errorCode) — приём состоялся, но сообщение не будет обработано.
+// messageState — состояние записи, state — разговора; failed: принято, но обработано не будет.
 export type SendResponse = {
   messageId: string
   messageState: MessageState
@@ -58,7 +54,6 @@ export type SendResponse = {
   cursor: number
 }
 
-// RemoveResponse — форма 200 DELETE /api/side-agent/messages/{id}.
 export type RemoveResponse = {
   messageId: string
   messageState: MessageState
@@ -117,8 +112,7 @@ export async function getConversation(afterSeq = 0, limit = 0): Promise<Conversa
   return normalizeConversation(await response.json())
 }
 
-// normalizeConversation — единственная точка приведения внешнего JSON к ConversationResponse. События
-// проходят через parseSideAgentEvent (битые/с неизвестным типом отбрасываются).
+// Битые события и события неизвестного типа отбрасываются.
 export function normalizeConversation(raw: unknown): ConversationResponse {
   const obj = isRecord(raw) ? raw : {}
   const events = Array.isArray(obj.events)
@@ -141,9 +135,7 @@ export function normalizeConversation(raw: unknown): ConversationResponse {
   }
 }
 
-// sendMessage отправляет сообщение пользователя. Клиент управляет client_message_id, text и опционально
-// stageId — какой стадии касается сообщение (T4.3, для отображения «Context: …»; пусто → не отправляется
-// вовсе, тот же body, что и раньше). Команда/CWD/depth/root_stage_id по-прежнему задаются сервером.
+// Пустой stageId не отправляется.
 export async function sendMessage(clientMessageId: string, text: string, stageId = ''): Promise<SendResponse> {
   const reqBody: Record<string, string> = { client_message_id: clientMessageId, text }
   if (stageId !== '') reqBody.stage_id = stageId
@@ -165,8 +157,7 @@ export async function sendMessage(clientMessageId: string, text: string, stageId
   }
 }
 
-// removeQueued удаляет ещё не взятое в работу сообщение. Повтор идемпотентен (200); уже взятое → 409
-// message_not_queued, неизвестное → 404 message_not_found.
+// Повтор идемпотентен; взятое в работу даёт 409 message_not_queued.
 export async function removeQueued(messageId: string): Promise<RemoveResponse> {
   const response = await fetch(`/api/side-agent/messages/${encodeURIComponent(messageId)}`, { method: 'DELETE' })
   if (!response.ok) throw new SideAgentApiError(response.status, await readErrorCode(response))
@@ -175,7 +166,7 @@ export async function removeQueued(messageId: string): Promise<RemoveResponse> {
   return { messageId: str(b.message_id), messageState: toMessageState(b.message_state), cursor: typeof b.cursor === 'number' ? b.cursor : 0 }
 }
 
-// interrupt прерывает ровно указанный ход. Устаревший turn_id → 409 stale_turn.
+// Устаревший turn_id даёт 409 stale_turn.
 export async function interrupt(turnId: string): Promise<void> {
   const response = await fetch('/api/side-agent/interrupt', {
     method: 'POST',
@@ -185,8 +176,7 @@ export async function interrupt(turnId: string): Promise<void> {
   if (!response.ok) throw new SideAgentApiError(response.status, await readErrorCode(response))
 }
 
-// streamUrl — адрес SSE-потока журнала. after_seq добирает пропущенный хвост при первичном подключении;
-// при реконнекте EventSource шлёт Last-Event-ID (он у сервера в приоритете над after_seq).
+// При реконнекте Last-Event-ID имеет приоритет над after_seq.
 export function streamUrl(afterSeq = 0): string {
   return afterSeq > 0 ? `/api/side-agent/stream?after_seq=${afterSeq}` : '/api/side-agent/stream'
 }

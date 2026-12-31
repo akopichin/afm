@@ -9,11 +9,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// maxBodyBytes caps a request body; API bodies are small JSON commands, only the attachment upload is larger.
+// Only the attachment upload is larger.
 const maxBodyBytes = 1 << 20
 
-// browserGuard wraps the whole API: a web page the user has open can reach a loopback port with a simple
-// request (no preflight) or a WebSocket (no CORS), so a mutation or upgrade from a foreign Origin is refused.
+// A web page can reach a loopback port without preflight (or a WebSocket without CORS), so foreign Origins are refused.
 func browserGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if (mutates(r.Method) || websocket.IsWebSocketUpgrade(r)) && !originAllowed(r.Header.Get("Origin"), r.Host) {
@@ -36,8 +35,7 @@ func mutates(method string) bool {
 	return true
 }
 
-// LocalGuard admits only requests a local client could make: loopback Host, absent or same-origin Origin, and
-// the methods guarded routes use. A container binds all interfaces, so the bind address proves nothing.
+// Loopback Host and same-origin only: a container binds all interfaces, so the bind address proves nothing.
 func LocalGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -62,7 +60,7 @@ func LocalGuard(next http.Handler) http.Handler {
 	})
 }
 
-// limitBody refuses a declared body above limit and cuts an undeclared one there; false means the refusal is written.
+// false means the refusal is written.
 func limitBody(w http.ResponseWriter, r *http.Request, limit int64) bool {
 	if r.ContentLength > limit {
 		writeErrorCode(w, http.StatusRequestEntityTooLarge, codeBodyTooLarge)
@@ -72,7 +70,6 @@ func limitBody(w http.ResponseWriter, r *http.Request, limit int64) bool {
 	return true
 }
 
-// isLoopbackHost accepts 127.0.0.1, localhost and [::1], with or without a port.
 func isLoopbackHost(hostport string) bool {
 	host := hostport
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
@@ -85,8 +82,7 @@ func isLoopbackHost(hostport string) bool {
 	return false
 }
 
-// originAllowed accepts a missing Origin (non-browser clients) or an http(s) Origin naming exactly the
-// request's own Host.
+// A missing Origin is allowed for non-browser clients.
 func originAllowed(origin, host string) bool {
 	if origin == "" {
 		return true

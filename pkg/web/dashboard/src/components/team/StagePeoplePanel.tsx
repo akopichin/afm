@@ -9,7 +9,7 @@ import { visibleFocusables, trapTab, DialogOpenContext } from '../../lib/focus-t
 import { usePanelResize } from '../layout/use-panel-resize'
 
 export const STAGE_PEOPLE_ID = 'stage-people'
-// At this width and below the panel is a drawer; keep in sync with the media query in skins/base/mesh.css.
+// Keep in sync with the media query in skins/base/mesh.css.
 export const STAGE_PEOPLE_DRAWER_QUERY = '(max-width: 1180px)'
 
 function peopleToggle(): HTMLElement | null {
@@ -19,33 +19,21 @@ function peopleToggle(): HTMLElement | null {
 export type StagePeoplePanelProps = {
   stageId: string
   helperTasks?: readonly AssistantTask[]
-  // participants — the SAME roster poll App.tsx owns (useMeshRoster), not a second one, merged with run
-  // agents added here that the poll has not reported yet (the composer resolves picks against the same list).
+  // App's roster poll plus run agents added here and not polled yet (the composer resolves picks against it).
   participants: MeshParticipant[]
   stages: Stage[]
   profiles: AssistantProfile[]
-  // open — whether the panel is shown: beside the feed on a wide screen, as a drawer on a narrow one. Both are
-  // toggled by the People button in the workspace header.
   open: boolean
-  // drawer — the layout `open` was resolved for. The same flag decides both, so the panel never sees a wide
-  // `open` with the drawer layout (or the reverse) while the viewport crosses the breakpoint.
+  // The same flag resolved `open`, so they never disagree while the viewport crosses the breakpoint.
   drawer: boolean
   onClose: () => void
-  // onPick — address the person in the Feed composer. Undefined while this stage has no composer: the
-  // rows are disabled and a hint says when one appears.
   onPick?: (participant: MeshParticipant) => void
-  // onAgentAdded — a run agent was just added: the owner shows it (and lets it be picked) before the next
-  // roster poll.
+  // So the owner shows it before the next poll.
   onAgentAdded: (participant: MeshParticipant) => void
-  // onAttachHelper — open the stage's "Attach helper" dialog (a helper of this stage, not a run agent).
-  // Undefined while the stage cannot take one: no button.
   onAttachHelper?: (stageId: string) => void
 }
 
-// StagePeoplePanel — the stage Feed's right side panel: who this stage can talk to (RunTeamList in focus
-// mode). A click adds the person to the Feed composer's recipients; "Add run agent…" opens the same dialog as
-// the Team tab, "Attach helper to stage…" the stage's helper dialog. A wide screen shows it next to the feed, a
-// narrow one as a drawer. Only the drawer closes itself after an action; the wide panel stays until hidden.
+// Only the drawer closes itself after an action.
 export function StagePeoplePanel({ stageId, participants, stages, profiles, open, drawer, onClose, onPick, onAgentAdded, onAttachHelper, helperTasks }: StagePeoplePanelProps): ReactElement {
   const [search, setSearch] = useState('')
   const [addOpen, setAddOpen] = useState(false)
@@ -69,7 +57,6 @@ export function StagePeoplePanel({ stageId, participants, stages, profiles, open
     return () => { layout?.style.removeProperty('--people-width') }
   }, [resize.effectiveWidth, resize.targetRef])
 
-  // An open drawer takes the focus and remembers who had it; the wide panel has no opener.
   useEffect(() => {
     const drawer = drawerRef.current
     if (!resize.isDrawer) openerRef.current = null
@@ -79,9 +66,7 @@ export function StagePeoplePanel({ stageId, participants, stages, profiles, open
     visibleFocusables(drawer)[0]?.focus()
   }, [open, resize.isDrawer])
 
-  // A panel that gets closed hands the focus to its opener (else the People button) unless it already moved on,
-  // e.g. to the composer a pick filled in. Only closing the layout in effect counts: a resize between the wide
-  // panel and the drawer, or an unmount, never moves the focus.
+  // Return focus to the opener unless it moved on. A resize between layouts or an unmount never moves focus.
   const layout = resize.isDrawer ? 'drawer' : 'wide'
   const shown = open ? layout : null
   const previouslyShown = useRef(shown)
@@ -97,20 +82,17 @@ export function StagePeoplePanel({ stageId, participants, stages, profiles, open
     openerRef.current = null
   }, [shown, layout])
 
-  // A dialog opened from the drawer records the focused element as its opener. Hand the focus to the People
-  // toggle first, so Cancel/Escape return there and not to a control of the drawer that is being hidden.
+  // Focus People first, so the dialog's Cancel/Escape do not return into the hidden drawer.
   function closeDrawerForDialog(): void {
     if (!resize.isDrawer) return
     peopleToggle()?.focus()
     onClose()
   }
 
-  // Tab stays inside the open drawer: from its last control to its first, and back with Shift+Tab.
   function handleTab(e: ReactKeyboardEvent<HTMLDivElement>): void {
     if (open && resize.isDrawer && drawerRef.current !== null) trapTab(e, drawerRef.current)
   }
 
-  // Escape closes the drawer, like the scrim; the wide panel ignores it.
   useEffect(() => {
     if (!open || !resize.isDrawer) return
     function onKeyDown(e: KeyboardEvent): void {
@@ -122,7 +104,7 @@ export function StagePeoplePanel({ stageId, participants, stages, profiles, open
 
   return (
     <>
-      {/* Not a landmark of its own: the roster inside is the "People" navigation. */}
+      {/* Not its own landmark: the roster inside is the "People" navigation. */}
       <div id={STAGE_PEOPLE_ID} ref={(node) => { drawerRef.current = node; resize.targetRef.current = node }} className={`stage-people${open ? ' open' : ''}`} onKeyDown={handleTab} tabIndex={-1} role={open && resize.isDrawer ? 'dialog' : undefined} aria-label={open && resize.isDrawer ? 'Stage people' : undefined} aria-modal={open && resize.isDrawer ? true : undefined}>
         <div
           ref={resize.handleRef}

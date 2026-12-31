@@ -16,7 +16,7 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// refusal is a response with its error body decoded; Code and Message stay empty when the body is not JSON.
+// Code and Message stay empty when the body is not JSON.
 type refusal struct {
 	Status      int
 	ContentType string
@@ -25,7 +25,6 @@ type refusal struct {
 	Raw         string
 }
 
-// typedAs is sentinel the way the engine's flow and graph groups return it: typed, with the sentinel's text.
 func typedAs(kind engine.Kind, code string, sentinel error) error {
 	return &engine.Error{Kind: kind, Code: code, Message: sentinel.Error(), Err: sentinel}
 }
@@ -34,7 +33,7 @@ func failingApproval(err error) *fakeApproval {
 	return &fakeApproval{snapshot: func(string) (control.ApprovalSnapshot, error) { return control.ApprovalSnapshot{}, err }}
 }
 
-// localGet is a GET the approval route's loopback guard admits.
+// Admitted by the approval route's loopback guard.
 func localGet(path string) *http.Request {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req.Host = "127.0.0.1:8080"
@@ -53,7 +52,6 @@ func serve(t *testing.T, srv *Server, req *http.Request) refusal {
 	return r
 }
 
-// A finalizing run refuses a change the same way whichever group of the engine the route reaches.
 func TestErrors_AFinalizingRunIsUnavailableOnEveryRoute(t *testing.T) {
 	rejected := &state.OperationRejectedError{Code: assistants.CodeRunFinalizing, Reason: "the run is finalizing"}
 	srv := newTestServer(t, Config{
@@ -72,7 +70,6 @@ func TestErrors_AFinalizingRunIsUnavailableOnEveryRoute(t *testing.T) {
 	}
 }
 
-// Every refusal of a stage route is JSON with a code, whether or not the engine named one.
 func TestErrors_EveryStageRouteRefusalIsJSON(t *testing.T) {
 	for name, err := range map[string]error{
 		"engine error without a code": &engine.Error{Kind: engine.KindNotFound, Message: "no plan is waiting"},
@@ -91,7 +88,7 @@ func TestErrors_EveryStageRouteRefusalIsJSON(t *testing.T) {
 	}
 }
 
-// An unexpected failure is a 500 whose text stays in the log: it can name paths and other internals.
+// The text can name paths and other internals.
 func TestErrors_AnUnexpectedFailureKeepsItsTextOutOfTheResponse(t *testing.T) {
 	leak := errors.New("open /home/user/.afm/secret: boom")
 	srv := newTestServer(t, Config{

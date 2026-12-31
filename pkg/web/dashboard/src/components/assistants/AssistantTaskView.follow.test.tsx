@@ -7,9 +7,7 @@ import type { AssistantActivityEntry } from '../../types/assistant-activity'
 const ROW_PX = 34
 const VIEW_PX = 581
 
-// jsdom has no layout: rows are ROW_PX tall, the scroll region shows VIEW_PX, scrollTop is clamped to the
-// content, and every programmatic scrollTop write queues one scroll event for the next frame, as a browser does
-// — the event reads the position at that time, whatever it was written to in between.
+// jsdom has no layout. Like a browser, each programmatic scrollTop write queues a scroll event for the next frame.
 function mockLayout(): void {
   const isRegion = (el: HTMLElement) => el.classList.contains('assistant-activity-scroll')
   const contentHeight = (region: HTMLElement) => region.children.length * ROW_PX
@@ -44,7 +42,6 @@ function mockLayout(): void {
   })
 }
 
-// One browser frame: the queued scroll events are delivered.
 const frame = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)) })
 
 function makeTask(id: string): AssistantTask {
@@ -67,7 +64,6 @@ const saved = (n: number, taskId: string) => ({
 
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200 })
 
-// Each helper has saved 1..total; its tail request answers the latest 100 rows once `answer` releases the gate.
 function mockTails(totals: Record<string, number>): { answer: () => Promise<void> } {
   let release: () => void = () => {}
   const gate = new Promise<void>((resolve) => { release = resolve })
@@ -93,7 +89,7 @@ function view(taskId: string, ring: AssistantActivityEntry[]) {
 
 afterEach(() => vi.restoreAllMocks())
 
-// The offsetTop mock is O(rows) per row, so each render of 170+ rows costs seconds under suite load.
+// The offsetTop mock is O(rows) per row, so renders take seconds under suite load.
 describe('AssistantTaskView feed following', { timeout: 15000 }, () => {
   test('a helper opened with a live ring longer than one tail page ends at the latest row and follows', async () => {
     mockLayout()

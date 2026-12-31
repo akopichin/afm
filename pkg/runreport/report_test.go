@@ -35,7 +35,6 @@ func stageJob(id, stage string) agentjobs.JobMeta {
 	return agentjobs.JobMeta{JobID: id, StageID: stage, AgentID: "stage:" + stage, AgentKind: accounting.AgentKindStage, Phase: "implementation"}
 }
 
-// reportSources loads a two-stage run with the usage, jobs and Assistant usage the caller wrote.
 func reportSources(t *testing.T, prepare func(runDir, sideDir string)) *Sources {
 	t.Helper()
 	_, runDir, sideDir := newAfmRoot(t, reportRunID, "build", "test")
@@ -215,8 +214,7 @@ func TestBuildOpenJobIsAnnotatedNotRewritten(t *testing.T) {
 	}
 }
 
-// forbiddenKeys walks a decoded document and returns the dotted paths of keys the check rejects; the budgets
-// block is skipped because it keeps its own display policy.
+// The budgets block keeps its own display policy.
 func forbiddenKeys(doc any, reject func(key string) bool) []string {
 	var found []string
 	var walk func(path string, v any)
@@ -237,7 +235,6 @@ func forbiddenKeys(doc any, reject func(key string) bool) []string {
 				walk(path, child)
 			}
 		default:
-			// a scalar has no keys
 		}
 	}
 	walk("", doc)

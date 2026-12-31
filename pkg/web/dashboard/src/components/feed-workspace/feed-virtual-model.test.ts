@@ -39,7 +39,6 @@ describe('buildVirtualFeedRows', () => {
   it('marks the start and end of a group and carries the author on the first row', () => {
     const { rows } = build([text(1), tool(2), text(3)])
     expect(rows.map((r) => [r.start, r.end])).toEqual([[true, false], [false, true], [true, true]])
-    // Каждое сообщение агента начинает свою группу.
     const two = build([text(1), text(2)]).rows
     expect(two.map((r) => [r.start, r.end])).toEqual([[true, true], [true, true]])
     expect(two[0]).toMatchObject({ actor: 'agent', side: 'left', stageId: 's1' })
@@ -68,9 +67,8 @@ describe('buildVirtualFeedRows', () => {
 
   it('keeps a series open after its first call is evicted, and drops the state with the series', () => {
     const open = ['seq:1', 'seq:2']
-    // Вытеснен seq:1, но открыт seq:2 — серия по-прежнему открыта.
+    // Вытеснен seq:1, но открыт seq:2.
     expect(build([tool(2), tool(3)], [], open).rows[0]).toMatchObject({ open: true, key: 'tools:seq:2' })
-    // Серия целиком другая — открытое состояние на неё не переходит.
     expect(build([tool(5), tool(6)], [], open).rows[0]).toMatchObject({ open: false })
   })
 

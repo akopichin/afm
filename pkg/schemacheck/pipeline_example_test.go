@@ -23,7 +23,7 @@ func readExample(t *testing.T, name string) []byte {
 	return data
 }
 
-// snapshotCache is a temporary directory for snapshots; they are read-only, so cleanup unlocks them.
+// Snapshots are read-only, so cleanup unlocks them.
 func snapshotCache(t *testing.T) string {
 	t.Helper()
 	cache := t.TempDir()
@@ -38,7 +38,6 @@ func snapshotCache(t *testing.T) string {
 	return cache
 }
 
-// snapshotExample publishes the example into a temporary cache.
 func snapshotExample(t *testing.T) pipeline.Loaded {
 	t.Helper()
 	m, err := pipeline.LoadManifest(examplePackageDir)

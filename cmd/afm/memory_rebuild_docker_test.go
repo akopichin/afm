@@ -15,14 +15,11 @@ import (
 
 func boolPtr(b bool) *bool { return &b }
 
-// dockerDisabledConfig — a config.Config with Docker mode explicitly off.
 func dockerDisabledConfig() config.Config {
 	cfg := config.Default()
 	cfg.Docker.Enabled = boolPtr(false)
 	return cfg
 }
-
-// --- gate: disabled / already-in-container -----------------------------
 
 func TestRebuildDockerReExec_SkippedWhenDockerDisabled(t *testing.T) {
 	docker.SetExecFunc(func(string, []string, []string) error {
@@ -47,18 +44,15 @@ func TestRebuildDockerReExec_SkippedWhenInDocker(t *testing.T) {
 	defer docker.ResetExecFunc()
 
 	cfg := config.Default()
-	cfg.Docker.Enabled = boolPtr(true) // even "enabled" — AFM_IN_DOCKER wins
+	cfg.Docker.Enabled = boolPtr(true) // AFM_IN_DOCKER wins even when enabled
 	dir := t.TempDir()
 	if err := rebuildDockerReExec(cfg, rebuildOptions{}, filepath.Join(dir, "flow.yaml"), dir, filepath.Join(dir, "memory"), filepath.Join(dir, ".afm", "runs", "r1")); err != nil {
 		t.Fatalf("expected nil (no-op) error, got %v", err)
 	}
 }
 
-// --- happy path: only the global command feeds mount/recipe computation -
-
 func TestRebuildDockerReExec_OnlyGlobalCommandFeedsMounts(t *testing.T) {
-	// Hermeticity: this test exercises the host-only re-exec path, so container detection must report "not in
-	// a container" even when the suite itself runs inside afm's Docker image.
+	// Must report "not in a container" even when the suite runs inside afm's Docker image.
 	t.Setenv("AFM_IN_DOCKER", "")
 	t.Cleanup(config.SwapContainerMarkerPresent(func() bool { return false }))
 
@@ -72,7 +66,7 @@ func TestRebuildDockerReExec_OnlyGlobalCommandFeedsMounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
-	t.Setenv("ANTHROPIC_API_KEY", "test-key") // CheckClaudeDockerAuth only gates "claude"
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
 
 	var capturedArgs []string
 	docker.SetExecFunc(func(_ string, argv []string, _ []string) error {
@@ -121,16 +115,12 @@ func TestRebuildDockerReExec_OnlyGlobalCommandFeedsMounts(t *testing.T) {
 	}
 }
 
-// TestRebuildDockerReExec_ClaudeCommandRequiresAuth — CheckClaudeDockerAuth
-// is invoked for the (default) "claude" client command, same as run.go.
 func TestRebuildDockerReExec_ClaudeCommandRequiresAuth(t *testing.T) {
-	// Герметичность: preflight считает «auth есть» по любому непустому CLAUDE_CODE_OAUTH_TOKEN/ANTHROPIC_* из
-	// окружения.
+	// Preflight считает «auth есть» по любому непустому CLAUDE_CODE_OAUTH_TOKEN/ANTHROPIC_*.
 	for _, key := range config.ClaudeAuthEnvVars {
 		t.Setenv(key, "")
 	}
-	// Hermeticity: reach the auth preflight even when the suite runs inside afm's Docker image — otherwise
-	// InContainer short-circuits rebuildDockerReExec to a no-op and no auth error is produced.
+	// Inside afm's image InContainer would make rebuildDockerReExec a no-op with no auth error.
 	t.Setenv("AFM_IN_DOCKER", "")
 	t.Cleanup(config.SwapContainerMarkerPresent(func() bool { return false }))
 	docker.SetExecFunc(func(string, []string, []string) error {
@@ -154,8 +144,6 @@ func TestRebuildDockerReExec_ClaudeCommandRequiresAuth(t *testing.T) {
 	}
 }
 
-// --- ExtraArgs reconstruction (review #14) ------------------------------
-
 func TestRebuildDockerArgs_ReconstructsFromOptions(t *testing.T) {
 	got := rebuildDockerArgs(rebuildOptions{
 		RunID: "flow-20260101-000000-aaaa", DryRun: true, ForceReflect: true,
@@ -175,8 +163,6 @@ func TestRebuildDockerArgs_CommitTrue(t *testing.T) {
 	}
 }
 
-// TestRebuildDockerArgs_ForwardsWorktree proves --worktree reaches the in-container afm invocation — the
-// container otherwise has no way to know which worktree to resolve the run/memory dir under.
 func TestRebuildDockerArgs_ForwardsWorktree(t *testing.T) {
 	got := rebuildDockerArgs(rebuildOptions{Worktree: "feature-x"}, "r1", "/abs/flow.yaml", "/abs/root")
 	want := []string{"memory", "rebuild", "--run", "r1", "--worktree", "feature-x", "/abs/flow.yaml", "--dir=/abs/root"}
@@ -185,8 +171,7 @@ func TestRebuildDockerArgs_ForwardsWorktree(t *testing.T) {
 	}
 }
 
-// TestRebuildDockerArgs_PassesTheRunTheHostSelected: without --run the container would select a run by itself and
-// could land on another one than the host preflighted the mounts for.
+// A container choosing by itself could land on another run than the host preflighted.
 func TestRebuildDockerArgs_PassesTheRunTheHostSelected(t *testing.T) {
 	got := rebuildDockerArgs(rebuildOptions{}, "flow-20260102-000000-bbbb", "/abs/flow.yaml", "/abs/root")
 	if !slices.Contains(got, "flow-20260102-000000-bbbb") {
@@ -202,8 +187,6 @@ func TestRebuildDockerArgs_MinimalOptions(t *testing.T) {
 	}
 }
 
-// --- reachability preflight ----------------------------------------------
-
 func TestRebuildDockerPreflight_AllUnderProjectDir(t *testing.T) {
 	root := "/abs/root"
 	err := rebuildDockerPreflight(root, nil, map[string]string{
@@ -218,7 +201,7 @@ func TestRebuildDockerPreflight_AllUnderProjectDir(t *testing.T) {
 
 func TestRebuildDockerPreflight_EmptyPathsSkipped(t *testing.T) {
 	err := rebuildDockerPreflight("/abs/root", nil, map[string]string{
-		"prompts dir": "", // cfg.PromptsDir == "" → embedded defaults, nothing to check
+		"prompts dir": "", // "" means embedded defaults
 	})
 	if err != nil {
 		t.Fatalf("expected empty path to be skipped, got %v", err)
@@ -227,7 +210,7 @@ func TestRebuildDockerPreflight_EmptyPathsSkipped(t *testing.T) {
 
 func TestRebuildDockerPreflight_RelativePathUnderRootPasses(t *testing.T) {
 	chdirTemp(t)
-	// Use os.Getwd for both baselines: macOS temp paths may contain /var → /private/var symlinks.
+	// os.Getwd for both baselines: macOS temp paths may go through the /var symlink.
 	absRoot, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -282,8 +265,6 @@ func TestRebuildDockerPreflight_CoveredByExtraMount(t *testing.T) {
 	}
 }
 
-// --- writable-memory-dir contract (review #14) --------------------------
-
 func TestRebuildDockerMemoryWritable_UnderProjectDir(t *testing.T) {
 	if err := rebuildDockerMemoryWritable("/abs/root", "/abs/root/memory"); err != nil {
 		t.Errorf("expected memory dir under project root to be writable, got %v", err)
@@ -291,8 +272,7 @@ func TestRebuildDockerMemoryWritable_UnderProjectDir(t *testing.T) {
 }
 
 func TestRebuildDockerMemoryWritable_ExternalPathFailsEvenIfMounted(t *testing.T) {
-	// External memory.path — even if it happens to be reachable via a extra_mounts entry, it can never be
-	// WRITTEN to from inside the container, because ReExec always mounts extra_mounts :ro.
+	// ReExec mounts extra_mounts :ro, so an external memory.path is never writable.
 	err := rebuildDockerMemoryWritable("/abs/root", "/external/memory")
 	if err == nil {
 		t.Fatal("expected an error for memory.path outside the project directory")
@@ -301,8 +281,6 @@ func TestRebuildDockerMemoryWritable_ExternalPathFailsEvenIfMounted(t *testing.T
 		t.Errorf("expected error to explain the read-only extra_mounts contract, got: %v", err)
 	}
 }
-
-// --- end-to-end through rebuildHandler: AFM_IN_DOCKER=1 skips re-exec ----
 
 func TestRebuildHandler_DockerEnabled_SkipsReExecInsideContainer(t *testing.T) {
 	isolateHome(t)
@@ -333,8 +311,6 @@ func TestRebuildHandler_DockerEnabled_SkipsReExecInsideContainer(t *testing.T) {
 	}
 }
 
-// --- isUnderAnyDir ------------------------------------------------------------
-
 func TestIsUnderAnyDir(t *testing.T) {
 	cases := []struct {
 		path, root string
@@ -342,7 +318,7 @@ func TestIsUnderAnyDir(t *testing.T) {
 	}{
 		{"/a/b", "/a", true},
 		{"/a", "/a", true},
-		{"/a/bc", "/a/b", false}, // must not match on a bare string prefix
+		{"/a/bc", "/a/b", false}, // no bare string prefix match
 		{"/ab", "/a", false},
 		{"/x/y", "/a", false},
 	}

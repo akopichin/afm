@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// Файл в store не заменяется (read-only папка скилла) — прежний файл цел, ошибка возвращена.
 func TestSyncStoreWriteFailureKeepsOldFile(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
@@ -30,8 +29,6 @@ func TestSyncStoreWriteFailureKeepsOldFile(t *testing.T) {
 	}
 }
 
-// FIFO в store первого скилла — ошибка для него без чтения, sync не зависает. Остальные скиллы
-// записываются и получают ссылки, а скилл с ошибкой ссылку не получает.
 func TestSyncFIFOInStore(t *testing.T) {
 	home := setupHome(t)
 	first, last := testNames[0], testNames[len(testNames)-1]
@@ -64,8 +61,6 @@ func TestSyncFIFOInStore(t *testing.T) {
 	}
 }
 
-// Частичный sync оставляет смесь версий, следующий sync восстанавливает набор.
-// Сбой первого скилла не мешает обновить следующие.
 func TestSyncPartialFailureRecovers(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")

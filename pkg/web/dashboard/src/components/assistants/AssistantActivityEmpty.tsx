@@ -2,8 +2,7 @@ import type { ReactElement } from 'react'
 import type { ActivityStatus } from '../../hooks/use-assistant-activity'
 import type { AssistantTaskStatus } from '../../types/assistant-task'
 
-// What the feed shows while it has no rows. Each state says only what is known: "waiting" is not claimed for a
-// helper that never started, and "no history" is not claimed while the first page is still loading.
+// Each state says only what is known: no "waiting" for a never-started helper, no "no history" while loading.
 type AssistantActivityEmptyProps = { status: ActivityStatus; taskStatus: AssistantTaskStatus; terminal: boolean; onRetry: () => void }
 
 export function AssistantActivityEmpty({ status, taskStatus, terminal, onRetry }: AssistantActivityEmptyProps): ReactElement {

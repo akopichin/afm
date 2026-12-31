@@ -19,8 +19,6 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// fakeAgentMeshActions is an in-memory AgentMeshActions good enough to exercise the HTTP handlers without a
-// real orchestrator — mirrors fakeAssistantActions' role in assistants_test.go.
 type fakeAgentMeshActions struct {
 	mu          sync.Mutex
 	tokens      map[string]string // token -> participant id
@@ -29,9 +27,7 @@ type fakeAgentMeshActions struct {
 	lastSend    MeshSendRequest
 	sendCalls   int
 	participant []agentcomm.Participant
-	// threadMembers, when non-nil, makes Thread enforce membership (keyed by thread id) — used only by the
-	// T8.4 private-thread isolation test below; every other test leaves it nil (Thread always succeeds), the
-	// same zero-value-means-"not exercised" convention lastSender/lastSend already follow.
+	// nil: Thread does not check membership.
 	threadMembers map[string][]string
 
 	lastTaskReqID string
@@ -254,9 +250,7 @@ func TestAgentMesh_WhoamiReturnsTokenResolvedIdentityOnly(t *testing.T) {
 	}
 }
 
-// TestAgentMesh_TokenIdentityIsNeverClientSupplied proves a token minted for participant A cannot send as B
-// even if the body tries: MeshSendRequest has no sender/actor field at all, so there is nothing in the body
-// to even attempt impersonation with — the adapter's Send call always receives the TOKEN-resolved actor.
+// MeshSendRequest has no sender field, so a token of A cannot send as B.
 func TestAgentMesh_TokenIdentityIsNeverClientSupplied(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "helper:a"
@@ -264,8 +258,6 @@ func TestAgentMesh_TokenIdentityIsNeverClientSupplied(t *testing.T) {
 
 	body, _ := json.Marshal(map[string]any{
 		"request_id": "req-1", "thread_id": "t1", "recipient_ids": []string{"helper:b"}, "kind": "message", "body": "hi",
-		// Even if a malicious client tries to smuggle an actor/sender field, MeshSendRequest has no such
-		// field to decode it into.
 		"sender_id": "helper:b", "actor": "helper:b",
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/agent-mesh/send", bytes.NewReader(body))
@@ -334,16 +326,6 @@ func TestAgentMesh_ReplyForcesReplyKind(t *testing.T) {
 	}
 }
 
-// ---- Agent Mesh Phase 8, T8.4: limits, authority and isolation ----
-//
-// See pkg/orchestrator/agentcomm_limits_test.go's own header comment for the full bullet-by-bullet mapping of
-// dev-plan.md's T8.4 clauses to named tests across both packages. The four tests below are this file's share:
-// forging an author/generation/run, a private thread's isolation at the HTTP adapter (not just the Service),
-// and the agent-facing surface never exposing a capability-widening route.
-
-// TestAgentMesh_PublishIgnoresClientSuppliedAuthor mirrors TestAgentMesh_TokenIdentityIsNeverClientSupplied
-// for PublishBoard: MeshPublishRequest has no author/actor field at all, so the board entry's AuthorID can
-// only ever be the token-resolved actor, regardless of what a malicious body tries to smuggle in.
 func TestAgentMesh_PublishIgnoresClientSuppliedAuthor(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "helper:a"
@@ -351,7 +333,6 @@ func TestAgentMesh_PublishIgnoresClientSuppliedAuthor(t *testing.T) {
 
 	body, _ := json.Marshal(map[string]any{
 		"request_id": "req-1", "key": "qa.tests", "status": "ready",
-		// MeshPublishRequest has nowhere to decode these into — smuggled for nothing.
 		"author_id": "helper:b", "actor": "helper:b",
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/agent-mesh/publish", bytes.NewReader(body))
@@ -370,10 +351,7 @@ func TestAgentMesh_PublishIgnoresClientSuppliedAuthor(t *testing.T) {
 	}
 }
 
-// TestAgentMesh_RequestBodiesCarryNoSenderActorGenerationOrRunOverride is T8.4's "cannot forge ... a
-// generation or a run" clause, proven structurally: none of the agent-facing request DTOs have a field a
-// client could even populate for sender/actor/generation/run identity — reflect over every exported field's
-// json tag and fail loudly if one is ever added, rather than relying on nobody noticing in review.
+// Fails as soon as an agent-facing request gets a sender, actor, generation or run field.
 func TestAgentMesh_RequestBodiesCarryNoSenderActorGenerationOrRunOverride(t *testing.T) {
 	forbidden := map[string]bool{
 		"sender_id": true, "sender": true, "actor": true, "actor_id": true,
@@ -392,11 +370,7 @@ func TestAgentMesh_RequestBodiesCarryNoSenderActorGenerationOrRunOverride(t *tes
 	}
 }
 
-// TestAgentMesh_PrivateThreadNotReadableByNonMemberHumanExcepted complements
-// TestMesh_ReadThreadMembershipEnforced (pkg/orchestrator/agentcomm_messages_test.go, the authoritative
-// Service-level enforcement) by proving the HTTP adapter actually PROPAGATES that rejection rather than
-// swallowing it or returning 200 with empty/wrong data — and that the human run owner's own carve-out survives
-// the same round trip.
+// The adapter must pass the Service's rejection on; the human run owner can still read.
 func TestAgentMesh_PrivateThreadNotReadableByNonMemberHumanExcepted(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-member"] = "helper:a"
@@ -424,12 +398,7 @@ func TestAgentMesh_PrivateThreadNotReadableByNonMemberHumanExcepted(t *testing.T
 	}
 }
 
-// TestAgentMesh_NoAttachOrCapabilityWideningRouteExposedToAgents is T8.4's "a peer message cannot create a
-// new root to dodge max_depth or widen capabilities" clause: AgentMeshActions (this file's own interface)
-// has no AttachAndSend/AddRunAgent method at all — the only two things in this codebase that create a NEW
-// mesh participant/task — so there is no route for an authenticated agent token to reach one, by construction,
-// never merely by convention. routeAgentMesh's own switch (agent_mesh.go) is exhaustive; anything not listed
-// there 404s before even touching the Service.
+// AgentMeshActions has no method that creates a participant, so an agent token cannot widen its capabilities.
 func TestAgentMesh_NoAttachOrCapabilityWideningRouteExposedToAgents(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "helper:a"
@@ -446,8 +415,7 @@ func TestAgentMesh_NoAttachOrCapabilityWideningRouteExposedToAgents(t *testing.T
 	}
 }
 
-// A board task change is made by the token's participant: an actor or participant_id in the body is ignored,
-// and every other body field reaches the Service as sent.
+// An actor or participant_id in the body is ignored.
 func TestAgentMesh_BoardTask_ActorFromTokenOnly(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "helper:a"
@@ -499,7 +467,6 @@ func TestAgentMesh_BoardTask_RequiresRequestID(t *testing.T) {
 	}
 }
 
-// GET tasks passes the decoded key through and shows a task without assignments with an empty array, never null.
 func TestAgentMesh_BoardTasks_KeyAndEmptyAssignments(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "helper:a"
@@ -521,9 +488,6 @@ func TestAgentMesh_BoardTasks_KeyAndEmptyAssignments(t *testing.T) {
 	}
 }
 
-// ---- Batch waits: one wait for several requests, read back by the batch's own waiter only. ----
-
-// postAgentMesh posts body to /api/agent-mesh/<action> as the participant of token.
 func postAgentMesh(t *testing.T, srv *Server, token, action string, body map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
 	raw, _ := json.Marshal(body)
@@ -534,8 +498,7 @@ func postAgentMesh(t *testing.T, srv *Server, token, action string, body map[str
 	return w
 }
 
-// A batch wait carries the list of request ids to the Service and the token's participant as the waiter; a
-// waiter or actor in the body is ignored. Its receipt shows the batch id and one outcome per request.
+// A waiter or actor in the body is ignored.
 func TestAgentMesh_Wait_BatchReachesServiceAndShowsEveryOutcome(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -561,7 +524,7 @@ func TestAgentMesh_Wait_BatchReachesServiceAndShowsEveryOutcome(t *testing.T) {
 	}
 }
 
-// 16 requests with long ids still fit the body limit by a wide margin, so the limit never cuts a batch.
+// The body limit must never cut a batch of 16 long ids.
 func TestAgentMesh_Wait_SixteenLongIDsFitTheBodyLimit(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -577,7 +540,6 @@ func TestAgentMesh_Wait_SixteenLongIDsFitTheBodyLimit(t *testing.T) {
 	}
 }
 
-// A plain wait keeps its receipt exactly: wait id and status, nothing of a batch.
 func TestAgentMesh_Wait_SingleReceiptIsUnchanged(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -592,7 +554,6 @@ func TestAgentMesh_Wait_SingleReceiptIsUnchanged(t *testing.T) {
 	}
 }
 
-// A wait the Service did not register again because an equivalent one is pending says so in the receipt.
 func TestAgentMesh_Wait_ReceiptCarriesAlreadyPending(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -605,8 +566,6 @@ func TestAgentMesh_Wait_ReceiptCarriesAlreadyPending(t *testing.T) {
 	}
 }
 
-// GET wait-status reads for the token's participant only: the actor comes from the token, the batch id from
-// the query, and a refusal of the Service (a batch that is not the caller's) reaches the client as not found.
 func TestAgentMesh_WaitStatus_ReadsForTheTokenActorOnly(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -639,7 +598,6 @@ func TestAgentMesh_WaitStatus_ReadsForTheTokenActorOnly(t *testing.T) {
 	}
 }
 
-// Without a batch the list is an empty array, never null.
 func TestAgentMesh_WaitStatus_NoBatchesIsAnEmptyList(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -666,7 +624,6 @@ func TestAgentMesh_WaitStatus_RequiresAToken(t *testing.T) {
 	}
 }
 
-// cancel-wait takes one wait or a whole batch; a body naming neither, or both, is refused before the Service.
 func TestAgentMesh_CancelWait_TakesAWaitOrABatch(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -700,8 +657,6 @@ func TestAgentMesh_CancelWait_TakesAWaitOrABatch(t *testing.T) {
 	}
 }
 
-// ---- Spawn: a stage agent starts a helper; it names only the profile, the title and the instruction. ----
-
 func TestAgentMesh_Spawn_NeedsRequestIDProfileTitleAndInstruction(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -733,8 +688,6 @@ func TestAgentMesh_Spawn_NeedsRequestIDProfileTitleAndInstruction(t *testing.T) 
 	}
 }
 
-// An on_message helper is spawned with no request: the trigger reaches the Service and the receipt has no
-// message_id.
 func TestAgentMesh_Spawn_OnMessageTriggerReachesTheServiceAndReceiptHasNoMessageID(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -755,8 +708,6 @@ func TestAgentMesh_Spawn_OnMessageTriggerReachesTheServiceAndReceiptHasNoMessage
 	}
 }
 
-// The stage is the token's, and nothing else about the helper is the client's to choose: a stage, scope, mode,
-// command, model or actor in the body is ignored.
 func TestAgentMesh_Spawn_StageComesFromTheTokenAndExtraFieldsAreIgnored(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -798,8 +749,6 @@ func TestAgentMesh_Spawn_RequiresAToken(t *testing.T) {
 	}
 }
 
-// ---- helper: the status and the full committed result of one helper of the caller's stage. ----
-
 func getAgentMesh(srv *Server, token, path string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, "/api/agent-mesh/"+path, nil)
 	if token != "" {
@@ -825,7 +774,6 @@ func TestAgentMesh_HelperResult_ReadsForTheTokenActorByTaskID(t *testing.T) {
 		t.Fatalf("body = %s, want %s", got, want)
 	}
 
-	// A helper that has not finished is a status with no result, not an error.
 	fake.helperResult = MeshHelperResult{TaskID: "t-2", Title: "Other", Status: "running"}
 	w = getAgentMesh(srv, "tok-A", "helper?task_id=t-2")
 	if got, want := strings.TrimSpace(w.Body.String()), `{"task_id":"t-2","title":"Other","status":"running"}`; w.Code != http.StatusOK || got != want {
@@ -833,7 +781,6 @@ func TestAgentMesh_HelperResult_ReadsForTheTokenActorByTaskID(t *testing.T) {
 	}
 }
 
-// A message id narrows the answer to one request of an on_message helper; the caller is still the token's actor.
 func TestAgentMesh_HelperResult_PassesTheMessageIDAndShowsTheRequest(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-A"] = "stage:s1"
@@ -853,7 +800,6 @@ func TestAgentMesh_HelperResult_PassesTheMessageIDAndShowsTheRequest(t *testing.
 		t.Fatalf("body = %s, want %s", got, want)
 	}
 
-	// Without the parameter the helper's last result is asked for, as before.
 	getAgentMesh(srv, "tok-A", "helper?task_id=t-1")
 	if fake.helperMessage != "" {
 		t.Fatalf("message id = %q, want none", fake.helperMessage)

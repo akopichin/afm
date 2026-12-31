@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// StageStatus mirrors afm's internal stage FSM status, duplicated here as a plain string type so this
-// module has no dependency on afm's Go packages.
+// StageStatus is duplicated from afm so that this module does not depend on afm's Go packages.
 type StageStatus string
 
 const (
@@ -21,10 +20,7 @@ const (
 	StageDone              StageStatus = "done"
 	StageFailed            StageStatus = "failed"
 	StageHookFailed        StageStatus = "hook_failed"
-	// StageAwaitingAssistants (afm's helper-agents feature, dev-plan.md Stage 7/T7.1): a stage whose main
-	// work is done but whose completion barrier is still waiting on a required helper task. Neither Done nor
-	// Failed — an SDK consumer polling Status in a loop must be able to tell this apart from "still running"
-	// or "actually stuck", rather than seeing an unrecognized raw string.
+	// StageAwaitingAssistants: the main work is done, a required helper task is not. Neither Done nor Failed.
 	StageAwaitingAssistants StageStatus = "awaiting_assistants"
 	StageAwaitingPeer       StageStatus = "awaiting_peer"
 	// StageAwaitingPreCompletion: required helpers review the author's result before verify.
@@ -53,16 +49,15 @@ type PreCompletionView struct {
 	TaskIDs         []string `json:"task_ids"`
 }
 
-// QuotaView is the usage-limit wait of a stage. Until is when afm resumes it by itself; PauseReason says why the
-// limit cannot be waited out, and then the stage is paused.
+// QuotaView is the usage-limit wait of a stage; Until is when afm resumes it by itself.
+// PauseReason says why the limit cannot be waited out, and then the stage is paused.
 type QuotaView struct {
 	Provider    string     `json:"provider"`
 	Until       *time.Time `json:"until,omitempty"`
 	PauseReason string     `json:"pause_reason,omitempty"`
 }
 
-// StageView is the dashboard's joined runtime and configuration view. It has
-// updated_at but no per-stage sequence or conditional action token.
+// StageView is the dashboard's joined runtime and configuration view.
 type StageView struct {
 	ID                        string      `json:"id"`
 	Name                      string      `json:"name,omitempty"`
@@ -81,8 +76,7 @@ type StageView struct {
 	// PreCompletion is set once a review round is recorded; PreCompletionBlocked only while it waits for a person.
 	PreCompletion        *PreCompletionView `json:"pre_completion,omitempty"`
 	PreCompletionBlocked bool               `json:"pre_completion_blocked,omitempty"`
-	// StagesFrom marks an insertion point, which only adds the stages of this plan file to the run. While Hidden it is
-	// no work to show or count; a failed one has the reason in FailureReason.
+	// StagesFrom marks an insertion point, which only adds stages to the run. While Hidden, do not show or count it.
 	StagesFrom    string `json:"stages_from,omitempty"`
 	Hidden        bool   `json:"hidden,omitempty"`
 	FailureReason string `json:"failure_reason,omitempty"`
@@ -95,8 +89,7 @@ type Capabilities struct {
 	SideAgent     bool `json:"side_agent"`
 	Collaboration bool `json:"collaboration"`
 	AddStage      bool `json:"add_stage"`
-	// Budgets is true when the run serves the budgets API; BudgetExport when a limit can be saved to the flow
-	// file. Both are false for an afm that predates budgets.
+	// Both are false for an afm that predates budgets.
 	Budgets      bool `json:"budgets"`
 	BudgetExport bool `json:"budget_export"`
 }
@@ -129,8 +122,7 @@ type statusWire struct {
 	Stages       []StageView  `json:"stages"`
 }
 
-// Status fetches the current run status from afm's own dashboard API
-// (GET /api/status on the run's isolated --port).
+// Status fetches the current run status.
 func (r *Run) Status(ctx context.Context) (RunStatus, error) {
 	var wire statusWire
 	if err := r.getJSON(ctx, "/api/status", &wire); err != nil {

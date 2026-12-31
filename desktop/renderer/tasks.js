@@ -1,12 +1,11 @@
 'use strict';
-// The Tasks tab: background watches Desktop keeps for the user, their results and written summaries.
-// The tasks live in the main process; this page shows the latest list it was sent and sends back the user's choices.
+// Tasks live in the main process; this page shows its latest list and sends back choices.
 const watchState={tasks:[],view:'chat',note:'',deleteId:null,deleting:false};
 const repeatingHistory=new Map();
 const WATCH_STATUS={active:'Watching',paused:'Paused',stopped:'Stopped',completed:'Completed'};
 const WATCH_KIND={question:'Question',approval:'Approval needed',decision:'Decision needed',failed:'Failed',finished:'Finished'};
 
-// Panels are repainted whenever the list changes, so a control is found again by what it says, not by identity.
+// Panels are repainted on every change, so a control is found again by its text, not identity.
 function rememberControl(element){
   const panel=element?.closest?.('#tasks,#messages');
   return {element,panel:panel?.id,data:panel?{...element.dataset}:null};
@@ -16,7 +15,6 @@ function findControl({element,panel,data}){
   const buttons=panel?[...$(panel).querySelectorAll('button')]:[];
   return buttons.find(button=>Object.entries(data).every(([key,value])=>button.dataset[key]===value))||null;
 }
-// Repaints a panel and puts the keyboard back on the control that had it.
 function paintKeepingFocus(panel,paint){
   const active=document.activeElement,had=$(panel).contains(active)&&active!==$(panel)?rememberControl(active):null;
   paint();
@@ -37,7 +35,6 @@ function watchUntilText(task){
   return parts.join(' · ');
 }
 const watchUnreadTotal=()=>watchState.tasks.reduce((sum,task)=>sum+task.unread,0);
-// Results and written summaries together, newest first; the newest `unread` of them are the unread ones.
 function watchHistory(task){
   return [...task.results.map(item=>({type:'result',id:item.id,at:item.at,item})),...task.reports.map(item=>({type:'report',id:item.id,at:item.at,item}))]
     .sort((a,b)=>b.at.localeCompare(a.at));
@@ -68,7 +65,6 @@ function taskCardHTML(task){
   if(task.kind==='repeating')return repeatingCardHTML(task);
   const live=task.status==='active'||task.status==='paused';
   const buttons=live?`<button type="button" class="action" data-watch-action="${task.status==='paused'?'resume':'pause'}" data-task="${esc(task.id)}">${task.status==='paused'?'Resume':'Pause'}</button><button type="button" class="watch-stop" data-watch-action="stop" data-task="${esc(task.id)}">Stop task</button>`:'';
-  // Summaries are never cut off by newer results.
   const history=watchHistory(task),rows=[...history.slice(0,20),...history.slice(20).filter(row=>row.type==='report')];
   return `<article class="watch-card" aria-label="${esc(task.title)}">
     <div class="watch-title">${radar}<strong>${esc(task.title)}</strong><span class="watch-state" role="status" ${task.status==='active'?'':'data-inactive'}><i class="dot"></i>${esc(WATCH_STATUS[task.status]||task.status)}</span>${taskDeleteButton(task)}</div>
@@ -129,7 +125,6 @@ function drawTasks(){
     +(watchState.tasks.length?datedTasksHTML(watchState.tasks):'<div class="chat-empty"><span>◎</span><h3>No watches yet</h3><p>Ask the assistant to watch your runs and report back.</p></div>');});
   queueChatDraw();
 }
-// A task card in the chat: what was set up and where to find it. It reads the live task, so a finished summary shows up there too.
 function watchCardHTML(card){
   const task=watchState.tasks.find(item=>item.id===card.taskId);
   const report=task?.reports.at(-1);
@@ -151,11 +146,9 @@ function setAssistantView(view){
   if(view==='tasks')drawTasks();
   if(returningToChat)scrollChatToEnd();
 }
-// Opens a run at its waiting stage when it still waits, else the run itself; a missing run is said so.
 function openRunLink(instance,runId,stage){
   const target=projects.flatMap(p=>p.runs.map(r=>({p,r}))).find(({r})=>r.rawId===runId&&r.instance===instance);
   if(!target){watchState.note='That run is no longer in the inventory.';drawTasks();return}
-  // The run opens either way; a stage that no longer waits is said so, since only the run can be shown.
   watchState.note=stage&&!notices().some(n=>n.r.key===target.r.key&&n.stage===stage)?'That stage is no longer waiting; the run is shown instead.':'';
   openRun(target,stage||undefined);
 }
@@ -191,7 +184,7 @@ function openHistoryItem(task,kind,itemId){
 }
 let watchSignature='[]';
 function acceptTasks(tasks){
-  // The main process repeats the list on every save; an unchanged list repaints nothing.
+  // Main repeats the list on every save; an unchanged one repaints nothing.
   const signature=JSON.stringify(tasks);
   if(signature===watchSignature)return;
   watchSignature=signature;
@@ -272,8 +265,7 @@ $('messages').addEventListener('click',e=>{
   if(card.dataset.watchCard==='summary')openHistoryItem(task,'report',card.dataset.item);
   else setAssistantView('tasks');
 });
-// A clicked watch banner opens the Tasks tab at its result or summary. A task the list has not received yet is only shown.
-// The newest click wins: a click before the task list has arrived waits for it.
+// A click before the task list arrives waits for it; the newest click wins.
 let queuedWatchTarget=null;
 function openWatchTarget(target){
   pendingNotice=null;queuedWatchTarget=target;
@@ -286,7 +278,6 @@ function openWatchTarget(target){
   queuedWatchTarget=null;
   openHistoryItem(task,task.reports.some(report=>report.id===itemId)?'report':'result',itemId);
 }
-// Called by native.js once every script has loaded.
 function startTasks(){
   nativeAFM.onWatchOpen(openWatchTarget);
   $('assistant-tabs').hidden=false;

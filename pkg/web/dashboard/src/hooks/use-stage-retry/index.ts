@@ -20,7 +20,7 @@ function publish(store: StageActions, id: string, entry: StageActionEntry): void
   store.listeners.forEach((notify) => notify())
 }
 
-// A successful command stays locked until polling observes another episode, even across navigation.
+// Stays locked until polling observes another episode, even across navigation.
 export async function sendStageAction(store: StageActions, stage: Stage, request: StageRequest): Promise<void> {
   const episode = episodeOf(stage)
   const last = store.sent.get(stage.id)

@@ -16,27 +16,23 @@ import (
 
 const mcpPath = "github.com/akopichin/afm/contracts/mcp"
 
-// engineTestkit roots the engine's test fixtures. AFM reaches the engine through engine, host and
-// engine/inspection/*; the compiler already rejects afm-engine/internal/*, but not testkit/*.
+// The compiler already rejects afm-engine/internal/*, but not testkit/*.
 const engineTestkit = "github.com/akopichin/afm-engine/testkit"
 
-// facadeBypasses are the package symbols (by import path, so an alias does not hide them) that
-// transports must not use: they reach around the engine facade.
+// Keyed by import path, so an alias does not hide them; they reach around the engine facade.
 var facadeBypasses = map[string]map[string]bool{
 	mcpPath: {"WriteAnswerFile": true, "AppendAnswer": true},
 	"os":    {"WriteFile": true, "Create": true, "OpenFile": true, "Rename": true},
 }
 
-// facadeExceptions lists the exact operations a transport file may still use outside the run
-// directory (flow templates, .gitignore, the controlling terminal). Anything else in the file is checked.
+// Operations allowed outside the run directory (flow templates, .gitignore, controlling terminal).
 var facadeExceptions = map[string]map[string]bool{
 	"cmd/afm/init.go":          {"os.WriteFile": true, "os.OpenFile": true},
 	"cmd/afm/run_dashboard.go": {"os.OpenFile": true},
-	// The flow file lives outside the run directory; the budget export replaces it atomically.
+	// The flow file is outside the run directory; the budget export replaces it atomically.
 	"cmd/afm/run_budget_export.go": {"os.Rename": true},
 }
 
-// Test fixtures stay out of the product: only test files may import the engine testkit.
 func TestBoundary_ProductDoesNotDependOnEngineTestkit(t *testing.T) {
 	product := []string{"github.com/akopichin/afm/cmd/...", "github.com/akopichin/afm/pkg/...",
 		"github.com/akopichin/afm/internal/...", "github.com/akopichin/afm/tools/..."}
@@ -47,7 +43,6 @@ func TestBoundary_ProductDoesNotDependOnEngineTestkit(t *testing.T) {
 	}
 }
 
-// Transports reach the run only through the engine facade; these selectors would bypass it.
 func TestBoundary_TransportsUseEngineFacade(t *testing.T) {
 	for _, dir := range []string{"../../cmd/afm", "../../pkg/server"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
@@ -70,8 +65,7 @@ func TestBoundary_TransportsUseEngineFacade(t *testing.T) {
 	}
 }
 
-// facadeViolations reports every use in src that bypasses the engine facade, except the allowed
-// "pkg.Symbol" operations.
+// allowed holds "pkg.Symbol" operations.
 func facadeViolations(t *testing.T, file string, src []byte, allowed map[string]bool) []string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -79,7 +73,6 @@ func facadeViolations(t *testing.T, file string, src []byte, allowed map[string]
 	if err != nil {
 		t.Fatalf("parse %s: %v", file, err)
 	}
-	// Local name -> import path, so aliased imports are recognized.
 	imports := map[string]string{}
 	var out []string
 	for _, imp := range parsed.Imports {
@@ -121,7 +114,6 @@ func facadeViolations(t *testing.T, file string, src []byte, allowed map[string]
 	return out
 }
 
-// endsWithName reports whether expr is the identifier name or a selector chain ending in it (s.uiBus).
 func endsWithName(expr ast.Expr, name string) bool {
 	switch e := expr.(type) {
 	case *ast.ParenExpr:
@@ -136,8 +128,7 @@ func endsWithName(expr ast.Expr, name string) bool {
 	return false
 }
 
-// Every forbidden form must be caught, including nested selectors and aliased imports; the allowed
-// operation must not hide a different one in the same file.
+// The allowed operation must not hide a different one in the same file.
 func TestBoundary_FacadeCheckCatchesBypasses(t *testing.T) {
 	cases := []struct {
 		name    string

@@ -2,8 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './app'
 
-// StrictMode намеренно включён: dev-режим дважды монтирует эффекты, и хуки дашборда обязаны переносить это
-// идемпотентно через флаг отмены. В продакшн-сборке StrictMode эффекты не дублирует.
+// StrictMode дважды монтирует эффекты в dev: хуки обязаны переносить это через флаг отмены.
 const rootElement = document.getElementById('root')
 
 if (rootElement === null) {

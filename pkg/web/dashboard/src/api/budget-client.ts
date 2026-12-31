@@ -9,8 +9,7 @@ import {
   type BudgetYaml,
 } from '../types/budget'
 
-// Клиент /api/budgets*. Ветвление по коду ошибки сервера, не по HTTP-статусу: 409 бывает и конфликтом
-// ревизии, и «всё ещё ограничено».
+// Ветвление по коду ошибки, не по HTTP-статусу: 409 бывает и конфликтом ревизии, и «всё ещё ограничено».
 
 export const BUDGET_ERROR_CONFLICT = 'budget_revision_conflict'
 export const BUDGET_ERROR_STILL_LIMITED = 'budget_still_limited'
@@ -67,7 +66,7 @@ export async function fetchBudgetView(scope: string): Promise<BudgetViewResponse
   return { view, yaml: isRecord(body) ? parseBudgetYaml(body.yaml) : null }
 }
 
-// updateBudget сохраняет override области; resumeError заполнен, когда сохранение прошло, а продолжение отклонено.
+// resumeError: сохранение прошло, а продолжение отклонено.
 export async function updateBudget(req: BudgetUpdateRequest): Promise<BudgetUpdateOutcome> {
   const outcome = parseBudgetUpdateOutcome(await request('/api/budgets/update', postInit(budgetUpdateToWire(req))))
   if (outcome === null) throw new BudgetApiError(200, '', 'budget update result is missing in the response')

@@ -9,11 +9,10 @@ import (
 	"syscall"
 )
 
-// errIdentityChanged means the PID now belongs to another process (or its identity cannot be proven).
+// The PID belongs to another process, or its identity cannot be proven.
 var errIdentityChanged = errors.New("the process is not the one that was started")
 
-// signalProcess sends sig to pid only when its start marker is the recorded one. The process handle is taken
-// before the check, so on Linux (pidfd) the signal cannot reach a process that reused the PID afterwards.
+// The handle is taken before the marker check: with pidfd a reused PID cannot get the signal.
 func signalProcess(pid int, marker string, sig syscall.Signal) error {
 	if marker == "" {
 		return fmt.Errorf("pid %d: %w: no start marker recorded", pid, errIdentityChanged)

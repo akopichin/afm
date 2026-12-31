@@ -18,7 +18,7 @@ export async function retryWithSSHKey(operation, {location, env, unlock}) {
   }
 }
 
-// Only the local key-loading process receives the answer. Git keeps using the user's SSH agent and host policy.
+// Only the local key-loading process gets the answer; Git keeps the user's SSH agent and host policy.
 export async function unlockSSHKey({ key, env, launcher, ask, command = 'ssh-add' }) {
   const directory = await mkdtemp(path.join(process.platform === 'darwin' ? '/tmp' : os.tmpdir(), 'afm-ssh-'));
   const address = path.join(directory, 's');

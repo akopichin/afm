@@ -35,7 +35,6 @@ describe('createReportCache', () => {
     await cache.load('s1', 'b')
     expect(cache.peek('s1', 'a')).toBeUndefined()
     expect(cache.peek('s1', 'b')).toHaveLength(1_500_000)
-    // An oversized report reaches its caller but is not stored, and does not push the stored ones out.
     await expect(cache.load('s1', 'big')).resolves.toHaveLength(3_000_000)
     expect(cache.peek('s1', 'big')).toBeUndefined()
     expect(cache.peek('s1', 'b')).toHaveLength(1_500_000)

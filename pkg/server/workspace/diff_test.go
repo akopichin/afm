@@ -14,21 +14,18 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// gitInit creates a repository in dir, failing the test on error.
 func gitInit(t *testing.T, dir string) {
 	t.Helper()
 	testenv.Git(t, dir, "init", "-q")
 }
 
-// gitCommitAll stages and commits everything in dir.
 func gitCommitAll(t *testing.T, dir, msg string) {
 	t.Helper()
 	testenv.Git(t, dir, "add", ".")
 	testenv.Git(t, dir, "commit", "-qm", msg)
 }
 
-// newFS builds a single-root FS and skips the test if openat2 is unavailable on
-// the running kernel (New degrades to zero roots — the real run is the Docker E2E).
+// Skips without openat2: New degrades to zero roots.
 func newFS(t *testing.T, root Root) FS {
 	t.Helper()
 	fs, err := New([]Root{root})
@@ -88,8 +85,7 @@ func TestDiff_NoRepoUnavailable(t *testing.T) {
 	}
 }
 
-// makeExternalRepo builds a git repo OUTSIDE any allowed root, committing relPath with the given secret
-// content, and returns the repo dir.
+// Outside any allowed root.
 func makeExternalRepo(t *testing.T, relPath, secret string) string {
 	t.Helper()
 	ext := t.TempDir()
@@ -150,8 +146,7 @@ func TestDiff_GitfileOutsideRootRefused(t *testing.T) {
 	}
 }
 
-// TestDiff_BinaryNoRepoUnavailable: a binary file with NO usable repo must NOT
-// report a bogus success — repo discovery runs before the binary response.
+// Repo discovery runs before the binary response.
 func TestDiff_BinaryNoRepoUnavailable(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "b.bin"), []byte{0x00, 0x01, 0x02, 0x00}, 0o644); err != nil {
@@ -164,8 +159,6 @@ func TestDiff_BinaryNoRepoUnavailable(t *testing.T) {
 	}
 }
 
-// TestDiff_BinaryInRepo: a binary file inside a repo reports Binary:true, with
-// status "modified" when tracked and "added" when untracked.
 func TestDiff_BinaryInRepo(t *testing.T) {
 	root := t.TempDir()
 	gitInit(t, root)
@@ -173,7 +166,6 @@ func TestDiff_BinaryInRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitCommitAll(t, root, "bin")
-	// Modify the tracked binary; add an untracked one.
 	if err := os.WriteFile(filepath.Join(root, "t.bin"), []byte{0x00, 0x02, 0x03}, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -194,17 +186,14 @@ func TestDiff_BinaryInRepo(t *testing.T) {
 	}
 }
 
-// TestDiff_OversizeBaselineTruncated: a HEAD blob larger than maxContentBytes is
-// reported modified+truncated without building a full diff body.
 func TestDiff_OversizeBaselineTruncated(t *testing.T) {
 	root := t.TempDir()
 	gitInit(t, root)
-	big := bytes.Repeat([]byte("a\n"), (maxContentBytes/2)+1024) // > maxContentBytes
+	big := bytes.Repeat([]byte("a\n"), (maxContentBytes/2)+1024)
 	if err := os.WriteFile(filepath.Join(root, "big.txt"), big, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gitCommitAll(t, root, "big")
-	// Shrink the working tree so the current content is tiny/viewable.
 	if err := os.WriteFile(filepath.Join(root, "big.txt"), []byte("small\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

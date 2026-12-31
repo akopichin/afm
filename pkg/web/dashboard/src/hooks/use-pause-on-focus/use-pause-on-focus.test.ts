@@ -3,8 +3,6 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePauseOnFocus } from './use-pause-on-focus'
 
-// makeDeferred — контролируемый промис: тест сам решает, когда он резолвится.
-// Нужен, чтобы моделировать «Send/blur/toggle пока pause ещё не завершился».
 function makeDeferred<T = void>() {
   let resolve!: (value: T) => void
   let reject!: (reason?: unknown) => void
@@ -15,7 +13,6 @@ function makeDeferred<T = void>() {
   return { promise, resolve, reject }
 }
 
-// Общий журнал вызовов — им проверяем ПОРЯДОК (continue до revise) в handleSend.
 function makeDeps() {
   const log: string[] = []
   const pauseStage = vi.fn((id: string) => {
@@ -96,7 +93,7 @@ describe('usePauseOnFocus', () => {
     const deps = makeDeps()
     const { result } = renderHook(() => usePauseOnFocus(deps))
     await act(async () => result.current.onFocus('s1', 'running'))
-    deps.log.length = 0 // сбрасываем pause из журнала — проверяем только send-порядок
+    deps.log.length = 0
 
     await act(async () => {
       await result.current.handleSend('s1', 'do X')
@@ -169,7 +166,6 @@ describe('usePauseOnFocus', () => {
     expect(result.current.isOwned('s2')).toBe(false)
   })
 
-  // --- Async-race hardening (review High/Medium/Low findings) ---
 
   it('handleSend awaits an in-flight pause before continue/revise (High #1: no revise before pause)', async () => {
     localStorage.setItem('afm.pauseOnFocus', 'true')
@@ -189,21 +185,19 @@ describe('usePauseOnFocus', () => {
     })
     const { result } = renderHook(() => usePauseOnFocus({ pauseStage, continueStage, reviseStage }))
 
-    // Фокус запускает pause, но он ещё НЕ завершился (deferred).
     act(() => result.current.onFocus('s1', 'running'))
     expect(result.current.hasActiveOp('s1')).toBe(true)
 
     await act(async () => {
       const sending = result.current.handleSend('s1', 'do X')
-      // Пока pause висит — ни continue, ни revise не должны были стартовать.
       expect(log).toEqual(['pause:s1'])
       paused.resolve()
       await sending
     })
 
-    // Порядок строго pause → continue → revise; стадия не осталась на паузе.
+    // Порядок строго pause -> continue -> revise.
     expect(log).toEqual(['pause:s1', 'continue:s1', 'revise:s1:do X'])
-    // После успешной доставки владение снимается сразу (промис, не polling).
+    // Владение снимает промис, а не polling.
     expect(result.current.hasActiveOp('s1')).toBe(false)
   })
 
@@ -219,7 +213,7 @@ describe('usePauseOnFocus', () => {
     let blurring!: Promise<unknown>
     act(() => {
       result.current.onBlur('s1', false)
-      // Pause ещё не завершился — resume не имеет права опередить его.
+      // Resume не должен опередить pause.
       expect(continueStage).not.toHaveBeenCalled()
     })
     await act(async () => {
@@ -230,8 +224,7 @@ describe('usePauseOnFocus', () => {
     })
 
     expect(continueStage).toHaveBeenCalledWith('s1')
-    // После continue стадия в 'resuming' (композер жив); владение снимает reconcile
-    // по observed running.
+    // Владение снимает reconcile по observed running.
     expect(result.current.isOwned('s1')).toBe(false)
     act(() => result.current.reconcile([{ id: 's1', status: 'running' }]))
     expect(result.current.hasActiveOp('s1')).toBe(false)
@@ -265,8 +258,7 @@ describe('usePauseOnFocus', () => {
   it('handleSend tolerates a stale continue rejection and still delivers the note (Medium #3)', async () => {
     localStorage.setItem('afm.pauseOnFocus', 'true')
     const pauseStage = vi.fn(() => Promise.resolve())
-    // Стадия уже уехала в running (внешний Continue) — continue 400-ит, но заметка
-    // всё равно должна доставиться.
+    // Внешний Continue: continue отвечает 400, но заметка должна доставиться.
     const continueStage = vi.fn(() => Promise.reject(new Error('400 not paused')))
     const reviseStage = vi.fn(() => Promise.resolve())
     const { result } = renderHook(() => usePauseOnFocus({ pauseStage, continueStage, reviseStage }))
@@ -277,8 +269,6 @@ describe('usePauseOnFocus', () => {
     })
 
     expect(reviseStage).toHaveBeenCalledWith('s1', 'note')
-    // Доставлено, несмотря на устаревший continue: владение снимается СРАЗУ после
-    // успешного revise (драйвится промисом, не polling).
     expect(result.current.hasActiveOp('s1')).toBe(false)
   })
 
@@ -296,7 +286,7 @@ describe('usePauseOnFocus', () => {
       await expect(result.current.handleSend('s1', 'note')).rejects.toThrow('revise failed')
     })
 
-    // Владение НЕ выброшено — пользователь может повторить отправку.
+    // Владение сохраняется для повтора.
     expect(result.current.hasActiveOp('s1')).toBe(true)
     expect(result.current.isOwned('s1')).toBe(true)
   })
@@ -308,16 +298,13 @@ describe('usePauseOnFocus', () => {
     await act(async () => result.current.onFocus('s1', 'running'))
     expect(result.current.isOwned('s1')).toBe(true)
 
-    // Устаревший до-паузный снапшот /api/status: 'running' ДО того, как мы увидели
-    // свою паузу применённой → владение НЕ снимаем (иначе композер бы схлопнулся).
+    // Устаревший до-паузный 'running' не снимает владение, иначе композер схлопнулся бы.
     act(() => result.current.reconcile([{ id: 's1', status: 'running' }]))
     expect(result.current.isOwned('s1')).toBe(true)
 
-    // Увидели свою паузу применённой…
     act(() => result.current.reconcile([{ id: 's1', status: 'paused' }]))
     expect(result.current.isOwned('s1')).toBe(true)
 
-    // …теперь 'running' — это настоящий внешний Continue → снимаем владение.
     act(() => result.current.reconcile([{ id: 's1', status: 'running' }]))
     expect(result.current.hasActiveOp('s1')).toBe(false)
   })
@@ -331,8 +318,7 @@ describe('usePauseOnFocus', () => {
     const { result } = renderHook(() => usePauseOnFocus({ pauseStage, continueStage, reviseStage }))
     await act(async () => result.current.onFocus('s1', 'running'))
 
-    // Клик «Resume now» на пустом поле сначала снимает фокус (blur), затем кликает —
-    // два resume подряд, пока первый continue ещё в полёте. Должен уйти ОДИН запрос.
+    // «Resume now» это blur плюс клик: должен уйти один запрос.
     await act(async () => {
       result.current.onBlur('s1', false)
       result.current.resumeNow('s1')
@@ -348,14 +334,13 @@ describe('usePauseOnFocus', () => {
   it('continue-success + revise-failure clears ownership (no false paused banner) — High #2', async () => {
     localStorage.setItem('afm.pauseOnFocus', 'true')
     const pauseStage = vi.fn(() => Promise.resolve())
-    const continueStage = vi.fn(() => Promise.resolve()) // continue OK → stage running
+    const continueStage = vi.fn(() => Promise.resolve())
     const reviseStage = vi.fn(() => Promise.reject(new Error('revise 500')))
     const { result } = renderHook(() => usePauseOnFocus({ pauseStage, continueStage, reviseStage }))
     await act(async () => result.current.onFocus('s1', 'running'))
     await act(async () => {
       await expect(result.current.handleSend('s1', 'note')).rejects.toThrow('revise 500')
     })
-    // Стадия уже running (continue прошёл) — владение снято, ложного баннера паузы нет.
     expect(result.current.hasActiveOp('s1')).toBe(false)
   })
 
@@ -370,15 +355,14 @@ describe('usePauseOnFocus', () => {
 
     let sending!: Promise<void>
     await act(async () => {
-      sending = result.current.handleSend('s1', 'x').catch(() => {}) // swallow — we assert state
+      sending = result.current.handleSend('s1', 'x').catch(() => {})
       await Promise.resolve()
     })
-    // Пользователь выключает toggle, пока revise в полёте — новая интенция (resume).
     await act(async () => {
       result.current.setEnabled(false)
       await Promise.resolve()
     })
-    // Просроченный revise отклоняется — НЕ должен воскресить владение (gen сменился).
+    // Просроченный revise не должен воскресить владение.
     await act(async () => {
       revised.reject(new Error('late revise'))
       await sending
@@ -391,7 +375,7 @@ describe('usePauseOnFocus', () => {
     localStorage.setItem('afm.pauseOnFocus', 'true')
     const revised = makeDeferred()
     const pauseStage = vi.fn(() => Promise.resolve())
-    // Первый continue успешен; ЛЮБОЙ второй continue 400-ит («уже running»).
+    // Любой второй continue отвечает 400.
     let continueCalls = 0
     const continueStage = vi.fn(() => {
       continueCalls += 1
@@ -407,7 +391,6 @@ describe('usePauseOnFocus', () => {
       await Promise.resolve()
       await Promise.resolve() // дать continue (успех) развязаться → resumedRef.add
     })
-    // Пользователь выключает toggle, пока revise в полёте.
     await act(async () => {
       result.current.setEnabled(false)
       await Promise.resolve()
@@ -417,7 +400,6 @@ describe('usePauseOnFocus', () => {
       await sending
       await Promise.resolve()
     })
-    // Второй continue НЕ ушёл (эпизод уже резюмирован), ложного владения нет.
     expect(continueStage).toHaveBeenCalledTimes(1)
     expect(result.current.hasActiveOp('s1')).toBe(false)
   })
@@ -435,12 +417,10 @@ describe('usePauseOnFocus', () => {
       sending = result.current.handleSend('s1', 'x')
       await Promise.resolve()
     })
-    // revise ещё в полёте (op='resuming'). Промежуточный опрос статуса НЕ должен
-    // снять владение — иначе композер размонтировался бы во время Send.
+    // Иначе композер размонтировался бы во время Send.
     expect(result.current.hasActiveOp('s1')).toBe(true)
     act(() => result.current.reconcile([{ id: 's1', status: 'running' }]))
     expect(result.current.hasActiveOp('s1')).toBe(true)
-    // Завершаем revise — владение снимается промисом, сразу.
     await act(async () => {
       revised.resolve()
       await sending
@@ -477,7 +457,7 @@ describe('usePauseOnFocus', () => {
 
     await act(async () => result.current.setEnabled(false))
 
-    // Ни одного лишнего запроса от повторного прогона апдейтера в StrictMode.
+    // Повтор апдейтера в StrictMode не даёт лишних запросов.
     expect(deps.continueStage).toHaveBeenCalledTimes(2)
     expect(deps.continueStage).toHaveBeenCalledWith('s1')
     expect(deps.continueStage).toHaveBeenCalledWith('s2')
@@ -499,15 +479,12 @@ describe('usePauseOnFocus', () => {
       sending = result.current.handleSend('s1', 'x')
       await Promise.resolve()
     })
-    // revise ещё в полёте — композер обязан оставаться (hasActiveOp).
     expect(result.current.hasActiveOp('s1')).toBe(true)
 
     await act(async () => {
       revised.resolve()
       await sending
     })
-    // Композер держался смонтированным весь in-flight Send (High #1: сохранность
-    // черновика). На успехе владение снимается СРАЗУ (промис, не polling).
     expect(result.current.hasActiveOp('s1')).toBe(false)
   })
 

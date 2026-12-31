@@ -14,7 +14,6 @@ export async function eventually(get, { timeout = 20000, what = 'condition' } = 
   throw Error('Timed out waiting for ' + what);
 }
 
-// A disposable HOME for a real AFM process, with Docker and the browser off.
 export async function tempHome(t) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'desktop-'));
   await mkdir(path.join(home, '.afm'), { recursive: true });
@@ -29,7 +28,6 @@ export async function tempHome(t) {
   return { home, env };
 }
 
-// Kills the host and every run registered in this home, then waits until nothing answers.
 export async function stopEverything(home) {
   const pids = [];
   for (const dir of ['active-runs']) {

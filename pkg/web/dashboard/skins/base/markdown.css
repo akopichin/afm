@@ -1,5 +1,3 @@
-/* pkg/web/dashboard/public/skins/base/markdown.css
-   Shared markdown rendering (plan, agent messages, dialog history). */
 
 .md p { margin: 6px 0; }
 .md > :first-child { margin-top: 0; }

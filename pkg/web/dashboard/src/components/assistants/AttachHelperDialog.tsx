@@ -8,16 +8,12 @@ import { HELPER_TRIGGERS, HELPER_TRIGGER_LABELS } from '../../lib/helper-trigger
 export type AttachHelperDialogProps = {
   stageId: string
   stageTitle: string
-  // profiles — resolved in this stage's context, so the executor shown is the one the helper would run on.
+  // Resolved in this stage's context, so the executor shown is the real one.
   profiles: AssistantProfile[]
   onAttached: (taskId: string) => void
   onCancel: () => void
 }
 
-// AttachHelperDialog — the human entry point for attaching a helper task to a stage (POST
-// /api/stages/{id}/assistants). Distinct from AttachAssistantDialog, which previews an assignment before it is
-// sent; this one creates a fresh top-level task from the operator's own choices. Focus, Escape and Tab-wrap
-// come from the shared useModalDialog.
 export function AttachHelperDialog({ stageId, stageTitle, profiles, onAttached, onCancel }: AttachHelperDialogProps): ReactElement {
   const unknownPrefix = useUnknownCommandName()
   const available = profiles.filter((p) => p.available)
@@ -32,7 +28,7 @@ export function AttachHelperDialog({ stageId, stageTitle, profiles, onAttached, 
 
   useModalDialog(modalRef, onCancel)
 
-  // Profiles load after the dialog opens, so the choice falls back to the first available one until picked.
+  // Profiles load after the dialog opens.
   const selected = available.find((p) => p.id === chosenId) ?? available[0] ?? null
   const canSubmit = selected !== null && instruction.trim() !== '' && !submitting
 

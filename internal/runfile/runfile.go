@@ -1,5 +1,4 @@
-// Package runfile reads agent-writable run files without following a symlink, waiting on a FIFO or reading past a
-// limit: whatever an agent puts in a file's place cannot redirect, block or exhaust a reader.
+// Package runfile reads agent-writable run files so no symlink, FIFO or huge file can redirect, block or exhaust.
 package runfile
 
 import (
@@ -10,16 +9,14 @@ import (
 	"strings"
 )
 
-// ErrTooLarge is a file over the limit its reader allows.
 var ErrTooLarge = errors.New("file is too large")
 
 var errNotRegular = errors.New("not a regular file")
 
-// LookupHook is a test seam that runs once the directory parts[:i+1] of rel is held by descriptor.
+// LookupHook is a test seam, run once the directory parts[:i+1] of rel is held by descriptor.
 var LookupHook func(rel string, i int)
 
-// OpenBeneath opens the slash-separated rel under root one component at a time from its parent's descriptor,
-// refusing symlinks: a component swapped during the walk cannot redirect it, which no pathname recheck promises.
+// Opens component by component from the parent's descriptor: a swap during the walk cannot redirect it.
 func OpenBeneath(root *os.Root, rel string, wantDir bool) (*os.File, error) {
 	parts := strings.Split(rel, "/")
 	for _, part := range parts {
@@ -47,8 +44,7 @@ func OpenBeneath(root *os.Root, rel string, wantDir bool) (*os.File, error) {
 	return openAt(dir, parts[last], wantDir)
 }
 
-// Open opens the regular file rel names. Reads then come from the file the descriptor pinned, whatever is renamed
-// afterwards.
+// Reads come from the file the descriptor pinned, whatever is renamed afterwards.
 func Open(root *os.Root, rel string) (*os.File, fs.FileInfo, error) {
 	f, err := OpenBeneath(root, rel, false)
 	if err != nil {
@@ -65,8 +61,7 @@ func Open(root *os.Root, rel string) (*os.File, fs.FileInfo, error) {
 	return f, info, nil
 }
 
-// Read returns the whole regular file rel names, or ErrTooLarge when it holds more than limit bytes, also when it
-// grows while it is read.
+// Read returns ErrTooLarge past limit, also when the file grows while read.
 func Read(root *os.Root, rel string, limit int64) ([]byte, error) {
 	f, info, err := Open(root, rel)
 	if err != nil {

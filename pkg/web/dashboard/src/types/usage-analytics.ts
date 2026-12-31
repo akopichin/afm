@@ -1,6 +1,5 @@
-// Клиентский контракт GET /api/usage/analytics (pkg/server/usage_analytics_dto.go); тест читает те же golden JSON.
-// null — «неизвестно», 0 — измеренный ноль. Деньги и токены необязательны: в режиме, который их скрывает, их нет
-// на любой глубине — парсер выбрасывает их, даже если сервер прислал лишнее.
+// GET /api/usage/analytics. null: неизвестно, 0: измеренный ноль. Деньги и токены, скрытые режимом, парсер
+// выбрасывает, даже если сервер их прислал.
 
 export const USAGE_MODES = ['full', 'no_money', 'time_only'] as const
 export type UsageAnalyticsMode = (typeof USAGE_MODES)[number]
@@ -18,10 +17,10 @@ const SCOPES: readonly UsageScope[] = ['all', 'stage', 'run_wide', 'unattributed
 const SORTS: readonly UsageSort[] = ['cost', 'tokens', 'time', 'jobs', 'name', 'model', 'started']
 const DIRS: readonly UsageDir[] = ['asc', 'desc']
 
-// /api/status: ровно столько, чтобы открыть детали и заметить, что они изменились. revision непрозрачна.
+// revision непрозрачна.
 export type UsageAnalyticsStatus = { revision: string; mode: UsageAnalyticsMode; counts: UsageCounts | null }
 
-// Число моделей и агентов run-wide каталога; приходит в /api/status, чтобы вход в детали показал их, не запрашивая аналитику.
+// Run-wide каталог; из /api/status, без запроса аналитики.
 export type UsageCounts = { models: number; agents: number }
 
 export type UsageTime = { durationMs: number | null; measuredJobs: number; unknownJobs: number }
@@ -47,20 +46,20 @@ export type UsageTokens = {
 
 export type UsageMoney = { estimatedCostUsd: number | null; pricedJobs: number; unpricedJobs: number }
 
-// Данные, существующие не во всех режимах: tokens — кроме time_only, money — только в full.
+// tokens кроме time_only, money только в full.
 export type UsageSpend = { tokens?: UsageTokens; money?: UsageMoney }
 
 export type UsageMetrics = { jobs: number; activeJobs: number; agentTime: UsageTime } & UsageSpend
 
 export type UsageAgent = { id: string; kind: string; title: string; outsideRunTotal: boolean }
 
-// colorOrdinal — порядок первого появления модели в ране; null у корзины Unknown.
+// colorOrdinal: порядок появления модели в ране; null у Unknown.
 export type UsageModelRef = { key: string; channel: string; model: string; colorOrdinal: number | null }
 
 export type UsageModelState = 'single' | 'mixed' | 'unknown'
 export type UsageModelSource = 'observed' | 'hint' | 'legacy' | 'mixed'
 
-// Строка Breakdown/сравнения: одна модель или один агент со всеми его jobs.
+// Одна модель или один агент со всеми jobs.
 export type UsageRow = UsageMetrics & {
   key: string
   label: string
@@ -68,14 +67,13 @@ export type UsageRow = UsageMetrics & {
   model: UsageModelRef | null
   modelState: UsageModelState | null
   modelSource: UsageModelSource | null
-  // agents — число разных агентов с job этой модели в границах запроса; у строки агента и у старого сервера null.
+  // null у строки агента и у старого сервера.
   agents: number | null
 }
 
 export type UsageJobStatus = 'running' | 'ok' | 'error' | 'interrupted' | 'idle_timeout' | 'usage_limit' | 'cancelled' | 'yielded'
 
-// durationMs — null, когда конец неизвестен, у running — прошедшее время на asOf; runOffsetMs — null, если у job
-// нет места на шкале рана.
+// durationMs: null при неизвестном конце, у running прошедшее на asOf. runOffsetMs: null вне шкалы.
 export type UsageJob = UsageSpend & {
   id: string
   title: string
@@ -129,7 +127,7 @@ export type UsageCompleteness = { time: UsageCoverage; tokens?: UsageCoverage; p
 export type UsageStoreHealth = 'ok' | 'unavailable' | 'absent' | 'disabled'
 export type UsageHealth = { usage: UsageStoreHealth; jobs: UsageStoreHealth; startFailedJobs: number }
 
-// Нормализованный запрос, на который сервер ответил: клиент отбрасывает ответы, не совпавшие с его состоянием.
+// Ответы, не совпавшие с состоянием клиента, отбрасываются.
 export type UsageQuery = {
   view: UsageView
   group: UsageGroup
@@ -169,7 +167,7 @@ export type UsageAnalytics = {
 export type UsageErrorCode = 'invalid_param' | 'stale_cursor'
 export type UsageAnalyticsErrorBody = { code: UsageErrorCode; message: string }
 
-// metricsForMode повторяет UsageAnalyticsMode.Metrics на сервере: порядок — порядок кнопок Compare.
+// Как UsageAnalyticsMode.Metrics на сервере; порядок это порядок кнопок Compare.
 export function metricsForMode(mode: UsageAnalyticsMode): UsageMetric[] {
   const metrics: UsageMetric[] = []
   if (mode === 'full') metrics.push('cost')
@@ -178,14 +176,14 @@ export function metricsForMode(mode: UsageAnalyticsMode): UsageMetric[] {
   return metrics
 }
 
-// modeAllowsSort — сервер отвечает 400 на сортировку, для которой в режиме нет данных.
+// На сортировку без данных сервер отвечает 400.
 export function modeAllowsSort(mode: UsageAnalyticsMode, sort: UsageSort): boolean {
   if (sort === 'cost') return mode === 'full'
   if (sort === 'tokens') return mode !== 'time_only'
   return true
 }
 
-// allowedSorts — ключи сортировки вида; у Charts сортировки нет.
+// У Charts сортировки нет.
 export function allowedSorts(view: UsageView): UsageSort[] {
   if (view === 'breakdown') return ['cost', 'tokens', 'time', 'jobs', 'name']
   if (view === 'jobs') return ['cost', 'tokens', 'time', 'model', 'started', 'name']
@@ -214,12 +212,11 @@ function num(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
-// countOrNull — неотрицательное целое; всё остальное (поле отсутствует у старого сервера) — null.
 function countOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
 }
 
-// numOrNull — null означает «неизвестно» и не превращается в 0.
+// null не превращается в 0.
 function numOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
@@ -262,7 +259,7 @@ function parseMoney(raw: unknown): UsageMoney | undefined {
   return { estimatedCostUsd: numOrNull(raw.estimated_cost_usd), pricedJobs: num(raw.priced_jobs), unpricedJobs: num(raw.unpriced_jobs) }
 }
 
-// parseSpend оставляет только то, что режим вправе показывать: ключа нет вовсе, а не undefined-значения.
+// Скрытых режимом ключей нет вовсе, а не undefined.
 function parseSpend(raw: Obj, mode: UsageAnalyticsMode): UsageSpend {
   const spend: UsageSpend = {}
   const tokens = mode === 'time_only' ? undefined : parseTokens(raw.tokens)
@@ -436,8 +433,7 @@ function parseCatalog(raw: unknown): UsageCatalog {
   }
 }
 
-// parseUsageAnalytics приводит ответ сервера к клиентским типам; null — это не ответ аналитики (неизвестный
-// вид/режим или нет данных своего вида), его надо считать сбоем, а не пустым результатом.
+// null это сбой, а не пустой результат.
 export function parseUsageAnalytics(raw: unknown): UsageAnalytics | null {
   if (!isObj(raw)) return null
   const view = oneOf(VIEWS, raw.view)
@@ -472,8 +468,7 @@ export function parseUsageAnalytics(raw: unknown): UsageAnalytics | null {
   }
 }
 
-// parseUsageAnalyticsStatus — блок analytics из /api/status; без валидных revision и mode (старый сервер)
-// capability считается отсутствующей.
+// Без валидных revision и mode (старый сервер) capability нет.
 export function parseUsageAnalyticsStatus(raw: unknown): UsageAnalyticsStatus | null {
   if (!isObj(raw) || typeof raw.revision !== 'string') return null
   const mode = oneOf(USAGE_MODES, raw.mode)

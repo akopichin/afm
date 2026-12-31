@@ -9,7 +9,6 @@ export type SideAgentQueueProps = {
   removal: Readonly<Record<string, QueueRemoval>>
   stages: { id: string; title: string }[]
   onRemove: (messageId: string) => void
-  // Куда уйдёт фокус, когда после удаления в очереди не осталось действий.
   onFocusComposer: () => void
 }
 
@@ -32,18 +31,17 @@ function QueuedText({ text }: { text: string }): ReactElement {
   )
 }
 
-// SideAgentQueue — сообщения, принятые сервером, но ещё не взятые агентом в работу. Принято не значит
-// прочитано; запись можно убрать без подтверждения, пока её не забрал ход.
+// Принято сервером, но ещё не взято в работу: убрать можно, пока не забрал ход.
 export function SideAgentQueue({ queue, removal, stages, onRemove, onFocusComposer }: SideAgentQueueProps): ReactElement | null {
   const buttons = useRef(new Map<string, HTMLButtonElement>())
-  // Удалённая запись и её соседа по очереди: фокус переезжает, когда запись реально ушла из очереди.
+  // Фокус переезжает, когда запись реально ушла из очереди.
   const pendingFocus = useRef<{ id: string; fallbackId: string | null } | null>(null)
 
   useEffect(() => {
     const pending = pendingFocus.current
     if (pending === null || queue.some((m) => m.messageId === pending.id)) return
     pendingFocus.current = null
-    // Пользователь уже мог перейти в другое место — его фокус не трогаем.
+    // Пользователь уже мог уйти в другое место.
     if (document.activeElement !== document.body) return
     const next = pending.fallbackId === null ? undefined : buttons.current.get(pending.fallbackId)
     if (next !== undefined) next.focus()

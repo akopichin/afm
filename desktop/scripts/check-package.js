@@ -40,23 +40,20 @@ if (process.platform === 'darwin') {
   const launcher = await stat(path.join(bundle, 'register-afm-links'));
   if (!(launcher.mode & 0o111)) throw Error('The Linux package is missing an executable AFM link registrar.');
 }
-// The executable inside the package, not the one the build chose, must carry the stage browser hook and fit this machine.
 const sidecar = await verifySidecar(binary);
 console.log(bundle, sidecar.version, sidecar.platform + '/' + sidecar.arch);
 
-// What the tests resolve and what the package carries must be the same executable.
 const digest = async file => createHash('sha256').update(await readFile(file)).digest('hex');
 const [tested, packaged] = [await digest(await afmBinary()), await digest(binary)];
 if (tested !== packaged) throw Error(`The package carries a different AFM (${packaged.slice(0, 12)}) than the tests used (${tested.slice(0, 12)}).`);
 console.log('AFM sha256', packaged);
 
-// The pinned chrome-devtools-mcp must start from the package alone: no copy on PATH, no Node or npm install.
+// The pinned chrome-devtools-mcp must start from the package alone: no PATH copy, Node or npm.
 const mcpScript = path.join(resources, 'app.asar.unpacked/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js');
 const electron = process.platform === 'darwin' ? path.join(bundle, 'AFM Desktop.app/Contents/MacOS/AFM Desktop')
   : path.join(bundle, process.platform === 'win32' ? 'AFM Desktop.exe' : 'AFM Desktop');
 const home = await mkdtemp(path.join(os.tmpdir(), 'afm-desktop-mcp-'));
-// The packaged files are always run (with this Node); the app's own runtime is run too where it can load. A Mac
-// must run it; a Linux container without the GUI libraries cannot, and says so instead of passing silently.
+// A Mac must also run the app's runtime; Linux without GUI libraries cannot, and says so.
 async function mcpVersion(node, env) {
   await writeMcpWrapper(home, { node, script: mcpScript, env });
   return execFileSync(mcpWrapperPath(home), ['--version'], { encoding: 'utf8', env: { HOME: home, PATH: '/usr/bin:/bin' } }).trim();

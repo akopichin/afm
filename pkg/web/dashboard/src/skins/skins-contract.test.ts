@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest'
-// Authoritative source skins, inlined as strings by Vite (?raw). Typed by vite/client.
 import tokensCss from '../../skins/base/tokens.css?raw'
 import feedWorkspaceCss from '../../skins/base/feed-workspace.css?raw'
 import planPanelCss from '../../skins/base/plan-panel.css?raw'
@@ -89,7 +88,7 @@ describe('skins CSS contract — table separator row', () => {
 })
 
 describe('skins CSS contract — on-accent text contrast', () => {
-  // Every rule that paints text on the accent fill: it must use the canvas token (readable in all skins), never white.
+  // Text on the accent fill uses the canvas token, never white.
   const onAccentBlocks = Array.from(planPanelCss.matchAll(/([^{}]*(?:\.btn-send|#btn-approve|#btn-revise)[^{}]*)\{([^}]*)\}/g))
     .map((m) => ({ selector: (m[1] ?? '').trim(), body: m[2] ?? '' }))
     .filter((b) => /background:\s*var\(--accent-primary(-hover)?\)/.test(b.body))
@@ -175,10 +174,7 @@ describe('skins CSS contract — reduced motion (Task 5)', () => {
   })
 })
 
-// assistants.css (T3.9/T3.10's helper-task rail rows + task feed) is a structural, skin-agnostic stylesheet
-// — §15.3 requires it to apply independently of whichever skin is active, so EVERY skin must import it
-// explicitly. Checked by exact string per skin (no glob) so a forgotten import fails loudly here instead of
-// silently rendering an unstyled rail branch under whichever skin's author forgot the line.
+// Every skin must import assistants.css: a forgotten import would silently leave the rail unstyled.
 describe('skins CSS contract — assistants.css is imported by every skin (T3.10)', () => {
   const IMPORT_LINE = '@import url("../base/assistants.css");'
 
@@ -188,7 +184,6 @@ describe('skins CSS contract — assistants.css is imported by every skin (T3.10
   it('coffee imports assistants.css', () => expect(coffeeIndexCss).toContain(IMPORT_LINE))
 })
 
-// cost-panel.css styles the Cost tab, which is always present, so every skin imports it explicitly.
 describe('skins CSS contract — cost-panel.css is imported by every skin', () => {
   const IMPORT_LINE = '@import url("../base/cost-panel.css");'
 
@@ -198,8 +193,6 @@ describe('skins CSS contract — cost-panel.css is imported by every skin', () =
   it('coffee imports cost-panel.css', () => expect(coffeeIndexCss).toContain(IMPORT_LINE))
 })
 
-// stage-note.css styles the Stage note block above the feed: structural and skin-agnostic like assistants.css, so
-// every skin imports it explicitly.
 describe('skins CSS contract — stage-note.css is imported by every skin', () => {
   const IMPORT_LINE = '@import url("../base/stage-note.css");'
 
@@ -254,8 +247,6 @@ describe('skins CSS contract — stage-note.css is imported by every skin', () =
   })
 })
 
-// mesh.css (Agent Mesh Phase 7, T7.3's Team view) is a structural, skin-agnostic stylesheet, same posture as
-// assistants.css above — every skin must import it explicitly, checked by exact string per skin.
 describe('skins CSS contract — mesh.css is imported by every skin (T7.3)', () => {
   const IMPORT_LINE = '@import url("../base/mesh.css");'
 
@@ -306,7 +297,7 @@ describe('skins CSS contract — Team view leans ONLY on the semantic token laye
   }
 
   it('every var(--x) mesh.css references is declared in tokens.css\'s shared semantic layer (or locally in mesh.css)', () => {
-    // A custom property mesh.css declares itself (e.g. the avatar's --agent-color) needs nothing from a skin.
+    // A property mesh.css declares itself needs nothing from a skin.
     const declared = new Set([...declaredVarNames(tokensCss), ...declaredVarNames(meshCss)])
     const used = allVarNames(meshCss)
     const undeclared = [...used].filter((name) => !declared.has(name))
@@ -460,10 +451,9 @@ describe('skins CSS contract — stage people panel', () => {
 
   it('on a phone gives the title of a header with stage buttons its natural width, not a percentage of its own grid column', () => {
     const phone = layoutCss.slice(layoutCss.indexOf('@media (max-width: 600px)', layoutCss.indexOf('.workspace-header-actions')))
-    // A percentage max-width resolves against the auto column the title sits in and squeezes it to "Build …".
+    // A percentage max-width resolves against the auto column and squeezes the title.
     expect(phone).toMatch(/\.workspace-header:has\(\.stage-buttons\) \.workspace-title\s*\{[^}]*max-width:\s*none/)
     expect(phone).toMatch(/\.workspace-header:has\(\.stage-buttons\)\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*max-content\)\s+auto\s+minmax\(0,\s*1fr\)\s+auto/)
-    // Buttons span title, status and the free column; the right-hand group stays in the last column.
     expect(phone).toMatch(/\n  \.stage-buttons\s*\{[^}]*grid-column:\s*1 \/ 4/)
     expect(phone).toMatch(/\.workspace-header:has\(\.stage-buttons\) \.attention-nav\s*\{[^}]*grid-column:\s*4/)
     expect(phone).toMatch(/\.workspace-header:has\(\.stage-buttons\) \.workspace-header-actions\s*\{[^}]*grid-column:\s*4/)
@@ -473,14 +463,14 @@ describe('skins CSS contract — stage people panel', () => {
     const wideBlock = meshCss.match(/@media not all and \(max-width: 1180px\)\s*\{[^@]*?\n\}/)?.[0] ?? ''
     expect(wideBlock).toMatch(/\.stage-people:not\(\.open\)\s*\{[^}]*display:\s*none/)
     expect(rule(meshCss, '.stage-people')).not.toMatch(/display:\s*none|visibility:\s*hidden/)
-    // The drawer hides itself by sliding out, never with display: none.
+    // The drawer slides out, never display: none.
     const narrow = meshCss.slice(meshCss.indexOf('@media (max-width: 1180px)'), meshCss.indexOf('@media (prefers-reduced-motion', meshCss.indexOf('@media (max-width: 1180px)')))
     expect(narrow).not.toMatch(/\.stage-people:not\(\.open\)/)
   })
 
   it('shows the opening drawer at once so it can take the focus, and delays hiding it until it has slid out', () => {
     const narrow = meshCss.slice(meshCss.indexOf('@media (max-width: 1180px)'))
-    // A visibility transition keeps `hidden` for its whole first frame, and focus() on a hidden element is a no-op.
+    // A visibility transition keeps `hidden` for the first frame, and focus() on hidden is a no-op.
     expect(rule(narrow, '.stage-people.open')).toMatch(/transition:[^;]*visibility\s+0s/)
     expect(rule(narrow, '.stage-people')).toMatch(/transition:[^;]*visibility\s+var\(--motion-fast, 120ms\)/)
   })
@@ -510,7 +500,6 @@ describe('skins CSS contract — People and Run team separators', () => {
   })
 
   it('gives both separators the Stages hit area and centered grip with keyboard focus feedback', () => {
-    // The shared rules may live in layout.css alongside the Stages divider or in mesh.css.
     const css = `${layoutCss}\n${meshCss}`
     expect(rule(css, '.panel-resizer')).toMatch(/position:\s*absolute/)
     expect(rule(css, '.panel-resizer')).toMatch(/width:\s*11px/)
@@ -551,7 +540,7 @@ describe('skins CSS contract — composer options bar', () => {
   it('.composer-opts pins the single toggle to the right edge', () => {
     const r = rule(feedWorkspaceCss, '.composer-opts')
     expect(r).toMatch(/justify-content:\s*flex-end/)
-    // space-between с ОДНИМ ребёнком прижало бы тумблер влево — это и был баг.
+    // space-between с одним ребёнком прижимал бы тумблер влево.
     expect(r).not.toMatch(/space-between/)
   })
   it('drops the orphaned-hint rule along with the span it styled', () => {
@@ -559,43 +548,28 @@ describe('skins CSS contract — composer options bar', () => {
   })
 })
 
-// T11.1 — visual theme matrix (§15.4): every helper-agents/collaboration UI surface built across Stages
-// 0-10 lives in this ONE structural stylesheet (assistants.css's own header comment: "must render sanely
-// under a skin_dir override that has never heard of this feature"). "Один удачный Graphite-скриншот
-// завершением тематизации не является" — a screenshot can't be taken in this environment (no browser
-// tooling here), so these tests are the actual mechanical proof: every custom property this file touches
-// really is part of the shared semantic layer every skin (including a brand-new one, or a user's own
-// skin_dir that predates this feature and knows nothing about it) already provides, not a color literal or
-// an undefined/skin-specific name that only happens to resolve correctly under the 3 shipped skins today.
+// This stylesheet must render under any skin_dir: only the shared semantic tokens.
 describe('skins CSS contract — helper-agents UI surfaces lean ONLY on the semantic token layer (T11.1)', () => {
-  // allVarNames extracts every custom-property NAME referenced via var(--x...) in css (dedup by Set).
   function allVarNames(css: string): Set<string> {
     return new Set([...css.matchAll(/var\((--[a-zA-Z0-9-]+)/g)].map((m) => m[1] as string))
   }
-  // declaredVarNames extracts every custom-property NAME declared (left-hand side) anywhere in css.
   function declaredVarNames(css: string): Set<string> {
     return new Set([...css.matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)].map((m) => m[1] as string))
   }
 
-  // --assistant-depth is the ONE documented exception: a per-row value set inline from React
-  // (AssistantTaskRow.tsx), not a global design token any skin is expected to declare — it always carries
-  // its own `, 1` fallback in assistants.css, which is exactly how a locally-scoped custom property (as
-  // opposed to a global token) is supposed to be used.
+  // Set inline from React with its own fallback, not a skin token.
   const LOCAL_INLINE_VARS = new Set(['--assistant-depth'])
 
   it('every var(--x) assistants.css references is declared in tokens.css\'s shared semantic layer', () => {
     const declared = declaredVarNames(tokensCss)
     const used = allVarNames(assistantsCss)
     const undeclared = [...used].filter((name) => !declared.has(name) && !LOCAL_INLINE_VARS.has(name))
-    // A regression here means assistants.css grew a dependency on something only the 3 shipped skins'
-    // index.css files happen to define (or, worse, a plain typo like the real --surface-base bug this test
-    // was written to catch) — invisible on Graphite/Goga/Nova Corps today, but broken on day one for any
-    // skin_dir that only promises tokens.css's own documented contract.
+    // A token only the shipped skins define (or a typo) would break any other skin_dir.
     expect(undeclared, `assistants.css references undeclared custom properties: ${undeclared.join(', ')}`).toEqual([])
   })
 
   it('assistants.css never hardcodes a color literal (hex/rgb/hsl) outside of its token references', () => {
-    // Strip comments first so documentation examples never produce a false positive.
+    // So documentation examples give no false positive.
     const withoutComments = assistantsCss.replace(/\/\*[\s\S]*?\*\//g, '')
     const hexLiterals = withoutComments.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []
     const rawColorFns = withoutComments.match(/\b(?:rgb|rgba|hsl|hsla)\(\s*[0-9]/g) ?? []
@@ -603,10 +577,7 @@ describe('skins CSS contract — helper-agents UI surfaces lean ONLY on the sema
     expect(rawColorFns, `hardcoded rgb()/hsl() colors found: ${rawColorFns.join(', ')}`).toEqual([])
   })
 
-  // Confidence check (not a browser smoke test — none is available in this environment, see dev-plan.md's
-  // Review decisions for this known limitation): every UI surface §15.4/T11.1 names has SOME rule in this
-  // stylesheet, so "renders sanely under an unaware skin" is actually exercised by the two tests above for
-  // all of them, not just whichever one a manual screenshot happened to cover.
+  // Every UI surface has some rule here, so the two tests above cover all of them.
   it.each([
     ['helper-task rail branch toggle', '.assistant-branch-toggle-wrap'],
     ['helper-task rail row (nested delegation uses the SAME row + --assistant-depth, no per-depth variant)', '.assistant-task-item'],
@@ -652,14 +623,14 @@ describe('skins CSS contract — dense shell and stage rail', () => {
 
   it('draws the dialog answer field border from --control-border in every skin', () => {
     expect(rule(dialogChannelCss, '.dialog-pending .dialog-custom')).toMatch(/border:\s*1px solid var\(--control-border\)/)
-    // Любое правило (в т.ч. список селекторов или псевдокласс) с .dialog-custom и border* перебивает токен.
+    // Любое правило с .dialog-custom и border* перебивает токен.
     const dialogCustomRules = (css: string) =>
       Array.from(css.matchAll(/([^{}]*\.dialog-custom[^{}]*)\{([^}]*)\}/g), (m) => ({ selector: m[1] ?? '', body: m[2] ?? '' }))
         .filter((r) => /\bborder(?:-[a-z-]+)?\s*:/.test(r.body))
     for (const skinCss of [graphiteIndexCss, gogaIndexCss, novacorpsIndexCss, coffeeIndexCss]) {
       expect(dialogCustomRules(skinCss)).toEqual([])
     }
-    // Состояние :focus в базе вправе менять рамку; остальные правила рамки обязаны брать токен.
+    // Только :focus вправе менять рамку не токеном.
     const baseRules = dialogCustomRules(dialogChannelCss).filter((r) => !r.selector.includes(':focus'))
     expect(baseRules.length).toBeGreaterThan(0)
     expect(baseRules.every((r) => r.body.includes('var(--control-border)'))).toBe(true)
@@ -695,7 +666,7 @@ describe('skins CSS contract — global typography', () => {
     expect(resetCss).toMatch(/button, input, textarea, select \{ font: inherit; \}/)
   })
 
-  // Mono is reserved for ids, numbers and code; every other selector in these files reads as UI text.
+  // Mono is reserved for ids, numbers and code.
   const MONO_ALLOWED = new Set([
     '.rail-foot',
     '.feed-focus-wait-count,\n.workspace-tab-count',
@@ -759,11 +730,9 @@ describe('skins CSS contract — shell parity (rail, header, tabs, stage header,
     expect(runMetricsCss).not.toContain('.metric-icon')
   })
 
-  // The hidden 260px tooltip, centred on the tile, is scrollable overflow even at opacity 0: it widened the page
-  // at 390px and again at 601-640px. Narrow widths anchor it to the tile's right edge instead of hiding it,
-  // so hover and keyboard focus still explain the tile.
+  // The hidden tooltip is scrollable overflow even at opacity 0 and widened the page on narrow widths.
   describe('cost tooltip never widens the page', () => {
-    // Bodies of every `@media (max-width: Npx)` block, found by brace matching (blocks contain nested rules).
+    // Brace matching: blocks contain nested rules.
     const maxWidthBlocks = (css: string) => {
       const blocks: { px: number; body: string }[] = []
       for (const m of css.matchAll(/@media \(max-width:\s*(\d+)px\)\s*\{/g)) {
@@ -842,7 +811,7 @@ describe('skins CSS contract — small tone text on tints uses the AA text token
     }
   })
 
-  // Neutral text is not covered by the pure-tone scan, so the two rules that keep it on AA are pinned here.
+  // Neutral text is not covered by the pure-tone scan.
   it('selected and unread rows read their muted text as the stronger secondary token', () => {
     expect(meshCss).toMatch(
       /\.team-person-row\.active,\s*\.team-thread-item:is\(\.active, \.unread\)\s*\{\s*--text-muted:\s*var\(--text-secondary\);/,
@@ -887,12 +856,10 @@ describe('skins CSS contract — small tone text on tints uses the AA text token
   })
 })
 
-// --- Structural contrast guards over every shipped stylesheet ---------------------------------------------
 
 type Declaration = { file: string; line: number; selector: string; property: string; value: string }
 
-// A pure tone (accent, status, palette colour) has too little headroom for small text on any tint of itself.
-// Small text must use a --*-text token or the --tone-text-mix recipe; the pure tone stays for fills and icons.
+// A pure tone has too little headroom for small text on its own tint: text uses --*-text or --tone-text-mix.
 const SHIPPED_CSS = import.meta.glob<string>(
   ['../../skins/base/*.css', '../../skins/*/index.css', '../../chat-composer.css', '../../side-agent.css'],
   { query: '?raw', import: 'default', eager: true },
@@ -914,9 +881,7 @@ function splitSelectors(selector: string): string[] {
   return parts
 }
 
-// scanCss lists every `property: value` with its file, line and innermost rule prelude. `problem` is set when the
-// stylesheet ends inside a string, a parenthesis or a rule: a stray `*/` in a comment looks exactly like that, and
-// would silently hide the rest of the file from every guard below.
+// `problem`: the file ends inside a string, paren or rule; a stray `*/` would hide the rest from the guards below.
 function scanCss(file: string, css: string): { declarations: Declaration[]; problem: string | null } {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
   const found: Declaration[] = []
@@ -1001,9 +966,7 @@ describe('skins CSS contract — scanner', () => {
 
 const TONE_VARS = 'accent-primary|attention|success|danger|cost-warning|amber|mint|coral|violet|c-[\\w-]+|status-tone|agent-color'
 
-// Glyphs and icons are non-text content: WCAG asks 3:1, which the pure tone meets. The status dot only carries
-// currentColor to its ring; its number uses the text recipe. Links and syntax highlighting are text, so they
-// use the --*-text tokens.
+// Glyphs need 3:1, which the pure tone meets; links and highlighting are text.
 const PURE_GLYPHS = [
   '.pause-banner-icon',
   '.attention-banner-icon',
@@ -1025,8 +988,7 @@ describe('skins CSS contract — no pure tone as text colour', () => {
   })
 })
 
-// A tone wash is a translucent tone background: rgba(var(--tone-rgb), a), color-mix(tone N%, transparent) or a
-// literal skin rgba(). Grey and black layers (r = g = b) are shadows and scrims, not tones.
+// Grey and black layers (r = g = b) are shadows and scrims, not tones.
 const TINT_BUDGET = 0.18
 const TONE_RGB_TINT = /rgba\(\s*var\(--(?:accent-primary|attention|success|danger)-rgb\)\s*,\s*([\d.]+)\s*\)/g
 const TONE_MIX_TINT = new RegExp(
@@ -1044,23 +1006,20 @@ const literalToneAlphas = (value: string): number[] =>
 const washAlphas = (d: Declaration): number[] =>
   /^(background|--)/.test(d.property) ? [...tintAlphas(d.value), ...(d.property.startsWith('background') ? literalToneAlphas(d.value) : [])] : []
 
-// Layers that carry no text: the selection highlight, the progress bar gradient, the drag handle, the hairline under
-// the selected stage and the novacorps glow behind the page.
+// Layers that carry no text.
 const NON_TEXT_LAYERS = ['::selection', '.progress-fill', '.resize-handle', '.stage-item.active::after', '.ray::before']
-// The coffee glow fades out within the first 55% of the main pane and peaks above its top edge, behind the header.
+// The coffee glow peaks above the main pane, behind the header.
 const PAGE_GLOW = [':root #main']
 
 describe('skins CSS contract — tone tints behind text stay within the alpha budget', () => {
-  // The --*-text tokens keep AA on a tint up to this alpha (palette-contrast.test.ts measures the budget); a
-  // stronger wash needs its own measured text colour.
+  // A stronger wash needs its own measured text colour.
   it('no translucent tone background is stronger than the budget outside the non-text allow-list', () => {
     const offenders = SHIPPED_DECLARATIONS.filter((d) => washAlphas(d).some((a) => a > TINT_BUDGET) && !onlyAllowed(d, NON_TEXT_LAYERS))
     expect(offenders.map(where)).toEqual([])
   })
 })
 
-// opacity < 1 fades the text of an element together with its fill, so the label can no longer reach 4.5:1 and no
-// colour token can repair it. A pending or dimmed state is drawn with a contrast-safe colour or a border instead.
+// opacity < 1 fades text with its fill, so no colour token can keep 4.5:1.
 const isFade = (value: string): boolean => /^0?\.\d+$/.test(value) && +value > 0
 
 describe('skins CSS contract — filled button hover', () => {
@@ -1094,7 +1053,7 @@ describe('skins CSS contract — filled button hover', () => {
 
 describe('skins CSS contract — no whole-element fade on text', () => {
   const KEYFRAME_STEP = /^(from|to|\d+(\.\d+)?%)$/
-  // Fades that carry no text, or sit on a control that is disabled (disabled text is exempt from the minimum).
+  // No text, or a disabled control (exempt).
   const FADE_OK: Array<[RegExp, string]> = [
     [KEYFRAME_STEP, 'a keyframe step: a one-shot entrance that ends at 1'],
     [/::-webkit-scrollbar-thumb$/, 'scrollbar thumb: no text'],
@@ -1121,10 +1080,8 @@ describe('skins CSS contract — no whole-element fade on text', () => {
 })
 
 describe('skins CSS contract — neutral text inside a tone wash', () => {
-  // Muted text keeps AA on plain and hovered surfaces, not on a tone wash, so a rule that paints a wash swaps muted
-  // for secondary text inside it (palette-contrast.test.ts measures secondary on the washes).
+  // Muted text is not AA on a tone wash, so such rules swap in secondary.
   const WASH_FLOOR = 0.05
-  // Chips, badges, counters and hover fills of buttons: their text is a --*-text token or the primary colour, never muted.
   const TONE_TEXT_ONLY = [
     '.chat-composer-card .chat-composer-recipient',
     '.chat-composer-card .chat-composer-recipient.has-problem',
@@ -1153,7 +1110,7 @@ describe('skins CSS contract — neutral text inside a tone wash', () => {
     '.mesh-avatar',
     '.progress-bar',
   ]
-  // The Team row rule in mesh.css swaps muted for secondary on these (asserted by the Team row test above).
+  // mesh.css swaps muted for secondary on these.
   const TEAM_ROWS = ['.team-person-row.active', '.team-thread-item.active', '.team-thread-item.unread']
   const swapsMutedForSecondary = (d: Declaration): boolean =>
     SHIPPED_DECLARATIONS.some(
@@ -1175,8 +1132,7 @@ describe('skins CSS contract — neutral text inside a tone wash', () => {
 describe('skins CSS contract — plan line numbers share one style', () => {
   const planDeclarations = SHIPPED_DECLARATIONS.filter((d) => d.file.endsWith('skins/base/plan-panel.css'))
   const selectorsOf = (d: Declaration): string[] => splitSelectors(d.selector)
-  // Any generated box under a plan row is the number (::before) or the comment icon (::after), whatever classes its
-  // selector uses: a second style for one row type can only come back as another rule of this kind.
+  // A second number or icon style for one row type can only come back as another rule of this kind.
   const underPlanRows = (part: string): boolean => /^\.line-commented\b(?!-)/.test(part)
   const touchesNumber = (d: Declaration): boolean => selectorsOf(d).some((part) => underPlanRows(part) && /::before$/.test(part))
   const touchesIcon = (d: Declaration): boolean => selectorsOf(d).some((part) => underPlanRows(part) && /::after$/.test(part))
@@ -1185,7 +1141,7 @@ describe('skins CSS contract — plan line numbers share one style', () => {
   const preludesSetting = (declarations: Declaration[], property: string): string[] =>
     Array.from(new Set(declarations.filter((d) => d.property === property).map((d) => d.selector)))
 
-  // State rules recolour a number; only the first-line offset (margin-top) may differ per row type.
+  // State rules recolour only; margin-top may differ per row type.
   const NUMBER_GEOMETRY = ['position', 'left', 'width', 'min-width', 'padding', 'font', 'font-size', 'font-family', 'line-height', 'text-align', 'opacity']
 
   it('finds the shared number rule and no second mechanism', () => {
@@ -1197,7 +1153,6 @@ describe('skins CSS contract — plan line numbers share one style', () => {
     expect(preludesSetting(numbers, property).length).toBeLessThanOrEqual(1)
   })
 
-  // `font` and `font-size` set the same size: a small override must not hide behind the other property name.
   it('the number type size comes from one rule whichever property sets it', () => {
     const typography = new Set(['font', 'font-size', 'line-height'])
     const setters = Array.from(new Set(numbers.filter((d) => typography.has(d.property)).map((d) => d.selector)))
@@ -1227,9 +1182,7 @@ describe('skins CSS contract — plan line numbers share one style', () => {
 })
 
 describe('skins CSS contract — every line-commented document reserves the number gutter', () => {
-  // The number is absolute at left: 4px of the nearest positioned ancestor, so the document body itself must be
-  // that ancestor and must own the left padding the number sits in. Keyed on a plan container instead, the
-  // Question dialog (the same component) draws its numbers over the first letters of the text.
+  // The number is absolute: .line-commented must be its positioned ancestor, or the Question dialog overlaps text.
   const own = (d: Declaration): boolean => splitSelectors(d.selector).some((part) => /(^|\s)\.line-commented$/.test(part))
   const shippedOnDocument = SHIPPED_DECLARATIONS.filter(own)
   const paddingLeft = (d: Declaration): string | undefined => {
@@ -1260,8 +1213,7 @@ describe('skins CSS contract — every line-commented document reserves the numb
 })
 
 describe('skins CSS contract — plan and question use the full work area', () => {
-  // The Approval and Question views fill the work area like the Feed and Team: a width cap or auto margins on
-  // their containers bring back the centred reading column.
+  // A width cap or auto margins would bring back the centred reading column.
   const containers = /#plan-section|#plan-content|#plan-empty|#dialog-section|#dialog-scroll|\.dialog-pending|\.dialog-question(?![\w-])|\.plan-hint-row|\.attention-banner|\.stale-comments/
   const onContainers = SHIPPED_DECLARATIONS.filter(
     (d) =>
@@ -1291,8 +1243,7 @@ describe('skins CSS contract — plan and question use the full work area', () =
 })
 
 describe('skins CSS contract — text colours that bypass the muted swap', () => {
-  // These tokens equal --text-muted but are resolved once at :root, so the `--text-muted: var(--text-secondary)` swap of
-  // a tone wash never reaches them. Text inside a wash must read --text-muted itself.
+  // Resolved once at :root, so a tone wash's muted swap never reaches them.
   const MUTED_ALIASES = ['--text-placeholder', '--ink-dim', '--feed-command', '--c-pending', '--cost-rail', '--cost-rail-strong', '--qa-answer']
   const ALIAS_TEXT = new RegExp(`^var\\((${MUTED_ALIASES.join('|')})\\s*[,)]`)
   const ALIAS_TEXT_OK = [
@@ -1328,8 +1279,7 @@ describe('skins CSS contract — text colours that bypass the muted swap', () =>
 })
 
 describe('skins CSS contract — tints follow the palette', () => {
-  // A literal rgba() tint is painted with one set of numbers in both modes, so it stops matching the tone it stands for
-  // (coffee light tinted with the dark amber). Tints use the -rgb tokens or color-mix() of the tone.
+  // A literal rgba() stops matching its tone in the other mode.
   it('no background paints a literal tone rgba() outside the non-text layers', () => {
     const offenders = SHIPPED_DECLARATIONS.filter(
       (d) => d.property.startsWith('background') && literalToneAlphas(d.value).length > 0 && !onlyAllowed(d, [...NON_TEXT_LAYERS, ...PAGE_GLOW]),
@@ -1339,8 +1289,7 @@ describe('skins CSS contract — tints follow the palette', () => {
 })
 
 describe('skins CSS contract — a tinted line inside a quote sets its own text colour', () => {
-  // A line anchor inherits `color` already computed on the quote, before its own muted-to-secondary swap, so the
-  // anchor has to resolve --text-muted itself.
+  // A line anchor inherits the colour computed before the swap, so it must resolve --text-muted itself.
   it('the plan quote sets --text-muted on its anchored descendants, not only on the quote', () => {
     const own = SHIPPED_DECLARATIONS.filter(
       (d) =>
@@ -1354,8 +1303,7 @@ describe('skins CSS contract — a tinted line inside a quote sets its own text 
 })
 
 describe('skins CSS contract — the Question answer field is in the field family', () => {
-  // The answer field reads like the Feed composer card: a rounded raised surface, the control border, a plain
-  // placeholder and the shared focus ring. Colours come from tokens only, so every palette stays readable.
+  // Reads like the Feed composer card; tokens only.
   const answerField = SHIPPED_DECLARATIONS.filter((d) => splitSelectors(d.selector).some((part) => /\.dialog-custom(?![\w-])/.test(part)))
   const valuesOf = (property: string, pseudo = ''): string[] =>
     answerField
@@ -1392,8 +1340,7 @@ describe('skins CSS contract — the Question answer field is in the field famil
 })
 
 describe('skins CSS contract — wide tables and images stay inside a line-commented document', () => {
-  // The plan and the Question body must never scroll sideways: a wide table scrolls inside itself, an image
-  // shrinks to the text width. The numbers and comment icons hang off .line-commented, so they stay put.
+  // No sideways scroll: the numbers and icons hang off .line-commented and stay put.
   const rulesFor = (tag: string) =>
     SHIPPED_DECLARATIONS.filter((d) =>
       splitSelectors(d.selector).some((part) => /^\.line-commented\b/.test(part) && new RegExp(`(^|[\\s>])${tag}$`).test(part)),
@@ -1433,14 +1380,14 @@ describe('skins CSS contract — stage time colours', () => {
   }
   const modeBlock = (css: string, mode: 'dark' | 'light') =>
     css.match(new RegExp(`:root\\[data-theme="${mode}"\\]\\s*\\{[\\s\\S]*?\\n\\}`))?.[0] ?? ''
-  // The value of a token in one block, following var(--other) aliases defined in the same block.
+  // Follows var(--other) aliases of the same block.
   const resolve = (block: string, name: string): string => {
     const raw = block.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim() ?? ''
     const aliasName = raw.match(/^var\((--[\w-]+)\)$/)?.[1]
     return aliasName === undefined ? raw.toLowerCase() : resolve(block, aliasName)
   }
 
-  // CIE76 distance in Lab (sRGB, D65): enough to tell two share-bar segments apart.
+  // CIE76 in Lab (sRGB, D65).
   const deltaE76 = (hexA: string, hexB: string): number => {
     const lab = (hex: string): number[] => {
       const linear = [1, 3, 5].map((i) => {
@@ -1488,7 +1435,7 @@ describe('skins CSS contract — rail time column', () => {
     expect(time).toMatch(/right:\s*8px/)
     expect(rule(stagesListCss, '.stage-item')).toMatch(/position:\s*relative/)
     expect(rule(stagesListCss, '.stage-actions')).not.toMatch(/min-width/)
-    // The containing block must be the row, not the button or its status line.
+    // The containing block must be the row.
     for (const selector of ['.stage-row', '.stage-label', '.stage-status-line']) {
       expect(rule(stagesListCss, selector)).not.toMatch(/position:/)
     }

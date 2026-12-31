@@ -6,14 +6,12 @@ import (
 	"strings"
 )
 
-// parentDir — сегмент «..»: запрещён в id хука (path traversal).
+// «..» запрещён в id хука (path traversal).
 const parentDir = ".."
 
-// envVarNameRe — допустимое имя целевой env-переменной хука.
 var envVarNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// ValidateLayer проверяет слой хуков. stageScoped=true — хуки конкретной стадии: flow-события в них
-// запрещены (stage hook физически не может получить событие всего флоу).
+// При stageScoped flow-события запрещены: stage-хук их не получит.
 func ValidateLayer(defs []Hook, stageScoped bool) error {
 	known := make(map[EventType]bool, 32)
 	for _, ev := range AllEvents() {
@@ -24,8 +22,7 @@ func ValidateLayer(defs []Hook, stageScoped bool) error {
 		if h.ID == "" {
 			return fmt.Errorf("hooks[%d]: id is required", i)
 		}
-		// id становится именем файла лога — обязан быть безопасным одиночным компонентом пути, иначе `id:
-		// ../events.jsonl` допишет hook-лог в авторитетный events.jsonl.
+		// id становится именем файла лога: `../events.jsonl` дописал бы в авторитетный events.jsonl.
 		if h.ID == "." || h.ID == parentDir || strings.ContainsAny(h.ID, "/\\\x00") {
 			return fmt.Errorf("hooks[%d]: id %q must be a single safe path component (no /, \\, NUL, dot segments)", i, h.ID)
 		}
@@ -58,8 +55,7 @@ func ValidateLayer(defs []Hook, stageScoped bool) error {
 		if h.Timeout < 0 {
 			return fmt.Errorf("hooks[%d] (%s): timeout must not be negative", i, h.ID)
 		}
-		// env: имена целевых переменных валидны, не начинаются с зарезервированного префикса AFM_ и не
-		// коллизируют друг с другом после ASCII upper-case.
+		// Имена env не должны коллизировать после ASCII upper-case и начинаться с AFM_.
 		seenUpper := make(map[string]bool, len(h.Env))
 		for varName, ref := range h.Env {
 			if !envVarNameRe.MatchString(varName) {

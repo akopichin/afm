@@ -36,7 +36,7 @@ func TestWriteMCPConfig_WSHeadersIsString_And0600(t *testing.T) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
 	}
-	// wsHeaders MUST be a JSON string, not an object (pinned MCP JSON.parses it).
+	// wsHeaders must be a JSON string: the pinned MCP JSON.parses it.
 	var hdrs string
 	if err := json.Unmarshal(raw["wsHeaders"], &hdrs); err != nil {
 		t.Fatalf("wsHeaders must be a JSON string, got %s", raw["wsHeaders"])
@@ -48,8 +48,7 @@ func TestWriteMCPConfig_WSHeadersIsString_And0600(t *testing.T) {
 	if obj["Authorization"] != "Bearer tok-SECRET" {
 		t.Fatalf("Authorization header wrong: %q", obj["Authorization"])
 	}
-	// filesystemRoot is an array carrying EVERY requested root (the MCP accepts
-	// repeated roots): the project root plus the stage artifacts dir.
+	// every requested root: project root plus stage artifacts
 	var fr []string
 	if err := json.Unmarshal(raw["filesystemRoot"], &fr); err != nil {
 		t.Fatalf("filesystemRoot must be a JSON array, got %s: %v", raw["filesystemRoot"], err)
@@ -69,7 +68,6 @@ func TestRunMCP_RemovesPrivateConfigAndDescriptorOnExit(t *testing.T) {
 	}
 	var cfgPath string
 	err := runMCPSeamed(context.Background(), descPath, BrowserModeNative, mcpSeams{
-		// Trivial child that exits immediately — no real MCP on PATH needed.
 		resolve:         func(BrowserMode) (string, []string, error) { return "sh", []string{"-c", "exit 0"}, nil },
 		child:           defaultMCPChild,
 		onConfigWritten: func(p string) { cfgPath = p },
@@ -89,8 +87,7 @@ func TestRunMCP_RemovesPrivateConfigAndDescriptorOnExit(t *testing.T) {
 }
 
 func TestWriteMCPConfig_CarriesAllRootsNeverWholeFS(t *testing.T) {
-	// Divergent trees (afm-root != root_dir) must expose EACH requested root
-	// explicitly, never a common ancestor that would widen to "/".
+	// divergent trees are listed separately, never widened to a common ancestor
 	d := &InvocationDescriptor{
 		WSEndpoint: "ws://x/session/ep/s", Token: "t",
 		Roots: []string{"/workspace", "/app/.afm/runs/r/s"},

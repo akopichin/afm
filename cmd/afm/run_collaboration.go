@@ -13,9 +13,7 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// wireCollaboration wires the task tree and helper commands with collaboration off too: a required helper
-// attached before the switch still blocks its stage, and the engine itself refuses a new one. discussion is
-// engine.Run.StageDiscussion.
+// Wired with collaboration off too: a required helper attached earlier still blocks its stage.
 func wireCollaboration(cfg *server.Config, caps engine.Capabilities, api engine.CollaborationAPI,
 	discussion func(stageID string) ([]assistants.DiscussionMessage, error),
 ) {
@@ -28,7 +26,6 @@ func wireCollaboration(cfg *server.Config, caps engine.Capabilities, api engine.
 	cfg.DiscussionService = collaborationDiscussion{orch: api, discussion: discussion}
 }
 
-// collaborationService adapts engine.CollaborationAPI to server.AssistantProfilesService.
 type collaborationService struct {
 	caps engine.Capabilities
 	orch engine.CollaborationAPI
@@ -42,8 +39,7 @@ func (s collaborationService) MaxDepth() (depth int, source string) {
 	return s.caps.MaxDepth, string(s.caps.DepthSource)
 }
 
-// collaborationActions adapts engine.CollaborationAPI to server.AssistantActions, translating HTTP request
-// types and string ids to the orchestrator's. Every mutation comes from the dashboard, so Actor is "user".
+// Every mutation comes from the dashboard, so Actor is "user".
 type collaborationActions struct{ orch engine.CollaborationAPI }
 
 func (a collaborationActions) Attach(ctx context.Context, stageID string, req server.AttachRequest) (string, error) {
@@ -68,8 +64,7 @@ func (a collaborationActions) ContinueTask(ctx context.Context, taskID string) e
 	return a.orch.ContinueTask(ctx, assistants.TaskID(taskID))
 }
 
-// WaiveTask (Этап 7, T7.6) stamps the actor as the authenticated dashboard operator — never taken from the
-// request body, so a crafted payload can never impersonate a human waiver (§19.5: only a human may waive).
+// Only a human may waive: the actor is never taken from the request body, so it cannot be impersonated.
 func (a collaborationActions) WaiveTask(ctx context.Context, taskID string, reason string) error {
 	return a.orch.WaiveTask(ctx, assistants.TaskID(taskID), state.Actor{Kind: string(assistants.OriginUser)}, reason)
 }
@@ -78,14 +73,11 @@ func (a collaborationActions) CancelTask(ctx context.Context, taskID string) err
 	return a.orch.CancelTask(ctx, assistants.TaskID(taskID))
 }
 
-// userPauses is what engine.CollaborationAPI cannot declare: its set of methods is released and closed.
+// engine.CollaborationAPI cannot declare these: its method set is released and closed.
 type userPauses interface {
 	TaskPausedByUser(taskID assistants.TaskID) bool
 }
 
-// collaborationReader adapts engine.CollaborationAPI to server.AssistantsReader: converts the
-// orchestrator/assistants domain types (assistants.Task, state.TaskEvent) into the server package's own
-// dashboard-facing view shapes.
 type collaborationReader struct{ orch engine.CollaborationAPI }
 
 func (r collaborationReader) TaskTree(stageID string) ([]server.AssistantTaskView, error) {
@@ -93,8 +85,7 @@ func (r collaborationReader) TaskTree(stageID string) ([]server.AssistantTaskVie
 	if err != nil {
 		return nil, err
 	}
-	// Этап 7 (T7.5): a local-only lookup over this SAME flat tree backs BlocksRootCompletion below — no store
-	// access needed beyond what TaskTree already returned.
+	// Lookup over the same flat tree backs BlocksRootCompletion below, with no store access.
 	byID := make(map[assistants.TaskID]assistants.Task, len(tasks))
 	for _, t := range tasks {
 		byID[t.ID] = t
@@ -118,8 +109,7 @@ func (r collaborationReader) TaskTree(stageID string) ([]server.AssistantTaskVie
 		if t.ParentTaskID != nil {
 			view.ParentTaskID = string(*t.ParentTaskID)
 		}
-		// T5.6: surface a watcher's own progress (trigger kind is already view.Trigger above) — ok is false for
-		// a plain one_shot task (never bound), leaving both pointers nil/omitted.
+		// Both stay nil for a plain one_shot task (never bound).
 		if t.Status == assistants.StatusQueued {
 			view.Quota = server.NewQuotaView(r.orch.TaskQuota(t.ID)) // a usage-limit park: same view as a stage's
 			if p, ok := r.orch.(userPauses); ok {
@@ -164,8 +154,7 @@ func (r collaborationReader) TaskActivity(taskID string, q stagefiles.ActivityQu
 	return r.orch.TaskActivity(assistants.TaskID(taskID), q)
 }
 
-// collaborationDiscussion adapts engine.CollaborationAPI to server.DiscussionService. The log is read through
-// discussion, for which a stage the run does not have is not found rather than an empty log.
+// discussion, not orch: a stage the run does not have is not found rather than an empty log.
 type collaborationDiscussion struct {
 	orch       engine.CollaborationAPI
 	discussion func(stageID string) ([]assistants.DiscussionMessage, error)
@@ -176,7 +165,7 @@ func (d collaborationDiscussion) Messages(stageID string, cursor uint64, limit i
 	if err != nil {
 		return nil, 0, false, err
 	}
-	// Clamp before the conversion: a cursor of 2^63 or more is negative as an int.
+	// Clamp before converting: a cursor of 2^63 or more is negative as an int.
 	start := int(min(cursor, uint64(len(all))))
 	end := min(start+limit, len(all))
 	out := make([]server.DiscussionMessageView, 0, end-start)

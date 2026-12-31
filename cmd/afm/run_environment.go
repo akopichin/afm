@@ -20,13 +20,12 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// opensHostBrowser — core has no page, so a tab would only point at a 404.
+// Core has no page, so a tab would only point at a 404.
 func opensHostBrowser(cfg config.Config, launch launchMode) bool {
 	return launch == launchDashboard && cfg.Server.GetPort() > 0 && cfg.Server.IsOpenBrowser()
 }
 
-// withAbsoluteFlowArg replaces the positional flow path of cmd's arguments with its absolute path: the container
-// starts in the project root, not in the host's working directory.
+// The container starts in the project root, not in the host's working directory.
 func withAbsoluteFlowArg(cmd *cobra.Command, args []string) []string {
 	i, _ := positionalIndex(cmd, args)
 	if i < 0 {
@@ -35,8 +34,7 @@ func withAbsoluteFlowArg(cmd *cobra.Command, args []string) []string {
 	return slices.Concat(args[:i:i], []string{absPath(args[i])}, args[i+1:])
 }
 
-// splitAtDash splits args before the "--" that ends cmd's flags, tail empty without one: flags afm adds for the
-// container go between them, where cobra still reads them as flags.
+// Flags afm adds go before "--", where cobra still reads them as flags.
 func splitAtDash(cmd *cobra.Command, args []string) (flags, tail []string) {
 	if _, dash := positionalIndex(cmd, args); dash >= 0 {
 		return args[:dash:dash], args[dash:]
@@ -44,8 +42,7 @@ func splitAtDash(cmd *cobra.Command, args []string) (flags, tail []string) {
 	return args, nil
 }
 
-// positionalIndex is the index in args of the first positional argument and of the "--" ending the flags (-1: none),
-// walked as cobra does: command names first, a flag with a value consumes the next argument, flags may follow a path.
+// Walked as cobra does; -1 means none.
 func positionalIndex(cmd *cobra.Command, args []string) (first, dash int) {
 	first = -1
 	names := len(strings.Fields(cmd.CommandPath())) - 1 // the root's own name is not in args
@@ -62,11 +59,10 @@ func positionalIndex(cmd *cobra.Command, args []string) (first, dash int) {
 		case len(arg) == 2 && arg[0] == '-' && arg[1] != '-':
 			i += flagValueCount(cmd.Flags().ShorthandLookup(arg[1:]))
 		case strings.HasPrefix(arg, "-") && arg != "-":
-			// "--flag=value" or attached short flags carry their value with them.
+			// "--flag=value" or attached short flags carry their value.
 		case names > 0:
 			names--
 		case first >= 0:
-			// A later positional argument.
 		default:
 			first = i
 		}
@@ -74,7 +70,7 @@ func positionalIndex(cmd *cobra.Command, args []string) (first, dash int) {
 	return first, -1
 }
 
-// flagValueCount is how many arguments after the flag name the flag consumes: 0 for an unknown flag or a switch.
+// 0 for an unknown flag or a switch.
 func flagValueCount(f *pflag.Flag) int {
 	if f == nil || f.NoOptDefVal != "" {
 		return 0
@@ -82,15 +78,13 @@ func flagValueCount(f *pflag.Flag) int {
 	return 1
 }
 
-// reexecFlow runs the flow in a Docker container. afm catches the stop signal until docker.ReExec returns: a stop
-// before the container starts ends the command with its cleanups, a later one docker.ReExec forwards to the container.
+// A stop before the container starts ends the command with cleanups; a later one is forwarded to the container.
 func reexecFlow(ctx context.Context, afmRoot string, f *flow.Flow, choice runChoice, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, launch launchMode, hostArgs []string, containerStarted func() bool, extraArgs ...string) error {
 	rc, err := dockerRunConfig(afmRoot, f, choice, cfg, hooks, worktreeDir, hostArgs, extraArgs)
 	if err != nil {
 		return preparationError(ctx, err)
 	}
-	// Managed browser capability: start the host-side manager NOW (it must be
-	// serving while `docker run` blocks) and forward the transport to the container.
+	// Start now: the manager must be serving while `docker run` blocks.
 	browserDesc, browserCleanup, err := startBrowser(ctx, cfg, browser.BrowserModeDocker)
 	if err != nil {
 		return preparationError(ctx, err)
@@ -106,8 +100,7 @@ func reexecFlow(ctx context.Context, afmRoot string, f *flow.Flow, choice runCho
 		rc.BrowserAppHostPort = portFromURL(browserDesc.AppURL)
 	}
 
-	// A separate host process survives re-exec and opens the container dashboard; started after the last step
-	// that can fail, so a refused or stopped run opens no tab.
+	// Started after the last step that can fail, so a refused or stopped run opens no tab.
 	if err := preparationError(ctx, ctx.Err()); err != nil {
 		return err
 	}
@@ -117,12 +110,10 @@ func reexecFlow(ctx context.Context, afmRoot string, f *flow.Flow, choice runCho
 	return reexecWithRetry(ctx, rc, containerStarted)
 }
 
-// containerStopTimeout is how long `docker stop` waits for the container: afm inside may need runstop.Interrupted
-// to drain, and Docker's default 10 s would kill it midway.
+// afm inside may need runstop.Interrupted to drain; Docker's default 10 s would kill it.
 const containerStopTimeout = runstop.Interrupted + 10*time.Second
 
-// dockerRunConfig checks and prepares what `docker run` needs for the run of choice; a resumed one adds its frozen skill
-// libraries and unfinished helper task commands. extraArgs win over a repeated flag of hostArgs.
+// A resumed run adds frozen skill libraries and unfinished helper commands. extraArgs win over hostArgs.
 func dockerRunConfig(afmRoot string, f *flow.Flow, choice runChoice, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, worktreeDir string, hostArgs, extraArgs []string) (docker.ReExecConfig, error) {
 	absDir, err := filepath.Abs(afmRoot)
 	if err != nil {
@@ -139,8 +130,7 @@ func dockerRunConfig(afmRoot string, f *flow.Flow, choice runChoice, cfg config.
 	if err != nil {
 		return docker.ReExecConfig{}, fmt.Errorf("resolve home dir: %w", err)
 	}
-	// Checked here, before docker -v could create a missing source as an empty root-owned directory. f, not the flow of
-	// the run: the next cycle of repeat starts from it.
+	// Before docker -v could create a missing source as a root-owned dir. f, not the run's: repeat starts from it.
 	skillMounts, skillLibraries, err := engine.PrepareSkillMounts(absDir, worktreeDir, home, f, cfg, choice.saved)
 	if err != nil {
 		return docker.ReExecConfig{}, err
@@ -153,8 +143,7 @@ func dockerRunConfig(afmRoot string, f *flow.Flow, choice runChoice, cfg config.
 			return docker.ReExecConfig{}, fmt.Errorf("build file root manifest: %w", err)
 		}
 	}
-	// Helper profile and saved task commands are prepared for Docker alongside the stage commands: a profile
-	// configured after this scan has no mount and stays unavailable until the next run.
+	// A helper profile configured after this scan has no mount and stays unavailable until the next run.
 	return docker.ReExecConfig{
 		Image:         cfg.Docker.GetImage(),
 		ProjectDir:    absDir,
@@ -162,7 +151,7 @@ func dockerRunConfig(afmRoot string, f *flow.Flow, choice runChoice, cfg config.
 		DashboardPort: cfg.Server.GetPort(),
 		ExtraMounts:   slices.Concat(cfg.Docker.ExtraMounts, skillMounts),
 		RunArgs:       cfg.Docker.RunArgs,
-		// The absolute, final --dir wins over a user's relative flag inside Docker.
+		// The absolute --dir wins over a user's relative one inside Docker.
 		ExtraArgs:          slices.Concat(withoutTaskArg(hostArgs), []string{"--dir=" + absDir}, extraArgs),
 		ClientCommand:      cfg.Client.Command,
 		Recipes:            proj.Recipes,

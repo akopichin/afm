@@ -4,22 +4,20 @@ import { headShift, rowSignature, type VirtualFeedRow } from './feed-virtual-mod
 import { isNearBottom, type FollowEvent } from './follow-policy'
 import { readingElement } from '../../hooks/use-feed-focus/reading-anchor'
 
-// Список строк ленты на react-virtuoso. Единственный владелец скролла: scrollTop напрямую никто не пишет, все
-// перемещения идут через scrollToIndex списка с поколением запроса, остаток правит scrollBy.
+// Единственный владелец скролла: scrollTop напрямую не пишут, перемещения идут через scrollToIndex и scrollBy.
 
 const VIEWPORT_MARGIN_PX = 400
 const GESTURE_WINDOW_MS = 500
 const SETTLE_DELAYS_MS = [150, 1300]
 const RESIDUAL_TOLERANCE_PX = 2
-// Строка, видимая у верхнего края меньше этого, — не то, что читают: якорем её не берём.
+// Строку, видимую меньше этого, якорем не берём.
 const MIN_ANCHOR_VISIBLE_PX = 8
 const WATCH_BOTTOM_MS = 2000
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
 const DOWN_KEYS = new Set(['ArrowDown', 'PageDown', 'End'])
-// Пробел на кнопке раскрывает серию, а не прокручивает: жестом он считается только на самой ленте.
+// Пробел на кнопке раскрывает серию: жестом он считается только на самой ленте.
 const INTERACTIVE = 'button, a, input, textarea, select, summary, [contenteditable]'
 
-// Anchor — строка, которую читатель держит на месте: её ключ, элемент и положение относительно верха скроллера.
 type Anchor = { key: string; element: HTMLElement; top: number; rowOffset: number }
 
 export type ListStart = { key: string; align: 'start' | 'center'; offset?: number }
@@ -27,11 +25,11 @@ export type ListStart = { key: string; align: 'start' | 'center'; offset?: numbe
 export type FeedListHandle = {
   scrollToLatest: () => void
   scrollToRow: (key: string, align: 'start' | 'center') => void
-  // anchor — строка первой реально видимой части и положение её верха: они переносятся при смене фильтра.
+  // Переносится при смене фильтра.
   anchor: () => { key: string; offset: number } | null
-  // hold — удержать строку на месте при ближайшей смене состава (раскрытие и свёртывание серии).
+  // Держит строку на месте при ближайшей смене состава.
   hold: (key: string) => void
-  // watchBottom — после свёртывания следит за кадрами и возобновляет follow, когда список после раскладки встал к низу.
+  // Возобновляет follow, когда после свёртывания список встал к низу.
   watchBottom: () => void
 }
 
@@ -60,16 +58,14 @@ type VirtualFeedListProps = {
   renderRow: (row: VirtualFeedRow, isFirst: boolean) => ReactNode
   following: boolean
   onFollow: (event: FollowEvent) => void
-  // start — где открыть список при монтировании (смена фильтра, переход к цитате); без него — хвост.
+  // Без него открывается хвост.
   start: ListStart | null
-  // footer — то, что стоит под последней строкой (WorkingLine); footerKey меняется, когда он появляется или меняется.
+  // footerKey меняется вместе с footer.
   footer: ReactNode
   footerKey: string
-  // overlay — то, что лежит поверх списка в его рамке (Jump to latest, замечание о переходе).
   overlay: ReactNode
 }
 
-// rowElementOf — строка списка, в которой лежит элемент.
 const rowElementOf = (element: Element): HTMLElement | null => element.closest<HTMLElement>('[data-virtual-row-key]')
 
 export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(function VirtualFeedList({ rows, renderRow, following, onFollow, start, footer, footerKey, overlay }, ref) {
@@ -83,16 +79,15 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     const index = start === null ? -1 : keys.indexOf(start.key)
     return start !== null && index >= 0 ? { index, align: start.align, offset: start.offset } : { index: 'LAST' as const, align: 'end' as const }
   })
-  // Фильтр открыл список, а строки читателя в нём нет: он открылся на хвосте.
+  // Строки читателя под фильтром нет: список открылся на хвосте.
   const [startMissing] = useState(() => start !== null && !keys.includes(start.key))
 
   const latest = useRef({ keys, following, onFollow })
   const anchors = useRef<{ first: Anchor | null; reading: Anchor | null }>({ first: null, reading: null })
-  // held — строка, которую читатель только что раскрыл или свернул: её место важнее первой видимой строки.
+  // Раскрытая читателем строка важнее первой видимой.
   const held = useRef<Anchor | null>(null)
   const generation = useRef(0)
-  // Жест и программный запрос прокрутки нумеруются общим счётчиком: scroll-событие принадлежит жесту, только если он новее
-  // последнего запроса ленты (иначе это отклик на наш scrollToIndex/scrollBy).
+  // Scroll-событие принадлежит жесту, только если он новее последнего запроса ленты.
   const order = useRef(0)
   const inputOrder = useRef(0)
   const requestOrder = useRef(0)
@@ -102,20 +97,19 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
   const settleTimers = useRef<number[]>([])
   const watchFrame = useRef(0)
   const focusedElement = useRef<Element | null>(null)
-  // pendingTail — хвост, который уступил жесту: его доводит первый кадр после жеста, даже если до низа меньше 40px.
+  // Хвост, уступивший жесту, доводится после него, даже если до низа меньше 40px.
   const pendingTail = useRef(false)
-  // deferredRestore — восстановление якоря, которое ждёт конца жеста; compositions — составы, сменившиеся за жест,
-  // от нового к старому: якорь мог быть снят в любом из них.
+  // compositions — составы за время жеста, от нового к старому: якорь мог быть снят в любом.
   const deferredRestore = useRef<{ timer: number; compositions: readonly (readonly string[])[] } | null>(null)
 
-  // cancelCorrections — снимает отложенные поправки якоря: после движения пользователя они вернули бы его назад.
+  // После движения пользователя поправки вернули бы его назад.
   const cancelCorrections = useCallback((): void => {
     generation.current++
     settleTimers.current.forEach(clearTimeout)
     settleTimers.current = []
   }, [])
 
-  // Во время жеста пользователя лента сама не двигается: scroll-событие идёт раньше rAF, а follow в замыкании ещё не снят.
+  // Scroll-событие идёт раньше rAF, а follow в замыкании ещё не снят.
   const userGestureActive = useCallback((): boolean => dragging.current || performance.now() - inputAt.current < GESTURE_WINDOW_MS, [])
 
   const markRequest = useCallback((): void => {
@@ -128,16 +122,14 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     virtuoso.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' })
   }, [cancelCorrections, markRequest])
 
-  // followTail — автоматическая прокрутка к хвосту: во время жеста она уступает, не помечая запрос, иначе продолжение
-  // прокрутки пользователя прочиталось бы как наша. Follow перечитывается в момент исполнения: отложенный вызов мог устареть.
+  // Во время жеста уступает, не помечая запрос. Follow перечитывается при исполнении: отложенный вызов мог устареть.
   const followTail = useCallback((): void => {
     if (!latest.current.following) return
     pendingTail.current = userGestureActive()
     if (!pendingTail.current) scrollToLatest()
   }, [scrollToLatest, userGestureActive])
 
-  // captureAnchors запоминает первую реально видимую строку (не сливер у края) и строку на линии чтения: их возвращает смена состава
-  // и смена размеров. Скрытый (display:none) список не измерить.
+  // Скрытый (display:none) список не измерить.
   const captureAnchors = useCallback((): void => {
     const el = scroller.current
     if (el === null || el.clientHeight === 0) return
@@ -160,15 +152,14 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     deferredRestore.current = null
   }, [])
 
-  // restoreAnchor ставит строку на прежнее место: абсолютный scrollToIndex, затем поправка остатка, когда размеры
-  // устоялись. Вытесненный якорь заменяет ближайшая следующая строка.
+  // Абсолютный scrollToIndex, затем поправка остатка, когда размеры устоялись.
   const restoreAnchor = useCallback((anchor: Anchor | null, previousKeys: readonly string[]): void => {
     if (anchor === null) return
     const nextKeys = latest.current.keys
     const present = new Set(nextKeys)
     let key = anchor.key
     if (!present.has(key)) {
-      // Якорь, которого не было и в прошлом составе, устарел: заменять его нечем, а «первая живая строка» — голова списка.
+      // Якорь, которого не было и в прошлом составе, устарел: заменять его нечем.
       if (!previousKeys.includes(key)) return
       const next = previousKeys.slice(previousKeys.indexOf(key) + 1).find((k) => present.has(k))
       if (next === undefined) return
@@ -185,12 +176,12 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     for (const delay of SETTLE_DELAYS_MS) {
       const timer = window.setTimeout(() => {
         const el = scroller.current
-        // Скрытый (display:none) список не измерить: поправка по нулевым прямоугольникам сдвинула бы чтение.
+        // Скрытый список не измерить: поправка по нулевым прямоугольникам сдвинула бы чтение.
         if (own !== generation.current || el === null || el.clientHeight === 0) return
-        // Якорь перечитывается после поправки: следующее вытеснение не должно опираться на уже снятую строку.
+        // Следующее вытеснение не должно опираться на уже снятую строку.
         captureAnchors()
         if (!exact) return
-        // Виртуализатор мог пересоздать DOM якоря во время перехода: ключ строки переживает её элемент.
+        // Виртуализатор мог пересоздать DOM: ключ строки переживает элемент.
         const target = anchor.element.isConnected ? anchor.element : el.querySelector<HTMLElement>(`[data-virtual-row-key="${CSS.escape(key)}"]`)
         if (target === null) return
         const top = target.getBoundingClientRect().top + (target === anchor.element ? 0 : anchor.rowOffset)
@@ -204,8 +195,7 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     }
   }, [cancelCorrections, cancelDeferredRestore, captureAnchors, markRequest])
 
-  // restoreWhenIdle — автоматическое восстановление якоря уступает жесту так же, как хвост: оно ждёт конца жеста и
-  // берёт якорь, снятый последним, — иначе вернуло бы читателя назад и его markRequest отнял бы жест у пользователя.
+  // Ждёт конца жеста: иначе вернуло бы читателя назад и markRequest отнял бы жест.
   const restoreWhenIdle = useCallback((pick: () => Anchor | null, previousKeys: readonly string[]): void => {
     const compositions = [previousKeys, ...(deferredRestore.current?.compositions ?? [])]
     cancelDeferredRestore()
@@ -215,10 +205,10 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
         return
       }
       deferredRestore.current = null
-      // Жест, вернувший follow, отдал ленту хвосту: возвращать строку уже некуда.
+      // Жест вернул follow: возвращать строку некуда.
       if (latest.current.following) return
       const anchor = pick()
-      // Преемника ищем в последнем составе, где якорь ещё был: в нём порядок строк перед его вытеснением.
+      // Преемника ищем в последнем составе, где якорь ещё был.
       restoreAnchor(anchor, compositions.find((keys) => anchor !== null && keys.includes(anchor.key)) ?? [])
     }
     attempt()
@@ -231,7 +221,7 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
       if (index < 0) return
       cancelCorrections()
       cancelDeferredRestore()
-      // Переход к цитате отменяет наблюдение за низом от свёртывания: иначе оно перебило бы его возобновлением follow.
+      // Иначе наблюдение за низом перебило бы переход возобновлением follow.
       cancelAnimationFrame(watchFrame.current)
       markRequest()
       virtuoso.current?.scrollToIndex({ index, align, behavior: 'auto' })
@@ -241,21 +231,19 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
       return first === null ? null : { key: first.key, offset: first.top - first.rowOffset }
     },
     hold(key) {
-      // Новое раскрытие или свёртывание отменяет наблюдение за низом от прошлого свёртывания.
       cancelAnimationFrame(watchFrame.current)
       const el = scroller.current
       const row = el?.querySelector<HTMLElement>(`[data-virtual-row-key="${CSS.escape(key)}"]`)
       if (el === null || el === undefined || row === null || row === undefined) return
-      // Действие читателя новее отложенного восстановления: оно не должно потом сдвинуть строку, по которой кликнули.
+      // Иначе отложенное восстановление сдвинет строку, по которой кликнули.
       cancelDeferredRestore()
       held.current = { key, element: row, top: row.getBoundingClientRect().top - el.getBoundingClientRect().top, rowOffset: 0 }
     },
-    // Свёртывание у низа не даёт scroll-события, а отложенные поправки якоря может отменить любая смена состава:
-    // возврат к низу ловим по кадрам, пока читатель не пошевелился.
+    // Свёртывание у низа не даёт scroll-события, поэтому ловим возврат к низу по кадрам.
     watchBottom() {
       cancelAnimationFrame(watchFrame.current)
       const until = performance.now() + WATCH_BOTTOM_MS
-      // Наблюдение отменяет только ввод новее свёртывания: жест до него уже учтён раскладкой.
+      // Отменяет только ввод новее свёртывания.
       const since = ++order.current
       const watch = (): void => {
         const el = scroller.current
@@ -270,8 +258,7 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     },
   }), [scrollToLatest, cancelCorrections, cancelDeferredRestore, markRequest])
 
-  // Якорь держит и вытеснение головы: сдвиг firstItemIndex сбрасывает измерения хвоста при capped append.
-  // Чистое дописывание строк не меняет позицию читателя; удержание снимается в коммите своего раскрытия.
+  // Сдвиг firstItemIndex сбрасывает измерения хвоста при capped append, поэтому якорь держим и при вытеснении.
   const previousKeys = useRef(keys)
   useLayoutEffect(() => {
     const previous = previousKeys.current
@@ -279,22 +266,19 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     latest.current = { keys, following, onFollow }
     const pinned = held.current
     held.current = null
-    // hold() отменил отложенное восстановление вместе с историей составов: без свежих якорей следующая смена состава
-    // искала бы строку, переименованную до клика, и ничего не вернула бы.
+    // hold() сбросил историю составов: без свежих якорей следующая смена состава ничего не вернула бы.
     if (pinned !== null && previous === keys) captureAnchors()
     if (previous === keys || following) return
-    // Раскрытие и свёртывание — действие читателя, а не автоматика: его строка встаёт на место сразу.
+    // Действие читателя: строка встаёт на место сразу.
     if (pinned !== null) restoreAnchor(pinned, previous)
     else if (headShift(previous, keys) !== 0) restoreWhenIdle(() => anchors.current.first, previous)
   })
 
-  // В follow лента стоит у низа: после новой строки, роста последней строки и появления footer.
   useLayoutEffect(() => {
     if (following) followTail()
   }, [following, keys.length, tail, footerKey, followTail])
 
-  // Размеры строк уточняются после коммита: высота списка и scrollTop расходятся, а поправка списка приходит
-  // через несколько кадров. Пока лента ведёт хвост, каждый кадр возвращает её к низу, если она отстала.
+  // Размеры уточняются после коммита: пока лента ведёт хвост, каждый кадр возвращает её к низу.
   useEffect(() => {
     if (!following) return
     let frameId = 0
@@ -307,8 +291,7 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     return () => cancelAnimationFrame(frameId)
   }, [following, followTail])
 
-  // Размер или видимость рамки (ширина, режим фокуса, Team скрыт → показан): в follow — к низу, иначе назад к строке
-  // на линии чтения.
+  // В follow — к низу, иначе к строке на линии чтения.
   useEffect(() => {
     const target = frame.current
     if (target === null) return
@@ -318,7 +301,7 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     const observer = new ResizeObserver(() => {
       if (target.clientWidth === 0 || target.clientHeight === 0) {
         hidden = true
-        // Пока рамка скрыта, поправки и наблюдение за низом ничего не меряют: при показе строку чтения вернёт restoreAnchor.
+        // Скрытую рамку не измерить: при показе вернёт restoreAnchor.
         cancelCorrections()
         cancelAnimationFrame(watchFrame.current)
         return
@@ -341,17 +324,16 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
   }, [startMissing])
   useEffect(() => () => cancelAnimationFrame(watchFrame.current), [])
 
-  // Скролл-события: follow меняет только жест пользователя — вниз до низа возобновляет, вверх от низа снимает.
+  // Follow меняет только жест пользователя.
   const attach = useCallback((node: HTMLElement | Window | null): void => {
     scroller.current = node instanceof HTMLElement ? node : null
-    // Программно фокусируемая лента: сюда уходит фокус снятой строки.
+    // Программный фокус: сюда уходит фокус снятой строки.
     if (scroller.current !== null && !scroller.current.hasAttribute('tabindex')) scroller.current.tabIndex = -1
   }, [])
   useEffect(() => {
     const el = scroller.current
     if (el === null) return
-    // Любое движение пользователя отменяет отложенные поправки и наблюдение за низом. Жест вниз у низа возвращает follow сразу:
-    // если прокручивать уже некуда, scroll-события не будет.
+    // Жест вниз у низа возвращает follow сразу: scroll-события может не быть.
     const userInput = (down: boolean): void => {
       inputOrder.current = ++order.current
       inputAt.current = performance.now()
@@ -367,13 +349,13 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
       if (UP_KEYS.has(e.key) || (space && e.shiftKey)) userInput(false)
       else if (DOWN_KEYS.has(e.key) || space) userInput(true)
     }
-    // Перетаскивание ползунка: нажатие на сам скроллер, а не на строку.
+    // Перетаскивание ползунка.
     const onPointerDown = (e: PointerEvent): void => {
       if (e.target !== el) return
       dragging.current = true
       userInput(false)
     }
-    // Последнее scroll-событие после отпускания ползунка приходит позже pointerup: оно ещё принадлежит перетаскиванию.
+    // Последнее scroll-событие приходит позже pointerup и ещё принадлежит перетаскиванию.
     const onPointerUp = (): void => {
       if (!dragging.current) return
       dragging.current = false
@@ -382,7 +364,7 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     }
     let captureFrame = 0
     const onScroll = (): void => {
-      // Скрытый список читается как «у низа» (все размеры нулевые): follow он возобновлять не должен.
+      // Скрытый список читается как «у низа», follow он возобновлять не должен.
       if (el.clientHeight === 0) return
       const attributed = dragging.current || (inputOrder.current > requestOrder.current && userGestureActive())
       const moved = el.scrollTop - lastTop.current
@@ -395,11 +377,11 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
     const onFocusIn = (e: FocusEvent): void => {
       focusedElement.current = e.target instanceof Element ? e.target : null
     }
-    // Фокус ушёл на другой элемент — отслеживать нечего; без relatedTarget это либо снятие строки, либо клик в пустоту.
+    // Без relatedTarget это снятие строки или клик в пустоту.
     const onFocusOut = (e: FocusEvent): void => {
       if (e.relatedTarget !== null) focusedElement.current = null
     }
-    // Сфокусированный элемент размонтирован виртуализатором: после коммита DOM фокус остаётся у ленты, а не в body.
+    // Фокус снятой виртуализатором строки остаётся у ленты, а не в body.
     const handOffFocus = new MutationObserver(() => {
       const gone = focusedElement.current
       if (gone === null || gone.isConnected || document.activeElement !== document.body) return
@@ -446,7 +428,7 @@ export const VirtualFeedList = forwardRef<FeedListHandle, VirtualFeedListProps>(
         initialTopMostItemIndex={initial}
         computeItemKey={(_, row) => row.key}
         itemContent={(index, row) => renderRow(row, index === 0)}
-        // Хвост ведёт только followTail: собственный followOutput списка двигал бы его и во время жеста пользователя.
+        // followOutput списка двигал бы хвост и во время жеста: ведёт только followTail.
         followOutput={false}
         atBottomThreshold={40}
         increaseViewportBy={{ top: VIEWPORT_MARGIN_PX, bottom: VIEWPORT_MARGIN_PX }}

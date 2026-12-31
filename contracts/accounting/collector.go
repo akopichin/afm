@@ -7,34 +7,27 @@ import (
 
 // Reason codes for an unmetered Observation (Metered=false).
 const (
-	// ReasonMissingTerminal means the agent exited cleanly but no terminal
-	// result line ever carried usage.
+	// Clean exit, but no terminal result line carried usage.
 	ReasonMissingTerminal = "missing_terminal_usage"
-	// ReasonInterrupted means the process was killed/errored before a
-	// terminal result line arrived.
+	// Killed or errored before a terminal result line.
 	ReasonInterrupted = "interrupted_before_usage"
-	// ReasonUnsupported means a terminal result line was seen, but its
-	// usage_contract_version or usage_schema isn't one this build knows.
+	// Unknown usage_contract_version or usage_schema.
 	ReasonUnsupported = "unsupported_provider"
-	// ReasonParse means a terminal result line was seen but its usage
-	// envelope didn't parse into a recognizable shape.
+	// The usage envelope did not parse.
 	ReasonParse = "parse_error"
 )
 
-// Where an Observation's model came from. Records written before this field existed have neither.
+// Older records have neither model source.
 const (
-	// ModelSourceObserved means the agent's own stream named the model.
 	ModelSourceObserved = "observed"
-	// ModelSourceHint means only the configured model was known.
+	// Only the configured model was known.
 	ModelSourceHint = "hint"
 )
 
-// usageContractVersion is the only synthetic adapter-envelope version this
-// build understands (see docs/superpowers/plans/2026-09-14-stage-and-run-pricing.md).
+// The only adapter envelope version this build understands.
 const usageContractVersion = 1
 
-// Observation is what a finished agent process reports to the accounting pipeline: normalized tokens plus
-// enough provenance to price and audit them later.
+// Observation is the normalized usage a finished agent process reports.
 type Observation struct {
 	Metered         bool
 	Schema          Schema
@@ -44,23 +37,20 @@ type Observation struct {
 	ReportedCostUSD *float64
 	Reason          string
 	Warnings        []string
-	// ModelSource says whether Model was observed or only configured ("" when no model is known).
+	// "" when no model is known.
 	ModelSource string
-	// JobID links the usage to the agent job that produced it; the executor sets it, the collector never does.
+	// Set by the executor, never by the collector.
 	JobID string
 }
 
-// Collector reduces one agent process's stream-json lines, observed in
-// order, to a single Observation. It is not safe for concurrent use.
+// Collector reduces one process's stream-json lines to an Observation. Not safe for concurrent use.
 type Collector struct {
 	hint UsageHint
 
-	// discoveredModel comes from `assistant` lines' message.model — the ONLY thing those lines are used for.
-	// Their usage is never summed: the same message.id repeats as a turn streams.
+	// Assistant usage is never summed: the same message.id repeats while a turn streams.
 	discoveredModel string
 
-	// terminal is true once a valid terminal result envelope was parsed;
-	// later lines are ignored (only the first terminal result counts).
+	// Only the first terminal result counts.
 	terminal     bool
 	schema       Schema
 	channel      string
@@ -69,35 +59,30 @@ type Collector struct {
 	reportedCost *float64
 	warnings     []string
 
-	// failReason is set when a terminal `result` line was seen but rejected.
 	failReason string
 }
 
-// NewCollector starts a collector seeded with a non-authoritative hint; a
-// model/channel discovered in the stream always wins over it.
+// NewCollector takes a hint; a model or channel found in the stream wins over it.
 func NewCollector(hint UsageHint) *Collector {
 	return &Collector{hint: hint}
 }
 
-// envelopeMessage carries just enough of an `assistant` line's message to discover the model in use; usage
-// on this line is deliberately not modeled here, since it must never be summed.
+// Usage is left out on purpose: it must never be summed.
 type envelopeMessage struct {
 	Model string `json:"model"`
 }
 
-// envelope is the union of fields read off any stream-json line: native
-// claude (assistant/result) or an adapter's synthetic result.
+// Union of fields: native claude lines and an adapter's synthetic result.
 type envelope struct {
 	Type string `json:"type"`
 
-	// assistant (native claude): model discovery only, usage is ignored.
 	Message *envelopeMessage `json:"message"`
 
-	// result, native claude: authoritative usage + vendor-reported cost.
+	// Native claude result.
 	Usage        json.RawMessage `json:"usage"`
 	TotalCostUSD *float64        `json:"total_cost_usd"`
 
-	// Synthetic terminal result from an adapter.
+	// Adapter's synthetic result.
 	UsageContractVersion *int              `json:"usage_contract_version"`
 	UsageSchema          string            `json:"usage_schema"`
 	Channel              string            `json:"channel"`
@@ -105,15 +90,12 @@ type envelope struct {
 	UpstreamUsages       []json.RawMessage `json:"upstream_usages"`
 }
 
-// anthropicCacheCreation is the nested TTL breakdown under a claude usage
-// object's cache_creation key.
 type anthropicCacheCreation struct {
 	Ephemeral5mInputTokens *uint64 `json:"ephemeral_5m_input_tokens"`
 	Ephemeral1hInputTokens *uint64 `json:"ephemeral_1h_input_tokens"`
 }
 
-// anthropicUsageWire matches Claude's nested cache_creation breakdown; normalize uses flat rawUsage
-// fields.
+// Claude nests cache_creation; normalize reads the flat rawUsage fields.
 type anthropicUsageWire struct {
 	InputTokens              uint64                  `json:"input_tokens"`
 	CacheReadInputTokens     uint64                  `json:"cache_read_input_tokens"`
@@ -136,15 +118,14 @@ func (w anthropicUsageWire) toRawUsage() rawUsage {
 	return r
 }
 
-// Observe feeds one stream-json line. Lines that aren't JSON objects, aren't a recognized type, or arrive
-// after a terminal result was already parsed are ignored.
+// Observe feeds one stream-json line; non-JSON, unknown and post-terminal lines are ignored.
 func (c *Collector) Observe(line []byte) {
 	if c.terminal {
 		return
 	}
 	var env envelope
 	if err := json.Unmarshal(line, &env); err != nil {
-		return // not every line is JSON we care about (e.g. plain stdout)
+		return
 	}
 	switch env.Type {
 	case "assistant":
@@ -154,7 +135,6 @@ func (c *Collector) Observe(line []byte) {
 	case "result":
 		c.observeResult(env)
 	default:
-		// system/stream_event/user/etc.: nothing this collector needs.
 	}
 }
 
@@ -166,8 +146,6 @@ func (c *Collector) observeResult(env envelope) {
 	c.observeNativeResult(env)
 }
 
-// observeNativeResult handles a real claude stream-json terminal result: the authoritative usage for the
-// whole turn, plus the vendor's own cost figure.
 func (c *Collector) observeNativeResult(env envelope) {
 	if len(env.Usage) == 0 {
 		c.failReason = ReasonParse
@@ -182,8 +160,7 @@ func (c *Collector) observeNativeResult(env envelope) {
 	c.commit(SchemaAnthropic, tokens, warn, env.TotalCostUSD)
 }
 
-// observeSyntheticResult normalizes and sums adapter usage blobs; shell adapters must preserve raw
-// upstream usage.
+// Shell adapters must pass raw upstream usage through.
 func (c *Collector) observeSyntheticResult(env envelope) {
 	if *env.UsageContractVersion != usageContractVersion {
 		c.failReason = ReasonUnsupported
@@ -223,8 +200,7 @@ func (c *Collector) observeSyntheticResult(env envelope) {
 	c.commit(schema, tokens, warn, nil)
 }
 
-// commit records a successfully parsed terminal result. reportedCost is the
-// vendor's own figure (native claude only) — diagnostic, never our cost.
+// reportedCost is the vendor's figure, diagnostic only, never our cost.
 func (c *Collector) commit(schema Schema, tokens Tokens, warn []string, reportedCost *float64) {
 	c.terminal = true
 	c.schema = schema
@@ -233,7 +209,6 @@ func (c *Collector) commit(schema Schema, tokens Tokens, warn []string, reported
 	c.warnings = append(c.warnings, warn...)
 }
 
-// Finish closes the collector out.
 func (c *Collector) Finish(exitErr error) Observation {
 	model, modelSource := c.model, ModelSourceObserved
 	if model == "" {

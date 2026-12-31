@@ -5,18 +5,13 @@ import (
 	"time"
 )
 
-// entry — одна ожидающая точка срабатывания: одноразовая (period == 0, от
-// After/Timer) или повторяющаяся (period > 0, от Ticker).
 type entry struct {
 	deadline time.Time
 	period   time.Duration
 	ch       chan time.Time
 }
 
-// FakeClock — часы для тестов, проматываемые вручную. Время само по себе не
-// движется; вызывающий код управляет им через Advance, а BlockUntil
-// синхронизируется с горутиной под тестом перед проматыванием — без него
-// Advance мог бы обогнать горутину, которая ещё не зарегистрировала своё ожидание.
+// FakeClock проматывается через Advance; BlockUntil ждёт, пока горутина зарегистрирует ожидание.
 type FakeClock struct {
 	mu      sync.Mutex
 	cond    *sync.Cond
@@ -24,7 +19,7 @@ type FakeClock struct {
 	waiters []*entry
 }
 
-// NewFake возвращает FakeClock, чей Now() стартует со start.
+// NewFake возвращает FakeClock, стартующий со start.
 func NewFake(start time.Time) *FakeClock {
 	c := &FakeClock{now: start}
 	c.cond = sync.NewCond(&c.mu)
@@ -58,8 +53,7 @@ func (c *FakeClock) register(d, period time.Duration) *entry {
 	return e
 }
 
-// removeLocked убирает e из c.waiters, если он там есть, и сообщает, был ли он
-// ещё активен (та же семантика, что у time.Timer.Stop/Reset).
+// сообщает, был ли waiter активен, как time.Timer.Stop/Reset
 func (c *FakeClock) removeLocked(e *entry) bool {
 	for i, w := range c.waiters {
 		if w == e {
@@ -70,10 +64,7 @@ func (c *FakeClock) removeLocked(e *entry) bool {
 	return false
 }
 
-// Advance двигает now вперёд на d и срабатывает у каждого waiter'а, чей дедлайн
-// наступил. Одноразовый срабатывающий убирается; тикер перепланируется,
-// пропуская интервалы, которые он проспал (coalescing, как у time.Ticker), и
-// роняет тик, если канал уже держит непотреблённый.
+// Advance сдвигает now и срабатывает waiter'ы; тикер пропускает проспанные тики, как time.Ticker.
 func (c *FakeClock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -104,8 +95,7 @@ func (c *FakeClock) Advance(d time.Duration) {
 	c.cond.Broadcast()
 }
 
-// BlockUntil блокируется, пока не зарегистрировано хотя бы n waiter'ов
-// (вызовы After/NewTimer/NewTicker, ещё не сработавшие и не остановленные).
+// BlockUntil ждёт хотя бы n активных waiter'ов.
 func (c *FakeClock) BlockUntil(n int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -133,9 +123,7 @@ func (t *fakeTimer) Reset(d time.Duration) bool {
 	t.c.mu.Lock()
 	defer t.c.mu.Unlock()
 	wasLive := t.c.removeLocked(t.e)
-	// Drain a pending, unconsumed tick from a prior expiry — matching stdlib's
-	// guarantee that a receive after Reset cannot see a value from the
-	// previous setting.
+	// как stdlib: после Reset не должно прийти значение от прошлой настройки
 	select {
 	case <-t.e.ch:
 	default:

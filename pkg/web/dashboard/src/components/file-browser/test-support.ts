@@ -1,4 +1,4 @@
-// Моки fetch для реального files-client; имя без .test.ts исключает обнаружение хелпера как теста Vitest.
+// Имя без .test.ts, чтобы Vitest не счёл хелпер тестом.
 import { vi, type MockInstance } from 'vitest'
 
 type RootInput = { id: string; label: string; kind?: string; mountReadOnly?: boolean; hasWorktrees?: boolean }
@@ -27,8 +27,7 @@ export function errorResponse(code: string, status: number): Response {
   return jsonResponse({ error: code }, { status })
 }
 
-// FilesApiMock — построитель фикстур для GET /api/files/*. Запросы, для которых ничего не настроено,
-// отвечают 404 not_found (тот же код, что и реальный бэкенд для несуществующего root/path).
+// Ненастроенные запросы отвечают 404 not_found, как реальный бэкенд.
 export class FilesApiMock {
   private roots: RootInput[] = []
   private trees = new Map<string, { entries: TreeEntryInput[]; nextCursor?: string }>()
@@ -38,8 +37,6 @@ export class FilesApiMock {
   private diffs = new Map<string, DiffInput | { errorCode: string; status: number }>()
   private searches = new Map<string, { entries: TreeEntryInput[]; truncated?: boolean }>()
   private changes = new Map<string, { entries: (TreeEntryInput & { status: string })[]; truncated?: boolean } | { errorCode: string; status: number }>()
-  // Ссылка на сам мок fetch — тестам Reload/If-None-Match нужно проверять, с какими заголовками ушёл
-  // конкретный запрос.
   fetchMock?: MockInstance<typeof fetch>
 
   setRoots(roots: RootInput[]): void {
@@ -82,8 +79,7 @@ export class FilesApiMock {
     this.changes.set(`${root}|${mode}`, { errorCode: code, status })
   }
 
-  // setContentError подменяет /api/files/content после первой загрузки для проверки ошибки Reload без
-  // потери preview.
+  // Для проверки ошибки Reload без потери preview.
   setContentError(root: string, path: string, code: string, status: number): void {
     this.contentErrors.set(`${root}|${path}`, { errorCode: code, status })
   }

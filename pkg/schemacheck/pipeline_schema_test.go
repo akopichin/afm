@@ -18,8 +18,7 @@ func TestPipelineSchemaCoversManifestStruct(t *testing.T) {
 	assertCovered(t, pipelineSchemaPath, reflect.TypeOf(pipeline.Manifest{}))
 }
 
-// TestPipelineSchemaHasNoPropertiesMissingFromGo is the reverse of the coverage walk: a schema property the parser
-// would reject must not exist.
+// A schema property the parser would reject must not exist.
 func TestPipelineSchemaHasNoPropertiesMissingFromGo(t *testing.T) {
 	data, err := os.ReadFile(pipelineSchemaPath)
 	if err != nil {
@@ -59,8 +58,6 @@ func TestPipelineSchemaCompilesAsDraft7(t *testing.T) {
 	compileSchema(t, pipelineSchemaPath)
 }
 
-// TestPipelineSchemaMatchesParser keeps the editor schema and pipeline.ParseManifest in agreement on the cases a
-// package author hits.
 func TestPipelineSchemaMatchesParser(t *testing.T) {
 	sch := compileSchema(t, pipelineSchemaPath)
 	const head = "schema_version: 2\nname: demo-pipe\nversion: 1.0.0\nentrypoint: flow.yaml\n"

@@ -17,8 +17,7 @@ export const PAGE_SIZE = 10
 
 export type UsageSortState = { key: UsageSort; dir: UsageDir }
 
-// UsageQueryState — всё, что пользователь выбрал в деталях. sort и metric — null, пока выбор не сделан: тогда
-// действует умолчание режима. Значения, недоступные в режиме, нормализует resolveQuery, а не хранилище.
+// sort/metric null: умолчание режима. Недоступное в режиме нормализует resolveQuery.
 export type UsageQueryState = {
   view: UsageView
   group: UsageGroup
@@ -28,8 +27,7 @@ export type UsageQueryState = {
   model: string
   sort: UsageSortState | null
   metric: UsageMetric | null
-  // Страница jobs: курсор сервера и номер страницы (0 — первая). focusJobId — просьба вернуть страницу с этим
-  // job, взаимоисключающая с cursor; highlightJobId — выделенная строка, живёт до смены фильтра.
+  // focusJobId взаимоисключающ с cursor; highlightJobId живёт до смены фильтра. page с 0.
   cursor: string
   page: number
   focusJobId: string
@@ -58,18 +56,15 @@ export type QueryAction =
   | { type: 'setAgent'; agent: string }
   | { type: 'setModel'; model: string }
   | { type: 'setSort'; key: UsageSort; dir: UsageDir }
-  // sortBy — клик по заголовку: тот же ключ меняет направление, другой берёт естественное. current — уже
-  // нормализованная сортировка, редьюсер режима не знает.
+  // current уже нормализован, редьюсер режима не знает.
   | { type: 'sortBy'; key: UsageSort; current: UsageSortState | null }
   | { type: 'setMetric'; metric: UsageMetric }
   | { type: 'clearFilters' }
-  // drill — строка модели/агента или полоса сравнения открывает jobs с этим фильтром.
   | { type: 'drill'; agent?: string; model?: string }
   | { type: 'focusJob'; jobId: string }
   | { type: 'setPage'; cursor: string; page: number }
   | { type: 'cursorExpired' }
 
-// Смена фильтра, сортировки или вида сбрасывает страницу и выделение.
 function fromFirstPage(state: UsageQueryState): UsageQueryState {
   return { ...state, cursor: '', page: 0, focusJobId: '', highlightJobId: '' }
 }
@@ -131,7 +126,6 @@ export function queryReducer(state: UsageQueryState, action: QueryAction): Usage
   }
 }
 
-// ResolvedQuery — состояние после нормализации под режим сервера: именно оно уходит в запрос и на экран.
 export type ResolvedQuery = Omit<UsageQueryState, 'sort' | 'metric'> & { sort: UsageSortState | null; metric: UsageMetric }
 
 export function resolveQuery(state: UsageQueryState, mode: UsageAnalyticsMode): ResolvedQuery {
@@ -147,7 +141,7 @@ export function resolveQuery(state: UsageQueryState, mode: UsageAnalyticsMode): 
   }
 }
 
-// buildRequest — фильтры agent/model и страницы есть только у jobs; breakdown и charts отвечают на group/scope.
+// Фильтры agent/model и страницы есть только у jobs.
 export function buildRequest(query: ResolvedQuery): UsageRequest {
   const jobs = query.view === 'jobs'
   return {
@@ -165,7 +159,7 @@ export function buildRequest(query: ResolvedQuery): UsageRequest {
   }
 }
 
-// matchesRequest — ответ сервера описывает ровно тот запрос, который отправлен; иначе он чужой и отбрасывается.
+// Чужой ответ отбрасывается.
 export function matchesRequest(request: UsageRequest, answered: UsageQuery): boolean {
   return (
     answered.view === request.view &&

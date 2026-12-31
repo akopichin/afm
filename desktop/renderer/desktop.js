@@ -14,12 +14,11 @@ if (isMac && navigator.windowControlsOverlay) {
   overlay.addEventListener('geometrychange', updateTitlebar);
   updateTitlebar();
 }
-// The accepted shortcut modifier is Command on Mac and Control elsewhere; the other one keeps its text-editing meaning.
+// The other modifier keeps its text-editing meaning.
 const primary = e => isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
 const modKey = isMac ? '⌘' : 'Ctrl';
 const ariaModKey = isMac ? 'Meta' : 'Control';
 const MAX_DASHBOARDS = 8;
-// Pages are created when first shown; over the limit the oldest one not waiting for a person is closed.
 class DashboardPages extends Map {
   // Set by the notice code once it has loaded.
   isWaiting=()=>false;
@@ -55,7 +54,7 @@ function onDashboardMessage(callback) {
   document.addEventListener('native-dashboard-message', event => callback(event.detail.frame, event.detail.message));
 }
 
-// A dialog returns focus to where it came from, including a dashboard page, or to the shell if that is gone.
+// Dialogs return focus to the opener, including a dashboard page, or to the shell if it is gone.
 const showDialog = HTMLDialogElement.prototype.showModal;
 HTMLDialogElement.prototype.showModal = function(){
   const origin = document.activeElement;
@@ -107,7 +106,6 @@ function artwork(index){
   const i=index%3;
   return `<div class="art"><svg aria-hidden="true" viewBox="0 0 300 80" preserveAspectRatio="xMidYMid slice"><path d="${paths[i]}" stroke="currentColor" stroke-width="1.5" fill="none" opacity=".7"/>${coords[i].map(([x,y],n)=>`<circle cx="${x}" cy="${y}" r="${n===2?9:4}" fill="var(--surface-raised)" stroke="currentColor"/><circle cx="${x}" cy="${y}" r="${n===2?3.5:1.5}" fill="currentColor"/>`).join('')}</svg></div>`;
 }
-// The stage a run waits on, shown after the project name.
 function stageLabel(r){
   if(isDemo)return ' / '+(r.state==='review'?'review-plan':r.state==='question'?'delivery':r.live?'live-run':'implement');
   const stage=attentionItems.find(item=>item.runKey===r.key)?.stageName;
@@ -239,7 +237,6 @@ function render(){
   frame.hidden=false;
   stage.hidden=false;
   area.hidden=true;
-  // Keyboard commands such as F go to the page the user just opened.
   if(wantFocus){frame.focus();frame.contentWindow?.focus()}
 }
 let pickingProjects=false;

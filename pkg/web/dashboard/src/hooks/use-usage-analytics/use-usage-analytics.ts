@@ -23,21 +23,18 @@ import {
   type UsageQueryState,
 } from './usage-analytics-state'
 
-// FetchState: idle — запросов нет; loading — данных для текущего запроса ещё нет; ready — data отвечает ему;
-// stale — обновление не удалось или сервер потерян, data прежняя; error — не удалось и данных нет.
+// loading: данных для запроса ещё нет; stale: data прежняя; error: данных нет.
 export type FetchState = 'idle' | 'loading' | 'ready' | 'stale' | 'error'
 
 export type UsageAnalyticsController = {
   mode: UsageAnalyticsMode
   metrics: UsageMetric[]
-  // Выбор пользователя после нормализации под режим сервера.
   query: ResolvedQuery
-  // Страница jobs (с 0) показанного ответа и число страниц; 0 страниц, пока jobs ни разу не загружены.
-  // Пока грузится соседняя страница, это номер видимых строк, а не запрошенной.
+  // page с 0; 0 страниц, пока jobs не грузились. Пока грузится соседняя, это номер видимых строк.
   page: number
   pageCount: number
   data: UsageAnalytics | null
-  // Последний ответ этого рана на любой запрос: фильтры и итоги не мигают, пока грузится новый. null после смены рана.
+  // Чтобы фильтры и итоги не мигали; null после смены рана.
   lastData: UsageAnalytics | null
   state: FetchState
   error: string
@@ -60,35 +57,31 @@ export type UsageAnalyticsController = {
 type Loaded = { key: string; data: UsageAnalytics; page: number }
 type Failure = { key: string; message: string }
 
-// Held — всё, что принадлежит одному рану: выбор, последний ответ, последний сбой.
 type Held = { epoch: number; query: UsageQueryState; loaded: Loaded | null; failure: Failure | null; reloads: number }
 
 function freshHeld(epoch: number): Held {
   return { epoch, query: initialQuery, loaded: null, failure: null, reloads: 0 }
 }
 
-// pageOf — страница ответа: у ответа с выделенным job она следует из индекса job, иначе это запрошенная страница.
+// С выделенным job страница следует из его индекса.
 function pageOf(requestedPage: number, jobs: UsageAnalytics['jobs']): number {
   const focusIndex = jobs?.focus?.status === 'found' ? jobs.focus.index : null
   return focusIndex !== null && jobs !== null && jobs.limit > 0 ? Math.floor(focusIndex / jobs.limit) : requestedPage
 }
 
 type Props = {
-  // open — показаны детали «Models & agents»; status — блок analytics из /api/status (null — capability нет).
+  // status null: capability нет.
   open: boolean
   status: Pick<UsageAnalyticsStatus, 'revision' | 'mode'> | null
   runEpoch: number
-  // statusAvailable — свежесть /api/status. Без сервера ревизия не меняется и запрос не падает, поэтому
-  // устаревание прежнего ответа видно только по ней.
+  // Без сервера ревизия не меняется: устаревание видно только по этому флагу.
   statusAvailable?: boolean
 }
 
-// useUsageAnalytics владеет состоянием «Models & agents» выше условного рендера: выбор переживает
-// закрытие и переключение вкладок и сбрасывается при смене рана. Запросов нет, пока детали закрыты или
-// capability нет; обновление — по ревизии из /api/status, а не по собственному таймеру.
+// Состояние выше условного рендера, сброс при смене рана. Обновление по ревизии /api/status, без своего таймера.
 export function useUsageAnalytics({ open, status, runEpoch, statusAvailable = true }: Props): UsageAnalyticsController {
   const [stored, setStored] = useState<Held>(() => freshHeld(runEpoch))
-  // Смена рана: прежние данные не показываются ни в одном кадре.
+  // Прежние данные не показываются ни в одном кадре.
   if (stored.epoch !== runEpoch) setStored(freshHeld(runEpoch))
   const held = stored.epoch === runEpoch ? stored : freshHeld(runEpoch)
 
@@ -97,7 +90,7 @@ export function useUsageAnalytics({ open, status, runEpoch, statusAvailable = tr
   const revision = status?.revision ?? ''
   const query = resolveQuery(held.query, mode)
   const request = buildRequest(query)
-  // Режим входит в ключ: смена режима при той же ревизии и том же запросе тоже требует нового ответа.
+  // Смена режима тоже требует нового ответа.
   const key = JSON.stringify({ mode, request })
 
   useEffect(() => {
@@ -118,7 +111,7 @@ export function useUsageAnalytics({ open, status, runEpoch, statusAvailable = tr
       },
       (error: unknown) => {
         if (controller.signal.aborted) return
-        // Курсор привязан к ревизии: устарел — возвращаемся на первую страницу или к выделенному job.
+        // Курсор привязан к ревизии: устарел, начинаем с первой страницы или job.
         if (error instanceof UsageAnalyticsRequestError && error.code === 'stale_cursor' && request.cursor !== '') {
           setStored((prev) => (prev.epoch === runEpoch ? { ...prev, query: queryReducer(prev.query, { type: 'cursorExpired' }) } : prev))
           return
@@ -127,7 +120,7 @@ export function useUsageAnalytics({ open, status, runEpoch, statusAvailable = tr
       },
     )
     return () => controller.abort()
-    // request выводится из key, остальные зависимости — условия повторного запроса.
+    // request выводится из key, остальные зависимости это условия повтора.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, key, revision, held.reloads, runEpoch])
 
@@ -146,7 +139,7 @@ export function useUsageAnalytics({ open, status, runEpoch, statusAvailable = tr
 
   const jobs = data?.jobs ?? null
   const page = held.loaded?.page ?? query.page
-  // Число страниц берётся из последнего ответа: пока грузится соседняя страница, пейджер не падает в «2 / 0».
+  // Из последнего ответа, чтобы пейджер не падал в «2 / 0».
   const lastJobs = held.loaded?.data.jobs ?? null
   const pageCount = lastJobs !== null && lastJobs.limit > 0 ? Math.max(1, Math.ceil(lastJobs.total / lastJobs.limit)) : 0
 

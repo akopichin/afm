@@ -1,18 +1,16 @@
-// Package accounting owns all vendor-usage parsing, token normalization, pricing, money math, aggregation
-// and formatting for afm.
+// Package accounting owns usage parsing, token normalization, pricing, money math, aggregation and formatting.
 package accounting
 
-// Schema identifies the vendor token-count convention a raw usage blob follows.
+// Schema is the vendor token-count convention of a raw usage blob.
 type Schema string
 
 const (
-	SchemaAnthropic  Schema = "anthropic"   // claude stream-json result.usage
+	SchemaAnthropic  Schema = "anthropic"
 	SchemaOpenAI     Schema = "openai"      // Codex turn.completed.usage (inclusive input)
 	SchemaOpenAIChat Schema = "openai_chat" // Chat Completions usage (inclusive prompt)
 )
 
-// Tokens is the normalized, provider-independent breakdown. All fields are disjoint EXCEPT
-// ReasoningOutput, which is a subset of Output (never summed on top of it).
+// Tokens is the normalized breakdown. Fields are disjoint, except ReasoningOutput, a subset of Output.
 type Tokens struct {
 	UncachedInput   uint64 `json:"uncached_input"`
 	CacheRead       uint64 `json:"cache_read"`
@@ -47,8 +45,7 @@ func (t Tokens) Add(o Tokens) Tokens {
 	}
 }
 
-// UsageHint is a non-authoritative channel/model hint from the wrapper env or
-// recipe; a model id discovered in the stream always wins over it.
+// UsageHint is a channel/model hint; a model found in the stream wins over it.
 type UsageHint struct {
 	Channel string
 	Model   string

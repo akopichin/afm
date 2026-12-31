@@ -13,7 +13,6 @@ import (
 	sideagent "github.com/akopichin/afm/contracts/assistant"
 )
 
-// fakeSideAgent подменяет методы сервиса, записывает порядок Subscribe/History и аргументы Send.
 type fakeSideAgent struct {
 	mu sync.Mutex
 
@@ -26,8 +25,7 @@ type fakeSideAgent struct {
 	cancelFn  func(messageID string) (sideagent.MessageReceipt, error)
 	stopFn    func(turnID string) error
 
-	// subCh — канал, который возвращает Subscribe. Тест заполняет/закрывает его,
-	// чтобы смоделировать live-поток и overflow-drop.
+	// Тест заполняет и закрывает его, моделируя live-поток и overflow-drop.
 	subCh chan sideagent.Event
 
 	callOrder    []string
@@ -95,22 +93,20 @@ func (f *fakeSideAgent) ConversationID() string { return f.convID }
 func (f *fakeSideAgent) Command() string        { return f.command }
 func (f *fakeSideAgent) Unavailable() bool      { return f.unavailable }
 
-// ev — краткий конструктор события журнала для тестов.
 func ev(seq uint64, typ sideagent.EventType, turnID string) sideagent.Event {
 	return sideagent.Event{SchemaVersion: sideagent.SchemaVersion, Seq: seq, Type: typ, TurnID: turnID}
 }
 
 func TestSideAgent_CapabilityAbsentWhenNil(t *testing.T) {
-	srv := newTestServer(t, Config{}) // no SideAgent wired
+	srv := newTestServer(t, Config{})
 	resp := decodeStatus(t, srv)
 	if resp.Capabilities.SideAgent {
 		t.Error("expected capabilities.side_agent=false when service nil")
 	}
-	// Team keys its page-local unread cursors by run_id, so the status reports the run even with no side agent.
+	// Team keys unread cursors by run_id, so status reports it even with no side agent.
 	if want := filepath.Base(srv.runDir); resp.RunID != want {
 		t.Errorf("run_id = %q, want the run directory name %q", resp.RunID, want)
 	}
-	// Routes must 404 (old server unaffected).
 	for _, path := range []string{"/api/side-agent", "/api/side-agent/messages", "/api/side-agent/stream"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		w := httptest.NewRecorder()
@@ -201,7 +197,7 @@ func TestSideAgent_SendReturnsReceiptForQueuedMessage(t *testing.T) {
 		},
 	}
 	srv := newTestServer(t, Config{SideAgent: fake})
-	for i := 0; i < 2; i++ { // повтор безопасен: сервер просто возвращает квитанцию
+	for i := 0; i < 2; i++ {
 		code, m := postMessage(t, srv, map[string]string{"client_message_id": "c1", "text": "hello"})
 		if code != http.StatusAccepted {
 			t.Fatalf("HTTP %d, want 202", code)
@@ -340,7 +336,7 @@ func TestSideAgent_DeleteRouteAbsentWhenCapabilityOff(t *testing.T) {
 	}
 }
 
-// Снимок: очередь, активный ход и источник берутся из той же копии журнала, что state и last_seq.
+// Очередь и ход берутся из той же копии журнала, что state и last_seq.
 func TestSideAgent_SnapshotHasQueueAndActiveTurn(t *testing.T) {
 	queued := func(seq uint64, id, stage string) sideagent.Event {
 		return sideagent.Event{Seq: seq, Type: sideagent.EventMessageQueued,
@@ -423,8 +419,6 @@ func TestSideAgent_SnapshotModalActiveSource(t *testing.T) {
 	}
 }
 
-// Тело сверх HTTP-капа (MaxBytesReader) должно давать 413 message_too_large, а
-// не 400 invalid_body: сообщение слишком велико, а не битый JSON.
 func TestSideAgent_OversizeBodyIsMessageTooLarge(t *testing.T) {
 	sendCalled := false
 	fake := &fakeSideAgent{enqueueFn: func(_, _ string, _ sideagent.TurnTarget) (sideagent.MessageReceipt, error) {
@@ -459,11 +453,9 @@ func TestDashboard_ListenAddrMatrix(t *testing.T) {
 		inContainer bool
 		want        string
 	}{
-		// The dashboard serves unauthenticated mutating stage/flow APIs, so on a
-		// native host it ALWAYS binds loopback — independent of the side-agent.
+		// Unauthenticated mutating APIs, so a native host always binds loopback.
 		{"native host", false, "127.0.0.1:8900"},
-		// In-container it must be 0.0.0.0 so the host `docker -p` can reach it;
-		// the host side publishes to 127.0.0.1 (see launcher).
+		// Host docker -p must reach it; the host side publishes to 127.0.0.1.
 		{"in container", true, ":8900"},
 	}
 	for _, tc := range cases {
@@ -478,7 +470,6 @@ func TestSideAgent_ForeignOriginRejected(t *testing.T) {
 	srv := newTestServer(t, Config{SideAgent: fake})
 	body, _ := json.Marshal(map[string]string{"client_message_id": "c1", "text": "hi"})
 
-	// Foreign Origin.
 	req := httptest.NewRequest(http.MethodPost, "/api/side-agent/messages", bytes.NewReader(body))
 	req.Header.Set("Origin", "http://evil.example.com")
 	w := httptest.NewRecorder()
@@ -515,7 +506,7 @@ func TestSideAgent_RejectsReservedMeshClientMessageID(t *testing.T) {
 func TestSideAgent_IgnoresCommandArgsCwd(t *testing.T) {
 	fake := &fakeSideAgent{}
 	srv := newTestServer(t, Config{SideAgent: fake})
-	// Body carries extra privileged-looking fields the handler must NOT read.
+	// Extra privileged-looking fields must not be read.
 	body, _ := json.Marshal(map[string]any{
 		"client_message_id": "c1",
 		"text":              "legit text",
@@ -564,8 +555,7 @@ func TestSideAgent_StatePaginationCursor(t *testing.T) {
 		return m
 	}
 
-	// Page from the start with a limit of 2: cursor advances to seq 2, not to
-	// the global last_seq (4); has_more true.
+	// The cursor advances to the page end, not to the global last_seq.
 	m := get("?after_seq=0&limit=2")
 	if int(m["next_cursor"].(float64)) != 2 {
 		t.Errorf("next_cursor = %v, want 2", m["next_cursor"])
@@ -580,7 +570,6 @@ func TestSideAgent_StatePaginationCursor(t *testing.T) {
 		t.Errorf("events len = %d, want 2", len(events))
 	}
 
-	// Resume from the returned cursor: get the rest, has_more false, idle state.
 	m2 := get("?after_seq=2")
 	if int(m2["next_cursor"].(float64)) != 4 {
 		t.Errorf("next_cursor = %v, want 4", m2["next_cursor"])

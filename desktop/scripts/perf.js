@@ -36,7 +36,7 @@ console.log(JSON.stringify({platform:process.platform,arch:process.arch,node:pro
   projects:100,runs:1000,warmups:5,samples:samples.length,p50_ms:samples[24],p95_ms:p95,unchanged_updates:0}));
 assert.ok(p95<50,'Inventory reconciliation exceeded its 50 ms p95 budget');
 
-// Watch burst: ten active tasks over the same 1000 runs see 500 new requests at once, then idle polls; every change is saved.
+// Watch burst: 10 tasks over the same 1000 runs see 500 new requests at once, then idle polls; every change is saved.
 const watchHome=await mkdtemp(path.join(os.tmpdir(),'afm-perf-watch-'));
 try{
   const service=new WatchService({home:watchHome});

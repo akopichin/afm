@@ -11,7 +11,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// MCP flags are validated before anything is created: no run directory and no stage side effects.
+// No run directory and no stage side effects.
 func TestRunMCPRefusedFlagsCreateNothing(t *testing.T) {
 	tests := []struct {
 		name string
@@ -55,7 +55,6 @@ func TestRunMCPRefusedFlagsCreateNothing(t *testing.T) {
 	}
 }
 
-// mcpToolNames connects a go-sdk client over HTTP and lists the tools.
 func mcpToolNames(t *testing.T, endpoint string) []string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

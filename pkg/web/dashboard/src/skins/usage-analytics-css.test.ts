@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest'
 import usageCss from '../../skins/base/usage-analytics.css?raw'
 import tokensCss from '../../skins/base/tokens.css?raw'
 
-// CSS has no browser here, so these pin the structural promises the live acceptance measures: equal cell padding,
-// a layout that follows the workspace width and a single colour source for every model mark.
+// No browser here: these pin the structure that live acceptance measures.
 
 const block = (selector: string): string => {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -14,7 +13,6 @@ describe('usage analytics stylesheet', () => {
   it('gives header and body cells the same horizontal padding', () => {
     const base = block('.usage-table th, .usage-table td')
     expect(base).toMatch(/padding:\s*12px;/)
-    // every override of the horizontal padding names both cell kinds in one rule
     const overrides = [...usageCss.matchAll(/([^{}]*)\{[^}]*padding-inline[^}]*\}/g)].map((m) => m[1]!.trim())
     expect(overrides.length).toBeGreaterThan(0)
     for (const selector of overrides.filter((s) => s.startsWith('.usage-table th'))) expect(selector).toContain('.usage-table td')
@@ -27,7 +25,7 @@ describe('usage analytics stylesheet', () => {
   })
 
   it('keeps the table on screen at 1024px, where the workspace is about 724px wide', () => {
-    // the narrowest container breakpoint is the card layout
+    // The narrowest breakpoint is the card layout.
     const widths = [...usageCss.matchAll(/@container usage \(max-width: (\d+)px\)/g)].map((m) => Number(m[1]))
     const cardsBelow = Math.min(...widths)
     expect(cardsBelow).toBeLessThan(724)

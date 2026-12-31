@@ -38,7 +38,6 @@ stage:
   script: sh ${pack.dir}/scripts/gate.sh ${params.msg} >> ${params.log}
 `
 
-// writeGatePack lays out a script stage pack at dir; its gate prints the directory it runs from and its argument.
 func writeGatePack(t *testing.T, dir string) {
 	t.Helper()
 	for rel, content := range map[string]string{
@@ -60,7 +59,6 @@ func writeTestFile(t *testing.T, path, content string) {
 	}
 }
 
-// newPackFixture is a pipeline fixture whose temporary files stay in the test's own directory.
 func newPackFixture(t *testing.T) *pipelineFixture {
 	t.Helper()
 	pf := newPipelineFixture(t)
@@ -68,7 +66,6 @@ func newPackFixture(t *testing.T) *pipelineFixture {
 	return pf
 }
 
-// useTestTempDir keeps temporary files in the test's own directory.
 func useTestTempDir(t *testing.T) {
 	t.Helper()
 	tmp := t.TempDir()
@@ -77,7 +74,6 @@ func useTestTempDir(t *testing.T) {
 	}
 }
 
-// gateFlow uses the gate pack at use; extra is appended to the use-site stage.
 func (pf *pipelineFixture) gateFlow(use, extra string) string {
 	return "name: packed\nstages:\n  - use: " + use + "\n    id: gate\n    with: {msg: from-flow, log: " + pf.log + "}\n" + extra
 }
@@ -86,8 +82,6 @@ func (pf *pipelineFixture) snapshotsRoot() string {
 	return pipeline.SnapshotsRoot(filepath.Join(pf.home, ".afm", "cache", "pipelines"))
 }
 
-// A plain flow file that uses a pack runs the pack's stage from its snapshot, with the flow's parameters, and the
-// run directory keeps the expanded flow.
 func TestRunExpandsAStagePackAndRecordsTheExpandedFlow(t *testing.T) {
 	pf := newPackFixture(t)
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
@@ -110,8 +104,6 @@ func TestRunExpandsAStagePackAndRecordsTheExpandedFlow(t *testing.T) {
 	}
 }
 
-// Every repeat cycle of one afm run uses the pack snapshot taken at start, although the pack folder changed after
-// the first cycle.
 func TestRepeatKeepsThePackSnapshotsOfTheStart(t *testing.T) {
 	pf := newPackFixture(t)
 	pack := filepath.Join(pf.root, "packs", "gate")
@@ -127,7 +119,7 @@ func TestRepeatKeepsThePackSnapshotsOfTheStart(t *testing.T) {
 	}
 }
 
-// A reload that names a pack the run did not start with needs a restart, also a tag YAML reads as the same number.
+// Also a tag YAML reads as the same number.
 func TestRepeatRefusesAPackTheRunDidNotStartWith(t *testing.T) {
 	for name, uses := range map[string]func(t *testing.T, pf *pipelineFixture) (start, next string){
 		"another folder": func(t *testing.T, pf *pipelineFixture) (string, string) {
@@ -183,7 +175,6 @@ func TestValidateShowsTheExpandedFlow(t *testing.T) {
 		}
 	}
 
-	// The final stage is checked by the flow parser, and its error names the pack.
 	invalid := pf.write("bad.yaml", pf.gateFlow("./packs/gate", "    interactive: true\n"))
 	stdout, stderr = captureOutput(t, func() { code = runMain([]string{"validate", invalid}) })
 	if code == 0 || !strings.Contains(stderr, `cannot be combined with interactive`) || !strings.Contains(stderr, `stage "gate" comes from stage pack gate 1.0.0`) {
@@ -191,7 +182,7 @@ func TestValidateShowsTheExpandedFlow(t *testing.T) {
 	}
 }
 
-// Both commands that read a flow for a run tell once about a token written into it, without printing it.
+// The warning must not print the token.
 func TestATokenInPackParametersIsWarnedAbout(t *testing.T) {
 	pf := newPackFixture(t)
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
@@ -211,7 +202,6 @@ func TestATokenInPackParametersIsWarnedAbout(t *testing.T) {
 	}
 }
 
-// Saving a budget rewrites the flow file and checks the result the way afm loads it, packs expanded.
 func TestBudgetExportChecksAFlowWithAPack(t *testing.T) {
 	pf := newPackFixture(t)
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
@@ -227,7 +217,7 @@ func TestBudgetExportChecksAFlowWithAPack(t *testing.T) {
 	}
 }
 
-// A pipeline's flow takes stage packs from its own resources; the pipeline's recipes win over the pack's.
+// The pipeline's recipes win over the pack's.
 func TestPipelineFlowUsesAPackFromItsResources(t *testing.T) {
 	pf := newPackFixture(t)
 	files := map[string]string{
@@ -268,7 +258,7 @@ func TestPipelineFlowUsesAPackFromItsResources(t *testing.T) {
 	}
 }
 
-// A flow piped to afm validate is read once: the parser gets the bytes the check for packs read.
+// A pipe is read once: the parser gets the bytes the pack check read.
 func TestValidateReadsAFlowFromAPipe(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no /dev/fd")
@@ -291,8 +281,7 @@ func TestValidateReadsAFlowFromAPipe(t *testing.T) {
 	}
 }
 
-// The whole output of --show-resolved is one YAML document, the flow afm parses: a multi-line parameter and a flow
-// file without a final newline stay inside the comments and the document.
+// Multi-line parameters and a missing final newline must stay inside the comments and the document.
 func TestValidateShowResolvedPrintsOneYAMLDocument(t *testing.T) {
 	pf := newPackFixture(t)
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
@@ -300,7 +289,7 @@ func TestValidateShowResolvedPrintsOneYAMLDocument(t *testing.T) {
 		"multi-line parameter": "name: packed\nstages:\n  - use: ./packs/gate\n    id: gate\n    with:\n      log: " + pf.log +
 			"\n      msg: |\n        two\n        lines: here\n",
 		"no final newline": "name: plain\nstages:\n  - id: a\n    name: A\n    agents: [auto]",
-		// A line break added after the last line would become part of the script.
+		// An added final newline would become part of the script.
 		"block scalar without a final newline": "name: plain\nstages:\n  - id: a\n    script: |\n      echo ok",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -328,8 +317,7 @@ func TestValidateShowResolvedPrintsOneYAMLDocument(t *testing.T) {
 	}
 }
 
-// A parameter in a typed field of a pack stage does not stop saving a budget: the declarations are read from the
-// flow expanded on the run's packs, and a pack stage's budget is written next to its use.
+// A typed-field parameter does not block saving: declarations are read from the flow expanded on the run's packs.
 func TestBudgetExportReadsTheExpandedFlow(t *testing.T) {
 	pf := newPackFixture(t)
 	writeTestFile(t, filepath.Join(pf.root, "packs", "rev", stagepack.ManifestFile), `schema_version: 2
@@ -374,7 +362,7 @@ stages:
 	}
 }
 
-// Every cycle runs with the recipes of the packs its own flow uses: a pack the flow dropped takes its recipes along.
+// A pack the flow dropped takes its recipes along.
 func TestRepeatCycleConfigHasOnlyTheRecipesOfItsPacks(t *testing.T) {
 	pf := newPackFixture(t)
 	writeGatePack(t, filepath.Join(pf.root, "packs", "gate"))
@@ -398,8 +386,7 @@ func TestRepeatCycleConfigHasOnlyTheRecipesOfItsPacks(t *testing.T) {
 	}
 }
 
-// memory rebuild prepares its agent with the recipes of the packs the flow uses, as afm run does: the command a
-// pack's recipe defines is generated in the container, not looked up on the host.
+// The command a pack's recipe defines is generated in the container, not looked up on the host.
 func TestMemoryRebuildUsesTheRecipesOfThePacks(t *testing.T) {
 	home := t.TempDir()
 	t.Cleanup(func() { unlockTree(home) }) // snapshots are read-only
@@ -436,13 +423,12 @@ func TestMemoryRebuildUsesTheRecipesOfThePacks(t *testing.T) {
 	if err := rebuildHandler(t.Context(), rebuildOptions{FlowArg: flowPath, DryRun: true}); err != nil {
 		t.Fatal(err)
 	}
-	// Only a codex recipe mounts the host's Codex state.
 	if !slices.Contains(argv, filepath.Join(home, ".codex")+":/tmp/host-codex:ro") {
 		t.Fatalf("docker argv %q: the pack's codex recipe was not used", argv)
 	}
 }
 
-// The budget of a pack stage whose id a parameter builds is written next to its use; the id template stays.
+// The id template stays.
 func TestBudgetExportFindsAStageWhoseIDAParameterBuilds(t *testing.T) {
 	pf := newPackFixture(t)
 	writeTestFile(t, filepath.Join(pf.root, "packs", "rev", stagepack.ManifestFile),
@@ -474,8 +460,7 @@ func TestBudgetExportFindsAStageWhoseIDAParameterBuilds(t *testing.T) {
 	}
 }
 
-// In the container each flow is checked with the recipes of its own packs: a stage that keeps the command of a
-// dropped pack needs a mount the container was not started with.
+// A stage keeping the dropped pack's command needs a mount the container was not started with.
 func TestRepeatInContainerRefusesTheCommandOfADroppedPack(t *testing.T) {
 	pf := newPackFixture(t)
 	t.Setenv("AFM_IN_DOCKER", "1")
@@ -496,8 +481,7 @@ func TestRepeatInContainerRefusesTheCommandOfADroppedPack(t *testing.T) {
 	}
 }
 
-// The budget of a helper whose profile a parameter names is written into its own block next to the use; the profile
-// template stays, and a helper after it is still found by its position.
+// The profile template stays, and a later helper is still found by position.
 func TestBudgetExportFindsAHelperWhoseProfileAParameterNames(t *testing.T) {
 	pf := newPackFixture(t)
 	writeTestFile(t, filepath.Join(pf.root, "packs", "rev", stagepack.ManifestFile),

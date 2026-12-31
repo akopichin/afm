@@ -7,7 +7,6 @@ import (
 	"github.com/akopichin/afm/contracts/browser"
 )
 
-// chromeOK is a statFile seam that reports Chrome present.
 var chromeOK = func(string) error { return nil }
 
 func seamWithMCPVersion(ver string, statFile func(string) error) browserSeam {
@@ -26,8 +25,7 @@ func seamNoMCP(statFile func(string) error) browserSeam {
 	}
 }
 
-// stubMCPVersionProbe swaps the package default seam so the public
-// BrowserPreflight does not touch the real host. ver=="" means no MCP installed.
+// ver "" means no MCP installed
 func stubMCPVersionProbe(t *testing.T, ver string) {
 	t.Helper()
 	prev := browserDefaultSeam
@@ -56,7 +54,7 @@ func TestBrowserConfig_EffectiveEnable(t *testing.T) {
 
 func TestBrowserConfig_EnvOnWithNilEnabled_NoNilDeref(t *testing.T) {
 	t.Setenv("AFM_BROWSER", "1")
-	if (BrowserConfig{}).EffectiveEnable() != EnableOn { // Enabled is nil
+	if (BrowserConfig{}).EffectiveEnable() != EnableOn {
 		t.Fatal("AFM_BROWSER=1 with nil enabled must resolve to EnableOn without nil-deref")
 	}
 }
@@ -67,24 +65,21 @@ func TestBrowserConfig_DefaultAppPort(t *testing.T) {
 	}
 }
 
-// Port collision is a *preflight* concern, gated on the browser actually starting —
-// not an unconditional static-config error (that would break disabled/degraded flows).
+// A port collision is a preflight error only when the browser starts, not a static config error.
 func TestBrowserPreflight_PortConflict_OnlyWhenStarting(t *testing.T) {
 	p := 18080
 	tr, fa := true, false
-	// EnableOn + same port → hard error.
 	on := Config{Server: ServerConfig{Port: &p}, Browser: BrowserConfig{Enabled: &tr, AppPort: 18080}}
 	if _, err := on.preflightWithSeam(browser.BrowserModeNative, seamWithMCPVersion(PinnedChromeDevtoolsMCPVersion, chromeOK)); err == nil {
 		t.Fatal("EnableOn + server.port==app_port must be a hard preflight error")
 	}
-	// EnableOff + same port → fully off, NO error (CLI/API-only project stays valid).
 	off := Config{Server: ServerConfig{Port: &p}, Browser: BrowserConfig{Enabled: &fa, AppPort: 18080}}
 	if _, err := off.BrowserPreflight(browser.BrowserModeNative); err != nil {
 		t.Fatalf("EnableOff must never fail on port collision, got %v", err)
 	}
-	// EnableAuto but deps unavailable → degrade (Available:false), NO error, even on collision.
+	// auto with missing deps degrades without error, even on collision
 	stubMCPVersionProbe(t, "" /* no chrome-devtools-mcp on PATH */)
-	auto := Config{Server: ServerConfig{Port: &p}, Browser: BrowserConfig{AppPort: 18080}} // nil → auto
+	auto := Config{Server: ServerConfig{Port: &p}, Browser: BrowserConfig{AppPort: 18080}}
 	st, err := auto.BrowserPreflight(browser.BrowserModeNative)
 	if err != nil || st.Available {
 		t.Fatalf("auto-degraded must not fail the run on port collision: st=%+v err=%v", st, err)
@@ -110,7 +105,6 @@ func TestBrowserPreflight_ExplicitMissingChromeIsError(t *testing.T) {
 func TestBrowserPreflight_NativeWrongMCPVersionIsMissing(t *testing.T) {
 	tr := true
 	c := Config{Browser: BrowserConfig{Enabled: &tr}}
-	// seam reports chrome-devtools-mcp present but version 1.9.0
 	st, err := c.preflightWithSeam(browser.BrowserModeNative, seamWithMCPVersion("1.9.0", chromeOK))
 	if err == nil || st.Available {
 		t.Fatal("wrong pinned MCP version must count as a missing prerequisite (hard-fail when explicit)")
@@ -120,7 +114,6 @@ func TestBrowserPreflight_NativeWrongMCPVersionIsMissing(t *testing.T) {
 func TestBrowserPreflight_DockerSkipsHostMCPCheck(t *testing.T) {
 	tr := true
 	c := Config{Browser: BrowserConfig{Enabled: &tr}}
-	// no host MCP at all, but Docker mode provides it from the image
 	st, err := c.preflightWithSeam(browser.BrowserModeDocker, seamNoMCP(chromeOK))
 	if err != nil || !st.Available {
 		t.Fatalf("docker must not require host MCP; got avail=%v err=%v", st.Available, err)
@@ -154,6 +147,5 @@ func TestBrowserSupportedFor(t *testing.T) {
 }
 
 func TestStage_BrowserDisabled_viaFlowConfig(t *testing.T) {
-	// Covered in pkg/flow; here only confirm the config contract compiles.
 	_ = BrowserStatus{}
 }

@@ -13,11 +13,10 @@ import (
 	"github.com/akopichin/afm/pkg/server/workspace"
 )
 
-// openWorkspace — seam для тестов: workspace рана.
+// Seam для тестов.
 var openWorkspace = openRunWorkspace
 
-// The workspace is shared by review notes and the dashboard. An absent or
-// unusable Docker manifest disables file browsing without failing the run.
+// Shared by review notes and dashboard; a bad Docker manifest only disables file browsing.
 func openRunWorkspace(dashboardEnabled bool) workspace.FS {
 	raw := os.Getenv(docker.FileRootsEnvVar)
 	if !dashboardEnabled || !config.ReExecedIntoContainer() || raw == "" {
@@ -51,7 +50,6 @@ func openRunWorkspace(dashboardEnabled bool) workspace.FS {
 	return ws
 }
 
-// workspaceResolveFile adapts a workspace.FS into orchestrator.Options.
 func workspaceResolveFile(ws workspace.FS) func(root, path string, line *int) (orchestrator.ResolvedFile, bool) {
 	return func(root, path string, line *int) (orchestrator.ResolvedFile, bool) {
 		f, err := ws.Read(context.Background(), root, path)
@@ -64,7 +62,7 @@ func workspaceResolveFile(ws workspace.FS) func(root, path string, line *int) (o
 			ContentSHA:  implstate.FileContentSHA([]byte(f.Content)),
 		}
 		if line != nil {
-			// Trim one trailing newline to count real lines; empty files have zero lines.
+			// One trailing newline is not a line; an empty file has zero lines.
 			content := strings.TrimSuffix(f.Content, "\n")
 			var lines []string
 			if content != "" {
@@ -79,7 +77,6 @@ func workspaceResolveFile(ws workspace.FS) func(root, path string, line *int) (o
 	}
 }
 
-// workspaceCurrentFileSHA adapts a workspace.FS into orchestrator.Options.
 func workspaceCurrentFileSHA(ws workspace.FS) func(root, path string) (string, bool) {
 	return func(root, path string) (string, bool) {
 		f, err := ws.Read(context.Background(), root, path)

@@ -44,7 +44,7 @@ export function codexRolloutDelegate(line, startedAt, sessionId, child = false) 
   return { type: 'delegate', id: item.agent_thread_id, name, status };
 }
 
-// Codex exec's JSON stream omits SubAgentActivity events that the same thread records locally.
+// Codex exec's JSON stream omits SubAgentActivity events that the thread records locally.
 export function watchCodexDelegates({ home, startedAt, onEvent }) {
   let sessionId, timer, pending;
   const logs = new Map();

@@ -20,11 +20,10 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-// anchorProbeEnv stops a test binary without the anchor guard from starting this test again, recursively.
+// Stops a test binary without the anchor guard from starting this test recursively.
 const anchorProbeEnv = "SERVER_ANCHOR_PROBE"
 
-// The engine starts Paths.Executable — this test binary in engine_parity_test — as the process group anchor of
-// every agent and script turn. The binary must serve the anchor instead of running the package's tests again.
+// The engine starts this test binary as the process group anchor; it must not rerun the tests.
 func TestMain_ServesProcessGroupAnchor(t *testing.T) {
 	if os.Getenv(anchorProbeEnv) != "" {
 		t.Skip("running as the anchor probe")

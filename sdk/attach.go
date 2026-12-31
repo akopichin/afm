@@ -13,12 +13,10 @@ import (
 // given pid.
 var ErrProcessDead = errors.New("afmsdk: process is not running")
 
-// ErrPortUnreachable is returned by Attach when the process is alive but its
-// dashboard API does not respond on the given port.
+// ErrPortUnreachable is returned by Attach when the process is alive but its API does not respond on the port.
 var ErrPortUnreachable = errors.New("afmsdk: dashboard port is not reachable")
 
-// Attach reconnects to a previous run by directory, port, and PID. Wait/Cleanup are unavailable because
-// this client does not own the subprocess.
+// Attach reconnects to a previous run. It does not own the process, so Wait and Cleanup are unavailable.
 func (c *Client) Attach(ctx context.Context, dir string, port int, pid int) (*Run, error) {
 	if !processAlive(pid) {
 		return nil, ErrProcessDead
@@ -51,7 +49,6 @@ func (c *Client) Attach(ctx context.Context, dir string, port int, pid int) (*Ru
 	return run, nil
 }
 
-// processAlive reports whether a process with the given pid is currently running.
 func processAlive(pid int) bool {
 	process, err := os.FindProcess(pid)
 	if err != nil {

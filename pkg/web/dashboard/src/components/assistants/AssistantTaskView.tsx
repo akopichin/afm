@@ -29,21 +29,12 @@ import { MarkdownRenderer } from '../plan-panel'
 import { QuotaCountdown } from '../stages-list/QuotaCountdown'
 
 const POLL_INTERVAL_MS = 3000
-// MAX_ACCUMULATED_EVENTS bounds useTaskResult's in-memory accumulated event history (T11.2, "bounded
-// memory") — a long-lived watcher task (checkpoints/on_completion, Этап 5) can accumulate many pages over a
-// long run; only the most recent events are kept, which is all latestResult ever needs.
+// latestResult only needs the recent events, so memory stays bounded.
 const MAX_ACCUMULATED_EVENTS = 2000
 
-// latestResult scans a task's event page, newest first, for the latest task_result entry whose payload matches
-// assistants.Result's shape (summary, optional verdict, see pkg/assistants/types.go). Since commit 419753b the
-// backend DOES emit such a payload over GET /api/assistants/{id}/events: runHelperTask bundles a "task_result"
-// effect into the SAME ApplyRunOperation call as the task_status_changed-to-"completed" transition (see
-// pkg/orchestrator/assistants.go's taskResultEffect / assistants_lifecycle.go), in addition to (not instead
-// of) the result.json persisted to disk. This is the live consumer of that event, end-to-end verified by
-// cmd/afm/run_collaboration_integration_test.go — not forward-compatible dead code.
 function latestResult(events: AssistantEventWire[]): AssistantResult | null {
   for (let i = events.length - 1; i >= 0; i--) {
-    // The verdict is optional, so the type is what keeps other events that carry a summary out.
+    // The verdict is optional, so the type keeps out other events with a summary.
     if (events[i]?.type !== 'task_result') continue
     const parsed = parseAssistantResult(events[i]?.data)
     if (parsed !== null) return parsed
@@ -51,8 +42,6 @@ function latestResult(events: AssistantEventWire[]): AssistantResult | null {
   return null
 }
 
-// useTaskResult polls a task's event history and extracts the latest decodable result from it (see
-// latestResult above). Exported for direct testing alongside the view it backs.
 export function useTaskResult(taskId: string | null): AssistantResult | null {
   const [result, setResult] = useState<AssistantResult | null>(null)
   const seq = useRef(0)
@@ -63,11 +52,7 @@ export function useTaskResult(taskId: string | null): AssistantResult | null {
 
     const mySeq = ++seq.current
     let cancelled = false
-    // cursor/accumulated (T11.2, TestHistory_LargeHistoryNotFullyLoadedOnEveryPoll) — each poll tick fetches
-    // only what's NEW since the last page it already consumed, instead of re-reading the whole history from
-    // cursor 0 every 3s. A long-lived watcher task (checkpoints/on_completion) can accumulate a large event
-    // history over a long run; re-reading all of it on every tick would make the poll cost grow with the
-    // task's age, not stay flat.
+    // Only new pages are fetched, so poll cost does not grow with task age.
     let cursor = 0
     let accumulated: AssistantEventWire[] = []
 
@@ -86,8 +71,7 @@ export function useTaskResult(taskId: string | null): AssistantResult | null {
 
     const load = (): void => {
       drainOnce().catch(() => {
-        /* transient network error — keep whatever result we already had; next tick retries from the SAME
-           cursor, since cursor/accumulated are only advanced after a successful page. */
+        /* Cursor advances only after a successful page, so the next tick retries the same one. */
       })
     }
 
@@ -103,19 +87,12 @@ export function useTaskResult(taskId: string | null): AssistantResult | null {
 }
 
 type AssistantTaskViewProps = {
-  // task — the selected AssistantTask, looked up by the caller from useStageAssistants' summary (this
-  // component does not fetch the task list itself — its own concern is one task's result feed).
   task: AssistantTask | null
-  // allTasks (T4a.8) — the SAME stage's full flat task list task was looked up from, used ONLY to walk its
-  // ancestor chain for the breadcrumb (buildBreadcrumbChain) — defaults to just [task] (a chain of 1, so the
-  // breadcrumb renders nothing) when the caller has no reason to pass more (e.g. every pre-4a.8 call site/test).
+  // The stage's flat task list, only for the breadcrumb.
   allTasks?: AssistantTask[]
-  // maxDepth (T4a.8) — the run's effective delegation-depth ceiling, from GET /api/assistant-profiles
-  // (resolved once per run). null = unknown/collaboration off — the breadcrumb still shows the chain and
-  // current depth, just not "of N".
+  // null: unknown or collaboration off, no "of N".
   maxDepth?: number | null
-  // runId, liveActivity, connected — the activity feed's scope: the run (keys history and drops late answers
-  // after a run switch), the run-wide live ring from useEventFeed, and whether its socket is up.
+  // runId keys history and drops late answers after a run switch.
   runId?: string
   liveActivity?: AssistantActivityEntry[]
   connected?: boolean
@@ -123,9 +100,7 @@ type AssistantTaskViewProps = {
 
 const NO_LIVE_ACTIVITY: AssistantActivityEntry[] = []
 
-// AssistantTaskView — the workspace body for one helper task: header and controls stay pinned, one scroll
-// region holds the activity history and, last, the outcome. The result goes through the shared safe Markdown
-// renderer, never a second dangerouslySetInnerHTML.
+// The result uses the shared safe Markdown renderer, never a second dangerouslySetInnerHTML.
 export function AssistantTaskView({
   task,
   allTasks,
@@ -150,9 +125,7 @@ export function AssistantTaskView({
   const isError = task.status === 'failed' || task.status === 'cancelled'
   const title = task.title !== '' ? task.title : task.profileId
   const chain = buildBreadcrumbChain(allTasks ?? [task], task.id)
-  // isWatcher (T5.6) — a checkpoints/on_completion task is a standing OBSERVER of the stage's own main-agent
-  // output (Этап 5), not a one-shot advisory check — trigger kind + how many turns it has fired + the last
-  // checkpoint it processed are shown here, nowhere else (not a parallel display surface).
+  // Watcher info is shown only here.
   const isWatcher = task.trigger === 'checkpoints' || task.trigger === 'on_completion'
 
   return (
@@ -160,7 +133,7 @@ export function AssistantTaskView({
       <AssistantBreadcrumb chain={chain} maxDepth={maxDepth} />
       <div className="assistant-task-view-header">
         <span className="assistant-task-view-title">{title}</span>
-        {/* Required/advisory is text, not just color — same accessibility rule as the rail row. */}
+        {/* Text, not just color. */}
         <span className="assistant-task-view-mode" data-mode={task.mode}>
           {task.mode === 'required' ? 'Required' : 'Advisory'}
         </span>
@@ -198,7 +171,7 @@ export function AssistantTaskView({
         terminal={isTerminal}
         onRetry={activity.retry}
       />
-      {/* key: the view is not remounted on a task switch, and the scroll position must not carry over. */}
+      {/* key: the view is not remounted on a task switch, and scroll must not carry over. */}
       <AssistantActivityFeed
         key={`${runId}:${task.id}`}
         activity={activity}
@@ -210,9 +183,8 @@ export function AssistantTaskView({
   )
 }
 
-// resultPassed — закрывает ли вердикт pass гейт Waive. У on_message упавший запрос не пишет task_result,
-// поэтому старый pass не считается, если после него принят или идёт новый запрос либо последний исход failed.
-// У pre_completion тот же task ID живёт между раундами: pass прошлого раунда не действует, пока задача не completed.
+// Закрывает ли pass гейт Waive. У on_message упавший запрос не пишет task_result: старый pass не в счёт после
+// нового запроса или failed. У pre_completion pass прошлого раунда не действует, пока задача не completed.
 function resultPassed(task: AssistantTask, result: AssistantResult | null): boolean {
   if (result?.verdict !== 'pass') return false
   if (task.trigger === 'pre_completion') return task.status === 'completed'
@@ -221,8 +193,7 @@ function resultPassed(task: AssistantTask, result: AssistantResult | null): bool
   return !newerRequest && task.lastOutcome !== 'failed' && result.requestId === task.lastRequestId
 }
 
-// OnMessageBlock — состояние запросов helper'а on_message: что делает сейчас, сколько запросов ждёт и чем
-// закончился последний. Исход failed виден текстом и значком, а не только цветом.
+// Исход failed виден текстом и значком, не только цветом.
 function OnMessageBlock({ task }: { task: AssistantTask }): ReactElement {
   const failed = task.lastOutcome === 'failed'
   return (
@@ -244,8 +215,7 @@ function OnMessageBlock({ task }: { task: AssistantTask }): ReactElement {
   )
 }
 
-// TaskOutcome — what the helper ended with, shown after its history: the failure reason, the structured result
-// or a calm note. A paused helper explains why; a running one has no outcome yet.
+// A running helper has no outcome yet.
 function TaskOutcome({ task, result, isError, isTerminal }: { task: AssistantTask; result: AssistantResult | null; isError: boolean; isTerminal: boolean }): ReactElement | null {
   return isError ? (
     <div className="assistant-task-view-error" role="alert">
@@ -258,17 +228,14 @@ function TaskOutcome({ task, result, isError, isTerminal }: { task: AssistantTas
               ? 'This helper task was cancelled.'
               : 'This helper task failed.'}
         </span>
-        {/* key={task.id}: AssistantTaskView itself is never remounted when the selected task changes
-            (the caller passes task={selectedTask} without a key) — without this key, this child's own
-            raw/loaded state would survive the prop change and keep showing the PREVIOUS task's raw
-            answer after switching to a different failed task. */}
+        {/* key: without it the previous task's raw answer survives a task switch. */}
         {task.statusReason.includes('protocol_error') && <RawAnswerExpander key={task.id} taskId={task.id} />}
       </div>
     </div>
   ) : result !== null ? (
     <div className="assistant-task-result">
       {result.requestId !== undefined && <ResultRequestLabel task={task} result={result} />}
-      {/* Verdict is text + icon, never color alone — same rule as required/advisory above. */}
+      {/* Text and icon, never color alone. */}
       {(result.verdict !== undefined || result.repaired) && (
         <div className="assistant-task-verdict" data-verdict={result.verdict}>
           {result.verdict !== undefined && (
@@ -301,7 +268,6 @@ function TaskOutcome({ task, result, isError, isTerminal }: { task: AssistantTas
           ))}
         </ul>
       )}
-      {/* Evidence and limitations reuse the finding row styling; a verdictless report is mostly these two. */}
       {result.evidence.length > 0 && (
         <ul className="assistant-task-findings assistant-task-evidence">
           {result.evidence.map((line, i) => (
@@ -327,8 +293,7 @@ function TaskOutcome({ task, result, isError, isTerminal }: { task: AssistantTas
   ) : null
 }
 
-// ResultRequestLabel привязывает результат к запросу, который его дал: пока идёт уже следующий запрос,
-// прежний ответ остаётся на экране и не должен выглядеть ответом на новый.
+// Пока идёт следующий запрос, прежний ответ не должен выглядеть ответом на новый.
 function ResultRequestLabel({ task, result }: { task: AssistantTask; result: AssistantResult }): ReactElement {
   const isPrevious = task.activeRequestId !== undefined && task.activeRequestId !== result.requestId
   return (
@@ -339,10 +304,7 @@ function ResultRequestLabel({ task, result }: { task: AssistantTask; result: Ass
   )
 }
 
-// RawAnswerExpander lets a human see the raw text behind a protocol_error failure — lazily: the fetch only
-// happens once the <details> is actually opened, never on mount (a task view that never expands this must
-// never pay for it). A rejected fetch (e.g. the task crashed before producing any text, GET 404s) leaves the
-// plain error alone — no crash, no empty block.
+// Fetched only when <details> is opened; a 404 leaves the plain error alone.
 function RawAnswerExpander({ taskId }: { taskId: string }): ReactElement {
   const [raw, setRaw] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -353,7 +315,6 @@ function RawAnswerExpander({ taskId }: { taskId: string }): ReactElement {
     getAssistantTaskRaw(taskId)
       .then(setRaw)
       .catch(() => {
-        /* no raw answer available — the plain error above is enough */
       })
   }
 
@@ -365,11 +326,7 @@ function RawAnswerExpander({ taskId }: { taskId: string }): ReactElement {
   )
 }
 
-// TaskActions renders the human controls for one helper task (Этап 7: pause/continue/cancel + waive). It
-// calls the task-level mutation endpoints directly and lets the stage-assistants poll refresh the view — the
-// same "fire the mutation, let the existing poll reconcile" pattern the rest of the dashboard uses. Waive
-// asks for a required reason inline (the server rejects an empty one). The buttons are gated by the task's
-// current status so a stale action is never offered; the server's CAS is still the final authority.
+// Buttons are gated by status; the server's CAS is the final authority. Waive requires a reason.
 function TaskActions({ task, passed }: { task: AssistantTask; passed: boolean }): ReactElement | null {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -377,16 +334,13 @@ function TaskActions({ task, passed }: { task: AssistantTask; passed: boolean })
   const [reason, setReason] = useState('')
 
   const terminal = ASSISTANT_TASK_TERMINAL.has(task.status)
-  // Helper, припаркованный на неожидаемом лимите (quota.pauseReason), остаётся queued под ручным hold: сам он
-  // не проснётся, поэтому ему нужен Continue, а не Pause.
+  // Helper на неожидаемом лимите остаётся queued под hold: ему нужен Continue, а не Pause.
   const heldByQuota = task.status === 'queued' && task.quota !== undefined && task.quota.pauseReason !== ''
   const canContinue = task.status === 'paused' || task.pausedByUser === true || heldByQuota
   const canPause = !terminal && !canContinue
   const limitProvider = task.status === 'queued' && task.pausedByUser !== true ? task.quota?.provider : undefined
   const canCancel = !terminal
-  // A required task can be waived until it either passes cleanly or is already waived — waiving is exactly how
-  // a human unblocks a stage held by a required task that returned needs_changes (which is a terminal
-  // 'completed' status but an open gate), so this is intentionally NOT gated on `!terminal`.
+  // Not gated on !terminal: needs_changes is terminal but leaves the gate open, and waiving unblocks the stage.
   const canWaive = task.mode === 'required' && !task.waived && !passed
 
   if (!canPause && !canContinue && !canCancel && !canWaive) return null

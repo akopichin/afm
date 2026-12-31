@@ -216,7 +216,6 @@
   }
   instances(rails,new T.BoxGeometry(.013,1.00,.023),dark,spokes);
 
-  // Three independent instrument dials orbit the six-sided chassis.
   const carriage = new T.Group();scene.add(carriage);
   const orbits = [];
   for(let i=0;i<3;i++){
@@ -237,7 +236,6 @@
     }
     instances(rotor,new T.BoxGeometry(.015,.037,.016),i===1?steel:violet,ticks);
   }
-  // Hinged vanes expose the spindle as the run reaches a review gate.
   const irises=[];
   const bladeShape=new T.Shape();
   bladeShape.moveTo(-.09,0);bladeShape.lineTo(.10,.05);bladeShape.lineTo(.19,.53);

@@ -11,8 +11,6 @@ import (
 	implstagefiles "github.com/akopichin/afm-engine/engine/inspection/stagefiles"
 )
 
-// getVerifyReport вызывает handleVerifyReport напрямую (без routeFiles/mux) —
-// тот же паттерн, что getArtifact в artifacts_test.go.
 func getVerifyReport(t *testing.T, srv *Server, stageID, verID string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/api/stages/"+stageID+"/verify/"+verID+"/report", nil)
@@ -84,10 +82,10 @@ func TestHandleVerifyReport_RejectsInvalidVerificationID(t *testing.T) {
 
 	cases := []string{
 		"..",
-		"v..1",      // contains ".."
-		"v-1%2fetc", // encoded slash -> charset reject once decoded into the path segment
-		"v 1",       // space out of charset
-		"",          // empty
+		"v..1",
+		"v-1%2fetc", // encoded slash is rejected once decoded
+		"v 1",
+		"",
 	}
 	for _, verID := range cases {
 		req := httptest.NewRequest(http.MethodGet, "/api/stages/"+testStageID+"/verify/x/report", nil)

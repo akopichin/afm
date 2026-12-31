@@ -14,8 +14,6 @@ import (
 	sideagent "github.com/akopichin/afm/contracts/assistant"
 )
 
-// SideAgentService — узкий интерфейс «бокового» разговора, потребляемый сервером вместо конкретного
-// *sideagent.Manager.
 type SideAgentService interface {
 	History() []sideagent.Event
 	Enqueue(clientMessageID, text string, target sideagent.TurnTarget) (sideagent.MessageReceipt, error)
@@ -27,14 +25,11 @@ type SideAgentService interface {
 	Unavailable() bool
 }
 
-// *sideagent.Manager удовлетворяет интерфейсу — проверка на этапе компиляции.
 var _ SideAgentService = engine.AssistantService(nil)
 
-// maxSideAgentBodyBytes ограничивает тело POST-запроса.
 const maxSideAgentBodyBytes = sideagent.MaxMessageBytes + (16 << 10)
 
-// sideAgentStateResponse — форма GET /api/side-agent (поллинг-состояние, когда SSE недоступен/просрочен).
-// Курсор продвигается ТОЛЬКО по возвращённым событиям, а last_seq отражает весь журнал.
+// Курсор продвигается только по возвращённым событиям, last_seq отражает весь журнал.
 type sideAgentStateResponse struct {
 	ConversationID string            `json:"conversation_id"`
 	RunID          string            `json:"run_id"`
@@ -51,14 +46,13 @@ type sideAgentStateResponse struct {
 	HasMore        bool              `json:"has_more"`
 }
 
-// sideAgentSource — чей запрос выполняет активный ход: пользователь из модалки или Mesh-участник.
+// Пользователь из модалки или Mesh-участник.
 type sideAgentSource struct {
 	Kind       string `json:"kind"`
 	SenderID   string `json:"sender_id,omitempty"`
 	SenderName string `json:"sender_name,omitempty"`
 }
 
-// sideAgentQueued — ожидающее сообщение в снимке разговора.
 type sideAgentQueued struct {
 	MessageID       string `json:"message_id"`
 	ClientMessageID string `json:"client_message_id"`
@@ -68,8 +62,7 @@ type sideAgentQueued struct {
 	Seq             uint64 `json:"seq"`
 }
 
-// sideAgentSendResponse — квитанция POST /api/side-agent/messages. MessageState — состояние записи очереди,
-// State — состояние разговора (для старой открытой вкладки); TurnID есть, только пока сообщение забрано ходом.
+// MessageState о записи очереди, State о разговоре (для старой вкладки); TurnID только пока сообщение у хода.
 type sideAgentSendResponse struct {
 	MessageID    string `json:"message_id"`
 	MessageState string `json:"message_state"`
@@ -79,7 +72,6 @@ type sideAgentSendResponse struct {
 	Cursor       uint64 `json:"cursor"`
 }
 
-// sideAgentCancelResponse — ответ DELETE /api/side-agent/messages/{id}.
 type sideAgentCancelResponse struct {
 	MessageID    string `json:"message_id"`
 	MessageState string `json:"message_state"`
@@ -88,10 +80,8 @@ type sideAgentCancelResponse struct {
 
 const sideAgentMessagesPrefix = "/api/side-agent/messages/"
 
-// safeMessageIDPattern — единственный допустимый сегмент пути с id сообщения.
 var safeMessageIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// routeSideAgent диспетчеризует все /api/side-agent[/...] запросы.
 func (s *Server) routeSideAgent(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/side-agent" && r.Method == http.MethodGet:
@@ -109,8 +99,7 @@ func (s *Server) routeSideAgent(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleSideAgentState отдаёт текущее состояние разговора и страницу событий после курсора. Состояние
-// (idle/running) считается по ВСЕЙ истории, а не только по странице.
+// idle/running считается по всей истории, а не по странице.
 func (s *Server) handleSideAgentState(w http.ResponseWriter, r *http.Request) {
 	history := s.sideAgent.History()
 	lastSeq := lastSideSeq(history)
@@ -154,11 +143,7 @@ func (s *Server) handleSideAgentState(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-// handleSideAgentSend ставит сообщение пользователя в очередь. Клиент управляет client_message_id, text и
-// (опционально) stage_id — какой стадии касается сообщение, для отображения «Context: …» (T4.3). Команда/
-// аргументы/CWD по-прежнему задаются сервером (D1). Любое другое поле (в частности depth/root_stage_id/
-// mentions) тут читать НЕКУДА — у структуры запроса нет для них поля, они всегда вычисляются сервером
-// (TestTurn_DepthAndRootDerivedServerSide, mentions — sideagent.Manager.Enqueue через Config.MentionResolve).
+// Клиент задаёт только client_message_id, text и stage_id; команда, аргументы, CWD и прочее определяет сервер.
 func (s *Server) handleSideAgentSend(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ClientMessageID string `json:"client_message_id"`
@@ -166,8 +151,7 @@ func (s *Server) handleSideAgentSend(w http.ResponseWriter, r *http.Request) {
 		StageID         string `json:"stage_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSideAgentBodyBytes)).Decode(&req); err != nil {
-		// Тело превысило HTTP-кап (MaxBytesReader) — это сообщение, которое слишком велико: типизированный 413
-		// message_too_large, а не 400 invalid_body (который остаётся для битого JSON).
+		// Слишком большое тело это 413 message_too_large; 400 invalid_body остаётся для битого JSON.
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			writeSideAgentErrCode(w, http.StatusRequestEntityTooLarge, string(sideagent.ErrCodeMessageTooLarge))
@@ -185,7 +169,7 @@ func (s *Server) handleSideAgentSend(w http.ResponseWriter, r *http.Request) {
 		writeSideAgentError(w, err)
 		return
 	}
-	// state и cursor — из одной копии журнала: состояние разговора, а не сообщения.
+	// Из одной копии журнала.
 	h := s.sideAgent.History()
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
@@ -195,8 +179,7 @@ func (s *Server) handleSideAgentSend(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSideAgentCancel удаляет ожидающее сообщение из очереди. Повтор уже отменённого — тоже 200;
-// забранное ходом — 409 message_not_queued.
+// Повтор отменённого тоже 200; забранное ходом: 409 message_not_queued.
 func (s *Server) handleSideAgentCancel(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, sideAgentMessagesPrefix)
 	if !safeMessageIDPattern.MatchString(id) {
@@ -239,8 +222,7 @@ func toSideAgentQueued(queue []sideagent.MessageInfo) []sideAgentQueued {
 	return out
 }
 
-// handleSideAgentInterrupt прерывает ровно указанный ход. Устаревший turn_id →
-// 409 stale_turn (Manager.Stop).
+// Устаревший turn_id: 409 stale_turn.
 func (s *Server) handleSideAgentInterrupt(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TurnID string `json:"turn_id"`
@@ -261,7 +243,6 @@ func (s *Server) handleSideAgentInterrupt(w http.ResponseWriter, r *http.Request
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "interrupting"})
 }
 
-// sideAgentErrStatus маппит стабильный код ошибки в HTTP-статус.
 func sideAgentErrStatus(code sideagent.ErrorCode) int {
 	switch code {
 	case sideagent.ErrCodeBusy, sideagent.ErrCodeStaleTurn, sideagent.ErrCodeClientMessageIDConflict, sideagent.ErrCodeMessageNotQueued:
@@ -279,8 +260,7 @@ func sideAgentErrStatus(code sideagent.ErrorCode) int {
 	}
 }
 
-// writeSideAgentError превращает ошибку Send/Stop в JSON {"error":<code>} с
-// соответствующим статусом. Не-side ошибка → 500 internal.
+// Не-side ошибка: 500 internal.
 func writeSideAgentError(w http.ResponseWriter, err error) {
 	var sae *sideagent.Error
 	if errors.As(err, &sae) {
@@ -296,7 +276,7 @@ func writeSideAgentErrCode(w http.ResponseWriter, status int, code string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
 
-// parseUintQuery reads an unsigned cursor parameter: 0 when absent, ok=false when it is not a number.
+// 0 when absent; ok=false when not a number.
 func parseUintQuery(r *http.Request, key string) (n uint64, ok bool) {
 	raw := r.URL.Query().Get(key)
 	if raw == "" {
@@ -306,7 +286,7 @@ func parseUintQuery(r *http.Request, key string) (n uint64, ok bool) {
 	return n, err == nil
 }
 
-// parseSideAgentLimit читает ?limit= (0/отсутствие/мусор → 0 = без лимита).
+// 0, отсутствие или мусор: без лимита.
 func parseSideAgentLimit(r *http.Request) int {
 	n, err := strconv.Atoi(r.URL.Query().Get("limit"))
 	if err != nil || n < 0 {

@@ -16,7 +16,6 @@ import (
 	implstagefiles "github.com/akopichin/afm-engine/engine/inspection/stagefiles"
 )
 
-// runFileRoute is one GET route that serves a file an agent can write inside the run directory.
 type runFileRoute struct {
 	name, url, rel string
 }
@@ -30,8 +29,7 @@ func runFileRoutes() []runFileRoute {
 	}
 }
 
-// getWithin serves a GET through the whole handler and fails instead of hanging; release unblocks a reader
-// left waiting on a FIFO.
+// release unblocks a reader left waiting on a FIFO.
 func getWithin(t *testing.T, srv *Server, url string, release func()) *httptest.ResponseRecorder {
 	t.Helper()
 	done := make(chan *httptest.ResponseRecorder, 1)
@@ -51,7 +49,6 @@ func getWithin(t *testing.T, srv *Server, url string, release func()) *httptest.
 	}
 }
 
-// mkfifoReleasable creates a FIFO at path and returns a function that opens and closes its writing end.
 func mkfifoReleasable(t *testing.T, path string) func() {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

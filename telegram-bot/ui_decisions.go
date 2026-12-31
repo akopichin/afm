@@ -9,7 +9,7 @@ func questionIntent(c QuestionCard, kind IntentKind) Intent {
 	return Intent{Kind: kind, RunKey: c.RunKey, StageID: c.StageID, QuestionID: c.QuestionID, QuestionPhase: c.QuestionPhase, QuestionDigest: c.QuestionDigest, StageUpdatedAt: c.StageUpdatedAt}
 }
 
-// maxOptionLabel is the longest option that a phone shows whole on a button.
+// The longest option a phone shows whole on a button.
 const maxOptionLabel = 32
 
 func optionsFitButtons(options []QuestionOption) bool {
@@ -74,10 +74,10 @@ func planIntent(c PlanCard, kind IntentKind) Intent {
 	return Intent{Kind: kind, RunKey: c.RunKey, StageID: c.StageID, PlanDigest: c.PlanDigest, ExpectedStatus: c.ExpectedStatus, StageUpdatedAt: c.StageUpdatedAt}
 }
 
-// inlinePlanLimit is the longest plan shown in the message itself; a longer one goes as a file.
+// A longer plan goes as a file.
 const inlinePlanLimit = 3000
 
-// planExcerptLimit fits a caption, which Telegram limits to 1024 characters.
+// Telegram limits a caption to 1024 characters.
 const planExcerptLimit = 600
 
 func planExcerpt(plan string) string {

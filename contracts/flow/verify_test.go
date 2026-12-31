@@ -8,14 +8,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// verifyHolder — обёртка для декодирования одного поля verify изолированно от
-// остального Stage (Stage.Verify ещё не существует на момент V1.1).
 type verifyHolder struct {
 	Verify VerifySpec `yaml:"verify,omitempty"`
 }
 
-// parseVerify декодирует YAML-фрагмент "verify: ..." и, если декодирование прошло успешно, сразу прогоняет
-// validate — так тестируется вся цепочка целиком.
 func parseVerify(t *testing.T, yamlSrc, stageID string) (VerifySpec, error) {
 	t.Helper()
 	var h verifyHolder
@@ -148,8 +144,6 @@ func TestVerifySpec_AgentFieldRejectedMentionsCommand(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_OtherUnknownFieldsRejected покрывает список полей из брифа,
-// которые когда-то рассматривались для verify-контракта, но не вошли в него.
 func TestVerifySpec_OtherUnknownFieldsRejected(t *testing.T) {
 	for _, field := range []string{"verify_agent", "model", "url", "token", "extra_args", "on_fail", "mode", "required", "parallel"} {
 		t.Run(field, func(t *testing.T) {
@@ -217,8 +211,7 @@ func TestVerifySpec_IsEmpty(t *testing.T) {
 }
 
 func TestVerifySpec_MarshalRoundTrip(t *testing.T) {
-	// Скаляр маршалится обратно скаляром (fromScalar=true), а не объектом — это нужно afm init (генерирует
-	// flow.Stage в памяти и сериализует в flow.yaml, см. cmd/afm/init_archetype_test.go).
+	// Обратная сериализация скаляром нужна afm init.
 	spec, err := parseVerify(t, `verify: "go test ./..."`, "s1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -249,8 +242,6 @@ func TestVerifySpec_MarshalOmitsWhenEmpty(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_ContainerForm — новая объектная форма {steps: [...], max_failures: N}:
-// шаги разбираются как список, max_failures становится указателем.
 func TestVerifySpec_ContainerForm(t *testing.T) {
 	src := "verify:\n" +
 		"  steps:\n" +
@@ -279,8 +270,6 @@ func TestVerifySpec_ContainerForm(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_ContainerFormWithoutMaxFailures — steps без max_failures:
-// MaxFailures остаётся nil (наследование из config).
 func TestVerifySpec_ContainerFormWithoutMaxFailures(t *testing.T) {
 	src := "verify:\n" +
 		"  steps:\n" +
@@ -297,8 +286,7 @@ func TestVerifySpec_ContainerFormWithoutMaxFailures(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_ContainerFormZeroMaxFailures — max_failures: 0 разрешён
-// (строгий режим: первое отклонение сразу проваливает стадию).
+// 0 разрешён: первое отклонение сразу проваливает стадию.
 func TestVerifySpec_ContainerFormZeroMaxFailures(t *testing.T) {
 	src := "verify:\n  steps:\n    - run: \"true\"\n  max_failures: 0\n"
 	spec, err := parseVerify(t, src, "s1")
@@ -353,8 +341,6 @@ func TestVerifySpec_ContainerStepsMixedWithRunRejected(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_MaxFailuresWithoutStepsRejected — max_failures в одиночной
-// (не container) форме — это неизвестное поле шага, а не бюджет.
 func TestVerifySpec_MaxFailuresWithoutStepsRejected(t *testing.T) {
 	src := "verify:\n  max_failures: 2\n"
 	if _, err := parseVerify(t, src, "s1"); err == nil {
@@ -362,7 +348,6 @@ func TestVerifySpec_MaxFailuresWithoutStepsRejected(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_ContainerMarshalRoundTrip — round-trip сохраняет max_failures.
 func TestVerifySpec_ContainerMarshalRoundTrip(t *testing.T) {
 	src := "verify:\n" +
 		"  steps:\n" +
@@ -389,8 +374,6 @@ func TestVerifySpec_ContainerMarshalRoundTrip(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_ContainerReviewPatience — container-форма с review_patience:
-// значение становится указателем, max_failures остаётся независимым.
 func TestVerifySpec_ContainerReviewPatience(t *testing.T) {
 	src := "verify:\n" +
 		"  steps:\n" +
@@ -408,8 +391,6 @@ func TestVerifySpec_ContainerReviewPatience(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_ScalarLeavesReviewPatienceNil — скалярная форма review_patience
-// не несёт (это чисто container-ключ), поле остаётся nil.
 func TestVerifySpec_ScalarLeavesReviewPatienceNil(t *testing.T) {
 	spec, err := parseVerify(t, "verify: \"go test ./...\"\n", "s1")
 	if err != nil {
@@ -420,7 +401,6 @@ func TestVerifySpec_ScalarLeavesReviewPatienceNil(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_ContainerNegativeReviewPatienceRejected — отрицательное значение отвергается.
 func TestVerifySpec_ContainerNegativeReviewPatienceRejected(t *testing.T) {
 	src := "verify:\n  steps:\n    - command: codex\n  review_patience: -1\n"
 	_, err := parseVerify(t, src, "s1")
@@ -432,8 +412,6 @@ func TestVerifySpec_ContainerNegativeReviewPatienceRejected(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_ReviewPatienceWithoutStepsRejected — review_patience без steps
-// (одиночная форма) — неизвестное поле шага, а не бюджет.
 func TestVerifySpec_ReviewPatienceWithoutStepsRejected(t *testing.T) {
 	src := "verify:\n  review_patience: 2\n"
 	if _, err := parseVerify(t, src, "s1"); err == nil {
@@ -441,8 +419,6 @@ func TestVerifySpec_ReviewPatienceWithoutStepsRejected(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_ContainerReviewPatienceMarshalRoundTrip — round-trip сохраняет
-// review_patience вместе с max_failures.
 func TestVerifySpec_ContainerReviewPatienceMarshalRoundTrip(t *testing.T) {
 	src := "verify:\n" +
 		"  steps:\n" +
@@ -469,8 +445,6 @@ func TestVerifySpec_ContainerReviewPatienceMarshalRoundTrip(t *testing.T) {
 	}
 }
 
-// TestVerifyContainer_FreshCorrectionFalse — container-форма с fresh_correction:
-// значение становится указателем, шаги разбираются как обычно.
 func TestVerifyContainer_FreshCorrectionFalse(t *testing.T) {
 	src := "verify:\n" +
 		"  steps:\n" +
@@ -488,8 +462,6 @@ func TestVerifyContainer_FreshCorrectionFalse(t *testing.T) {
 	}
 }
 
-// TestVerifyContainer_FreshCorrectionAbsent — container-форма без fresh_correction:
-// поле остаётся nil (наследование из глобального config).
 func TestVerifyContainer_FreshCorrectionAbsent(t *testing.T) {
 	src := "verify:\n" +
 		"  steps:\n" +
@@ -503,8 +475,6 @@ func TestVerifyContainer_FreshCorrectionAbsent(t *testing.T) {
 	}
 }
 
-// TestVerifySpec_MarshalRoundTripFreshCorrection — round-trip сохраняет
-// fresh_correction, даже если MaxFailures/ReviewPatience не заданы.
 func TestVerifySpec_MarshalRoundTripFreshCorrection(t *testing.T) {
 	f := false
 	spec := VerifySpec{
@@ -527,8 +497,6 @@ func TestVerifySpec_MarshalRoundTripFreshCorrection(t *testing.T) {
 	}
 }
 
-// TestVerifyFreshCorrection_RequiresSteps — fresh_correction без steps
-// (одиночная форма) — неизвестное поле шага, а не оверрайд.
 func TestVerifyFreshCorrection_RequiresSteps(t *testing.T) {
 	f := false
 	spec := VerifySpec{FreshCorrection: &f}
@@ -641,8 +609,7 @@ func TestVerifySpec_UnnamedStepMarshalOmitsName(t *testing.T) {
 	}
 }
 
-// An alias must read as the node it names: the YAML library hands the nested nodes of a verify value over
-// unresolved, so a hand-written reader sees the anchor's name otherwise.
+// The YAML library hands nested verify nodes over unresolved, so a hand-written reader would see the anchor's name.
 func TestVerifyAliasesResolveAtEveryLevel(t *testing.T) {
 	cases := map[string]struct {
 		src  string

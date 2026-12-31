@@ -5,14 +5,13 @@ export type PasteAttachment = {
   id: string
   previewUrl: string
   uploading: boolean
-  // failed сохраняет чип с Retry/Remove; errorMsg показывает причину сбоя загрузки.
+  // failed: чип остаётся с Retry/Remove.
   failed: boolean
   errorMsg: string | null
 }
 
 export type AttachmentActions = {
   snapshot: () => ImagePasteDraft
-  // sentIn — the attachments whose label is in the text, i.e. the ones a message with this text carries.
   sentIn: (text: string) => ImagePasteDraft
   discard: (sent: ImagePasteDraft) => void
 }
@@ -22,9 +21,7 @@ export type UseImagePasteResult = {
   nodeRef: MutableRefObject<HTMLTextAreaElement | null>
   attachments: PasteAttachment[]
   onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void
-  // uploadFiles — тот же путь загрузки, что и вставка из буфера, но для файлов, выбранных явно.
   uploadFiles: (files: File[]) => Promise<void>
-  // retryAttachment — повторная загрузка ранее упавшего вложения (тот же File).
   retryAttachment: (id: string) => void
   removeAttachment: (id: string) => void
 }
@@ -32,8 +29,7 @@ export type UseImagePasteResult = {
 export type AttachmentRecord = PasteAttachment & { insertedText: string | null; file: File }
 export type ImagePasteDraft = readonly AttachmentRecord[]
 
-// attachmentMarker — the "[Screenshot: <path>]" label a paste put into the text, without the line break it adds
-// (the user may edit that break out). Null until the upload has inserted it.
+// The label without the line break the paste adds (the user may delete it); null until inserted.
 export function attachmentMarker(record: Pick<AttachmentRecord, 'insertedText'>): string | null {
   return record.insertedText === null ? null : record.insertedText.replace(/\n$/, '')
 }
@@ -43,8 +39,6 @@ function errorMessageFor(err: unknown): string {
   return status === 413 ? 'Image too large (max 10 MB)' : status === 415 ? 'Unsupported image type' : 'Upload failed'
 }
 
-// Backs PasteableTextarea's paste handling: uploads a pasted clipboard image via uploadAttachment and
-// splices "[Screenshot: <path>]\n" into the controlled value at the caret.
 export function useImagePaste(
   stageId: string,
   value: string,
@@ -72,8 +66,7 @@ export function useImagePaste(
     reportRef.current?.(next)
   }
 
-  // Поколение композера, привязанное к stageId. Панель DialogChannel рендерится с постоянным key="dialog",
-  // поэтому при переходе A → B ЭТОТ хук остаётся тем же.
+  // DialogChannel держит key="dialog", поэтому хук при переходе A -> B тот же: поколение привязано к stageId.
   const genRef = useRef(0)
   const stageIdRef = useRef(stageId)
   useLayoutEffect(() => {
@@ -107,14 +100,13 @@ export function useImagePaste(
     pendingCaret.current = null
   }, [value])
 
-  // performUpload — сама загрузка для УЖЕ созданной записи. Используется и первичной загрузкой
-  // (uploadOne), и повтором (retryAttachment).
+  // Для уже созданной записи: первая загрузка и retry.
   async function performUpload(id: string, file: File, previewUrl: string, caret: number): Promise<{ caret: number } | null> {
     const gen = genRef.current
     setAttachments((prev) => prev.map((a) => (a.id === id ? { ...a, uploading: true, failed: false, errorMsg: null } : a)))
     try {
       const { path } = await uploadAttachment(stageId, file)
-      // После смены стадии игнорируем upload старой стадии, чтобы не вставить ссылку в новый composer.
+      // Ссылка старой стадии не должна попасть в новый composer.
       if (gen !== genRef.current) return null
       if (removedIds.current.has(id)) {
         URL.revokeObjectURL(previewUrl)
@@ -130,14 +122,14 @@ export function useImagePaste(
       setAttachments((prev) => prev.map((a) => (a.id === id ? { ...a, uploading: false, insertedText: inserted } : a)))
       return { caret: before.length + inserted.length }
     } catch (err) {
-      // Устаревший (чужая стадия) ответ — тихо игнорируем.
+      // Ответ чужой стадии.
       if (gen !== genRef.current) return null
       if (removedIds.current.has(id)) {
         URL.revokeObjectURL(previewUrl)
         setAttachments((prev) => prev.filter((a) => a.id !== id))
         return null
       }
-      // Оставляем запись как failed (превью не отзываем — нужно для Retry-чипа).
+      // Превью не отзываем: нужно для Retry-чипа.
       setAttachments((prev) => prev.map((a) => (a.id === id ? { ...a, uploading: false, failed: true, errorMsg: errorMessageFor(err) } : a)))
       return null
     }
@@ -151,8 +143,7 @@ export function useImagePaste(
     return performUpload(id, file, previewUrl, caret)
   }
 
-  // Общий последовательный проход загрузки — используется и вставкой из буфера,
-  // и явным выбором файлов (uploadFiles). Каретка продвигается между вставками.
+  // Загрузки последовательные, каретка продвигается между вставками.
   async function runUploads(files: File[], startCaret: number): Promise<void> {
     let caret = startCaret
     const generation = genRef.current
@@ -184,8 +175,7 @@ export function useImagePaste(
     return runUploads(files, startCaret)
   }
 
-  // uploadFiles — путь для явно выбранных изображений. Возвращаем промис, чтобы вызывающий мог сбросить
-  // value input'а после завершения.
+  // Промис, чтобы вызывающий сбросил value input'а после завершения.
   async function uploadFiles(files: File[]): Promise<void> {
     const images = files.filter((f) => f.type.startsWith('image/'))
     if (images.length === 0) return
@@ -193,8 +183,6 @@ export function useImagePaste(
     await runUploads(images, caret)
   }
 
-  // retryAttachment — повтор упавшей загрузки тем же файлом. Стартует с текущей каретки/конца значения;
-  // сам performUpload переведёт чип обратно в uploading и на успехе вставит ссылку.
   function retryAttachment(id: string): void {
     const target = attachments.find((a) => a.id === id)
     if (target === undefined || !target.failed) return
@@ -211,7 +199,6 @@ export function useImagePaste(
     if (marker !== null) {
       const idx = valueRef.current.indexOf(marker)
       if (idx !== -1) {
-        // The line break the paste added goes with the label, if it is still there.
         const end = idx + marker.length
         const markerEnd = valueRef.current[end] === '\n' ? end + 1 : end
         onChangeRef.current(valueRef.current.slice(0, idx) + valueRef.current.slice(markerEnd))

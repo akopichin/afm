@@ -126,8 +126,7 @@ func TestOutputSchemaNumericVersionParity(t *testing.T) {
 	}
 }
 
-// The required variants are derived in code, not files: the decoder with requireVerdict must accept exactly what
-// they accept.
+// The required variants are derived in code: the decoder with requireVerdict must accept exactly what they accept.
 func TestRequiredVerdictContractParity(t *testing.T) {
 	cases := []struct {
 		raw  string

@@ -120,7 +120,7 @@ func TestListSkipsGarbage(t *testing.T) {
 	write(other+".json.tmp-123", `{"schema_version":1}`)
 	write(NewInstanceID()+".json", `{not json`)
 	write(NewInstanceID()+".json", `{"schema_version":99,"instance_id":"x"}`)
-	// A record whose file name differs from its instance id is not this registry's own.
+	// A file name that differs from the instance id is not this registry's own.
 	write(NewInstanceID()+".json", `{"schema_version":1,"instance_id":"`+other+`","pid":1}`)
 	write("notes.txt", "hello")
 	write("README.json", `{}`)

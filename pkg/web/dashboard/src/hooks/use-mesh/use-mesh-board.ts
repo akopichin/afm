@@ -4,21 +4,16 @@ import { startSerialPoll, type SerialPoll } from '../../lib/serial-poll'
 
 const POLL_INTERVAL_MS = 5000
 
-// MeshBoardStatus — what the board data can be trusted for:
-//   loading — no fetch has landed yet (not "zero tasks");
-//   ready   — the last fetch succeeded, entries are current (an empty list is a real empty board);
-//   error   — the first fetch failed, there is no snapshot to show;
-//   stale   — a later fetch failed, entries are the last successful snapshot.
+// loading: no fetch yet (not "zero tasks"); error: first fetch failed; stale: entries are the last good snapshot.
 export type MeshBoardStatus = 'loading' | 'ready' | 'error' | 'stale'
 
-// MeshBoard — the board's last snapshot (see MeshBoardSnapshot), what it can be trusted for and how to refresh it.
 export type MeshBoard = MeshBoardSnapshot & {
   status: MeshBoardStatus
-  // reload — fetch now (after posting a task, or Retry after a failure), without waiting for the next poll.
+  // Without waiting for the next poll.
   reload: () => Promise<void>
 }
 
-// BoardSnapshot — what the polls of one run learned; runId keeps one run's board out of another's.
+// runId keeps one run's board out of another's.
 type BoardSnapshot = MeshBoardSnapshot & { runId: string; loaded: boolean; failed: boolean }
 
 function initialSnapshot(runId: string): BoardSnapshot {
@@ -30,10 +25,7 @@ function statusOf({ loaded, failed }: BoardSnapshot): MeshBoardStatus {
   return loaded ? 'stale' : 'error'
 }
 
-// useMeshBoard — the shared board (GET /api/mesh/board). Owned by App.tsx (ONE poll for the dashboard); the
-// Team view's Board tab and the run-wide Board tab both read this value. It polls only while the mesh
-// capability is `enabled`, so a run without the mesh never requests the board. A new runId starts from
-// "loading": the old run's tasks are never shown, and a response of the old run's poll is discarded.
+// One poll owned by App, only while the mesh is enabled. A new runId starts from "loading", old answers dropped.
 export function useMeshBoard(enabled = true, runId = ''): MeshBoard {
   const [stored, setSnapshot] = useState<BoardSnapshot>(() => initialSnapshot(runId))
   const snapshot = stored.runId === runId ? stored : initialSnapshot(runId)
@@ -42,7 +34,7 @@ export function useMeshBoard(enabled = true, runId = ''): MeshBoard {
 
   useEffect(() => {
     if (!enabled) return
-    // Serial: reload() after a post and the interval share one queue, so an older read never lands last.
+    // reload() and the interval share a queue, so an older read never lands last.
     const poll = startSerialPoll(
       (isStopped) =>
         getMeshBoard().then(
@@ -50,7 +42,7 @@ export function useMeshBoard(enabled = true, runId = ''): MeshBoard {
             if (!isStopped()) setSnapshot({ ...res, runId, loaded: true, failed: false })
           },
           () => {
-            // Keep the last snapshot; only flag that it may be out of date until a fetch succeeds again.
+            // Keep the last snapshot, only flag it stale.
             if (!isStopped()) setSnapshot((prev) => ({ ...(prev.runId === runId ? prev : initialSnapshot(runId)), failed: true }))
           },
         ),

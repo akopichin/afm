@@ -2,8 +2,7 @@ import { WebContentsView, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { dashboardShortcutMessage } from './shortcuts.js';
 
-// AFM serves its dashboard with frame-ancestors 'none'. Each verified run gets a top-level guest
-// in the project window, and only that run's HTTP and WebSocket origin is available to the guest.
+// AFM's dashboard forbids framing: each run gets a top-level guest limited to that run's origin.
 export class DashboardViews {
   constructor(window, preload, focusStylesheet) {
     this.window = window;
@@ -76,7 +75,6 @@ export class DashboardViews {
     const x = Math.min(bounds.x, width), y = Math.min(bounds.y, height);
     page.view.setBounds({x, y, width: Math.min(bounds.width, width - x), height: Math.min(bounds.height, height - y)});
     page.view.setVisible(true);
-    // Revisiting a page keeps it in the bounded cache.
     this.pages.delete(key);
     this.pages.set(key, page);
   }

@@ -19,15 +19,8 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// errUnknownThreadForTest stands in for the bare error ReadThread returns for an unknown/foreign thread id
-// (pkg/orchestrator/agentcomm_messages.go) — the fake does not need the real error type, only something
-// writeError turns into a non-200 status.
 var errUnknownThreadForTest = errors.New("agentcomm: unknown thread")
 
-// fakeMeshActions is an in-memory MeshActions good enough to exercise the /api/mesh/* HTTP handlers without
-// a real orchestrator — mirrors fakeAgentMeshActions' role in agent_mesh_test.go. Unlike that fake, there is
-// no token/actor plumbing here: every call on this surface is implicitly the human, exactly like the real
-// adapter (cmd/afm/run_mesh.go) which never reads an actor from the HTTP layer at all.
 type fakeMeshActions struct {
 	mu sync.Mutex
 
@@ -106,7 +99,7 @@ func (f *fakeMeshActions) Loops(ctx context.Context) (orchestrator.LoopPage, err
 	return orchestrator.LoopPage{Loops: f.loops}, f.loopsErr
 }
 
-// Loop answers a retry of the same request id with the first answer, like the real Service.
+// A retried request id gets the first answer, like the real Service.
 func (f *fakeMeshActions) Loop(ctx context.Context, requestID string, cmd MeshLoopCommand) (orchestrator.LoopView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -284,7 +277,7 @@ func doMeshJSON(t *testing.T, srv *Server, method, path string, body any, sameOr
 }
 
 func TestMesh_404WhenCapabilityOff(t *testing.T) {
-	srv := newTestServer(t, Config{}) // no Mesh wired
+	srv := newTestServer(t, Config{})
 	paths := []struct {
 		method string
 		path   string
@@ -329,9 +322,6 @@ func TestMesh_Participants(t *testing.T) {
 	}
 }
 
-// TestMesh_Threads covers GET /api/mesh/threads (bare, list form) — the T7.3 dependency this surface used to
-// 404 on (see mesh.go's package doc comment history). Like TestMesh_Participants/TestMesh_Board, no Origin
-// header is sent: this is a read, not a mutation.
 func TestMesh_Threads(t *testing.T) {
 	fake := newFakeMeshActions()
 	fake.threads = []agentcomm.Thread{
@@ -407,7 +397,6 @@ func TestMesh_OpenThread_RefusesForeignOriginAndRequiresRequestID(t *testing.T) 
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
 
-	// Foreign Origin -> 403.
 	req := httptest.NewRequest(http.MethodPost, "/api/mesh/threads", bytes.NewReader([]byte(`{"request_id":"req-1"}`)))
 	req.Header.Set("Origin", "http://evil.example.com")
 	w2 := httptest.NewRecorder()
@@ -416,7 +405,6 @@ func TestMesh_OpenThread_RefusesForeignOriginAndRequiresRequestID(t *testing.T) 
 		t.Fatalf("foreign Origin: HTTP %d, want 403", w2.Code)
 	}
 
-	// Same-origin but missing request_id -> 400.
 	w3, _ := doMeshJSON(t, srv, http.MethodPost, "/api/mesh/threads", map[string]any{
 		"title": "t", "scope": "stage", "member_ids": []string{"stage:s1"},
 	}, true)
@@ -507,9 +495,7 @@ func TestMesh_OpenThread_IdempotentRequestID(t *testing.T) {
 }
 
 func TestMesh_OpenThread_AlwaysIncludesTheHuman(t *testing.T) {
-	// This documents the adapter-level behaviour (cmd/afm/run_mesh.go), not this fake: at the HTTP/interface
-	// boundary, the caller-supplied member list is passed through untouched. The real adapter is what injects
-	// "user" when absent. Here we only check the request reaches the Service with the members the client sent.
+	// The real adapter adds "user" when absent; here only the client's members must reach the Service.
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
 	doMeshJSON(t, srv, http.MethodPost, "/api/mesh/threads", map[string]any{
@@ -540,9 +526,6 @@ func TestMesh_Send_PathThreadIDWinsOverBody(t *testing.T) {
 	}
 }
 
-// POST /api/mesh/messages — the human writes to a set of people without naming a thread: recipients (aliases or
-// ids), an optional reply target, and the stage feed it is written from all reach the Service, and the receipt
-// names the thread the message went into.
 func TestMesh_SendToSet(t *testing.T) {
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
@@ -630,7 +613,6 @@ func TestMesh_CloseThread(t *testing.T) {
 		t.Fatalf("closedThreads = %v, want [mt-1]", fake.closedThreads)
 	}
 
-	// A foreign page cannot close it.
 	if w2 := postFromForeignOrigin(t, srv, "/api/mesh/threads/mt-1/close", map[string]any{"request_id": "req-2"}); w2.Code != http.StatusForbidden {
 		t.Fatalf("foreign Origin: HTTP %d, want 403", w2.Code)
 	}
@@ -656,7 +638,6 @@ func TestMesh_ReadThread_CursorAndLimitPassThrough(t *testing.T) {
 	}
 }
 
-// GET /api/mesh/stages/{id}/messages — the conversations of a stage's feed, paged by cursor.
 func TestMesh_StageMessages(t *testing.T) {
 	fake := newFakeMeshActions()
 	fake.stagePage = MeshStageMessagePage{
@@ -685,8 +666,7 @@ func TestMesh_StageMessages(t *testing.T) {
 }
 
 func TestMesh_SideFailureReadableAfterEventHistoryCap(t *testing.T) {
-	// The reconnect event response can omit an older failure notice; a fresh
-	// thread or stage read still carries the durable outcome for that source.
+	// The reconnect response can omit an older failure notice, so a fresh read must still carry it.
 	srv := newTestServerWithStages(t, map[string]int{"noise": 11000})
 	fake := newFakeMeshActions()
 	messages := []agentcomm.Message{
@@ -696,7 +676,7 @@ func TestMesh_SideFailureReadableAfterEventHistoryCap(t *testing.T) {
 	failures := map[agentcomm.MessageID]bool{"source": true}
 	fake.threadPage = MeshMessagePage{Messages: messages, SideAgentFailedIDs: failures}
 	fake.stagePage = MeshStageMessagePage{Messages: messages, SideAgentFailedIDs: failures}
-	// New registers capability routes when the server is constructed.
+	// New registers capability routes at construction.
 	srv = New(Config{RedactSecrets: testenv.RedactSecrets, RunDir: srv.runDir, Store: srv.store, UIBus: srv.uiBus, Mesh: fake})
 	srv.useFakes(fakeStageActions{}, nil)
 	eventsReq := httptest.NewRequest(http.MethodGet, "/api/events", nil)
@@ -726,11 +706,7 @@ func TestMesh_SideFailureReadableAfterEventHistoryCap(t *testing.T) {
 	}
 }
 
-// TestMesh_ReadThread_MembershipRejectionSurfacesAsError documents that a non-member/unknown thread read
-// (the Service's own ReadThread enforces this — pkg/orchestrator/agentcomm_messages.go) is surfaced as an
-// HTTP error, never as a 200 with someone else's data: a thread id from a different run simply does not
-// exist in THIS run's state, so ReadThread's "unknown thread" rejection is exactly what keeps a stage-scoped
-// or foreign id from ever reaching another run's messages through this endpoint.
+// This keeps a foreign id from reaching another run's messages.
 func TestMesh_ReadThread_MembershipRejectionSurfacesAsError(t *testing.T) {
 	fake := newFakeMeshActions()
 	fake.threadErr = errUnknownThreadForTest
@@ -807,8 +783,7 @@ func TestMesh_AttachAndSend_IgnoresClientSuppliedCommandOrModel(t *testing.T) {
 	if fake.lastAttach.ProfileID != "reviewer" {
 		t.Fatalf("ProfileID = %q, want reviewer", fake.lastAttach.ProfileID)
 	}
-	// MeshAttachAndSendRequest structurally has no Command/Model/Args field — there is nowhere for the
-	// client-supplied values to have landed; this assertion documents that invariant.
+	// MeshAttachAndSendRequest has no Command/Model/Args field, so client values have nowhere to land.
 	if resp["task_id"] == "" {
 		t.Fatalf("resp = %v, want a task_id", resp)
 	}
@@ -828,12 +803,7 @@ func TestMesh_AttachAndSend_RunScopeNoStageID(t *testing.T) {
 	}
 }
 
-// TestMesh_AttachAndSend_DuplicateRequestIDNoSecondHelper replays the identical POST twice and asserts the
-// HTTP layer passes the SAME request_id through both times and gets back the same ids — the composite's own
-// idempotent-per-operation guarantee is proven once, against the real orchestrator, by
-// TestAttachAndSend_IdempotentPerOperation (pkg/orchestrator/agentcomm_attach_test.go); here we only check
-// the HTTP adapter does not mint a fresh request_id or otherwise defeat that guarantee, and that no second
-// call trying a NEW roster entry is implied by the HTTP layer re-sending.
+// The adapter must not mint a fresh request_id, which would defeat idempotency.
 func TestMesh_AttachAndSend_DuplicateRequestIDNoSecondHelper(t *testing.T) {
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
@@ -849,7 +819,6 @@ func TestMesh_AttachAndSend_DuplicateRequestIDNoSecondHelper(t *testing.T) {
 	}
 }
 
-// The human posts a task to the shared board from the dashboard (same-origin, idempotent by request_id).
 func TestMesh_PublishBoard(t *testing.T) {
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
@@ -873,7 +842,7 @@ func TestMesh_PublishBoard(t *testing.T) {
 		t.Fatalf("response = %v, want the published entry", resp)
 	}
 
-	// notify names whom to tell; authorized_by is not part of the human API (a key belongs to its author).
+	// authorized_by is not part of the human API: a key belongs to its author.
 	w, _ = doMeshJSON(t, srv, http.MethodPost, "/api/mesh/board", map[string]any{
 		"request_id": "req-b2", "key": "task/docs", "status": "Write docs", "notify": []string{"run:t-1", "stage:api"}, "authorized_by": []string{"run:t-1"},
 	}, true)
@@ -925,7 +894,6 @@ func TestMesh_Board_TypedRunCarriesTasks(t *testing.T) {
 	}
 }
 
-// A typed run with no tasks yet shows an empty list, not null.
 func TestMesh_Board_TypedRunWithoutTasksShowsEmptyList(t *testing.T) {
 	fake := newFakeMeshActions()
 	fake.boardTasksEnabled = true
@@ -967,8 +935,7 @@ func TestMesh_BoardTask_RefusesForeignOriginAndRequiresRequestID(t *testing.T) {
 	}
 }
 
-// The body keeps whether it has a field: an empty description, coordinator or artifact list reaches the
-// Service as set and empty (it clears), a missing one as unset (it stays).
+// An empty field reaches the Service as set (it clears), a missing one as unset (it stays).
 func TestMeshBoardTask_KeepsFieldPresence(t *testing.T) {
 	fake := newFakeMeshActions()
 	srv := newTestServer(t, Config{Mesh: fake})
@@ -1035,7 +1002,7 @@ func TestMesh_Loop_AddPassesTheBodyAndFixesNothingElse(t *testing.T) {
 	w, resp := doMeshJSON(t, srv, http.MethodPost, "/api/mesh/loop", map[string]any{
 		"request_id": "req-loop-1", "action": "add", "target": "@qa", "every": "5m", "prompt": "check the logs",
 		"until_stage": "docs", "origin_stage": "impl",
-		// Fields the body has no place for: the creator is the human, whatever the client claims.
+		// The creator is the human, whatever the client claims.
 		"creator_id": "run:evil", "actor": map[string]any{"kind": "agent", "id": "run:evil"},
 	}, true)
 	if w.Code != http.StatusOK {

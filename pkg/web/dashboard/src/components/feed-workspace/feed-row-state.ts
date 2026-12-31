@@ -1,25 +1,22 @@
 import { useMemo, useState } from 'react'
 
-// Состояние строк, которое должно пережить их размонтаж виртуализатором. Ключи — ID данных (ключ вызова, id
-// сообщения, id проверки), а не позиции строк: смена состава не переносит состояние на чужую строку.
+// Переживает размонтаж строк. Ключи — ID данных, а не позиции, чтобы состояние не переехало на чужую строку.
 
 const MAX_OPEN_KEYS = 500
 const MAX_IMAGE_URLS = 200
 
 export type FeedRowState = {
-  // scope — стадия, к которой относится состояние; другая стадия начинает с пустого.
+  // Другая стадия начинает с пустого.
   scope: string
-  // openTools — ключи вызовов раскрытых серий: серия открыта, если открыт любой её вызов.
+  // Серия открыта, если открыт любой её вызов.
   openTools: ReadonlySet<string>
-  // openReports — `${stageId}|${verificationId}` раскрытых отчётов verify.
+  // `${stageId}|${verificationId}`
   openReports: ReadonlySet<string>
-  // openRaw — id сообщений с раскрытым Raw.
   openRaw: ReadonlySet<string>
-  // imageAttempts — сколько повторов загрузки картинки уже сделано, по её URL; хранит не больше MAX_IMAGE_URLS.
+  // Не больше MAX_IMAGE_URLS.
   imageAttempts: ReadonlyMap<string, number>
 }
 
-// imageUrl — адрес опубликованной стадией картинки: по нему же ведётся счётчик повторов загрузки.
 export const imageUrl = (stageId: string, name: string): string => `/api/stages/${encodeURIComponent(stageId)}/artifacts/${encodeURIComponent(name)}`
 
 export const reportKey = (stageId: string, verificationId: string): string => `${stageId}|${verificationId}`
@@ -28,7 +25,7 @@ export function emptyRowState(scope: string): FeedRowState {
   return { scope, openTools: new Set(), openReports: new Set(), openRaw: new Set(), imageAttempts: new Map() }
 }
 
-// withKeys добавляет ключи в порядке вставки; сверх лимита первыми уходят самые старые.
+// Сверх лимита первыми уходят самые старые.
 function withKeys(set: ReadonlySet<string>, keys: readonly string[]): ReadonlySet<string> {
   const next = new Set(set)
   for (const key of keys) {
@@ -54,8 +51,7 @@ export function isSeriesOpen(state: FeedRowState, memberKeys: readonly string[])
   return memberKeys.some((key) => state.openTools.has(key))
 }
 
-// toggleSeries открывает серию по её первому и последнему вызовам или закрывает по всем: вытеснение первого
-// вызова не закрывает серию.
+// Открывает по первому и последнему вызовам: вытеснение первого не закрывает серию.
 export function toggleSeries(state: FeedRowState, memberKeys: readonly string[]): FeedRowState {
   const first = memberKeys[0]
   const last = memberKeys.at(-1)
@@ -66,8 +62,7 @@ export function toggleSeries(state: FeedRowState, memberKeys: readonly string[])
 export const toggleReport = (state: FeedRowState, key: string): FeedRowState => ({ ...state, openReports: toggled(state.openReports, key) })
 export const toggleRaw = (state: FeedRowState, id: string): FeedRowState => ({ ...state, openRaw: toggled(state.openRaw, id) })
 
-// bumpImageAttempt считает ещё один повтор; предел повторов держит FeedImage, а сверх MAX_IMAGE_URLS первыми
-// забываются самые старые адреса.
+// Предел повторов держит FeedImage.
 export function bumpImageAttempt(state: FeedRowState, url: string): FeedRowState {
   const attempts = new Map(state.imageAttempts)
   const count = (attempts.get(url) ?? 0) + 1
@@ -83,14 +78,13 @@ export function bumpImageAttempt(state: FeedRowState, url: string): FeedRowState
 export const isRowStateEmpty = (state: FeedRowState): boolean =>
   state.openTools.size === 0 && state.openReports.size === 0 && state.openRaw.size === 0 && state.imageAttempts.size === 0
 
-// LiveKeys — что есть в неотфильтрованных данных ленты: состояние пропавшего элемента не должно копиться.
+// Нефильтрованные данные: состояние пропавших не копим.
 export type LiveKeys = {
   itemKeys: ReadonlySet<string>
   reportKeys: ReadonlySet<string>
   messageIds: ReadonlySet<string>
   imageUrls: ReadonlySet<string>
-  // seriesTails — последний вызов каждой раскрытой серии: когда вытеснены все вызовы, открытые пользователем,
-  // серия остаётся открытой за счёт хвоста.
+  // Хвост держит серию открытой, когда вытеснены открытые пользователем вызовы.
   seriesTails: readonly string[]
 }
 
@@ -99,8 +93,7 @@ const keep = (set: ReadonlySet<string>, live: ReadonlySet<string>): ReadonlySet<
   return kept.length === set.size ? set : new Set(kept)
 }
 
-// syncRowState выбрасывает ключи, которых больше нет в данных, и запоминает хвосты раскрытых серий. Если
-// менять нечего — возвращает то же состояние, чтобы не было лишнего рендера.
+// Если менять нечего, возвращает то же состояние.
 export function syncRowState(state: FeedRowState, live: LiveKeys): FeedRowState {
   const kept = keep(state.openTools, live.itemKeys)
   const tails = live.seriesTails.filter((key) => !kept.has(key))
@@ -122,7 +115,7 @@ export type FeedRowActions = {
   sync: (live: LiveKeys) => void
 }
 
-// useFeedRowState — состояние строк стадии `scope`; при смене стадии оно начинается заново прямо в рендере.
+// При смене стадии начинается заново прямо в рендере.
 export function useFeedRowState(scope: string): { state: FeedRowState; actions: FeedRowActions } {
   const [stored, setStored] = useState(() => emptyRowState(scope))
   const state = stored.scope === scope ? stored : emptyRowState(scope)

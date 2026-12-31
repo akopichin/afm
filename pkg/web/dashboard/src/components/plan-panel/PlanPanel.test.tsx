@@ -19,9 +19,7 @@ function textResponse(text: string): Response {
   return { ok: true, text: async () => text } as Response
 }
 
-// PlanPanel's line-comment textarea renders with allowFileReferences — its "Attach project file" button calls
-// useFileBrowser, which throws outside a FileBrowserProvider. CommentProvider owns drafts for the whole run, so
-// rerenderPanel keeps it mounted while the panel itself comes and goes.
+// "Attach project file" needs a FileBrowserProvider; CommentProvider stays mounted across rerenderPanel.
 function Wrap({ children, enabled }: { children: ReactElement; enabled: boolean }): ReactElement {
   return (
     <CommentProvider runId="run-1">
@@ -58,15 +56,13 @@ describe('PlanPanel', () => {
 
     const { container } = renderPlanPanel(<PlanPanel stage={makeStage({ isScript: true, status: 'done' })} />)
 
-    // Никаких запросов на /plan для скрипт-стадии — именно они давали 404 в консоли.
+    // Запросы /plan для скрипт-стадии давали 404 в консоли.
     await Promise.resolve()
     const planCalls = fetchSpy.mock.calls.filter(([input]) => {
       const url = typeof input === 'string' ? input : (input as Request).url
       return url.endsWith('/plan')
     })
     expect(planCalls).toHaveLength(0)
-    // Панель всё равно рендерится (для failed/paused-скриптов там живут кнопки),
-    // просто без плана.
     expect(container.querySelector('#plan-content')).not.toBeNull()
     expect(container.querySelector('#plan-empty')).not.toHaveClass('hidden')
   })
@@ -94,23 +90,20 @@ describe('PlanPanel', () => {
     await waitFor(() => expect(container.querySelectorAll('[data-line]').length).toBe(2))
 
     const line1 = container.querySelector('[data-line="1"]') as HTMLElement
-    // The visible number plate names the line; there is no native tooltip that could get stuck on screen.
+    // No native tooltip that could get stuck on screen.
     expect(line1.getAttribute('title')).toBeNull()
     expect(line1.getAttribute('aria-description')).toBe('Press Enter to comment on line 1')
     expect(container.querySelector('.line-comment-form')).toBeNull()
 
     fireEvent.click(line1)
-    // The form is NOT a descendant of the anchor (can't nest a div in an h1/p);
-    // it is a sibling marked data-comment-ui + data-comment-line.
+    // A div cannot nest in h1/p, so the form is a sibling.
     const form = container.querySelector('.line-comment-form[data-comment-line="1"]') as HTMLElement
     expect(form).not.toBeNull()
     expect(form.closest('[data-line]')).toBeNull()
-    // The anchor itself carries has-comment/is-active classes (applied imperatively).
     expect(line1.classList.contains('is-active')).toBe(true)
   })
 
   test('awaiting_approval: an Assumptions heading is a plain heading row, and the list after it stays commentable per item', async () => {
-    // Plan headings are ordinary rows (no collapsible coloured wrapper); each list item is anchored on its own line.
     const plan = ['## Assumptions', '- risk one', '- risk two', '## Next', '- item a', '- item b'].join('\n')
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse(plan))
 
@@ -260,14 +253,12 @@ describe('PlanPanel', () => {
   })
 
   test('Send revision is disabled while a new, empty comment form is open (even with an already-submitted comment), and re-enables once it is closed', async () => {
-    // Bug repro: opening a comment form on ANOTHER line while a comment is already submitted must still
-    // gate Send revision — the old `hasOpenDraft` let an open-but-empty form through.
+    // An open but empty form on another line must still gate Send revision.
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse('# First line\n# Second line'))
 
     const { container } = renderPlanPanel(<PlanPanel stage={makeStage({ status: 'awaiting_approval' })} />)
     await waitFor(() => expect(container.querySelectorAll('[data-line]').length).toBe(2))
 
-    // Submit a comment on line 1 so commentCount > 0.
     fireEvent.click(container.querySelector('[data-line="1"]') as HTMLElement)
     fireEvent.change(container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement, {
       target: { value: 'please fix' },
@@ -277,19 +268,16 @@ describe('PlanPanel', () => {
     const reviseBtn = screen.getByRole('button', { name: 'Send revision (1)' })
     expect(reviseBtn).not.toBeDisabled()
 
-    // Open a NEW, empty comment form on line 2.
     fireEvent.click(container.querySelector('[data-line="2"]') as HTMLElement)
     expect(container.querySelector('.line-comment-form[data-comment-line="2"]')).not.toBeNull()
     expect(reviseBtn).toBeDisabled()
 
-    // Close it without saving: Send revision re-enables.
     fireEvent.click(screen.getByRole('button', { name: 'Close comment on line 2' }))
     expect(reviseBtn).not.toBeDisabled()
   })
 
   test('Approve is disabled while an empty comment form is open with no submitted comments, and re-enables once it is closed', async () => {
-    // Bug repro: opening a fresh, empty comment form on a plan with zero
-    // submitted comments must still gate Approve.
+    // An empty form must gate Approve even with zero submitted comments.
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse('# First line\n# Second line'))
 
     const { container } = renderPlanPanel(<PlanPanel stage={makeStage({ status: 'awaiting_approval' })} />)
@@ -324,7 +312,6 @@ describe('PlanPanel', () => {
     const reviseBtn = screen.getByRole('button', { name: 'Request changes' })
     expect(reviseBtn).toBeDisabled()
 
-    // A disabled button does not dispatch a click in jsdom, so this exercises the no-op path.
     fireEvent.click(reviseBtn)
     expect(calls.some((c) => c.url.endsWith('/revise'))).toBe(false)
 
@@ -353,18 +340,15 @@ describe('PlanPanel', () => {
     const { container } = renderPlanPanel(<PlanPanel stage={makeStage({ status: 'awaiting_approval' })} />)
     await waitFor(() => expect(container.querySelectorAll('[data-line]').length).toBe(2))
 
-    // Add a comment on line 1.
     fireEvent.click(container.querySelector('[data-line="1"]') as HTMLElement)
     fireEvent.change(container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement, {
       target: { value: 'please fix' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save comment' }))
 
-    // The comment is saved: display bubble present, revise button counts it.
     expect(container.querySelector('.line-comment-display')).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Send revision (1)' })).not.toBeDisabled()
 
-    // Click the X on the comment: it's removed and no edit form is opened.
     fireEvent.click(screen.getByRole('button', { name: 'Remove comment on line 1' }))
     expect(container.querySelector('.line-comment-display')).toBeNull()
     expect(container.querySelector('.line-comment-form')).toBeNull()
@@ -384,17 +368,15 @@ describe('PlanPanel', () => {
     const textarea = container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement
     fireEvent.change(textarea, { target: { value: 'in progress' } })
 
-    // Re-clicking the same row (e.g. the click that ends a text-selection drag) must not close it.
+    // E.g. the click that ends a text-selection drag.
     fireEvent.click(line1)
     expect(container.querySelector('.line-comment-form')).not.toBeNull()
     expect((container.querySelector('.line-comment-form textarea') as HTMLTextAreaElement).value).toBe('in progress')
 
-    // Clicking a different row must not switch away from the open draft either.
     fireEvent.click(line2)
     expect(container.querySelector('.line-comment-form[data-comment-line="1"]')).not.toBeNull()
     expect(container.querySelector('.line-comment-form[data-comment-line="2"]')).toBeNull()
 
-    // The × folds the editor; the text stays as a Draft card until it is removed explicitly.
     fireEvent.click(screen.getByRole('button', { name: 'Close comment on line 1' }))
     expect(container.querySelector('.line-comment-form:not(.line-comment-display)')).toBeNull()
     expect(container.querySelector('.line-comment-display[data-comment-line="1"] .comment-text')?.textContent).toBe('in progress')
@@ -568,14 +550,11 @@ describe('PlanPanel', () => {
 
     fireEvent.click(container.querySelector('[data-line="1"]') as HTMLElement)
 
-    // Скрепка-меню (Finding #6): кнопка «Attach» раскрывает два пути, среди
-    // которых «Choose project file…».
     fireEvent.click(screen.getByRole('button', { name: 'Attach' }))
     expect(screen.getByRole('menuitem', { name: /choose project file/i })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: /upload image/i })).toBeInTheDocument()
   })
 
-  // Disabled file_browser must hide the comment picker as well as the header action.
   test('capabilities.file_browser=false: the line-comment textarea offers Upload image but no project picker and never calls the files API (R2 #6a)', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse('# First line\n# Second line'))
 
@@ -846,8 +825,7 @@ describe('PlanPanel', () => {
     })
   })
 
-  // Keep before the scrollHeight spy: this jsdom/tinyspy version fails to restore its getter for later
-  // textarea renders.
+  // Keep before the scrollHeight spy: its getter is not restored for later textarea renders.
   test('the comment textarea grows to fit its content via the auto-grow hook', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse('# First line\n# Second line'))
     const scrollHeightSpy = vi
@@ -950,7 +928,7 @@ describe('PlanPanel', () => {
     const quota: StageQuota = {
       provider: 'claude', window: 'five_hour', source: 'structured', until: '2026-10-23T17:02:06Z', resetAt: '2026-10-23T17:02:00Z', pauseReason: '',
     }
-    // Хост приложения живёт в UTC+0: абсолютное время берётся из контекста зоны хоста, а не браузера.
+    // Время берётся из зоны хоста приложения (UTC+0), а не браузера.
     function renderInHostZone(ui: ReactElement) {
       return renderPlanPanel(<MessageTimeZoneProvider timeZone="UTC" utcOffsetMinutes={0}>{ui}</MessageTimeZoneProvider>)
     }
@@ -1054,7 +1032,7 @@ describe('PlanPanel', () => {
       return { ok: false, status, json: async () => ({ error }) } as unknown as Response
     }
 
-    // serve answers GET /approval from snapshots in order (the last one repeats) and POST /approval with post.
+    // GET /approval answers from snapshots in order, the last one repeats.
     function serve(snapshots: Array<() => Response>, post: () => Response): Call[] {
       const calls: Call[] = []
       let reads = 0

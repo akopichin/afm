@@ -11,7 +11,7 @@ func testRoster() []Participant {
 		{ID: "user", Kind: KindUser, Scope: ScopeRun, Alias: ""},
 		{ID: "stage:build", Kind: KindStageAgent, Scope: ScopeStage, Alias: "build"},
 		{ID: "helper:task-1", Kind: KindHelper, Scope: ScopeStage, Alias: "qa"},
-		{ID: "helper:task-2", Kind: KindHelper, Scope: ScopeStage, Alias: "QA"}, // second "qa", different case
+		{ID: "helper:task-2", Kind: KindHelper, Scope: ScopeStage, Alias: "QA"},
 		{ID: "run:devops", Kind: KindRunAgent, Scope: ScopeRun, Alias: "devops"},
 		{ID: "side:run-1", Kind: KindSideAgent, Scope: ScopeRun, Alias: "side"},
 	}
@@ -38,8 +38,6 @@ func TestResolveAlias_AtPrefixAccepted(t *testing.T) {
 }
 
 func TestResolveAlias_ResolvedIsCanonicalID(t *testing.T) {
-	// The alias text itself ("DevOps") must never be what's returned/stored — only the canonical
-	// ParticipantID ("run:devops") is.
 	id, err := ResolveAlias("DEVOPS", testRoster())
 	if err != nil {
 		t.Fatalf("ResolveAlias error = %v", err)
@@ -91,19 +89,14 @@ func TestResolveAlias_EmptyRosterIsSafe(t *testing.T) {
 }
 
 func TestResolveAlias_ParticipantsWithoutAliasAreSkipped(t *testing.T) {
-	// "user" has Alias == "" in testRoster: it must never match an empty-string lookup or
-	// accidentally participate in matching.
+	// "user" has no alias and must not match an empty lookup.
 	_, err := ResolveAlias("", testRoster())
 	if !errors.Is(err, ErrAliasNotFound) {
 		t.Fatalf("ResolveAlias(\"\") error = %v, want ErrAliasNotFound", err)
 	}
 }
 
-// TestCanAddress_Matrix covers every named pair from agent-mesh.md §5.2: main<->helper,
-// helper<->helper (including across different delegation trees, which this package cannot even
-// express — it only sees two Participants), main<->main, run-agent<->anyone, side-agent<->anyone,
-// and the human<->anyone. Depth limits restrict delegation, never the right to message a
-// colleague, so every recognized-kind pair is addressable.
+// Depth limits never restrict messaging, so every known-kind pair is addressable.
 func TestCanAddress_Matrix(t *testing.T) {
 	kinds := []ParticipantKind{KindUser, KindStageAgent, KindHelper, KindRunAgent, KindSideAgent}
 	for _, from := range kinds {

@@ -16,11 +16,9 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// runsDirName is where a project keeps its runs, under .afm.
 const runsDirName = "runs"
 
-// analyticsMetaReader reads the run's offline meta as a live run of its project would: titles are masked with the
-// project's secrets.env, its configuration, the recipes of the run's stage packs and the hooks it started with.
+// Titles are masked as in a live run: with secrets.env, configuration, stage pack recipes and hooks.
 func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.AnalyticsMeta, error) {
 	root := projectRoot(runDir)
 	if root == "" {
@@ -29,7 +27,7 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 	var cfg config.Config
 	if root != "" {
 		home, _ := os.UserHomeDir() // "" on error: the global layer just isn't found
-		// A configuration that cannot be read leaves the environment and secrets.env to mask with.
+		// An unreadable configuration leaves the environment and secrets.env to mask with.
 		cfg, _ = config.LoadFrom(filepath.Join(home, config.AfmDir), filepath.Join(root, config.AfmDir))
 	}
 	runFlow, cfg := boundPipeline(root, runDir, cfg)
@@ -45,8 +43,8 @@ func analyticsMetaReader(runDir, fallbackRoot string) func() (accounting.Analyti
 	}
 }
 
-// boundPipeline is a pipeline run's flow (the expanded one it recorded, else the snapshot's) and base with the package
-// and unchanged options layered as at start; the configuration does not depend on the flow, nil and base without one.
+// The recorded expanded flow, else the snapshot's, and base with package and unchanged options layered.
+// Without a pipeline: nil and base.
 func boundPipeline(root, runDir string, base config.Config) (*flow.Flow, config.Config) {
 	if root == "" {
 		return nil, base
@@ -82,10 +80,8 @@ func boundPipeline(root, runDir string, base config.Config) (*flow.Flow, config.
 	return runFlow, cfg
 }
 
-// runHooks are the hooks the run was started with, as a live run combines them: the configuration's, the flow's
-// and each stage's. The stages are those the run stored, which include any added while it ran; the flow's own
-// stages stand in for a run that stored none. The secret references the run recorded at its start join them, which is
-// how the hooks of a plain flow file, kept nowhere else, reach the report; a run from before the record has none.
+// Combines hooks as a live run does; stored stages include added ones. Recorded secret references are the only way
+// a plain flow file's hooks reach the report.
 func runHooks(cfg config.Config, runFlow *flow.Flow, runDir string) []lifecyclehooks.RegisteredHook {
 	layers := []lifecyclehooks.Layer{{Hooks: cfg.Hooks}}
 	var stages []flow.Stage
@@ -108,7 +104,6 @@ func runHooks(cfg config.Config, runFlow *flow.Flow, runDir string) []lifecycleh
 	return hooks
 }
 
-// projectRoot is the project of a run kept at <root>/.afm/runs/<id>; empty for any other place.
 func projectRoot(runDir string) string {
 	runs := filepath.Dir(runDir)
 	afmDir := filepath.Dir(runs)

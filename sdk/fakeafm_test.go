@@ -38,7 +38,7 @@ type fakeCfg struct {
 
 const fakeEnv = "AFM_FAKE_CFG"
 
-// init runs before the test runner: when re-executed as the fake afm, it never reaches the tests.
+// When re-executed as the fake afm, init never reaches the tests.
 func init() {
 	raw := os.Getenv(fakeEnv)
 	if raw == "" {
@@ -52,7 +52,6 @@ func init() {
 	os.Exit(runFakeAfm(cfg))
 }
 
-// runFakeAfm serves the fake afm and returns the process exit code.
 func runFakeAfm(cfg fakeCfg) int {
 	if pidFile := os.Getenv("AFM_FAKE_ORPHAN_CHILD"); pidFile != "" {
 		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
@@ -161,7 +160,6 @@ func runFakeAfm(cfg fakeCfg) int {
 	return 0
 }
 
-// recordFakeLaunch lets a test see the argv afm was started with and the task it read from stdin.
 func recordFakeLaunch(dir string, args []string) {
 	raw, _ := json.Marshal(args)
 	_ = os.WriteFile(filepath.Join(dir, "fake-args.json"), raw, 0o600)
@@ -173,8 +171,6 @@ func recordFakeLaunch(dir string, args []string) {
 	}
 }
 
-// fakeApproval serves the conditional-approval endpoints for one plan revision: a different expected
-// revision is a stale conflict, as in the real server.
 func fakeApproval(runID, revision string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		stage := r.PathValue("id")
@@ -200,7 +196,6 @@ func fakeApproval(runID, revision string) http.HandlerFunc {
 	}
 }
 
-// useFakeAfm points a new Client at this test binary acting as afm.
 func useFakeAfm(t *testing.T, cfg fakeCfg, mode Mode) *Client {
 	t.Helper()
 	raw, err := json.Marshal(cfg)

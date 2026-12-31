@@ -44,7 +44,6 @@ describe('useRunConversationsSeen', () => {
 
   test('saving one thread keeps what another tab already stored for other threads and for the same one', () => {
     const { result } = renderHook(() => useRunConversationsSeen('r1', threads, summaries(4, 6)))
-    // Another tab persisted these after this hook loaded.
     localStorage.setItem(RUN_CONVERSATIONS_SEEN_KEY, JSON.stringify({ r1: { a: 7, b: 9 }, r2: { a: 1 } }))
     act(() => result.current.markSeen('b', 6))
     act(() => result.current.markSeen('c', 3))

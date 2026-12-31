@@ -1,5 +1,4 @@
-// comment-recipients — кому можно отправить файловые комментарии: Assistant текущего рана и достижимые агенты
-// из ростера, который App уже опрашивает (второго опроса нет). Чистые функции + контекст ростера.
+// Ростер тот, что App уже опрашивает: второго опроса нет.
 
 import { createContext, useContext, useMemo } from 'react'
 import type { MeshParticipant } from '../../api/mesh-client'
@@ -13,18 +12,18 @@ export const NO_RECIPIENTS = 'No agent can receive comments right now'
 export const RECIPIENT_GONE = 'The chosen agent is no longer available — choose another one'
 
 export type CommentRecipient = {
-  // id — стабильный MeshParticipant.id; у Assistant — `side:<runId>` независимо от Mesh.
+  // Assistant — `side:<runId>` независимо от Mesh.
   id: string
   label: string
   role: string
   route: 'mesh' | 'assistant'
-  // originStage — стадия, в чьей ленте и треде показывается разговор; достижимость сервер проверяет для любого адресата.
+  // Достижимость сервер проверяет для любого адресата.
   originStage: string
 }
 
 export type CommentRecipientsInput = {
   runId: string
-  // participants — ростер Mesh или пусто, если Mesh/collaboration выключены.
+  // Пусто при выключенных Mesh/collaboration.
   participants: MeshParticipant[]
   stages: { id: string; status: string }[]
   assistant: { available: boolean }
@@ -32,7 +31,7 @@ export type CommentRecipientsInput = {
 
 const FINISHED_STAGE_STATUSES = ['done', 'failed']
 
-// A stage agent that finished reads no message; the roster's reachable flag does not know the stage status yet.
+// A finished stage agent reads no message; the roster's reachable flag ignores stage status.
 function canReceive(p: MeshParticipant, stages: CommentRecipientsInput['stages']): boolean {
   if (!['stage_agent', 'helper', 'run_agent'].includes(p.kind)) return false
   if (recipientProblem(p, participantLabel(p), stages) !== null) return false
@@ -59,8 +58,7 @@ export function commentRecipients({ runId, participants, stages, assistant }: Co
 
 export type RecipientChoice = { recipient: CommentRecipient | null; problem: string | null }
 
-// resolveCommentRecipient — адресат комментария: свой выбор, иначе последний в ране, иначе единственный доступный.
-// Выбранный, но пропавший из ростера ID не стирается: Send выключен с причиной, а при возвращении агента всё работает.
+// Пропавший из ростера выбранный ID не стирается: Send выключен, пока агент не вернётся.
 export function resolveCommentRecipient(options: CommentRecipient[], recipientId: string, lastRecipientId: string): RecipientChoice {
   const find = (id: string) => options.find((o) => o.id === id)
   const chosen = find(recipientId)
@@ -72,7 +70,7 @@ export function resolveCommentRecipient(options: CommentRecipient[], recipientId
 
 export type CommentRecipientsRoster = { runId: string; participants: MeshParticipant[]; stages: { id: string; status: string }[] }
 
-// Вне App (тесты других компонентов) ростера нет: остаётся только Assistant, если он включён.
+// Вне App ростера нет.
 export const CommentRecipientsContext = createContext<CommentRecipientsRoster>({ runId: '', participants: [], stages: [] })
 
 export function useCommentRecipients(): CommentRecipient[] {
@@ -84,7 +82,6 @@ export function useCommentRecipients(): CommentRecipient[] {
   )
 }
 
-// useCommentRecipientChoice — тот же выбор, что показывает селектор: по нему диалог отправки решает, включать ли Send.
 export function useCommentRecipientChoice(recipientId: string): RecipientChoice & { options: CommentRecipient[] } {
   const options = useCommentRecipients()
   const { lastRecipientId } = useComments()

@@ -11,8 +11,6 @@ import { eventually, makeProject, sleepFlow, tempHome } from './support.js';
 
 const slow = { timeout: 120000 };
 
-// Two projects with one running run each, a real AFM host, and an assistant whose fake provider calls AFM tools
-// through the real tool bridge exactly as a provider would.
 async function world(t, kind = 'claude') {
   const afm = await tempHome(t);
   const desktop = new Desktop({ home: afm.home, binary: afmBinary, env: afm.env });

@@ -6,18 +6,16 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// Pack is a stage pack read back from its verified snapshot.
 type Pack struct {
 	Snapshot pipeline.Snapshot
-	// Commit is the commit a Git pack was pinned to; empty for a local pack.
+	// Empty for a local pack.
 	Commit   string
 	Manifest Manifest
-	// Layer holds the pack's agent recipes; it is empty when the manifest names no agents file.
+	// Empty when the manifest names no agents file.
 	Layer pipeline.Layer
 }
 
-// Load reads the pack at src back from its content-addressed snapshot under cacheRoot, so later edits never reach
-// it; a non-empty offlineCommit restores that commit of a Git pack from the cache without the network.
+// From the content-addressed snapshot; a non-empty offlineCommit restores it from the cache without the network.
 func Load(ctx context.Context, src pipeline.Source, cacheRoot, offlineCommit string) (Pack, error) {
 	fetched, err := fetch(ctx, src, cacheRoot, offlineCommit)
 	if err != nil {
@@ -43,7 +41,6 @@ func fetch(ctx context.Context, src pipeline.Source, cacheRoot, offlineCommit st
 	return pipeline.Resolved{Snapshot: snap}, err
 }
 
-// contentsOf lists what the snapshot of the pack in dir holds: its manifest, agents file and resources.
 func contentsOf(dir string) (pipeline.Contents, error) {
 	m, err := LoadManifest(dir)
 	if err != nil {
@@ -56,7 +53,7 @@ func contentsOf(dir string) (pipeline.Contents, error) {
 	return pipeline.Contents{Files: files, Resources: m.Resources}, nil
 }
 
-// loadSnapshot verifies the snapshot at dir against its hash and reads the manifest and agent layer from it.
+// Verified against its hash.
 func loadSnapshot(dir string) (Pack, error) {
 	sum, err := pipeline.VerifySnapshot(dir)
 	if err != nil {

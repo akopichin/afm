@@ -35,7 +35,6 @@ func TestOpenat_BlocksTraversalAndSymlink(t *testing.T) {
 		t.Skip("openat2 unavailable on this kernel — New degraded to zero roots (validated in Docker E2E)")
 	}
 
-	// (a) The safe file opens and reads back its bytes.
 	h, rel, err := impl.resolve("project", "ok.txt")
 	if err != nil {
 		t.Fatalf("resolve ok.txt: %v", err)
@@ -54,8 +53,7 @@ func TestOpenat_BlocksTraversalAndSymlink(t *testing.T) {
 		t.Fatalf("ok.txt content = %q, want %q", got, "hi")
 	}
 
-	// (b) A traversal path is rejected before it can escape the root — both by
-	// resolve's validateRelPath and, defensively, by openat's RESOLVE_BENEATH.
+	// Rejected by validateRelPath and, defensively, by RESOLVE_BENEATH.
 	if _, _, err := impl.resolve("project", "../etc/passwd"); err == nil {
 		t.Error("resolve must reject ../etc/passwd")
 	}
@@ -64,7 +62,6 @@ func TestOpenat_BlocksTraversalAndSymlink(t *testing.T) {
 		t.Error("openat must reject ../etc/passwd (RESOLVE_BENEATH)")
 	}
 
-	// (c) A symlink pointing outside the root returns ErrSymlink.
 	hs, rels, err := impl.resolve("project", "evil")
 	if err != nil {
 		t.Fatalf("resolve evil: %v", err)
@@ -74,7 +71,6 @@ func TestOpenat_BlocksTraversalAndSymlink(t *testing.T) {
 		t.Errorf("openat symlink = %v, want ErrSymlink", err)
 	}
 
-	// An unknown root is an invalid-root error, exercised via resolve.
 	if _, _, err := impl.resolve("nope", "ok.txt"); !errors.Is(err, ErrInvalidRootOrPath) {
 		t.Errorf("resolve unknown root = %v, want ErrInvalidRootOrPath", err)
 	}

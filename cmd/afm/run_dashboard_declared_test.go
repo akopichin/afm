@@ -67,7 +67,7 @@ type stageReader []flow.Stage
 
 func (r stageReader) StageConfigs() []flow.Stage { return r }
 
-// A stage added at runtime exists only in the registry, so its declarations must come from the provider's reader.
+// Runtime-added stages exist only in the registry, so declarations come from the provider's reader.
 func TestRegistryStageProvider_IncludesRuntimeAddedStageDeclarations(t *testing.T) {
 	provider := registryStageProvider{
 		reader:   stageReader{{ID: "added", Assistants: flow.StageAssistants{{Profile: "reviewer"}}}},

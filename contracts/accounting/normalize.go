@@ -2,8 +2,7 @@ package accounting
 
 import "fmt"
 
-// rawUsage is the union of vendor usage fields we read. Pointers distinguish
-// "absent" from "zero" for fields whose absence changes normalization.
+// Pointers distinguish absent from zero.
 type rawUsage struct {
 	// Anthropic
 	InputTokens              uint64  `json:"input_tokens"`
@@ -11,7 +10,7 @@ type rawUsage struct {
 	CacheCreationInputTokens uint64  `json:"cache_creation_input_tokens"`
 	Ephemeral5mInputTokens   *uint64 `json:"ephemeral_5m_input_tokens"`
 	Ephemeral1hInputTokens   *uint64 `json:"ephemeral_1h_input_tokens"`
-	// OpenAI / Codex (input inclusive of cached)
+	// OpenAI / Codex (input includes cached)
 	CachedInputTokens     *uint64 `json:"cached_input_tokens"`
 	CacheWriteInputTokens *uint64 `json:"cache_write_input_tokens"`
 	ReasoningOutputTokens *uint64 `json:"reasoning_output_tokens"`
@@ -30,13 +29,12 @@ func deref(p *uint64) uint64 {
 	return *p
 }
 
-// normalize converts a raw vendor usage blob into normalized Tokens plus any warnings. It never returns an
-// error: bad counters clamp to zero and surface as warnings.
+// normalize never fails: bad counters clamp to zero with a warning.
 func normalize(schema Schema, r rawUsage) (Tokens, []string) {
 	var warn []string
 	switch schema {
 	case SchemaAnthropic:
-		// input_tokens is already uncached; cache read/creation are separate.
+		// input_tokens is already uncached.
 		w1h := deref(r.Ephemeral1hInputTokens)
 		w5m := deref(r.Ephemeral5mInputTokens)
 		other := uint64(0)

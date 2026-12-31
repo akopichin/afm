@@ -21,13 +21,12 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// agentNoteNotice — поле "data" одной строки notices.jsonl для agent_note.
+// Поле "data" строки notices.jsonl.
 type agentNoteNotice struct {
 	ID   uint64 `json:"id"`
 	Text string `json:"text"`
 }
 
-// readAgentNoteNotices читает notices.jsonl и возвращает данные строк agent_note.
 func readAgentNoteNotices(t *testing.T, runDir string) []agentNoteNotice {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(runDir, "notices.jsonl"))
@@ -70,8 +69,6 @@ func drainAgentNoteEvents(events <-chan bus.Event) []bus.Event {
 	}
 }
 
-// runningNoteServer — сервер с одной running-стадией (revise-able), опционально
-// помеченной как скрипт, и заданным поведением Revise.
 func runningNoteServer(t *testing.T, isScript bool, revise func(context.Context, string, string) (bool, uint64, error)) (*Server, string, <-chan bus.Event) {
 	t.Helper()
 	runDir := t.TempDir()
@@ -166,8 +163,7 @@ func TestHandleRevise_NoOpDoesNotEmitAgentNote(t *testing.T) {
 	}
 }
 
-// TestHandleRevise_ScriptStageRejected: running-СКРИПТ отклоняется 400, Revise не
-// зовётся, agent_note не пишется (у скрипта нет живого агента для правки).
+// У скрипта нет живого агента для правки.
 func TestHandleRevise_ScriptStageRejected(t *testing.T) {
 	reviseCalled := false
 	srv, runDir, events := runningNoteServer(t, true, func(context.Context, string, string) (bool, uint64, error) {

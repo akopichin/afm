@@ -2,14 +2,12 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { MessageTimeZoneProvider, useMessageTimeZone } from './message-time-zone'
 
-// Потребитель выводит значение контекста, чтобы тесты читали его из DOM.
 function ZoneProbe() {
   const { timeZone, utcOffsetMinutes } = useMessageTimeZone()
   return <div data-testid="zone">{`${timeZone}|${utcOffsetMinutes}`}</div>
 }
 
 const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-// Хост-зона, гарантированно отличная от зоны браузера, в которой идёт тест.
 const hostZone = browserZone === 'Asia/Tokyo' ? 'America/New_York' : 'Asia/Tokyo'
 const hostOffset = hostZone === 'Asia/Tokyo' ? 540 : -300
 
@@ -30,7 +28,7 @@ describe('MessageTimeZoneProvider', () => {
         <ZoneProbe />
       </MessageTimeZoneProvider>,
     )
-    // Не подменяем browser-зоной: offset пришёл с хоста, именно он должен задавать часы.
+    // offset пришёл с хоста, он и задаёт часы.
     expect(screen.getByTestId('zone').textContent).toBe('|-210')
   })
 

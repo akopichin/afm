@@ -21,7 +21,6 @@ type telegramCall struct {
 
 func (c telegramCall) text() string { return fmt.Sprint(c.Body["text"]) }
 
-// fakeTelegram numbers the messages like Telegram does and can refuse a method.
 type fakeTelegram struct {
 	mu     sync.Mutex
 	calls  []telegramCall
@@ -83,7 +82,6 @@ func only(calls []telegramCall, method string) []telegramCall {
 	return out
 }
 
-// button finds callback data by label in the keyboard of a call.
 func (c telegramCall) button(t *testing.T, label string) string {
 	t.Helper()
 	markup := c.Body["reply_markup"]

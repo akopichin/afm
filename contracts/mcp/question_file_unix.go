@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-// openNoFollowNonBlocking refuses a symlink and keeps the open of a FIFO from waiting for a writer.
+// Refuses a symlink and keeps the open of a FIFO from waiting for a writer.
 const openNoFollowNonBlocking = syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 
 func checkSingleLink(_ *os.File, info os.FileInfo) error {

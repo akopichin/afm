@@ -17,8 +17,6 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// Close рвёт соединение, чей запрос ещё читается: обработчик получает ошибку чтения тела и не продолжает работу после
-// остановки сервера, а клиент видит закрытое соединение.
 func TestCloseDropsARequestStillBeingRead(t *testing.T) {
 	reading := make(chan struct{})
 	readErr := make(chan error, 1)
@@ -72,8 +70,7 @@ func TestCloseDropsARequestStillBeingRead(t *testing.T) {
 	}
 }
 
-// Close рвёт WebSocket, чья запись застряла на клиенте, который не читает: http.Server таких соединений не знает, а
-// писатель не видит сигнала остановки. К возврату Close обработчик уже отписался от событий рана.
+// http.Server не знает о WebSocket, а писатель с застрявшей записью не видит сигнала остановки.
 func TestCloseEndsAWebSocketWhoseWriteIsBlocked(t *testing.T) {
 	events := &pushedEvents{events: make(chan bus.Event), unsubscribed: make(chan struct{})}
 	srv := New(Config{RedactSecrets: testenv.RedactSecrets, UIBus: events, WSWriteWait: time.Minute})
@@ -125,8 +122,7 @@ func TestCloseEndsAWebSocketWhoseWriteIsBlocked(t *testing.T) {
 	}
 }
 
-// pushedEvents — поток событий UI, который наполняет сам тест. Канал без буфера: отправка проходит, только когда
-// писатель WebSocket свободен. dropped — сколько событий подписчик якобы потерял.
+// Канал без буфера: отправка проходит, только когда писатель свободен. dropped: сколько событий якобы потеряно.
 type pushedEvents struct {
 	events       chan bus.Event
 	unsubscribed chan struct{}
@@ -137,7 +133,6 @@ func (p *pushedEvents) Subscribe(int) (uint64, <-chan bus.Event) { return 1, p.e
 func (p *pushedEvents) Unsubscribe(uint64)                       { close(p.unsubscribed) }
 func (p *pushedEvents) SubscriberDroppedCount(uint64) uint64     { return p.dropped }
 
-// countingWorkspace counts Close calls; the server reaches no other method in these tests.
 type countingWorkspace struct {
 	workspace.FS
 	closes int
@@ -148,8 +143,7 @@ func (w *countingWorkspace) Close() error {
 	return nil
 }
 
-// Workspace принадлежит тому, кто его открыл: остановка сервера — Shutdown, затем Close, как при сроке остановки, —
-// не закрывает его ни разу, поэтому его дескрипторы не закрываются дважды и живут, пока ран ими пользуется.
+// Workspace принадлежит тому, кто его открыл: остановка сервера его не закрывает.
 func TestServerStopLeavesTheWorkspaceToItsOwner(t *testing.T) {
 	ws := &countingWorkspace{}
 	srv := New(Config{RedactSecrets: testenv.RedactSecrets, Workspace: ws})

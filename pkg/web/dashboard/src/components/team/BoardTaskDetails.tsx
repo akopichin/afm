@@ -8,29 +8,26 @@ import { ASSIGNEE_STATE_LABEL, BoardTaskStatusBadge, findTaskCard, isTypedTask }
 import type { RunTeamListStage } from './RunTeamList'
 import { MeshAvatar } from './MeshAvatar'
 
-// TASK_CHANGED — what the operator sees when someone changed the task after the dialog last showed it.
 const TASK_CHANGED = 'Task changed, reloaded'
 
 export type BoardTaskDetailsProps = {
-  // task — read from the live projection on every render, so a report that arrives while the dialog is open shows.
+  // From the live projection, so reports arriving while open show.
   task: BoardTask
   participants: MeshParticipant[]
-  // stages — live stage statuses: only agents of working stages are offered to assign a typed task to.
   stages?: RunTeamListStage[]
-  // onChanged — a typed task was changed here (or turned out stale): the caller reloads its board.
+  // Changed here or found stale: the caller reloads its board.
   onChanged?: () => void
   onClose: () => void
-  // active — the details' view is visible (Team stays mounted while hidden): see useModalDialog.
+  // Team stays mounted while hidden: see useModalDialog.
   active?: boolean
 }
 
-// Team and Board share these details; only typed tasks expose assignment actions.
 export function BoardTaskDetails({ task, participants, stages = [], onChanged = () => {}, onClose, active = true }: BoardTaskDetailsProps): ReactElement {
   const modalRef = useRef<HTMLDivElement | null>(null)
   const typed = isTypedTask(task)
   const { title, description } = task
 
-  // Focus moves into the dialog and, on close, goes back to the task's card — the one the board shows now.
+  // On close focus returns to the card the board shows now.
   useModalDialog(modalRef, onClose, () => findTaskCard(task.key), active)
 
   return (
@@ -63,7 +60,6 @@ export function BoardTaskDetails({ task, participants, stages = [], onChanged = 
 
 type BodyProps = { task: BoardTask; participants: MeshParticipant[] }
 
-// LegacyTaskBody — the task entry's artifacts, who claimed it and each agent's current report.
 function LegacyTaskBody({ task, participants }: BodyProps): ReactElement {
   return (
     <>
@@ -104,7 +100,6 @@ function LegacyTaskBody({ task, participants }: BodyProps): ReactElement {
   )
 }
 
-// ArtifactRefs — the files an entry or an assignment points to; nothing when there are none.
 function ArtifactRefs({ refs, label }: { refs: string[] | undefined; label: string }): ReactElement | null {
   if (refs === undefined || refs.length === 0) return null
   return (
@@ -116,7 +111,7 @@ function ArtifactRefs({ refs, label }: { refs: string[] | undefined; label: stri
   )
 }
 
-// TaskChange — one operator change of a typed task, as plain data (useRetryableSubmit compares intents by JSON).
+// Plain data: useRetryableSubmit compares intents by JSON.
 type TaskChange = {
   action: 'assign' | 'release' | 'reopen'
   key: string
@@ -130,7 +125,6 @@ function isStaleRevision(err: unknown): boolean {
   return err instanceof MeshApiError && err.code === 'stale_revision'
 }
 
-// sameTarget — two changes are the same operator action on the same thing (the reason may differ).
 function sameTarget(a: TaskChange, b: TaskChange): boolean {
   return a.action === b.action && a.key === b.key && a.assignmentId === b.assignmentId && a.to === b.to
 }
@@ -142,36 +136,32 @@ function endedLabel(a: MeshBoardTaskAssignment, participants: MeshParticipant[])
   return `${verb}${by}${reason}`
 }
 
-// TypedTaskBody — the typed task's latest note, its assignments with their own state, the ended ones, and the
-// operator's actions: Assign, Release (an active assignment not done yet) and Reopen.
+// Release applies to an active assignment not done yet.
 function TypedTaskBody({ task, participants, stages, onChanged }: BodyProps & { stages: RunTeamListStage[]; onChanged: () => void }): ReactElement {
   const assignments = task.assignments ?? []
   const history = task.history ?? []
   const [assignTo, setAssignTo] = useState('')
   const [reason, setReason] = useState('')
-  // reasonRef — the reason as last rendered: a change that resolves later keeps what was typed meanwhile.
+  // So a change that resolves later keeps what was typed meanwhile.
   const reasonRef = useRef(reason)
   reasonRef.current = reason
   const submitter = useRetryableSubmit<TaskChange>('mesh-task', task.key)
-  // unsettled — the change sent last whose outcome is unknown: clicking the same action again resends it unchanged
-  // (a Reopen rebuilt from the polled task would archive assignments made after it).
+  // Sent with unknown outcome: the same action resends it unchanged (a rebuilt Reopen would archive later assignments).
   const unsettled = useUnsettledChange<TaskChange>(sameTarget)
 
   const assignedIds = new Set(assignments.map((a) => a.participant_id))
   const candidates = boardNotifyCandidates(participants, stages).filter((p) => !assignedIds.has(p.id))
-  // assignee — the picked agent while it is still a candidate; the select shows and Assign sends only it.
   const assignee = candidates.some((p) => p.id === assignTo) ? assignTo : ''
   const canReopen = assignments.length > 0 || history.length > 0
-  // A done task is never assigned again (the server refuses it): it is reopened first.
+  // The server refuses to assign a done task.
   const canAssign = task.status !== 'done'
 
   function change(intent: Omit<TaskChange, 'key' | 'expectedVersion'>): void {
-    // A click while a change is in flight is ignored by the submitter; it must not replace the unsettled one.
     if (submitter.pending) return
     const fresh: TaskChange = { ...intent, key: task.key, expectedVersion: task.version }
     const payload = unsettled.freeze(fresh)
     const submittedReason = payload.text ?? ''
-    // stale — this attempt hit a newer version of the task: the board is reloaded to show it.
+    // A newer version was hit: reload the board.
     let stale = false
     const send = async (p: Readonly<TaskChange>, requestId: string) => {
       try {
@@ -194,7 +184,6 @@ function TypedTaskBody({ task, participants, stages, onChanged }: BodyProps & { 
     })
   }
 
-  // reasonText — the typed reason, or nothing when it is blank (the server then records no reason).
   const reasonText = reason.trim() !== '' ? reason : undefined
 
   return (

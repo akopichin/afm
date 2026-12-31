@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// CommandSource says where a task's executor command came from.
+// CommandSource says where a task's command came from.
 type CommandSource string
 
 const (
@@ -15,22 +15,18 @@ const (
 	CommandSourceParent  CommandSource = "parent"
 )
 
-// ExecutionBinding is how a task's executor runs, fixed in its task_created record next to the resolved command
-// (ProfileSnapshot.Command): Retry, Pause/Continue and a restart reuse it, so a config change reaches new tasks only.
-// It holds no secret values and no generated paths.
+// ExecutionBinding is fixed in task_created, so retry, pause and restart reuse it; no secrets or generated paths.
 type ExecutionBinding struct {
 	Source CommandSource `json:"source"`
-	// ExtraArgs are the allowlisted model arguments of client.extra_args: only the client source has them (and a
-	// child that inherits them from its parent).
+	// allowlisted client.extra_args, only for the client source and children inheriting them
 	ExtraArgs      []string       `json:"extra_args,omitempty"`
 	Reasoning      string         `json:"reasoning,omitempty"`
 	RuntimeContext RuntimeContext `json:"runtime_context,omitempty"`
-	// RecipeIdentity is the digest of the command's docker.agents recipe in a re-exec'd autoShim container, "" without
-	// a recipe or outside one. A different digest at a later turn means the alias now names another model or account.
+	// Digest of the command's recipe in an autoShim container; a change means the alias names another model or account.
 	RecipeIdentity string `json:"recipe_identity,omitempty"`
 }
 
-// Clone returns an independent copy; nil stays nil.
+// Clone returns a copy; nil stays nil.
 func (b *ExecutionBinding) Clone() *ExecutionBinding {
 	if b == nil {
 		return nil
@@ -40,36 +36,33 @@ func (b *ExecutionBinding) Clone() *ExecutionBinding {
 	return &c
 }
 
-// Execution is a task's resolved executor: the command and how it runs.
+// Execution is a task's resolved command and how it runs.
 type Execution struct {
 	Command string
 	Binding ExecutionBinding
 }
 
-// ExecutionInputs are the executors a new task can inherit, gathered by the caller from the run.
+// ExecutionInputs are the executors a new task can inherit.
 type ExecutionInputs struct {
-	// StageCommand is the root stage's own command: "" for a stage without one and for a run agent.
+	// "" for a stage without one and for a run agent
 	StageCommand string
-	// ClientCommand is client.command, ClientModelArgs the allowlisted model arguments of client.extra_args.
+	// client.command and the allowlisted model arguments of client.extra_args
 	ClientCommand   string
 	ClientModelArgs []string
 	ClientReasoning string
-	// Parent is the executor of the delegating parent; nil for a top-level task.
+	// nil for a top-level task
 	Parent *Execution
-	// RuntimeContext is collaboration.runtime_context; nil means isolated.
+	// nil means isolated
 	RuntimeContext *RuntimeContext
-	// RecipeIdentity returns a command's recipe identity ("" without a recipe or outside an autoShim container);
-	// nil means "" for every command.
+	// nil means "" for every command
 	RecipeIdentity func(command string) string
 }
 
-// ErrNoExecutor means no layer names a command. Admission rejects the task instead of letting the executor fall
-// back to a command nobody chose.
+// ErrNoExecutor rejects the task rather than fall back to a command nobody chose.
 var ErrNoExecutor = errors.New("no executor command: the profile, its stage and client.command name none")
 
-// ResolveExecution picks a new task's executor: its profile's command, else its parent's, its stage's or the client's.
-// Like a stage agent, only an inherited executor keeps the reasoning and only the client's its model arguments; a
-// child copies the parent's recipe identity, since it runs the very executor the parent was admitted with.
+// ResolveExecution prefers profile, parent, stage, then client command. Only an inherited executor keeps
+// reasoning, only the client's its model args; a child copies the parent's recipe identity.
 func ResolveExecution(profile Profile, in ExecutionInputs) (Execution, error) {
 	exec := Execution{Binding: ExecutionBinding{RuntimeContext: ResolveRuntimeContext(profile.RuntimeContext, in.RuntimeContext)}}
 	switch {

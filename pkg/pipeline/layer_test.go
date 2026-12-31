@@ -400,8 +400,7 @@ func TestLayerRejectsCommandNamesThatAreNotPlainFileNames(t *testing.T) {
 	}
 }
 
-// A snapshot is mounted once at its own path, whichever spelling of it is there already, and the caller's list keeps
-// its backing array: two configurations built from one base must not share a mount.
+// Two configurations built from one base must not share a backing array.
 func TestMountSnapshotAddsTheSnapshotOnce(t *testing.T) {
 	backing := config.ExtraMounts{{Path: "/cache/snap/"}, {}}
 	base := backing[:1]

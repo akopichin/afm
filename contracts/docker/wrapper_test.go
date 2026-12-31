@@ -9,8 +9,6 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// stubClaudeOnPATH кладёт fake-claude в temp-dir и prepend'ит его к PATH.
-// Возвращает абсолютный путь к fake-claude.
 func stubClaudeOnPATH(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -31,7 +29,7 @@ func mustRead(t *testing.T, p string) []byte {
 	return b
 }
 
-// cleanup удаляет temp-директорию врапперов, игнорируя ошибку (errcheck-friendly).
+// игнорирует ошибку ради errcheck
 func cleanup(dir string) {
 	_ = os.RemoveAll(dir)
 }
@@ -60,10 +58,10 @@ func TestCreateWrappers_AgentTemplate(t *testing.T) {
 		`export ANTHROPIC_DEFAULT_HAIKU_MODEL="glm-5.1"`,
 		`export ANTHROPIC_DEFAULT_SONNET_MODEL="glm-5.1"`,
 		`export ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.1"`,
-		`"$AFM_SYSPROMPT_GLM51"`, // sysprompt guard
+		`"$AFM_SYSPROMPT_GLM51"`,
 		"--append-system-prompt-file",
-		`*) set -- "$@" --output-format stream-json ;; esac`, // stream-json dedup guard
-		`*"--output-format stream-json"*|*"--output-format=stream-json"*) set -- "$@" --include-partial-messages ;; esac`, // partial only with stream-json (не ломает supervisor json-вызов)
+		`*) set -- "$@" --output-format stream-json ;; esac`,
+		`*"--output-format stream-json"*|*"--output-format=stream-json"*) set -- "$@" --include-partial-messages ;; esac`, // partial только со stream-json, не ломает supervisor json-вызов
 		"exec " + realClaude + ` "$@"`,
 	}
 	for _, w := range wantSubstrings {
@@ -71,8 +69,7 @@ func TestCreateWrappers_AgentTemplate(t *testing.T) {
 			t.Errorf("agent wrapper missing %q\n--- script ---\n%s", w, s)
 		}
 	}
-	// Регресс: supervisor-ный вызов (--output-format json) НЕ должен получать --include-partial-messages —
-	// claude требует под него stream-json. Скрипт не содержит безусловного добавления partial.
+	// --output-format json не должен получать --include-partial-messages: claude требует stream-json
 	if strings.Contains(s, "\nset -- \"$@\" --include-partial-messages\n") {
 		t.Errorf("wrapper must not unconditionally add --include-partial-messages (breaks json calls)\n--- script ---\n%s", s)
 	}
@@ -111,7 +108,7 @@ func TestCreateWrappers_ClaudeShimTemplate(t *testing.T) {
 }
 
 func TestCreateWrappers_NoClaudeHardError(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // claude нет в PATH
+	t.Setenv("PATH", t.TempDir())
 	_, err := CreateWrappers([]WrapperSpec{{Command: "glm51", Model: "m"}})
 	if err == nil {
 		t.Fatal("expected error when claude not in PATH")
@@ -126,8 +123,7 @@ func TestCreateWrappers_EmptySpecsNoop(t *testing.T) {
 }
 
 func TestCreateWrappers_OpenAITemplate(t *testing.T) {
-	// openai-тип не требует claude в PATH
-	t.Setenv("PATH", t.TempDir()) // claude нет в PATH
+	t.Setenv("PATH", t.TempDir())
 
 	dir, err := CreateWrappers([]WrapperSpec{{
 		Type:    config.RecipeTypeOpenAI,
@@ -157,16 +153,14 @@ func TestCreateWrappers_OpenAITemplate(t *testing.T) {
 			t.Errorf("openai wrapper missing %q\n--- script ---\n%s", w, s)
 		}
 	}
-	// не должно быть claude-специфичных строк
 	if strings.Contains(s, "ANTHROPIC_DEFAULT") || strings.Contains(s, "ANTHROPIC_BASE_URL") {
 		t.Errorf("openai wrapper must not contain ANTHROPIC_ vars:\n%s", s)
 	}
 }
 
 func TestCreateWrappers_OpenAINoClaudeRequired(t *testing.T) {
-	// только openai specs — claude не нужен в PATH
 	emptyDir := t.TempDir()
-	t.Setenv("PATH", emptyDir) // нет claude, нет docker, ничего
+	t.Setenv("PATH", emptyDir)
 
 	_, err := CreateWrappers([]WrapperSpec{
 		{Type: config.RecipeTypeOpenAI, Command: "cursor", Model: "m", BaseURL: "http://x", AuthTo: "OPENAI_API_KEY"},
@@ -177,7 +171,6 @@ func TestCreateWrappers_OpenAINoClaudeRequired(t *testing.T) {
 }
 
 func TestCreateWrappers_OpenAIAgentTemplate(t *testing.T) {
-	// openai-agent-тип не требует claude в PATH
 	t.Setenv("PATH", t.TempDir())
 
 	dir, err := CreateWrappers([]WrapperSpec{{
@@ -224,7 +217,7 @@ func TestCreateWrappers_OpenAIAgentTemplate_NoMaxTurns(t *testing.T) {
 		AuthTo:  "OPENAI_API_KEY",
 		BaseURL: "https://idealab.alibaba-inc.com/api/openai/v1",
 		Model:   "qwen3-max",
-		// MaxTurns не задан (0) — переменная не экспортируется, скрипт берёт свой дефолт.
+		// без MaxTurns скрипт берёт свой дефолт
 	}})
 	if err != nil {
 		t.Fatalf("CreateWrappers (openai-agent): %v", err)
@@ -251,13 +244,12 @@ func TestCreateWrappers_OpenAIAgentNoClaudeRequired(t *testing.T) {
 }
 
 func TestCreateWrappers_MixedTypes_RequiresClaude(t *testing.T) {
-	// смесь openai + claude без claude в PATH → ошибка
 	emptyDir := t.TempDir()
 	t.Setenv("PATH", emptyDir)
 
 	_, err := CreateWrappers([]WrapperSpec{
 		{Type: config.RecipeTypeOpenAI, Command: "cursor", Model: "m", BaseURL: "http://x", AuthTo: "OPENAI_API_KEY"},
-		{Command: "glm51", Model: "glm-5.1", AuthTo: "ANTHROPIC_AUTH_TOKEN"}, // claude-тип
+		{Command: "glm51", Model: "glm-5.1", AuthTo: "ANTHROPIC_AUTH_TOKEN"},
 	})
 	if err == nil {
 		t.Error("mixed openai+claude without claude in PATH: expected error")
@@ -265,8 +257,7 @@ func TestCreateWrappers_MixedTypes_RequiresClaude(t *testing.T) {
 }
 
 func TestCreateWrappers_CursorTemplate(t *testing.T) {
-	// cursor-тип не требует claude в PATH
-	t.Setenv("PATH", t.TempDir()) // claude нет в PATH
+	t.Setenv("PATH", t.TempDir())
 
 	dir, err := CreateWrappers([]WrapperSpec{{
 		Type:    config.RecipeTypeCursor,
@@ -295,8 +286,7 @@ func TestCreateWrappers_CursorTemplate(t *testing.T) {
 			t.Errorf("cursor wrapper missing %q\n--- script ---\n%s", w, s)
 		}
 	}
-	// не должно быть claude/openai-специфичных строк
-	// url из старого рецепта Cloud Agents API принимается и игнорируется.
+	// url из старого рецепта Cloud Agents API принимается и игнорируется
 	for _, bad := range []string{"ANTHROPIC_DEFAULT", "ANTHROPIC_BASE_URL", "OPENAI_", "openai-as-claude", "CURSOR_BASE_URL", "api.cursor.com", "cursor-as-claude"} {
 		if strings.Contains(s, bad) {
 			t.Errorf("cursor wrapper must not contain %q:\n%s", bad, s)
@@ -304,7 +294,6 @@ func TestCreateWrappers_CursorTemplate(t *testing.T) {
 	}
 }
 
-// Без модели в рецепте адаптер сам берёт auto: враппер не выставляет CURSOR_MODEL.
 func TestCreateWrappers_CursorWithoutModelLeavesDefaultToAdapter(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	s := wrapperScript(t, WrapperSpec{Type: config.RecipeTypeCursor, Command: "cursor", AuthTo: "CURSOR_API_KEY"})
@@ -314,9 +303,8 @@ func TestCreateWrappers_CursorWithoutModelLeavesDefaultToAdapter(t *testing.T) {
 }
 
 func TestCreateWrappers_CursorNoClaudeRequired(t *testing.T) {
-	// только cursor specs — claude не нужен в PATH
 	emptyDir := t.TempDir()
-	t.Setenv("PATH", emptyDir) // нет claude, нет docker, ничего
+	t.Setenv("PATH", emptyDir)
 
 	_, err := CreateWrappers([]WrapperSpec{
 		{Type: config.RecipeTypeCursor, Command: "cursor", Model: "auto", BaseURL: "http://x", AuthTo: "CURSOR_API_KEY"},
@@ -326,8 +314,6 @@ func TestCreateWrappers_CursorNoClaudeRequired(t *testing.T) {
 	}
 }
 
-// stubCodexOnPATH кладёт fake-codex в temp-dir и prepend'ит его к PATH.
-// Возвращает абсолютный путь к fake-codex.
 func stubCodexOnPATH(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -426,7 +412,6 @@ func TestCreateWrappers_CodexModelOptional(t *testing.T) {
 }
 
 func TestCreateWrappers_CodexNoClaudeRequired(t *testing.T) {
-	// codex-тип не требует claude в PATH
 	emptyDir := t.TempDir()
 	t.Setenv("PATH", emptyDir)
 	if err := os.WriteFile(filepath.Join(emptyDir, "codex"), []byte("#!/bin/sh\n"), 0755); err != nil {
@@ -442,7 +427,7 @@ func TestCreateWrappers_CodexNoClaudeRequired(t *testing.T) {
 }
 
 func TestCreateWrappers_CodexNoBinaryHardError(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // ни claude, ни codex
+	t.Setenv("PATH", t.TempDir())
 	_, err := CreateWrappers([]WrapperSpec{{Type: config.RecipeTypeCodex, Command: "codex"}})
 	if err == nil {
 		t.Fatal("expected error when codex not in PATH")
@@ -452,7 +437,6 @@ func TestCreateWrappers_CodexNoBinaryHardError(t *testing.T) {
 func TestCreateWrappers_BareFlag(t *testing.T) {
 	stubClaudeOnPATH(t)
 
-	// Bare=true → claude-враппер prepends --bare.
 	dir, err := CreateWrappers([]WrapperSpec{{Command: "glm52", AuthTo: "ANTHROPIC_AUTH_TOKEN", BaseURL: "https://x", Model: "glm-5.2", Bare: true}})
 	if err != nil {
 		t.Fatalf("CreateWrappers (bare): %v", err)
@@ -463,7 +447,6 @@ func TestCreateWrappers_BareFlag(t *testing.T) {
 		t.Errorf("bare wrapper should prepend --bare:\n%s", s)
 	}
 
-	// Bare=false → --bare в скрипте нет.
 	dir2, err := CreateWrappers([]WrapperSpec{{Command: "glm53", AuthTo: "ANTHROPIC_AUTH_TOKEN", BaseURL: "https://x", Model: "glm-5.2", Bare: false}})
 	if err != nil {
 		t.Fatalf("CreateWrappers (non-bare): %v", err)
@@ -476,7 +459,7 @@ func TestCreateWrappers_BareFlag(t *testing.T) {
 }
 
 func TestCreateWrappersWith_TakesClaudeAndCodexFromLookPath(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // neither program on the process PATH
+	t.Setenv("PATH", t.TempDir())
 	var asked []string
 	lookPath := func(file string) (string, error) {
 		asked = append(asked, file)

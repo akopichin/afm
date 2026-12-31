@@ -10,7 +10,6 @@ import (
 
 func runtimePtr(r assistants.RuntimeContext) *assistants.RuntimeContext { return &r }
 
-// identityOf is a recipe-identity lookup for the generated wrappers of "recipe-a" and "recipe-b" only.
 func identityOf(cmd string) string {
 	switch cmd {
 	case "recipe-a":
@@ -170,7 +169,6 @@ func TestResolveExecution_Matrix(t *testing.T) {
 	}
 }
 
-// The resolved binding owns its arguments: changing the inputs afterwards must not reach a task's record.
 func TestResolveExecution_CopiesArguments(t *testing.T) {
 	in := clientInputs()
 	got, err := assistants.ResolveExecution(assistants.Profile{ID: "r"}, in)
@@ -193,7 +191,7 @@ func TestResolveExecution_CopiesArguments(t *testing.T) {
 	}
 }
 
-// An empty result never reaches the executor's own "claude" fallback: it is a typed admission error.
+// must not reach the executor's own "claude" fallback
 func TestResolveExecution_EmptyInputsRejected(t *testing.T) {
 	for name, in := range map[string]assistants.ExecutionInputs{
 		"no layer":                 {},

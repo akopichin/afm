@@ -22,8 +22,6 @@ var archetypeOptions = []string{
 	"Custom (build stage-by-stage from scratch)",
 }
 
-// buildArchetypeStages dispatches to the stage-graph builder for the
-// chosen archetype.
 func buildArchetypeStages(archetype int, scanner *bufio.Scanner, w io.Writer) []flow.Stage {
 	switch archetype {
 	case archetypeVerifyLoop:

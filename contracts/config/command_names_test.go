@@ -115,7 +115,6 @@ func TestCommandNames_ValidationErrors(t *testing.T) {
 	}
 }
 
-// Merge keys and aliases change which nodes yaml.v3 actually decodes, so validation must follow them.
 func TestCommandNaming_MergeAndAliasValidation(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -187,7 +186,7 @@ func TestCommandNaming_MergeAndAliasValid(t *testing.T) {
 	}
 }
 
-// Quoted spellings are literal commands, not YAML null or the merge key.
+// quoted spellings are literals, not null or merge key
 func TestCommandNames_QuotedNullAndMergeKeysAreLiteral(t *testing.T) {
 	cfg, err := loadLayers(t, "", "command_names: {'null': Main, '~': Tilde, '<<': Merge}\n")
 	if err != nil {
@@ -215,7 +214,6 @@ func TestCommandNames_QuotedNumberIsString(t *testing.T) {
 }
 
 func TestCommandNames_ProjectOverridesGlobalThroughLoadFrom(t *testing.T) {
-	// The container re-reads the same mounted layers with this same loader, so host and container agree.
 	cfg, err := loadLayers(t,
 		"command_names:\n  /opt/x.sh: Global\n",
 		"command_names:\n  /opt/x.sh: Project\n")
@@ -332,7 +330,7 @@ func TestResolveCommandName_OverridesBeatBuiltIns(t *testing.T) {
 	if got := config.ResolveCommandName(overrides, "claude"); got != "Main Claude" {
 		t.Errorf("bare override = %q", got)
 	}
-	// An override is keyed by the exact string: another path of the same binary keeps the built-in name.
+	// overrides are keyed by the exact string
 	if got := config.ResolveCommandName(overrides, "/other/codex-as-claude.sh"); got != "Codex" {
 		t.Errorf("other path = %q, want built-in Codex", got)
 	}

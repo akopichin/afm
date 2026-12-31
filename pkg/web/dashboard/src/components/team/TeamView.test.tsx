@@ -31,16 +31,12 @@ function enabledRoster(overrides: Partial<MeshRoster> = {}): MeshRoster {
   return { enabled: true, probed: true, participants, threads: [], ...overrides }
 }
 
-// mockThreadAndBoardFetches stubs the network calls TeamView's CHILDREN still make directly (ThreadConversation's
-// useMeshThread, BoardPanel's own poll) — TeamView itself no longer calls listMeshParticipants/listMeshThreads
-// (roster is now owned by App.tsx and passed down as a prop, see TeamViewProps's own comment).
+// Stubs only the children's fetches; the roster is owned by App and passed as a prop.
 function mockThreadAndBoardFetches(): void {
   vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({ messages: [], next_cursor: 0 })
   vi.spyOn(meshClient, 'getMeshBoard').mockResolvedValue({ tasks: [], typedTasks: false, entries: [] })
 }
 
-// TeamViewWithBoard — TeamView with the real board poll its parent (App) owns.
-// It also plays App's part for added run agents: it merges them into the roster it passes down.
 function TeamViewWithBoard({ roster, ...props }: Omit<TeamViewProps, 'board' | 'onParticipantAdded'>) {
   const board = useMeshBoard()
   const [added, setAdded] = useState<meshClient.MeshParticipant[]>([])
@@ -180,7 +176,7 @@ describe('TeamView', () => {
     const view = render(<TeamViewWithBoard runId="unread-scrolled-up" roster={roster(5)} stages={[makeStage()]} events={[]} profiles={profiles} />)
     await waitFor(() => expect(screen.getByText('ping 5')).toBeInTheDocument())
 
-    // The reader scrolls the long log to its top: far from the bottom, so nothing new is read.
+    // Scrolled far from the bottom, so nothing new is read.
     const log = screen.getByRole('log', { name: 'Messages' })
     Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1710 })
     Object.defineProperty(log, 'clientHeight', { configurable: true, value: 455 })
@@ -294,7 +290,7 @@ describe('TeamView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(send).toHaveBeenCalled())
     await waitFor(() => expect(screen.getByRole('button', { name: /QA hand-off.*New messages/ })).toHaveTextContent('Message sent'))
-    // A lagging poll must not replace the latest incoming seq remembered beside the local receipt.
+    // A lagging poll must not replace the remembered incoming seq.
     view.rerender(<TeamViewWithBoard runId="unread-own-send" roster={roster(2)} stages={[makeStage()]} events={[]} profiles={profiles} />)
     expect(screen.getByRole('button', { name: /QA hand-off.*New messages/ })).toBeInTheDocument()
     view.rerender(<TeamViewWithBoard runId="unread-own-send" roster={enabledRoster({ threads: [thread], summaries: { [thread.id]: {
@@ -451,7 +447,6 @@ describe('TeamView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to conversations' }))
     expect(layout).not.toHaveClass('mobile-detail')
 
-    // Another view is shown; the window is widened and narrowed again meanwhile.
     view.rerender(<TeamViewWithBoard runId="hidden-resize" active={false} roster={roster} stages={[makeStage()]} events={[]} profiles={profiles} />)
     act(() => (document.activeElement as HTMLElement | null)?.blur())
     width.resize(1200)
@@ -1128,7 +1123,6 @@ describe('TeamView', () => {
     expect(screen.getByRole('tab', { name: 'Activity' })).toBeInTheDocument()
   })
 
-  // The board poll is owned by App and passed in: TeamView only shows what it is given.
   test('the Board tab shows what the owner passes in, without a second board poll', async () => {
     mockThreadAndBoardFetches()
     const poll = vi.spyOn(meshClient, 'getMeshBoard')
@@ -1415,8 +1409,7 @@ describe('TeamView', () => {
       id: 'mt-9', title: '', scope: 'run', members: ['user', 'run:qa'], status: 'open',
     })
     vi.spyOn(meshClient, 'sendMeshMessage').mockResolvedValue({ message_id: 'm1', seq: 1 })
-    // roster.threads intentionally stays empty throughout — the 3s poll has not caught up with the thread
-    // the send below opens, which is exactly the window the duplicate-thread bug lived in.
+    // The poll lags behind the opened thread: the window where threads got duplicated.
     renderTeamView()
 
     pickRunPerson(/^QA reviewer/)
@@ -1425,7 +1418,6 @@ describe('TeamView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(1))
 
-    // The thread now also shows under Conversations right away; click the PERSON row again.
     pickRunPerson(/^QA reviewer/)
     await waitFor(() => expect(screen.getByPlaceholderText('Message QA reviewer…')).toBeInTheDocument())
     fireEvent.change(screen.getByPlaceholderText('Message QA reviewer…'), { target: { value: 'again' } })
@@ -1447,7 +1439,7 @@ describe('TeamView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('boom'))
 
-    // Leave and come back before any roster poll: the thread opened by the failed attempt must be reused.
+    // The thread opened by the failed attempt must be reused.
     fireEvent.click(within(peopleRegion('Stages')).getByRole('button', { name: /^implement/ }))
     fireEvent.click(within(runRegion()).getByRole('button', { name: /^QA reviewer/ }))
     fireEvent.change(await screen.findByPlaceholderText('Message QA reviewer…'), { target: { value: 'second' } })
@@ -1469,7 +1461,6 @@ describe('TeamView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('boom'))
 
-    // The successful open is still local; the roster has not reported this thread yet.
     fireEvent.click(within(peopleRegion('Stages')).getByRole('button', { name: /^implement/ }))
     pickRunPerson(/^QA reviewer/)
     expect(screen.getByPlaceholderText('Message QA reviewer…')).toHaveValue('please review')
@@ -1526,7 +1517,7 @@ describe('TeamView', () => {
       expect(openSpy).toHaveBeenCalledTimes(1)
       await waitFor(() => expect(screen.getByPlaceholderText('Message QA reviewer…')).toHaveValue(''))
 
-      // A later deliberate send of identical text is a new intent after the retry succeeded.
+      // Identical text after a successful retry is a new intent.
       fireEvent.change(screen.getByPlaceholderText('Message QA reviewer…'), { target: { value: 'please review' } })
       fireEvent.click(screen.getByRole('button', { name: 'Send' }))
       await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(3))

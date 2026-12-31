@@ -1,22 +1,18 @@
 import type { ReactElement } from 'react'
 
 export type ChatSendButtonProps = {
-  // label — доступное имя и подсказка; на самой кнопке только иконка.
+  // Доступное имя и подсказка.
   label: string
-  // Opt into the labelled arrow button while existing inline composers keep the icon-only variant.
+  // Without it the button is icon-only.
   visibleLabel?: string
   disabled: boolean
   onClick: () => void
-  // paused — стадия на паузе: кнопка янтарная, как и рамка строки ввода.
   paused?: boolean
-  // sending — запрос в полёте: кнопка недоступна и называется «Sending…» (видно и экранному диктору).
   sending?: boolean
-  // describedBy — id of the text that explains why the button is off: a disabled button cannot be focused for it.
+  // A disabled button cannot be focused to explain why.
   describedBy?: string
 }
 
-// ChatSendButton — круглая кнопка отправки с самолётиком. Одна на все чат-композеры (лента, обсуждение,
-// Team, боковой агент) и живёт внутри строки ввода .chat-composer-row.
 export function ChatSendButton({ label, visibleLabel, disabled, onClick, paused = false, sending = false, describedBy }: ChatSendButtonProps): ReactElement {
   const name = sending ? 'Sending…' : label
   return (

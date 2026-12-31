@@ -7,8 +7,7 @@ import (
 	"syscall"
 )
 
-// killProcessGroup сигналит всей группе процессов, а не только прямому потомку. setProcessGroup
-// (вызывается перед Start) делает команду лидером своей группы, чтобы -pid дошёл до всех потомков.
+// setProcessGroup перед Start делает команду лидером группы, чтобы -pid дошёл до всех потомков.
 func killProcessGroup(cmd *exec.Cmd, sig syscall.Signal) {
 	if cmd.Process == nil {
 		return
@@ -18,8 +17,6 @@ func killProcessGroup(cmd *exec.Cmd, sig syscall.Signal) {
 	}
 }
 
-// setProcessGroup делает cmd лидером собственной группы процессов перед
-// Start, чтобы killProcessGroup достал всех потомков, а не только прямого.
 func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }

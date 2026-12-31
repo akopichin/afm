@@ -15,7 +15,7 @@ import (
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
-// A Location that net/http fails to parse is quoted, credentials and all, in the transport's own error.
+// net/http quotes a Location it fails to parse, credentials included, in its error.
 const (
 	leakSecret   = "synthetic-secret-7f3a"
 	leakNonce    = "nonce-91c2"
@@ -26,8 +26,7 @@ func leaks(text string) bool {
 	return strings.Contains(text, leakSecret) || strings.Contains(text, leakNonce)
 }
 
-// redirectingRun answers /api/runtime as instance (or redirects it too when instance is empty) and redirects
-// every other path to a malformed, credential-bearing Location.
+// Empty instance redirects /api/runtime too.
 func redirectingRun(t *testing.T, instance string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +67,7 @@ func TestAttachHidesTransportErrors(t *testing.T) {
 	}
 }
 
-// The endpoint may answer /api/runtime correctly and fail only when the MCP session is opened.
+// /api/runtime may answer and only the MCP session fail.
 func TestSessionFailuresHideTransportErrors(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	instance := launchInstance("req")

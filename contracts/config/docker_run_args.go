@@ -7,11 +7,10 @@ import (
 	"strings"
 )
 
-// runArgPattern — длинный флаг, значение только через "=": отдельное слово Docker мог бы принять за имя образа.
+// значение только через "=": отдельное слово Docker мог бы принять за образ
 var runArgPattern = regexp.MustCompile(`^--[a-z][a-z0-9-]*(=|$)`)
 
-// ownRunFlags задаёт сам afm: без них контейнер не переключится на пользователя хоста, не остановится вместе с
-// afm или не найдёт проект.
+// задаёт сам afm: без них нет пользователя хоста, остановки вместе с afm и проекта
 var ownRunFlags = []string{"--detach", "--entrypoint", "--init", "--rm", "--stop-timeout", "--user", "--workdir"}
 
 func validateRunArgs(args []string) error {

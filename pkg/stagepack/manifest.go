@@ -1,5 +1,4 @@
-// Package stagepack loads stage packs: a stage described once in its own package (stage.yaml with parameters,
-// scripts, skills and agent recipes) and pinned to an immutable snapshot, the way pkg/pipeline loads pipelines.
+// Package stagepack loads stage packs: a stage described once (stage.yaml) and pinned to an immutable snapshot.
 package stagepack
 
 import (
@@ -18,7 +17,6 @@ import (
 )
 
 const (
-	// ManifestFile is the manifest at a stage pack's root.
 	ManifestFile = "stage.yaml"
 
 	manifestLabel = "stage pack manifest"
@@ -26,7 +24,6 @@ const (
 	strTag        = "!!str"
 )
 
-// ParamType is the type of a pack parameter's value.
 type ParamType string
 
 const (
@@ -41,36 +38,33 @@ var (
 	paramNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
 
-// useSiteKeys are the stage fields only a flow knows: a pack cannot name the stages of the flow that uses it.
+// Only a flow knows these: a pack cannot name the stages of the flow that uses it.
 var useSiteKeys = []string{"id", "depends_on", "inputs"}
 
-// Manifest is stage.yaml: the fields pipeline.yaml has except entrypoint and roles, the pack's parameters and its
-// stage.
+// The pipeline.yaml fields except entrypoint and roles, plus parameters and the stage.
 type Manifest struct {
 	pipeline.Manifest `yaml:",inline"`
 	Kind              string `yaml:"kind"`
 	Params            Params `yaml:"params,omitempty"`
-	// Stage is any subset of a flow stage's fields as written; parameters are still unsubstituted, so only the
-	// stage completed by the flow is validated as a stage.
+	// Parameters are unsubstituted, so only the stage completed by the flow is validated.
 	Stage yaml.Node `yaml:"stage"`
 }
 
-// Params are a pack's parameters by name.
 type Params map[string]Param
 
-// Param is a declared pack parameter; a parameter without a default must be set by the flow that uses the pack.
+// Without a default the flow must set it.
 type Param struct {
 	Type    ParamType
 	Default yaml.Node
 }
 
-// paramDecl is a parameter declaration as written, so an empty type is not taken for a missing one.
+// So an empty type is not taken for a missing one.
 type paramDecl struct {
 	Type    yaml.Node `yaml:"type"`
 	Default yaml.Node `yaml:"default"`
 }
 
-// LoadManifest reads and validates root/stage.yaml. It never follows a symlinked manifest.
+// Never follows a symlinked manifest.
 func LoadManifest(root string) (Manifest, error) {
 	data, err := pipeline.ReadManifestFile(root, ManifestFile, manifestLabel)
 	if err != nil {
@@ -85,7 +79,7 @@ func LoadManifest(root string) (Manifest, error) {
 		err = rejectPipelineKeys(data)
 	}
 	if err != nil {
-		// The folder and the stage id may differ from the name the pack declares; the error carries that name too.
+		// The folder and stage id may differ from the declared name; the error carries it too.
 		if m.Name != "" {
 			return Manifest{}, fmt.Errorf("%s %s of pack %s: %w", manifestLabel, ManifestFile, m.Name, err)
 		}
@@ -107,8 +101,7 @@ func (m Manifest) validate() error {
 	return checkStage(&m.Stage)
 }
 
-// rejectPipelineKeys looks at the keys as written: the shared fields decode an empty entrypoint or roles to the
-// same zero value as a missing one.
+// Checked as written: an empty entrypoint or roles decodes like a missing one.
 func rejectPipelineKeys(data []byte) error {
 	var keys map[string]yaml.Node
 	if err := yaml.Unmarshal(data, &keys); err != nil {
@@ -123,8 +116,7 @@ func rejectPipelineKeys(data []byte) error {
 	return nil
 }
 
-// UnmarshalYAML reads every declaration from its node: decoding straight into Param would take a null declaration
-// or an empty type for a required string parameter.
+// Read from nodes: decoding into Param would take a null or empty type for a required string.
 func (ps *Params) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.MappingNode {
 		return errors.New("params: must be a mapping of parameter names to {type, default}")
@@ -149,13 +141,13 @@ func (ps *Params) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// parseParam reads the declaration n of the parameter at key path at. Without a type the parameter is a string.
+// The default type is string.
 func parseParam(at string, n *yaml.Node) (Param, error) {
 	n = resolveAlias(n)
 	if n.Kind != yaml.MappingNode {
 		return Param{}, fmt.Errorf("%s: declare a parameter as a mapping {type, default}", at)
 	}
-	// Node.Decode does not reject unknown keys the way the manifest's strict decoder does.
+	// Node.Decode does not reject unknown keys.
 	if err := pipeline.CheckKeys(at, n, reflect.TypeFor[paramDecl]()); err != nil {
 		return Param{}, err
 	}
@@ -179,7 +171,7 @@ func parseParam(at string, n *yaml.Node) (Param, error) {
 	return p, nil
 }
 
-// resolveAlias returns the value an alias names; a YAML anchor cannot sit on an alias, so one step is enough.
+// A YAML anchor cannot sit on an alias, so one step is enough.
 func resolveAlias(n *yaml.Node) *yaml.Node {
 	if n.Kind == yaml.AliasNode && n.Alias != nil {
 		return n.Alias
@@ -187,8 +179,7 @@ func resolveAlias(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-// valueType names the type of a YAML value in the words of parameter types; a value no parameter takes keeps its
-// YAML tag name (mapping, float, null, ...).
+// A value no parameter takes keeps its YAML tag name.
 func valueType(v *yaml.Node) ParamType {
 	switch tag := v.ShortTag(); tag {
 	case strTag:
@@ -206,8 +197,7 @@ func valueType(v *yaml.Node) ParamType {
 	}
 }
 
-// checkStage accepts a mapping of stage fields without the use-site ones. Values are not checked here: they may hold
-// parameters that only the flow's values turn into the right type.
+// Values are not checked: parameters may only get the right type from the flow.
 func checkStage(n *yaml.Node) error {
 	switch n.Kind {
 	case 0:

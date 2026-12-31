@@ -9,10 +9,7 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// TestRestart_DashboardConfigBuiltAfterRegistry: the dashboard's static stage config (dashboardStageConfig,
-// run.go's real production call feeding registryStageProvider) must be built from the SAME registry-resolved
-// stage slice RestoreOrPersist returns — not from a flow.yaml re-parse — so a stage's dashboard-facing shape
-// (here: its predefined Buttons) also survives an edited flow.yaml across a restart.
+// Dashboard config must come from the registry-resolved stages, not a re-parse of an edited flow.yaml.
 func TestRestart_DashboardConfigBuiltAfterRegistry(t *testing.T) {
 	dir := t.TempDir()
 	original := []flow.Stage{{ID: "build", Buttons: flow.Buttons{{Label: "Run linter", Prompt: "lint it"}}}}
@@ -20,7 +17,7 @@ func TestRestart_DashboardConfigBuiltAfterRegistry(t *testing.T) {
 		t.Fatalf("first run: %v", err)
 	}
 
-	edited := []flow.Stage{{ID: "build"}} // flow.yaml edited: button removed — must NOT reach the dashboard
+	edited := []flow.Stage{{ID: "build"}} // button removed by the edit: must not reach the dashboard
 	stages, err := implgraph.RestoreOrPersist(dir, edited)
 	if err != nil {
 		t.Fatalf("resumed run: %v", err)

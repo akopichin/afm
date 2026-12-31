@@ -1,5 +1,3 @@
-// Типизированный клиент к GET /api/stages/{id}/verify/{verificationId}/report — единственный способ
-// получить полный текст отчёта одной AI-verify-проверки.
 
 export class VerifyReportError extends Error {
   constructor(public status: number) {

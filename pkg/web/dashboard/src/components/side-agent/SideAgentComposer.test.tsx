@@ -9,11 +9,7 @@ const PROFILES: AssistantProfile[] = [
   { id: 'qaEngineer', title: 'QA engineer', command: 'claude', available: true, unavailableReason: '' },
 ]
 
-// ControlledComposer — a real draft/onDraftChange round trip (unlike a static `draft` prop + a bare vi.fn(),
-// which would let the textarea's displayed value silently drift from what replaceRange/insertAtCaret
-// actually compute from — see use-caret-insert.ts: it reads the `draft` PROP as its base value, exactly
-// like production's SideAgentModal does via useSideAgent's draft/setDraft). The mention tests below insert
-// text via replaceRange, so they need this real round trip to observe the final, correct draft.
+// A real draft round trip: replaceRange reads the `draft` prop as its base, a static prop would drift.
 function ControlledComposer(props: Omit<SideAgentComposerProps, 'draft' | 'onDraftChange'> & { initialDraft?: string }): ReactElement {
   const [draft, setDraft] = useState(props.initialDraft ?? '')
   return <SideAgentComposer {...props} draft={draft} onDraftChange={setDraft} />
@@ -112,7 +108,7 @@ describe('SideAgentComposer', () => {
     const chip = document.querySelector('.side-agent-quote-chip')
     expect(chip).toBeInTheDocument()
     expect(screen.getByText('↩ File comments')).toBeInTheDocument()
-    // Verbatim — not wrapped in a "> " blockquote (that prefixing happens later, at send time).
+    // The "> " quoting happens later, at send time.
     const body = document.querySelector('.side-agent-quote-chip-body')
     expect(body?.textContent).toBe(quote)
     expect(body?.textContent?.startsWith('>')).toBe(false)
@@ -158,7 +154,6 @@ describe('SideAgentComposer', () => {
     expect(screen.getByRole('listbox', { name: 'Mention a role' })).toBeInTheDocument()
   })
 
-  // --- T4.2: @mention menu ---
 
   it('opens the mention menu on @ and filters as the query narrows', () => {
     render(<ControlledComposer onSend={vi.fn()} onStop={vi.fn()} running={false} assistantProfiles={PROFILES} />)
@@ -255,11 +250,10 @@ describe('SideAgentComposer', () => {
     const ta = screen.getByRole('combobox') as HTMLTextAreaElement
     fireEvent.change(ta, { target: { value: '@fro', selectionStart: 4 } })
     fireEvent.compositionStart(ta)
-    // Enter fired while composing (e.g. confirming an IME candidate) must not be treated as "select mention".
+    // E.g. confirming an IME candidate.
     fireEvent.keyDown(ta, { key: 'Enter', isComposing: true })
     expect(ta.value).toBe('@fro')
     fireEvent.compositionEnd(ta)
-    // A normal change after composition ends still works.
     fireEvent.change(ta, { target: { value: '@frog', selectionStart: 5 } })
     expect(ta.value).toBe('@frog')
   })

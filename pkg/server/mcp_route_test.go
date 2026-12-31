@@ -18,7 +18,7 @@ func newFakeMCP() *fakeMCP {
 	return &fakeMCP{served: make(chan struct{}, 4), closed: make(chan struct{})}
 }
 
-// ServeHTTP holds the request open like an SSE stream until Close.
+// Holds the request open like an SSE stream until Close.
 func (f *fakeMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.served <- struct{}{}
 	w.WriteHeader(http.StatusOK)

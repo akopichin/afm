@@ -85,7 +85,7 @@ func TestScanCommands_SkipsGenerated(t *testing.T) {
 	f := &flow.Flow{
 		Name: "test",
 		Stages: []flow.Stage{
-			{ID: "s1", Command: "glm51"}, // generated → не монтировать
+			{ID: "s1", Command: "glm51"},
 		},
 	}
 	mounts := docker.ScanCommands(f, "claude", map[string]bool{"glm51": true})
@@ -93,7 +93,6 @@ func TestScanCommands_SkipsGenerated(t *testing.T) {
 		t.Errorf("generated command must not be mounted, got %d: %v", len(mounts), mounts)
 	}
 
-	// тот же flow, но glm51 не generated → монтируется
 	mounts2 := docker.ScanCommands(f, "claude", nil)
 	if len(mounts2) != 1 {
 		t.Errorf("non-generated command must be mounted, got %d", len(mounts2))
@@ -115,7 +114,6 @@ func TestScanCommands_SkipsClaude(t *testing.T) {
 }
 
 func TestScanCommands_FindsBinary(t *testing.T) {
-	// Создаём фиктивный бинарник во временной директории.
 	dir := t.TempDir()
 	binPath := filepath.Join(dir, "myagent")
 	if err := os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0755); err != nil {
@@ -176,7 +174,6 @@ func TestScanCommands_GlobalCmdMounted(t *testing.T) {
 		Name:   "test",
 		Stages: []flow.Stage{{ID: "s1", Command: ""}},
 	}
-	// Если globalCmd не claude — тоже монтируем.
 	mounts := docker.ScanCommands(f, "glm51", nil)
 	if len(mounts) != 1 {
 		t.Fatalf("expected 1 mount for global cmd, got %d", len(mounts))
@@ -215,7 +212,6 @@ func TestScanCommands_NilFlow(t *testing.T) {
 		t.Errorf("ContainerName: got %q, want %q", mounts[0].ContainerName, "glm51")
 	}
 
-	// claude как globalCmd с nil flow — по-прежнему не монтируется.
 	if got := docker.ScanCommands(nil, "claude", nil); len(got) != 0 {
 		t.Errorf("expected 0 mounts for claude global cmd with nil flow, got %d: %v", len(got), got)
 	}
@@ -243,8 +239,7 @@ func TestScanCommands_VerifyOnlyCommandIsMounted(t *testing.T) {
 	}
 }
 
-// TestScanCommands_ShellVerifyNoExtraCommand — shell-шаг verify не ссылается
-// на отдельного агента, поэтому не должен порождать дополнительный mount.
+// shell verify не ссылается на агента, mount не нужен
 func TestScanCommands_ShellVerifyNoExtraCommand(t *testing.T) {
 	f := &flow.Flow{
 		Name: "test",
@@ -258,8 +253,6 @@ func TestScanCommands_ShellVerifyNoExtraCommand(t *testing.T) {
 	}
 }
 
-// TestScanCommands_VerifyStepsDedupeWithinStage — два verify-шага с одной и
-// той же командой агента не должны давать два одинаковых mount.
 func TestScanCommands_VerifyStepsDedupeWithinStage(t *testing.T) {
 	dir := t.TempDir()
 	binPath := filepath.Join(dir, "codex")
@@ -303,8 +296,6 @@ func TestUsedRecipeCommands_VerifyOnlyCommand(t *testing.T) {
 	}
 }
 
-// TestUsesCodex_VerifyOnlyDirectCommand — verify-шаг напрямую вызывает
-// codex-as-claude (без recipe) — тоже должно включать ~/.codex mount.
 func TestUsesCodex_VerifyOnlyDirectCommand(t *testing.T) {
 	f := &flow.Flow{
 		Name: "test",
@@ -337,8 +328,6 @@ func TestUsesCodex_VerifyOnlyRecipeType(t *testing.T) {
 	}
 }
 
-// TestUsedRecipes_NilFlow — nil f + [globalCmd] должен спроецировать ТОЛЬКО
-// рецепт глобальной команды, без паники на f.Stages.
 func TestUsedRecipes_NilFlow(t *testing.T) {
 	all := map[string]config.AgentRecipe{
 		"glm51": {Model: "glm-5.1"},
@@ -357,7 +346,6 @@ func TestUsedRecipes_NilFlow(t *testing.T) {
 }
 
 func TestReExec_BuildsDockerArgs(t *testing.T) {
-	// Перехватываем execFunc чтобы не запускать реальный docker.
 	var capturedArgv0 string
 	var capturedArgs []string
 	docker.SetExecFunc(func(argv0 string, argv []string, envv []string) error {
@@ -367,7 +355,6 @@ func TestReExec_BuildsDockerArgs(t *testing.T) {
 	})
 	defer docker.ResetExecFunc()
 
-	// Создаём фейковый docker бинарник.
 	dir := t.TempDir()
 	dockerBin := filepath.Join(dir, "docker")
 	if err := os.WriteFile(dockerBin, []byte("#!/bin/sh\n"), 0755); err != nil {
@@ -393,7 +380,6 @@ func TestReExec_BuildsDockerArgs(t *testing.T) {
 		t.Errorf("argv0: got %q, want %q", capturedArgv0, dockerBin)
 	}
 
-	// Проверяем ключевые флаги в построенных аргументах.
 	argsStr := strings.Join(capturedArgs, " ")
 	home, _ := os.UserHomeDir()
 
@@ -419,7 +405,7 @@ func TestReExec_BuildsDockerArgs(t *testing.T) {
 	}
 }
 
-// Свои флаги пользователя стоят до флагов afm: при повторе Docker берёт последний, то есть значение afm.
+// свои флаги до флагов afm: при повторе Docker берёт последний
 func TestReExec_RunArgsBeforeOwnFlags(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -450,8 +436,7 @@ func TestReExec_RunArgsBeforeOwnFlags(t *testing.T) {
 	}
 }
 
-// docker stop ждёт контейнер только его период остановки (по умолчанию у Docker 10 с), потом убивает: период
-// задаёт вызывающий в целых секундах с округлением вверх, а без него argv прежний.
+// по умолчанию Docker ждёт 10 с; период задаёт вызывающий, в целых секундах вверх
 func TestReExec_StopTimeout(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -461,7 +446,7 @@ func TestReExec_StopTimeout(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		timeout time.Duration
-		want    []string // the stop flags of the argv
+		want    []string
 	}{
 		{name: "unset keeps the argv", timeout: 0},
 		{name: "whole seconds", timeout: 125 * time.Second, want: []string{"--stop-timeout=125"}},
@@ -521,7 +506,6 @@ func TestReExec_PassesHostTimeZone(t *testing.T) {
 	}
 
 	argsStr := strings.Join(capturedArgs, " ")
-	// Зона и смещение хоста едут в контейнер значением (не секрет, не bare -e).
 	for _, check := range []string{
 		"-e AFM_HOST_TIME_ZONE=Asia/Tokyo",
 		"-e AFM_HOST_UTC_OFFSET_MINUTES=540",
@@ -612,7 +596,7 @@ func TestReExec_InvalidTZFileIsNotMounted(t *testing.T) {
 }
 
 func TestReExec_DockerNotFound(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // пустая PATH — docker не найдётся
+	t.Setenv("PATH", t.TempDir()) // пустая PATH: docker не найдётся
 	err := docker.ReExec(docker.ReExecConfig{
 		Image:      "akopichin/afm:latest",
 		ProjectDir: "/tmp/proj",
@@ -650,15 +634,13 @@ func TestReExec_PassthroughEnv(t *testing.T) {
 	}
 
 	argsStr := strings.Join(capturedArgs, " ")
-	// Секреты передаём в bare-форме `-e KEY` (без значения), чтобы они не
-	// попадали в argv `docker run` и не светились в `ps aux`/history/audit.
+	// bare-форма `-e KEY`, чтобы секрет не попал в argv и `ps aux`
 	if !strings.Contains(argsStr, "-e ANTHROPIC_API_KEY") {
 		t.Errorf("ANTHROPIC_API_KEY bare flag not passed: %s", argsStr)
 	}
 	if !strings.Contains(argsStr, "-e ANTHROPIC_BASE_URL") {
 		t.Errorf("ANTHROPIC_BASE_URL bare flag not passed: %s", argsStr)
 	}
-	// Старая форма c явным значением НЕ должна присутствовать — это утечка секрета.
 	if strings.Contains(argsStr, "-e ANTHROPIC_API_KEY=sk-test-key") {
 		t.Errorf("ANTHROPIC_API_KEY leaked in argv with value: %s", argsStr)
 	}
@@ -795,7 +777,7 @@ func TestReExec_ForwardsAddStageEnv(t *testing.T) {
 	})
 }
 
-// The run in the container reads the limits again: without the variables it would work under other ones than the host.
+// the container reads the limits again, so they must be forwarded
 func TestReExec_ForwardsParallelLimitsEnv(t *testing.T) {
 	names := []string{"AFM_MAX_PARALLEL", "AFM_MAX_PARALLEL_TOTAL"}
 	run := func(t *testing.T, value string) []string {
@@ -886,8 +868,7 @@ func TestReExec_ForwardsHideAttachHelpersEnv(t *testing.T) {
 	})
 }
 
-// TestDockerReExec_ForwardsNoColor — в контейнере stdout — TTY, поэтому явный NO_COLOR хоста должен
-// доехать значением, а незаданный не должен появляться.
+// в контейнере stdout это TTY, поэтому NO_COLOR хоста должен доехать
 func TestDockerReExec_ForwardsNoColor(t *testing.T) {
 	run := func(t *testing.T, envVal string) string {
 		var capturedArgs []string
@@ -926,10 +907,7 @@ func TestDockerReExec_ForwardsNoColor(t *testing.T) {
 	})
 }
 
-// TestDockerReExec_ForwardsExplicitCollaborationEnv — T1.4: an explicitly-set AFM_COLLABORATION value is
-// forwarded by value (not bare -e: this is a switch, not a secret). An UNSET host env must not be invented
-// inside the container — otherwise host and container would silently diverge in how they interpret the
-// config/flow collaboration switch.
+// An unset host env must not be invented, or host and container would diverge.
 func TestDockerReExec_ForwardsExplicitCollaborationEnv(t *testing.T) {
 	run := func(t *testing.T, envVal string, setEnv bool) string {
 		var capturedArgs []string
@@ -975,7 +953,6 @@ func TestDockerReExec_ForwardsExplicitCollaborationEnv(t *testing.T) {
 }
 
 func TestReExec_RecipeTransientEnv_NoMount(t *testing.T) {
-	// секрет в host-only файле
 	tokFile := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(tokFile, []byte("secret-value\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -988,7 +965,6 @@ func TestReExec_RecipeTransientEnv_NoMount(t *testing.T) {
 	})
 	defer docker.ResetExecFunc()
 
-	// fake docker
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"), 0755); err != nil {
 		t.Fatal(err)
@@ -1010,19 +986,16 @@ func TestReExec_RecipeTransientEnv_NoMount(t *testing.T) {
 	}
 
 	argsStr := strings.Join(capturedArgs, " ")
-	// transient bare-form -e AFM_SECRET_GLM51 (без значения в argv)
 	if !strings.Contains(argsStr, "-e AFM_SECRET_GLM51") {
 		t.Errorf("missing transient -e AFM_SECRET_GLM51: %s", argsStr)
 	}
-	// значение секрета НЕ в argv
 	if strings.Contains(argsStr, "secret-value") {
 		t.Errorf("secret value leaked into argv: %s", argsStr)
 	}
-	// AFM_URL нет (url читается из cfg в контейнере)
+	// url читается из cfg в контейнере
 	if strings.Contains(argsStr, "AFM_URL_") {
 		t.Errorf("AFM_URL_ must not be passed: %s", argsStr)
 	}
-	// cleanup transient env
 	if err := os.Unsetenv("AFM_SECRET_GLM51"); err != nil {
 		t.Fatal(err)
 	}
@@ -1050,7 +1023,6 @@ func TestReExec_RecipeMissingSecretFailFast(t *testing.T) {
 }
 
 func TestUsedRecipes_FiltersUnusedAgents(t *testing.T) {
-	// Секрет для glm51 — валидный файл; для glm52 — несуществующий файл.
 	tokFile := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(tokFile, []byte("glm51-secret\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -1061,7 +1033,6 @@ func TestUsedRecipes_FiltersUnusedAgents(t *testing.T) {
 		"glm52": {Model: "glm-5.2", Auth: config.RecipeAuth{From: "file:" + filepath.Join(t.TempDir(), "missing"), To: "env:ANTHROPIC_AUTH_TOKEN"}},
 	}
 
-	// Флоу использует ТОЛЬКО glm51; glm52 определён в конфиге, но не используется.
 	f := &flow.Flow{
 		Name:   "test",
 		Stages: []flow.Stage{{ID: "s1", Command: "glm51"}},
@@ -1085,13 +1056,11 @@ func TestUsedRecipes_FiltersUnusedAgents(t *testing.T) {
 	}
 }
 
-// TestUsedRecipes_GlobalCommand приводит globalCmd, который есть в recipes, но
-// ни один stage его не использует — он всё равно должен попасть в результат.
+// глобальная команда попадает в результат, даже если stage её не использует
 func TestUsedRecipes_GlobalCommand(t *testing.T) {
 	all := map[string]config.AgentRecipe{
 		"glm51": {Model: "glm-5.1"},
 	}
-	// Флоу без stage-команд, globalCmd=glm51.
 	f := &flow.Flow{Name: "test"}
 	got := docker.UsedRecipes(f, "glm51", all)
 	if len(got) != 1 || got["glm51"].Model != "glm-5.1" {
@@ -1099,13 +1068,11 @@ func TestUsedRecipes_GlobalCommand(t *testing.T) {
 	}
 }
 
-// TestUsedRecipes_EmptyAndClaude покрывает тривиальные случаи: nil recipes и
-// claude-команда (claude никогда не recipe).
+// claude никогда не recipe
 func TestUsedRecipes_EmptyAndClaude(t *testing.T) {
 	all := map[string]config.AgentRecipe{
 		"glm51": {Model: "glm-5.1"},
 	}
-	// globalCmd=claude + stages с claude → пустой результат.
 	f := &flow.Flow{
 		Name:   "test",
 		Stages: []flow.Stage{{ID: "s1", Command: "claude"}},
@@ -1211,7 +1178,7 @@ func TestReExec_CodexStateMount_SkippedWhenFlagFalse(t *testing.T) {
 }
 
 func TestReExec_CodexStateMount_SkippedWhenDirMissing(t *testing.T) {
-	homeDir := t.TempDir() // нет .codex внутри
+	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
 
 	var capturedArgs []string
@@ -1335,9 +1302,9 @@ func TestReExec_ExtraMountPathResolution(t *testing.T) {
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 
 	mounts := config.ExtraMounts{
-		{Path: "../shared", Browse: true},   // относительный — резолвится от ProjectDir
-		{Path: "/abs/tokens", Browse: true}, // абсолютный — не меняется
-		{Path: "~/.ai-free", Browse: true},  // ~ — expandHome
+		{Path: "../shared", Browse: true},   // относительный: резолвится от ProjectDir
+		{Path: "/abs/tokens", Browse: true}, // абсолютный: не меняется
+		{Path: "~/.ai-free", Browse: true},  // ~: expandHome
 	}
 	err := docker.ReExec(docker.ReExecConfig{
 		Image:       "img",
@@ -1364,8 +1331,7 @@ func TestReExec_ExtraMountPathResolution(t *testing.T) {
 		t.Errorf("relative path must not leak raw into docker args: %s", argsStr)
 	}
 
-	// Манифест (используемый file browser'ом) должен резолвить тот же относительный путь в тот же абсолютный
-	// /work/shared — без расхождения с тем, что реально смонтировано через -v.
+	// манифест должен резолвить тот же путь, что и -v
 	manifest, err := docker.BuildFileRootManifest("/work/afm", mounts)
 	if err != nil {
 		t.Fatal(err)
@@ -1439,8 +1405,7 @@ func TestReExec_HookSecretTransport(t *testing.T) {
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	t.Setenv("TG_TOKEN", "env-secret-value")
 
-	// "tg-notify" / "TG_NOTIFY" — под sanitize(hookID) (envName: [A-Z0-9_],
-	// остальное → '_', + ToUpper) оба схлопнулись бы в "TG_NOTIFY".
+	// "tg-notify" и "TG_NOTIFY" после sanitize схлопнулись бы в одно имя
 	hooks := []lifecyclehooks.RegisteredHook{
 		{Hook: lifecyclehooks.Hook{ID: "tg-notify", Command: "true", Env: map[string]lifecyclehooks.SecretRef{ //nolint:gosec // test fixture, not a real secret
 			"TOKEN": "env:TG_TOKEN",
@@ -1477,15 +1442,13 @@ func TestReExec_HookSecretTransport(t *testing.T) {
 	if !strings.Contains(argsStr, "-e "+name1) {
 		t.Errorf("missing transient -e %s (bare): %s", name1, argsStr)
 	}
-	// значения НЕ должны попасть в argv (bare -e без "=value")
 	if strings.Contains(argsStr, "env-secret-value") || strings.Contains(argsStr, "hook-secret-value") {
 		t.Errorf("secret value leaked into argv: %s", argsStr)
 	}
-	// секрет-файл не монтируется
 	if strings.Contains(argsStr, "-v "+tokFile) {
 		t.Errorf("secret file must not be mounted: %s", argsStr)
 	}
-	// значения — в env хоста (то же env, что уйдёт docker'у как envv)
+	// то же env, что уйдёт docker'у как envv
 	if v := os.Getenv(name0); v != "env-secret-value" {
 		t.Errorf("os.Getenv(%s) = %q, want env-secret-value", name0, v)
 	}
@@ -1494,8 +1457,7 @@ func TestReExec_HookSecretTransport(t *testing.T) {
 	}
 }
 
-// TestReExec_HookNoEnv_NoTransport доказывает гейт UsesLifecycleSecrets: хук
-// без Env не должен породить ни одной AFM_HOOK_SECRET_* переменной.
+// гейт UsesLifecycleSecrets: без Env нет AFM_HOOK_SECRET_*
 func TestReExec_HookNoEnv_NoTransport(t *testing.T) {
 	var capturedArgs []string
 	docker.SetExecFunc(func(argv0 string, argv []string, envv []string) error {
@@ -1573,7 +1535,6 @@ func TestReExec_BrowserTokenNotInArgv(t *testing.T) {
 	})
 	defer docker.ResetExecFunc()
 
-	// fake docker on PATH
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"), 0755); err != nil {
 		t.Fatal(err)
@@ -1598,7 +1559,6 @@ func TestReExec_BrowserTokenNotInArgv(t *testing.T) {
 			t.Fatalf("token leaked into argv: %q", a)
 		}
 	}
-	// bare -e (no =value) for the token — value inherited from the process env.
 	if !containsBareEnv(gotArgv, "AFM_BROWSER_TRANSPORT_TOKEN") {
 		t.Fatalf("expected bare -e AFM_BROWSER_TRANSPORT_TOKEN: %s", argsStr)
 	}
@@ -1616,8 +1576,6 @@ func TestReExec_BrowserTokenNotInArgv(t *testing.T) {
 	}
 }
 
-// containsBareEnv reports whether argv has `-e NAME` with NAME as its own token
-// (no "=value"), i.e. the value is inherited from the process env.
 func containsBareEnv(argv []string, name string) bool {
 	for i := 0; i < len(argv)-1; i++ {
 		if argv[i] == "-e" && argv[i+1] == name {
@@ -1742,12 +1700,7 @@ func TestReExec_NoWorktreeEnvWhenEmpty(t *testing.T) {
 	}
 }
 
-// TestReExec_WorktreeNeedsNoExtraMount pairs with TestReExec_ForwardsWorktreeEnv and is sound only together
-// with resolveWorktree's host-side containment guard (cmd/afm/run_worktree.go), which refuses any
-// worktree path outside ProjectDir before this code ever runs. Given that guarantee, a worktree under
-// ProjectDir needs no bind-mount of its own: ProjectDir is already mounted at the identical container path,
-// so the container sees the worktree for free. This test only proves "no new -v flag"; it does not and
-// cannot prove containment itself — that's resolveWorktree's job.
+// Safe only with resolveWorktree's guard that keeps the worktree under ProjectDir; this checks no new -v.
 func TestReExec_WorktreeNeedsNoExtraMount(t *testing.T) {
 	countFlag := func(argv []string, flag string) int {
 		n := 0
@@ -1795,7 +1748,6 @@ func TestReExec_WorktreeNeedsNoExtraMount(t *testing.T) {
 			mountsWithout, mountsWith, strings.Join(without, " "), strings.Join(with, " "))
 	}
 
-	// The only difference between the two argv's should be the worktree -e pair.
 	if hasEnvKey(without, docker.WorktreeEnvVar) {
 		t.Fatalf("baseline run must not carry %s: %s", docker.WorktreeEnvVar, strings.Join(without, " "))
 	}
@@ -1804,9 +1756,8 @@ func TestReExec_WorktreeNeedsNoExtraMount(t *testing.T) {
 	}
 }
 
-// A helper-profile command that is a recipe (reviewer → codex) is "used" too: it needs its in-image wrapper
-// and its secrets, otherwise the host's binary (a macOS codex) gets bind-mounted into the Linux container and
-// fails with "exec format error". A non-recipe extra command stays out (it is mounted, not generated).
+// A recipe helper command needs its wrapper and secrets, else the host binary is mounted ("exec format error").
+// A non-recipe one is mounted, not generated.
 func TestUsedRecipeCommands_IncludesHelperProfileCommands(t *testing.T) {
 	recipes := map[string]config.AgentRecipe{
 		"codex":     {Type: config.RecipeTypeCodex},

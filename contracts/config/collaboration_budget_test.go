@@ -61,7 +61,6 @@ func TestProfileBudget_NullErrorNamesTheKey(t *testing.T) {
 	}
 }
 
-// Null that arrives through a << merge or an alias is still null.
 func TestProfileBudget_NullThroughMergeOrAliasIsRejected(t *testing.T) {
 	for name, body := range map[string]string{
 		"merge": "x: &n {budget: null}\ncollaboration:\n  profiles:\n    qa:\n      <<: *n\n      command: /abs/x.sh\n",
@@ -73,7 +72,6 @@ func TestProfileBudget_NullThroughMergeOrAliasIsRejected(t *testing.T) {
 	}
 }
 
-// The budget key counts as yaml.v3 decodes it, in either config layer.
 func TestProfileBudget_YAMLKeyIdentity(t *testing.T) {
 	const profile = "collaboration:\n  profiles:\n    qa:\n      command: /abs/x.sh\n"
 	rejected := map[string]string{
@@ -90,7 +88,7 @@ func TestProfileBudget_YAMLKeyIdentity(t *testing.T) {
 			}
 		}
 	}
-	// A project that replaces the profile does not hide an invalid global declaration.
+	// a project profile replacing it does not hide an invalid global one
 	if _, err := loadModeLayers(t, rejected["key alias"], profile+"      budget: {tokens: 1}\n"); err == nil {
 		t.Error("invalid global budget accepted because the project replaces the profile")
 	}

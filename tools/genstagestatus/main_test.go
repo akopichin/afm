@@ -6,11 +6,7 @@ import (
 	"testing"
 )
 
-// TestGenerate_StageStatusTsInSync is the Go-side counterpart of `make generate-check` (Makefile): it fails
-// `go test ./...` directly if someone adds/removes a state.StageStatus const and forgets to run
-// `make generate` before committing — catching the drift even for a contributor who never runs `make lint-ci`
-// locally. repoRoot resolves OutPath (repo-root-relative) from this test's own package directory
-// (tools/genstagestatus), since `go test` runs with the package dir as cwd, not the repo root.
+// Catches a forgotten `make generate` without `make lint-ci`.
 func TestGenerate_StageStatusTsInSync(t *testing.T) {
 	repoRoot := filepath.Join("..", "..")
 	want := Generate()

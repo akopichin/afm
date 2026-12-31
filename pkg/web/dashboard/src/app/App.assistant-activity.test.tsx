@@ -45,7 +45,7 @@ function mockRun(activity: Activity, requests: string[] = [], runId: () => strin
   })
 }
 
-// The branch of a stage with helpers opens by itself, so the helper rows are there once the poll answered.
+// The branch of a stage with helpers opens by itself.
 async function openHelper(title: string): Promise<void> {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(title) }, { timeout: 3000 }))
 }

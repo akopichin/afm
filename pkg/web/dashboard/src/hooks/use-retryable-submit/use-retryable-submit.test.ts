@@ -2,7 +2,6 @@ import { act, renderHook } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { removeSubmittedText, useRetryableSubmit } from './use-retryable-submit'
 
-// deferred — a promise the test settles by hand, to model a slow or lost response.
 function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void } {
   let resolve!: (v: T) => void
   let reject!: (e: unknown) => void

@@ -9,14 +9,14 @@ export type VerifyStepInfo = {
 }
 
 export type VerifyStepPresentation = {
-  // subject — what the row names: the check's name, else the shell command or the AI step's executor (legacy).
+  // The check's name, else the shell command or AI executor (legacy).
   subject: string
   named: boolean
-  // executor — the AI step's executor; a shell step has none.
+  // None for a shell step.
   executor: ExecutorLabel | null
 }
 
-// presentVerifyStep is the one place that decides how a Verify step is named, for the Feed rows and the rail.
+// The one place that names a Verify step.
 export function presentVerifyStep(info: VerifyStepInfo, unknownPrefix?: string): VerifyStepPresentation {
   const executor = info.kind === 'shell' ? null : executorLabel(info.command, info.commandName, unknownPrefix)
   const name = info.name ?? ''

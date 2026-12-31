@@ -3,14 +3,9 @@ import type { AssistantProfile } from '../../types/assistant-profile'
 import { mentionOptionId } from './use-mention-menu'
 import { MeshAvatar } from '../team/MeshAvatar'
 
-// MentionItem — the minimum shape the shared popup (MentionMenu) needs to render one option: an id/title pair
-// plus an optional "why this can't be used" marker. mention-match.ts's MentionGroup<T> is keyed on the same
-// {id, title} shape, so any T satisfying both can flow straight through filterMentionProfiles/
-// filterMentionGroups into this component without a second adapter layer.
 export type MentionItem = {
   id: string
-  // handle — what follows `@` on screen and in the inserted text when it differs from id (a mesh
-  // participant's short alias, e.g. `side` instead of `side:<run-id>`).
+  // Text after `@` when it differs from id (a mesh participant's short alias).
   handle?: string
   title: string
   unavailable?: boolean
@@ -20,17 +15,14 @@ export type MentionItem = {
 }
 
 export type MentionGroup<T extends MentionItem> = {
-  // label — a section heading ("This run" / "This stage" / "Attach to stage", dev-plan.md T7.4). Empty
-  // string renders no heading row at all.
+  // Empty string renders no heading row.
   label: string
   items: T[]
 }
 
 export type MentionMenuProps<T extends MentionItem> = {
   groups: MentionGroup<T>[]
-  // highlightIndex — a FLAT index across every item in every group, in render order. Callers already reduce
-  // their matches to one flat array for keyboard Up/Down (see SideAgentComposer/FeedComposer), so this
-  // component only needs to know which position in that same order is active.
+  // Flat index across all groups, in render order.
   highlightIndex: number
   onHover: (index: number) => void
   onSelect: (item: T) => void
@@ -38,7 +30,7 @@ export type MentionMenuProps<T extends MentionItem> = {
   heading?: string
   emptyMessage?: string
   showGroupLabels?: boolean
-  // id — the listbox id the composer's textarea points at (useMentionMenu's listboxId); options get derived ids.
+  // The textarea points at this listbox id.
   id?: string
 }
 
@@ -47,18 +39,14 @@ const VIEWPORT_MARGIN = 12
 const MAX_MENU_HEIGHT = 560
 const MENU_WIDTH = 420
 
-// mentionText — the text written after `@` for an item: its handle, else its id.
 export function mentionText(item: MentionItem): string {
   return item.handle !== undefined && item.handle !== '' ? item.handle : item.id
 }
 
-// MentionMenu — the ONE `@mention` suggestion popup (dev-plan.md T4.2, lifted into a shared primitive by
-// T7.4): the side agent's own AssistantMentionMenu below wraps it with a single unlabeled group, and the feed
-// composer's mesh mention menu (mesh-recipients.ts) passes several labeled groups straight through. Rendering
-// lives here ONCE — no second popup component.
+// The one `@mention` popup for the side agent and the feed composer.
 export function MentionMenu<T extends MentionItem>({ groups, highlightIndex, onHover, onSelect, ariaLabel, heading = ariaLabel, emptyMessage, showGroupLabels = true, id }: MentionMenuProps<T>): ReactElement | null {
   const listRef = useRef<HTMLUListElement | null>(null)
-  // Fixed positioning escapes the scroll pane while keeping the menu in its modal's focus boundary.
+  // Fixed positioning escapes the scroll pane while staying in the modal's focus boundary.
   useLayoutEffect(() => {
     const list = listRef.current
     const anchor = list?.parentElement
@@ -117,8 +105,7 @@ export function MentionMenu<T extends MentionItem>({ groups, highlightIndex, onH
                 disabled={item.unavailable}
                 title={item.unavailableReason}
                 onMouseEnter={() => onHover(index)}
-                // preventDefault on mousedown keeps focus (and the caret this selection relies on) in the
-                // textarea; the selection itself happens on click, so Tab → Enter/Space works too.
+                // preventDefault keeps focus and caret in the textarea; click selects, so keyboard works too.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onSelect(item)}
               >
@@ -144,8 +131,7 @@ export function MentionMenu<T extends MentionItem>({ groups, highlightIndex, onH
 }
 
 export type AssistantMentionMenuProps = {
-  // profiles — already filtered by the caller (mention-match's filterMentionProfiles); this component only
-  // renders and dispatches selection/hover, it does not know about the query text.
+  // Already filtered by the caller.
   profiles: AssistantProfile[]
   highlightIndex: number
   onHover: (index: number) => void
@@ -153,10 +139,7 @@ export type AssistantMentionMenuProps = {
   id?: string
 }
 
-// AssistantMentionMenu — the side agent's own `@mention` popup (dev-plan.md T4.2): a thin, single-group
-// instantiation of the shared MentionMenu above. A mention always addresses a ROLE (profile), never a running
-// task instance — see pkg/assistants.Registry.Resolve's doc comment; addressing an already-running task is a
-// separate mechanism (task_id, T4.7).
+// A mention addresses a role (profile), never a running task instance.
 export function AssistantMentionMenu({ profiles, highlightIndex, onHover, onSelect, id }: AssistantMentionMenuProps): ReactElement | null {
   const items = profiles.map((p) => ({ ...p, unavailable: !p.available, unavailableReason: p.unavailableReason }))
   return (

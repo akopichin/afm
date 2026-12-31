@@ -8,8 +8,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// placeholderPattern finds ${params.<name>} and ${pack.<name>}; a doubled dollar ($${...}) keeps the text as written.
-// Any other ${...}, a shell variable for one, is not a placeholder.
+// A doubled dollar ($${...}) keeps the text as written; any other ${...}, such as a shell variable, is left alone.
 var placeholderPattern = regexp.MustCompile(`\$?\$\{(params|pack)\.([^}]*)\}`)
 
 const (
@@ -17,17 +16,16 @@ const (
 	packDirName     = "dir"
 )
 
-// substitution replaces placeholders in copies of YAML values; mapping keys are copied as written.
+// Mapping keys are copied as written.
 type substitution struct {
 	params  map[string]*yaml.Node
 	packDir string
 	// left counts the nodes the whole expansion may still copy.
 	left *int
-	// verbatim copies without replacing: a parameter's value is inserted as the flow or the pack wrote it.
+	// A parameter's value is inserted as written, without replacing.
 	verbatim bool
 }
 
-// fields copies the pack's stage with every placeholder in its values replaced.
 func (s substitution) fields(stage *yaml.Node) ([]pair, error) {
 	m := resolveAlias(stage)
 	out := make([]pair, 0, len(m.Content)/2)
@@ -42,8 +40,7 @@ func (s substitution) fields(stage *yaml.Node) ([]pair, error) {
 	return out, nil
 }
 
-// overrides replaces placeholders in the flow's own fields. A field without any is kept as written, so its anchors
-// still serve the aliases that follow it.
+// A field without placeholders is kept as is, so its anchors still serve later aliases.
 func (s substitution) overrides(fields []pair) ([]pair, error) {
 	out := make([]pair, len(fields))
 	for i, f := range fields {
@@ -60,7 +57,7 @@ func (s substitution) overrides(fields []pair) ([]pair, error) {
 	return out, nil
 }
 
-// apply copies n with aliases expanded and anchors dropped; at is the key path for errors.
+// Aliases are expanded and anchors dropped; at is the key path for errors.
 func (s substitution) apply(n *yaml.Node, at string) (*yaml.Node, error) {
 	*s.left--
 	if *s.left < 0 {
@@ -98,8 +95,7 @@ func (s substitution) apply(n *yaml.Node, at string) (*yaml.Node, error) {
 	return &out, nil
 }
 
-// scalar replaces the placeholders of a string. A value that is exactly one placeholder becomes the parameter's value
-// with its type; inside a text a placeholder becomes the value's text.
+// A value that is exactly one placeholder takes the parameter's type; inside a text it becomes text.
 func (s substitution) scalar(out *yaml.Node, at string) (*yaml.Node, error) {
 	if out.ShortTag() != strTag {
 		return out, nil
@@ -136,7 +132,6 @@ func (s substitution) scalar(out *yaml.Node, at string) (*yaml.Node, error) {
 	return out, nil
 }
 
-// whole replaces the placeholder node out with the value it names.
 func (s substitution) whole(out *yaml.Node, kind, name, at string) (*yaml.Node, error) {
 	value, err := s.lookup(kind, name, at)
 	if err != nil {
@@ -168,7 +163,7 @@ func (s substitution) lookup(kind, name, at string) (*yaml.Node, error) {
 	return value, nil
 }
 
-// hasPlaceholder reports whether a value holds a placeholder; seen keeps an aliased node from being walked twice.
+// seen keeps an aliased node from being walked twice.
 func hasPlaceholder(n *yaml.Node, seen map[*yaml.Node]bool) bool {
 	n = resolveAlias(n)
 	if seen[n] {

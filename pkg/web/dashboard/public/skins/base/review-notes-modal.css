@@ -1,5 +1,4 @@
-/* pkg/web/dashboard/public/skins/base/review-notes-modal.css Модалка ревью-раунда — открывается из
-   ReviewBanner's "Send notes". Только токены переменных из skins/<name>/index.css. */
+/* Только токены из skins/<name>/index.css. */
 
 .review-notes-modal {
   max-width: 640px;

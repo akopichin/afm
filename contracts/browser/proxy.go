@@ -7,29 +7,24 @@ import (
 	"sync"
 )
 
-// maxFrameBytes bounds a single CDP message so a malformed/stalled Chrome cannot
-// grow memory unboundedly. It is also applied as the WebSocket read limit.
-const maxFrameBytes = 8 << 20 // 8 MiB
+// Bounds one CDP message so a stalled Chrome cannot grow memory; also the WebSocket read limit.
+const maxFrameBytes = 8 << 20
 
-// ErrFrameTooLarge is returned when an unterminated CDP frame exceeds maxFrameBytes.
+// ErrFrameTooLarge: an unterminated CDP frame exceeded maxFrameBytes.
 var ErrFrameTooLarge = errors.New("browser: CDP frame exceeds max size")
 
-// pipeFramer reassembles a byte stream of NUL-terminated CDP messages into whole
-// messages, buffering any partial trailing fragment across reads.
 type pipeFramer struct {
 	buf []byte
 }
 
 func newPipeFramer() *pipeFramer { return &pipeFramer{} }
 
-// feed appends data and returns any complete messages.
 func (f *pipeFramer) feed(data []byte) [][]byte {
 	msgs, _ := f.feedChecked(data)
 	return msgs
 }
 
-// feedChecked appends data and returns any complete messages. If the buffered-but-unterminated remainder
-// exceeds maxFrameBytes it returns ErrFrameTooLarge rather than buffering forever.
+// returns ErrFrameTooLarge instead of buffering forever
 func (f *pipeFramer) feedChecked(data []byte) ([][]byte, error) {
 	f.buf = append(f.buf, data...)
 	var out [][]byte
@@ -52,7 +47,6 @@ func (f *pipeFramer) feedChecked(data []byte) ([][]byte, error) {
 	return out, nil
 }
 
-// encodeFrame appends the NUL terminator for a CDP pipe message.
 func encodeFrame(msg []byte) []byte {
 	out := make([]byte, len(msg)+1)
 	copy(out, msg)
@@ -60,22 +54,18 @@ func encodeFrame(msg []byte) []byte {
 	return out
 }
 
-// pendingReq remembers which client issued a request and its local id, so a
-// Chrome response can be routed back and the local id restored.
 type pendingReq struct {
 	conn    *wsClient
 	localID json.RawMessage
 }
 
-// routed is the destination of a Chrome message: a specific client (response) or
-// all clients when conn is nil (a CDP event with no id — broadcast).
+// conn nil means broadcast (a CDP event)
 type routed struct {
 	conn    *wsClient
 	payload []byte
 }
 
-// proxy remaps CDP request ids so that reconnecting clients (retry/resume) never
-// collide on a prior connection's in-flight ids. One proxy serves one Chrome.
+// Remaps ids so reconnecting clients never collide with a previous connection's in-flight ids.
 type proxy struct {
 	mu      sync.Mutex
 	nextID  int64
@@ -84,8 +74,6 @@ type proxy struct {
 
 func newProxy() *proxy { return &proxy{pending: map[int64]pendingReq{}} }
 
-// fromClient rewrites a client CDP message's id to a globally-unique id, records the mapping, and returns
-// the message to forward to Chrome.
 func (p *proxy) fromClient(conn *wsClient, msg []byte) []byte {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(msg, &m); err != nil {
@@ -108,8 +96,7 @@ func (p *proxy) fromClient(conn *wsClient, msg []byte) []byte {
 	return out
 }
 
-// fromChrome maps a Chrome message back to its originating client, restoring the client's local id. A CDP
-// event (no id) routes to nil → broadcast to all clients.
+// restores the local id; an event without id is broadcast
 func (p *proxy) fromChrome(msg []byte) *routed {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(msg, &m); err != nil {
@@ -117,7 +104,7 @@ func (p *proxy) fromChrome(msg []byte) *routed {
 	}
 	raw, ok := m["id"]
 	if !ok {
-		return &routed{conn: nil, payload: msg} // CDP event → broadcast
+		return &routed{conn: nil, payload: msg}
 	}
 	var gid int64
 	if err := json.Unmarshal(raw, &gid); err != nil {
@@ -130,7 +117,7 @@ func (p *proxy) fromChrome(msg []byte) *routed {
 	}
 	p.mu.Unlock()
 	if !found {
-		return nil // stale/duplicate response for an expired id → drop, never broadcast
+		return nil // stale or duplicate response: drop, never broadcast
 	}
 	m["id"] = req.localID
 	out, err := json.Marshal(m)
@@ -140,8 +127,7 @@ func (p *proxy) fromChrome(msg []byte) *routed {
 	return &routed{conn: req.conn, payload: out}
 }
 
-// disconnect removes a client's pending requests so late Chrome responses cannot reach a reused
-// connection.
+// late Chrome responses must not reach a reused connection
 func (p *proxy) disconnect(conn *wsClient) {
 	p.mu.Lock()
 	for gid, req := range p.pending {

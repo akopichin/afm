@@ -6,14 +6,9 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 )
 
-// acceptsAssistantsErrorCode only compiles if agentcomm.ErrorCode and assistants.ErrorCode are
-// the same type — proving the alias in errors.go is real, not a lookalike with a matching method
-// set.
+// compiles only if the two ErrorCode types are the same
 func acceptsAssistantsErrorCode(c assistants.ErrorCode) assistants.ErrorCode { return c }
 
-// TestErrorCode_IsAssistantsErrorCode proves agentcomm.ErrorCode is the SAME type as
-// assistants.ErrorCode (a type alias, not a lookalike), so a single HTTP-status switch can accept
-// values from either package without a conversion.
 func TestErrorCode_IsAssistantsErrorCode(t *testing.T) {
 	got := acceptsAssistantsErrorCode(CodeThreadClosed)
 	if string(got) != "thread_closed" {

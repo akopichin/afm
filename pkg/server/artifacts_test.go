@@ -16,7 +16,6 @@ import (
 	"github.com/akopichin/afm/internal/runfile"
 )
 
-// artifactsDir creates <runDir>/<testStageID>/artifacts and returns its path.
 func artifactsDir(t *testing.T, runDir string) string {
 	t.Helper()
 	dir := filepath.Join(runDir, testStageID, "artifacts")
@@ -144,7 +143,6 @@ func TestHandleArtifact_RejectsNonGET(t *testing.T) {
 func TestHandleArtifact_RejectsInvalidStageID(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/stages/..%2Fescape/artifacts/chart.png", nil)
-	// Force a raw, decoded path that contains ".." in the stage id segment.
 	req.URL.Path = "/api/stages/../escape/artifacts/chart.png"
 	w := httptest.NewRecorder()
 	srv.handleArtifact(w, req)
@@ -180,7 +178,7 @@ func TestHandleArtifact_RejectsBadName(t *testing.T) {
 func TestHandleArtifact_RejectsNameWithSlash(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	dir := artifactsDir(t, runDir)
-	// Create a nested file that would be reachable only via a slash in name.
+	// Reachable only via a slash in name.
 	sub := filepath.Join(dir, "sub")
 	if err := os.MkdirAll(sub, 0755); err != nil {
 		t.Fatal(err)
@@ -200,7 +198,6 @@ func TestHandleArtifact_RejectsSymlinkEscape(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	dir := artifactsDir(t, runDir)
 
-	// A secret file outside the artifacts sandbox.
 	secret := filepath.Join(runDir, "secret.png")
 	writePNG(t, secret, 4, 4)
 
@@ -218,11 +215,10 @@ func TestHandleArtifact_RejectsSymlinkEscape(t *testing.T) {
 func TestHandleArtifact_RejectsSymlinkedArtifactsDir(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 
-	// A directory OUTSIDE the run dir holding a validly-named, real image.
 	outside := t.TempDir()
 	writePNG(t, filepath.Join(outside, "chart.png"), 4, 4)
 
-	// <runDir>/<stage>/artifacts -> outside (agent-planted symlink).
+	// Agent-planted symlink.
 	stageDir := filepath.Join(runDir, testStageID)
 	if err := os.MkdirAll(stageDir, 0755); err != nil {
 		t.Fatal(err)
@@ -239,7 +235,6 @@ func TestHandleArtifact_RejectsSymlinkedArtifactsDir(t *testing.T) {
 
 func TestHandleArtifact_MissingDir(t *testing.T) {
 	srv, _ := setupTestServer(t)
-	// No artifacts dir created.
 	w := getArtifact(t, srv, "chart.png")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("status: got %d, want 404", w.Code)
@@ -270,8 +265,7 @@ func TestHandleArtifact_NonImageText(t *testing.T) {
 func TestHandleArtifact_Oversize(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	dir := artifactsDir(t, runDir)
-	// A valid PNG header followed by junk to exceed the size cap without
-	// needing to actually encode 10 MiB of image pixels.
+	// Over the size cap without encoding 10 MiB of pixels.
 	var buf bytes.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	if err := png.Encode(&buf, img); err != nil {
@@ -290,7 +284,7 @@ func TestHandleArtifact_Oversize(t *testing.T) {
 func TestHandleArtifact_OversizeDims(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	dir := artifactsDir(t, runDir)
-	// 9000x1 is a tiny file but its header reports width > runfile.MaxImageDim.
+	// A tiny file whose header reports width > runfile.MaxImageDim.
 	writePNG(t, filepath.Join(dir, "wide.png"), 9000, 1)
 	w := getArtifact(t, srv, "wide.png")
 	if w.Code != http.StatusRequestEntityTooLarge {

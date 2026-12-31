@@ -125,7 +125,6 @@ function openLauncher(p,query=''){
   $('launch').showModal();$('workflow-search').focus();
   loadLaunchData();
 }
-// Flows, pipelines, Git state and preferences come from the main process, for the project chosen in the launcher.
 let launchLoad=0;
 async function loadLaunchData(){
   if(isDemo)return;
@@ -155,7 +154,7 @@ function workspace(){
 const modeSources={explicit:'This run',flow:'Flow setting',env:'Environment setting',config:'Project setting',preference:'Desktop default',folder:'Not a Git repository'};
 let previewSerial=0,attempt={signature:'',id:''};
 const slugOf=text=>text.toLowerCase().replace(/[^a-z0-9-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,32)||'run';
-// One request id per distinct launch, so repeating the same click never starts a second run.
+// One request id per distinct launch, so a repeated click never starts a second run.
 function launchRequest(projectId,item){
   const explicit=$('launch-git').value==='auto'?undefined:$('launch-git').value;
   const suffix=(attempt.suffix??=uid().slice(0,5)),name='desktop-'+slugOf(item.name)+'-'+suffix;
@@ -229,7 +228,7 @@ async function startNative(p,item,matchingImage=false){
     const request={...launchRequest(projectId,item), matchingImage};
     let started=await nativeAFM.start(request);
     if(started?.status==='external_host'){
-      // The host belongs to another tool; restarting it keeps runs alive but needs the user's consent.
+      // The host belongs to another tool: restarting keeps runs alive but needs consent.
       if(!confirm(started.message+'\n\nRestart that host and start the run?')){launchStatus('Run not started.');return}
       started=await nativeAFM.start({...request,confirmHostRestart:true});
     }
@@ -380,7 +379,6 @@ function openSettings(first=false,tab='models'){
   else if(first)scanModels();
   loadSettingsData();
 }
-// Library sources and Git preference are stored by the main process.
 async function loadSettingsData(){
   if(isDemo)return;
   try{
@@ -491,7 +489,6 @@ function drawSettings(){
 let savedEnvironment={shell:'none',file:'',names:[]}, environmentStatus='';
 const notificationKinds=[['question','Questions'],['approval','Plan approvals'],['decision','Decisions'],['failed','Failed stages']];
 let savedNotifications={enabled:true,kinds:{question:true,approval:true,decision:true,failed:false}};
-// System banners are optional; the in-app notification queue always lists everything that needs you.
 function drawNotifications(body,tabs){
   const {enabled,kinds}=savedNotifications;
   body.innerHTML=tabs+`<label class="setting-row"><span>System notifications</span><input type="checkbox" id="notify-enabled"${enabled?' checked':''}></label>
@@ -552,7 +549,6 @@ function drawEnvironment(body,tabs){
     if($('settings').open&&settingsTab==='environment')drawSettings();
   };
 }
-// Runs one source operation in the main process, then redraws the library from its stored inventory.
 async function changeSource(operation,refreshId){
   if(refreshingSources.has(refreshId))return;
   if(refreshId){
@@ -629,7 +625,6 @@ for(const [id,kind] of [['folder','project'],['source-folder','source']]){
     }catch(err){showFolderError(kind,err)}
   };
 }
-// A folder chosen in the real app is registered by the main process; the page then shows it from the next snapshot.
 async function openNativeProject(summary){
   if(!summary)return;
   $('open-project').close();

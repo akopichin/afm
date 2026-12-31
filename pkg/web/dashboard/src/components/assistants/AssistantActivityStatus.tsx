@@ -3,22 +3,20 @@ import { ACTIVITY_TEXT_TOOL, type AssistantActivityEntry } from '../../types/ass
 import { formatHostTime, useMessageTimeZone } from '../../lib/message-time-zone'
 
 const TICK_MS = 1000
-// A connected, running helper with no new action for this long gets a "no new actions" note.
 const SILENCE_NOTICE_MS = 3 * 60 * 1000
 
 type AssistantActivityStatusProps = {
   last: AssistantActivityEntry | null
   connected: boolean
-  // The last activity refresh failed; what is loaded stays on screen.
+  // What is loaded stays on screen.
   refreshFailing: boolean
-  // Only a running helper can be "quiet"; a paused or queued one is waiting by design.
+  // A paused or queued helper is quiet by design.
   running: boolean
   terminal: boolean
-  // A finished helper is not polled any more, so a failed refresh needs this to recover.
+  // A finished helper is not polled, so recovery needs this.
   onRetry: () => void
 }
 
-// formatSpan renders a duration as the biggest whole unit ("18s", "3m", "2h").
 function formatSpan(ms: number): string {
   const seconds = Math.floor(ms / 1000)
   if (seconds < 60) return `${seconds}s`
@@ -26,7 +24,7 @@ function formatSpan(ms: number): string {
   return `${Math.floor(seconds / 3600)}h`
 }
 
-// useNow ticks only while `active`; a finished helper has a fixed "last action" and needs no timer.
+// Ticks only while active.
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -38,9 +36,7 @@ function useNow(active: boolean): number {
   return now
 }
 
-// AssistantActivityStatus — the pinned "Last action: X · 18s ago" line plus the network notice. It owns its
-// ticker so the per-second re-render never reaches the feed. Wall-clock silence is only claimed while the
-// socket is up: without it the helper may be talking and we just cannot hear it.
+// Owns its ticker so the feed does not re-render. Silence is claimed only while the socket is up.
 export function AssistantActivityStatus({ last, connected, refreshFailing, running, terminal, onRetry }: AssistantActivityStatusProps): ReactElement | null {
   const now = useNow(!terminal)
   const zone = useMessageTimeZone()

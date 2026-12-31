@@ -13,8 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 )
 
-// A hard or medium limit ends repeat as an ordinary finish: one cycle, exit 0, even when Ctrl+C arrives during
-// the core's final hold.
+// Even when Ctrl+C arrives during the core's final hold.
 func TestCycleLoop_BudgetOutcomeEndsRepeat(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -67,7 +66,7 @@ func TestCycleLoop_BudgetOutcomeEndsRepeat(t *testing.T) {
 	}
 }
 
-// A cycle that did not complete keeps its failure: the budget only ends repeat for a completed one.
+// The budget ends repeat only for a completed cycle.
 func TestCycleLoop_IncompleteBudgetCycleKeepsFailure(t *testing.T) {
 	fx := newCycleFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "true"}))

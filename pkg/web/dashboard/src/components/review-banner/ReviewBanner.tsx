@@ -1,21 +1,15 @@
 import type { ReactElement } from 'react'
 
-// Локальный FlowPauseState совпадает с use-status, сохраняя независимость баннера от хука.
+// Копия типа из use-status, чтобы баннер не зависел от хука.
 export type FlowPauseState = 'none' | 'paused' | 'resuming'
 
 type ReviewBannerProps = {
   flowPauseState: FlowPauseState
-  // Число собранных ревью-заметок прямо сейчас — показывается в тексте баннера только в состоянии
-  // 'paused'.
   noteCount: number
-  // Открывает выбор стадии для injectNotes; доступно только при paused.
   onSend: () => void
-  // Отменяет раунд ревью без доставки заметок.
   onCancel: () => void
 }
 
-// Полноширинный баннер флоу-wide review-паузы: монтируется в App.tsx сразу под шапкой, поверх основного
-// контента.
 export function ReviewBanner({ flowPauseState, noteCount, onSend, onCancel }: ReviewBannerProps): ReactElement | null {
   if (flowPauseState === 'none') return null
 

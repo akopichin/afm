@@ -13,9 +13,7 @@ function makeTask(overrides: Partial<AssistantTask> = {}): AssistantTask {
   }
 }
 
-// chainOfDepth builds a 1 -> 2 -> ... -> n linear chain (each task's only child is the next one) — the
-// shape dev-plan.md's TestTree_RendersBeyondThreeLevels/TestTree_IndentCappedButDataNot need: a tree deeper
-// than AssistantTaskRow's own MAX_VISUAL_DEPTH constant.
+// A linear chain, to go deeper than AssistantTaskRow's MAX_VISUAL_DEPTH.
 function chainOfDepth(n: number): AssistantTask[] {
   const tasks: AssistantTask[] = []
   for (let i = 1; i <= n; i++) {
@@ -31,8 +29,6 @@ function chainOfDepth(n: number): AssistantTask[] {
   return tasks
 }
 
-// allExpanded — AssistantTaskRow only renders a node's children when expanded.has(node.id); these tests
-// render every level, so every ancestor's id must be in the set.
 function allExpanded(tasks: AssistantTask[]): Set<string> {
   return new Set(tasks.map((t) => t.id))
 }
@@ -76,16 +72,15 @@ describe('AssistantTaskRow', () => {
     const items = screen.getAllByRole('listitem')
     expect(items).toHaveLength(6)
     const indents = items.map((li) => li.style.getPropertyValue('--assistant-depth'))
-    // Root renders at depth=1 (StagesList's own convention); visual indent is capped at MAX_VISUAL_DEPTH=4 ...
+    // Visual indent is capped, but every level stays in the DOM.
     expect(indents).toEqual(['1', '2', '3', '4', '4', '4'])
-    // ... but every level 1..6 is still genuinely present in the DOM (the data walk is NOT truncated).
     expect(items.map((li) => li.dataset.taskId)).toEqual(['t1', 't2', 't3', 't4', 't5', 't6'])
   })
 
   it('a collapsed branch hides its children but the selected task id and toggle state are untouched', () => {
     const tasks = chainOfDepth(3)
     const [root] = buildTree(tasks)
-    // t1 is expanded (shows t2), but t2 itself is NOT in `expanded` — its own child (t3) stays hidden.
+    // t2 is not in `expanded`, so t3 stays hidden.
     const expanded = new Set(['t1'])
     render(
       <ul>
@@ -102,8 +97,7 @@ describe('AssistantTaskRow', () => {
     expect(screen.getByText('Level 1')).toBeInTheDocument()
     expect(screen.getByText('Level 2')).toBeInTheDocument()
     expect(screen.queryByText('Level 3')).not.toBeInTheDocument()
-    // The selection (t3) is preserved in state even though its row is currently collapsed away — no crash,
-    // and re-expanding would show it marked active again (selectedTaskId is independent of `expanded`).
+    // Selection survives its row being collapsed away.
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
   })
 
@@ -124,14 +118,10 @@ describe('AssistantTaskRow', () => {
     )
     const title = screen.getByText('A'.repeat(300))
     expect(title).toHaveClass('assistant-task-title')
-    // .assistant-task-row/.assistant-task-label both carry min-width:0 in assistants.css, which is what lets
-    // .assistant-task-title's overflow:hidden/text-overflow:ellipsis actually truncate inside a flex row —
-    // asserting the class names here is the render-level half of that CSS contract.
+    // Class names are the render half of the min-width:0 ellipsis contract in assistants.css.
     expect(title.closest('.assistant-task-label')).not.toBeNull()
   })
 
-  // T7.9/§4.3: a required task explains WHAT it blocks — the root stage itself, or just its own immediate
-  // parent helper — so the rail never shows an unqualified "Required" pill that leaves the user guessing.
   it('TestBadge_RequiredExplainsWhoIsBlocked', () => {
     const blocksStage = makeTask({ id: 'qa', title: 'QA review', mode: 'required', blocksRootCompletion: true })
     const parent = makeTask({ id: 'mobile', title: 'Mobile lead', mode: 'required', blocksRootCompletion: true })
@@ -179,7 +169,6 @@ describe('AssistantTaskRow', () => {
     expect(screen.getByText('Blocks Mobile lead')).toBeInTheDocument()
   })
 
-  // An advisory task never blocks anything — no explanation text is rendered next to its mode pill.
   it('renders no blocking explanation for an advisory task', () => {
     const task = makeTask({ mode: 'advisory', title: 'Advisory check' })
     const [root] = buildTree([task])

@@ -9,10 +9,8 @@ const DEFAULTS = { gitMode: 'current', stageBrowser: true, hidePrices: false, en
 const isBoolean = value => typeof value === 'boolean';
 const VALIDATORS = { gitMode: value => MODES.includes(value), stageBrowser: isBoolean, hidePrices: isBoolean,
   notifications: value => isBoolean(value?.enabled) && NOTIFICATION_KINDS.every(kind => isBoolean(value.kinds?.[kind])) };
-// Only the known switches are stored, whatever else the caller sent.
 const NORMALIZERS = { notifications: value => ({enabled: value.enabled, kinds: Object.fromEntries(NOTIFICATION_KINDS.map(kind => [kind, value.kinds[kind]]))}) };
 
-// Desktop preferences. Only known keys with valid values are stored.
 export class Prefs {
   constructor(home) { this.file = path.join(desktopDir(home), 'prefs.json'); this.lock = new Mutex(); }
 

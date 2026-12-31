@@ -7,12 +7,9 @@ import { useComments } from '../comments/CommentProvider'
 import { renderAnchoredSections, type Block, type Section } from './markdown'
 import { useLineComments } from './use-line-comments'
 
-// Горизонтальное правило (---, ***, ___, с любыми пробелами между символами и по краям) — как и пустая
-// строка, не показывается как quote-превью: цитировать разделитель бессмысленно.
+// Разделитель, как и пустую строку, цитировать бессмысленно.
 const HR_LINE_RE = /^\s*([-*_])(\s*\1){2,}\s*$/
 
-// quotedSourceLine — чистая функция вычисления quote-превью для формы комментария. Пустая/hr-строка → ''
-// (нет quote).
 export function quotedSourceLine(sourceLines: string[], line: number): string {
   const raw = sourceLines[line - 1] ?? ''
   const trimmed = raw.trim()
@@ -20,7 +17,7 @@ export function quotedSourceLine(sourceLines: string[], line: number): string {
   return trimmed
 }
 
-// DocumentScope — какую версию документа показывает компонент: комментарии другой версии не прикрепляются.
+// Комментарии другой версии документа не прикрепляются.
 export type DocumentScope =
   | { kind: 'plan'; version: string }
   | { kind: 'question'; phase: string; questionId: string }
@@ -38,8 +35,7 @@ function inDocument(anchor: CommentAnchor, stageId: string, scope: DocumentScope
   return false
 }
 
-// staleComments — записи этой стадии от прошлой версии плана / закрытого вопроса (current === null: открытого
-// вопроса нет, устарели все).
+// current === null: открытого вопроса нет, устарели все.
 export function staleComments(
   all: readonly CommentEntry[],
   stageId: string,
@@ -52,19 +48,14 @@ export function staleComments(
   })
 }
 
-// DocumentComment — непустой комментарий к строке документа; key/revision нужны для подтверждения отправки.
+// key/revision нужны для подтверждения отправки.
 export type DocumentComment = { line: number; key: string; revision: number; text: string }
 
-// API, который владелец отдаёт потребителю через render-prop.
 export type LineCommentDocumentApi = {
-  // body — готовый к рендеру markdown-контейнер (со всеми блоками, формами и
-  // индикаторами внутри). Потребитель кладёт его в свой лейаут где нужно.
   body: ReactNode
-  // comments — все непустые комментарии (и сохранённые, и черновики), по возрастанию строки.
   comments: DocumentComment[]
   commentCount: number
   activeCommentLine: number | null
-  // hasOpenDraft — открыта форма с НЕПУСТЫМ черновиком.
   hasOpenDraft: boolean
 }
 
@@ -73,8 +64,7 @@ type LineCommentedDocumentProps = {
   specialSections: boolean
   stageId: string
   scope: DocumentScope
-  // beforeOpen — синхронный колбэк ПЕРЕД открытием формы (Dialog передаёт feed.release, чтобы стик-к-низу
-  // не утащил канал после автоскролла к форме; Plan — noop/не передаёт).
+  // Синхронно перед открытием формы: Dialog зовёт feed.release, чтобы стик-к-низу не увёл канал.
   beforeOpen?: () => void
   allowFileReferences?: boolean
   bodyId?: string
@@ -82,8 +72,7 @@ type LineCommentedDocumentProps = {
   children: (doc: LineCommentDocumentApi) => ReactNode
 }
 
-// LineCommentedDocument — одна версия документа; тексты комментариев живут в run-scoped CommentProvider,
-// поэтому переживают размонтирование (смена вкладки/стадии).
+// Тексты в run-scoped CommentProvider: переживают размонтирование.
 export function LineCommentedDocument({
   text,
   specialSections,
@@ -102,7 +91,7 @@ export function LineCommentedDocument({
   const sections = useMemo(() => renderAnchoredSections(text, { specialSections }), [text, specialSections])
   const sourceLines = useMemo(() => text.split('\n'), [text])
 
-  // entries — записи этого документа по строкам; scope читаем по его содержимому, а не по идентичности.
+  // scope читаем по содержимому, а не по идентичности.
   const scopeId = JSON.stringify(scope)
   const entries = useMemo(() => {
     const byLine = new Map<number, CommentEntry>()
@@ -130,21 +119,20 @@ export function LineCommentedDocument({
   const hasOpenDraft = openEntry !== undefined && openEntry[1].text.trim() !== ''
 
   function openLine(line: number): void {
-    // ПЕРВЫМ синхронный beforeOpen (release стика), затем открытие формы.
+    // Сначала release стика, потом открытие формы.
     beforeOpen?.()
     setRovingLine(line)
     const anchor = anchorFor(stageId, scope, line)
     open(commentKey(anchor), { anchor, quote: quotedSourceLine(sourceLines, line) })
   }
 
-  // Крестик/Escape прячет форму, но текст остаётся; пустая форма (или стёртый текст) исчезает совсем.
+  // Непустой текст остаётся, пустая форма исчезает.
   function foldLine(line: number, entry: CommentEntry): void {
     fold(entry.key)
     focusAnchor(line)
   }
 
-  // onActivate — реакция на клик/Enter по якорю: форма с непустым текстом игнорирует клики по строкам;
-  // повторный клик по активной строке (с пустым текстом) закрывает форму; иначе открываем/переключаемся.
+  // Форма с текстом игнорирует клики по строкам.
   function onActivate(line: number): void {
     if (hasOpenDraft) return
     if (openEntry !== undefined) {
@@ -154,7 +142,7 @@ export function LineCommentedDocument({
     openLine(line)
   }
 
-  // Edit на карточке: другая открытая форма сворачивается (текст остаётся карточкой), поэтому клик не теряется.
+  // Другая форма сворачивается в карточку, поэтому клик не теряется.
   function editLine(line: number): void {
     if (openEntry !== undefined && openEntry[0] !== line) foldLine(openEntry[0], openEntry[1])
     openLine(line)
@@ -180,7 +168,7 @@ export function LineCommentedDocument({
     focusAnchor(line)
   }
 
-  // Collapse секции с активным непустым черновиком запрещён — он пропал бы из виду.
+  // Секцию с непустым черновиком не сворачиваем: он пропал бы из виду.
   function sectionHasOpenDraft(section: Section): boolean {
     if (!hasOpenDraft || activeCommentLine === null) return false
     return section.blocks.some((b) => activeCommentLine >= b.startLine && activeCommentLine < b.endLineExclusive)
@@ -189,7 +177,6 @@ export function LineCommentedDocument({
   function toggleSection(index: number, section: Section, headerEl: HTMLButtonElement | null): void {
     setCollapsedSections((prev) => {
       const collapsing = !prev.has(index)
-      // Фокус на заголовок, секция остаётся раскрытой, черновик на месте.
       if (collapsing && sectionHasOpenDraft(section)) {
         headerEl?.focus()
         return prev
@@ -210,7 +197,7 @@ export function LineCommentedDocument({
       <Fragment key={`block-${block.startLine}`}>
         <div className={block.gap === true ? 'md md-gap' : 'md'} dangerouslySetInnerHTML={{ __html: block.html }} />
         {blockEntries.map(([line, entry]) => {
-          // Редактируемая запись показывается формой (цитата не задваивается карточкой).
+          // Цитата не должна задваиваться карточкой.
           if (entry.editorOpen) {
             return (
               <CommentEditor
@@ -283,9 +270,7 @@ export function LineCommentedDocument({
   )
 }
 
-// StaleComments — комментарии от прошлой версии плана / закрытого вопроса: их можно посмотреть, скопировать
-// или убрать, но к новой версии они не прикрепляются. С unsentReason (документ не загрузился) устарелость
-// неизвестна: комментарии подписываются как неотправленные, а удаление называется Discard.
+// С unsentReason устарелость неизвестна: комментарии подписаны как неотправленные, удаление это Discard.
 export function StaleComments({
   entries,
   source,

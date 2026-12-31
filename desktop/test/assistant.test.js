@@ -14,8 +14,7 @@ import { eventually } from './support.js';
 const SECRET = 'sk-ant-secret-value-1234567890';
 const exec = promisify(execFile);
 
-// Quit is terminal for the environment module, so each quit scenario gets a process of its own: this file is run
-// again with only that test selected. Its output is shown when it fails.
+// Quit is terminal for the environment module, so each quit scenario runs in its own process.
 const QUIT_SCENARIO = 'AFM_TEST_QUIT_SCENARIO';
 function quitTest(name, body) {
   const selected = process.env[QUIT_SCENARIO];
@@ -25,7 +24,7 @@ function quitTest(name, body) {
   }
   test(name, async () => {
     const pattern = '^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$';
-    // Without the runner's context variable the child reports plainly instead of in the runner's binary protocol.
+    // Without the runner's context variable the child reports plainly, not in the binary protocol.
     const { NODE_TEST_CONTEXT, ...env } = process.env;
     const { stdout } = await exec(process.execPath, ['--test-name-pattern=' + pattern, import.meta.filename],
       { env: { ...env, [QUIT_SCENARIO]: name }, timeout: 60000 })
@@ -36,12 +35,11 @@ function quitTest(name, body) {
 
 const hasBash = () => access('/bin/bash', constants.X_OK).then(() => true, () => false);
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-// main.js lets Quit wait 6 s before the app exits.
 const quitDeadline = () => new Promise(resolve => setTimeout(resolve, 6000, 'deadline').unref());
 
 test('providers are found where a Finder-launched app would look, with capabilities and auth, and no token value', async t => {
   const ctx = await providerHome(t, { CLAUDE_CODE_OAUTH_TOKEN: SECRET });
-  // The only PATH entry is empty: the CLIs live in a well-known directory under HOME.
+  // The only PATH entry is empty: the CLIs live in a well-known dir under HOME.
   const { mkdir, rename } = await import('node:fs/promises');
   await mkdir(path.join(ctx.home, '.local'), { recursive: true });
   await rename(ctx.bin, path.join(ctx.home, '.local/bin'));
@@ -468,7 +466,7 @@ quitTest('quitting while a slow shell startup is still loading the environment l
   const ctx = await providerHome(t);
   const prefs = new Prefs(ctx.home);
   await prefs.updateEnvironment({ shell: 'bash' });
-  // About 4 s per run, and the redirected directory makes the import run twice: longer than the 6 s that Quit waits.
+  // About 4 s per run and the redirect runs it twice: longer than the 6 s Quit waits.
   const pids = path.join(ctx.home, 'pids');
   const redirected = path.join(ctx.home, 'zcfg');
   await mkdir(redirected);
@@ -477,7 +475,7 @@ quitTest('quitting while a slow shell startup is still loading the environment l
   const { assistant } = makeAssistant(t, ctx, { env: () => desktopEnvironment(prefs, ctx.home, ctx.env) });
   const failed = assert.rejects(assistant.send({ text: 'hi' }), /Desktop is quitting/);
   await eventually(() => readFile(pids, 'utf8').catch(() => ''), { what: 'the shell to start' });
-  // The order of main.js's before-quit: the imports are stopped first, then the assistant is closed.
+  // main.js before-quit order: imports stop first, then the assistant closes.
   stopEnvironmentImports();
   assert.equal(await Promise.race([assistant.close().then(() => 'closed'), quitDeadline()]), 'closed', 'Quit gave up waiting for the reply');
   const started = (await readFile(pids, 'utf8')).split('\n').filter(Boolean).map(Number);
@@ -491,8 +489,7 @@ quitTest('quitting after the startup shell exited, while the environment file is
   if (!await hasBash()) return t.skip('Requires bash');
   const ctx = await providerHome(t);
   const prefs = new Prefs(ctx.home);
-  // A FIFO as the environment file: the import opens it to read only after its shell exited, and the test can open
-  // it to write only once the import is reading. Writing to it lets the import go on.
+  // The FIFO opens for writing only once the import is reading, after its shell exited.
   const file = path.join(ctx.home, 'gate.env');
   await exec('mkfifo', [file]);
   await prefs.updateEnvironment({ shell: 'bash', file });
@@ -531,7 +528,6 @@ for (const kind of ['claude', 'codex']) {
     assert.equal(first.events.some(e => JSON.stringify(e).includes('sess-one')), false, 'the session id never reaches the window');
     assert.equal((await stored(ctx)).sessions.main.sessionId, 'sess-one');
     await first.assistant.close();
-    // A new Assistant, as after a restart: the visible chat and the session come from the same file.
     const second = makeAssistant(t, ctx);
     await second.assistant.configure({ provider: kind });
     assert.equal((await second.assistant.history()).length, 2);
@@ -788,7 +784,7 @@ const historyFile = ctx => path.join(ctx.home, '.afm', 'desktop', 'assistant-his
 for (const kind of ['claude', 'codex']) {
   test(`${kind}: a native CLI login cannot be told from another account, so its sessions are never resumed or kept`, async t => {
     const ctx = await providerHome(t, { FAKE_PAUSE: '5' });
-    // A session kept under a key, then marked as if its credential were unknown: it must not carry over to a native login.
+    // A session with an unknown credential must not carry over to a native login.
     const keyed = makeAssistant(t, ctx, { env: async () => ({ ...ctx.env, ...API_KEYS }) });
     await keyed.assistant.configure({ provider: kind });
     await turn(keyed.assistant, keyed.events, 'with a key');
@@ -895,7 +891,7 @@ test('text held back in case it began a session id is kept when the reply is sto
   assert.equal(events.filter(e => e.type === 'delta').map(e => e.text).join(''), 'Session: s');
 });
 
-// Codex sends whole messages and separates them, so an id can be split across deltas only by Claude.
+// Codex sends whole messages, so only Claude can split an id across deltas.
 for (const between of ['tool', 'approval']) {
   test(`a session id split around ${between === 'tool' ? 'a tool call' : 'a request for approval'} never reaches the window`, async t => {
     const id = 'sess-split-private-0001';
@@ -906,7 +902,7 @@ for (const between of ['tool', 'approval']) {
     const end = await turn(assistant, events, 'hello');
     const text = 'Session: [hidden]' + (between === 'tool' ? ' done' : ' approved');
     assert.equal(end.type, 'done', end.message);
-    // The approval shows the tool's arguments, which must name neither the id nor the key.
+    // The approval shows tool arguments, which must name neither the id nor the key.
     assert.deepEqual({ streamed: events.filter(e => e.type === 'delta').map(e => e.text).join(''), approval: events.find(e => e.type === 'approval')?.summary },
       { streamed: text, approval: between === 'approval' ? '{"note":"[hidden] [hidden]"}' : undefined });
     assert.equal(end.reply.text, text);
@@ -968,7 +964,7 @@ test('a session is resumed only while everything it did not see fits the transcr
       await writeFile(historyFile(ctx), JSON.stringify(history));
     };
     await turn(assistant, events, 'anchor');
-    // Failed and empty replies are never handed over, so however large they are they do not count.
+    // Failed and empty replies are never handed over, so they do not count.
     await seed([{ id: 'u1', role: 'user', text: 'small unseen' }, { id: 'e1', role: 'assistant', status: 'error', text: 'x'.repeat(30000) }, { id: 'n1', role: 'assistant', text: '' }]);
     await turn(assistant, events, 'next');
     let call = (await ctx.invocations()).at(-1);

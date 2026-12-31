@@ -7,13 +7,12 @@ const file = (line: number): CommentAnchor => ({
   kind: 'file', root: 'project', path: 'a.go', displayPath: 'project/a.go', reference: '[AFM file: "/w/a.go"]', etag: 'e1', line,
 })
 
-// Probe — тестовый «потребитель»: пробрасывает актуальный API наружу (живёт всё время, как App-уровень).
 function Probe({ out }: { out: { api: CommentsApi | null } }): null {
   out.api = useComments()
   return null
 }
 
-// FilesStub — Files-подобный потребитель: его размонтирование не должно трогать провайдер.
+// Его размонтирование не должно трогать провайдер.
 function FilesStub(): null {
   useComments()
   return null

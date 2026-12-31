@@ -25,8 +25,6 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// postAttachStatus POSTs an attach to the dashboard handler and returns the HTTP status, so a refusal can be
-// asserted too.
 func postAttachStatus(t *testing.T, handler http.Handler, stageID string, body map[string]string) int {
 	t.Helper()
 	raw, _ := json.Marshal(body)
@@ -38,8 +36,7 @@ func postAttachStatus(t *testing.T, handler http.Handler, stageID string, body m
 	return w.Code
 }
 
-// The on_message helper through the real dashboard API and the agent mesh adapter: refused before its stage
-// starts, accepted on a running stage, resting in watching; a stage agent's spawn answers without a message id.
+// Refused before its stage starts, watching once accepted; a stage agent's spawn answers without a message id.
 func TestOnMessage_AttachAndSpawnSurfacesOverTheRealStack(t *testing.T) {
 	binDir := writeFakeCodexHelper(t, "pass", "unused: no message is ever sent")
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))

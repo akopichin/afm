@@ -15,8 +15,7 @@ func TestServeSchemaCoversConfigStruct(t *testing.T) {
 	assertCovered(t, serveSchemaPath, reflect.TypeFor[serve.Config]())
 }
 
-// TestServeSchemaHasNoPropertiesMissingFromGo is the reverse walk: a schema property the strict parser would
-// reject must not exist.
+// A schema property the strict parser would reject must not exist.
 func TestServeSchemaHasNoPropertiesMissingFromGo(t *testing.T) {
 	doc := loadSchemaDocument(t, serveSchemaPath)
 	definitions, _ := doc["definitions"].(map[string]any)
@@ -55,8 +54,6 @@ func TestServeSchemaCompilesAsDraft7(t *testing.T) {
 	compileSchema(t, serveSchemaPath)
 }
 
-// TestServeSchemaMatchesParser keeps the editor schema and serve.ParseConfig in agreement on what a config
-// author hits.
 func TestServeSchemaMatchesParser(t *testing.T) {
 	sch := compileSchema(t, serveSchemaPath)
 	dir := t.TempDir()

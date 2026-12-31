@@ -11,7 +11,6 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// teamFlow is the fixture's two script stages plus one team member whose profile only an options file defines.
 func (pf *pipelineFixture) teamFlow(profile string) string {
 	return strings.Replace(pf.packageFlow("pkgflow"), "stages:", "team:\n  - {id: w, profile: "+profile+", title: W}\nstages:", 1)
 }
@@ -25,8 +24,7 @@ func (pf *pipelineFixture) writeOptions(content string) string {
 	return path
 }
 
-// A team agent created from an options profile keeps its saved profile: continuing without the options file is
-// what the engine accepts, so preflight must not call the profile unknown.
+// The engine accepts that, so preflight must not call the profile unknown.
 func TestPipelineResumeAcceptsSavedTeamMemberWithoutOptionsProfile(t *testing.T) {
 	pf := newPipelineFixture(t)
 	binDir := writeFakeCodexHelper(t, "pass", "Saved team member.")
@@ -51,8 +49,7 @@ func TestPipelineNewRunStillNeedsTheTeamProfile(t *testing.T) {
 	}
 }
 
-// What a template needs is checked before a run or a binding exists, and by the inspection of the package: the engine
-// would refuse the start later.
+// Checked before a run or binding exists: the engine would only refuse later.
 func TestPipelineRefusesATemplateNoRunCanUse(t *testing.T) {
 	for name, tc := range map[string]struct{ template, want string }{
 		"an unknown helper profile": {"{agents: [auto], assistants: ghost}", `"templates/work": unknown assistant profile "ghost"`},
@@ -71,7 +68,6 @@ func TestPipelineRefusesATemplateNoRunCanUse(t *testing.T) {
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-			// The banner is printed once the preflight has passed, before a worktree or a container is made.
 			code, stdout, stderr := pf.runAfm("--pipeline", dir)
 			if code == 0 || !strings.Contains(stderr, tc.want) || stdout != "" || len(pf.runDirs()) != 0 || len(pf.bindings()) != 0 {
 				t.Errorf("run: code=%d runs=%v stdout=%s stderr=%s; want %q from the preflight", code, pf.runDirs(), stdout, stderr, tc.want)
@@ -84,7 +80,6 @@ func TestPipelineRefusesATemplateNoRunCanUse(t *testing.T) {
 	}
 }
 
-// Options with an invalid profile id are refused before a run exists even when the flow declares no helpers.
 func TestPipelineRejectsInvalidProfileRegistryWithoutDeclaredHelpers(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", nil)
@@ -95,8 +90,7 @@ func TestPipelineRejectsInvalidProfileRegistryWithoutDeclaredHelpers(t *testing.
 	}
 }
 
-// A recipe alias is a wrapper file name in Docker: one that climbs out of the wrapper directory must stop the start
-// before the engine opens a run and writes anything.
+// A recipe alias is a wrapper file name in Docker: it must not climb out of the wrapper directory.
 func TestPipelineRejectsTraversingRecipeAliasBeforeAnyRun(t *testing.T) {
 	pf := newPipelineFixture(t)
 	sentinel := filepath.Join(pf.root, "escaped.txt")
@@ -115,7 +109,6 @@ func TestPipelineRejectsTraversingRecipeAliasBeforeAnyRun(t *testing.T) {
 	}
 }
 
-// With a helper profile that selects another command, the role report names the executor the helper really runs.
 func TestDescribeRolesReportsEffectiveHelperProfileExecutor(t *testing.T) {
 	m := pipeline.Manifest{Name: "tpkg", Roles: map[string]pipeline.Role{"reviewer": {Command: "tpkg-helper", Profile: "tpkg-reviewer"}}}
 	cfg := config.Config{}
@@ -142,8 +135,7 @@ func TestDescribeRolesReportsEffectiveHelperProfileExecutor(t *testing.T) {
 	}
 }
 
-// A profile without a command inherits the executor of wherever the helper starts (its parent, stage or client), so
-// the report names that rule instead of a fixed executor such as client.command.
+// The report names the inheritance rule, not a fixed executor.
 func TestDescribeRolesReportsInheritedHelperExecutorAsContextDependent(t *testing.T) {
 	m := pipeline.Manifest{Name: "tpkg", Roles: map[string]pipeline.Role{"reviewer": {Command: "tpkg-reviewer", Profile: "tpkg-reviewer"}}}
 	cfg := config.Config{}
@@ -160,10 +152,8 @@ func TestDescribeRolesReportsInheritedHelperExecutorAsContextDependent(t *testin
 	}
 }
 
-// inheritedOrder is how the report words the executor of a profile without a command.
 const inheritedOrder = "the delegating agent's executor, else stage.command, else client.command"
 
-// roleWire is a role report as inspect --json prints it.
 func roleWire(t *testing.T, role roleReport) map[string]any {
 	t.Helper()
 	data, err := json.Marshal(role)

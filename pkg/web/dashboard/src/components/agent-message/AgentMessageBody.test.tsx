@@ -10,7 +10,6 @@ describe('AgentMessageBody', () => {
     expect(screen.getByText('Two tests fail.')).toBeInTheDocument()
     expect(screen.getByText('Needs changes')).toHaveAttribute('data-verdict', 'needs_changes')
     expect(screen.getByText('Raw')).toBeInTheDocument()
-    // The raw text is mounted only while "Raw" is open.
     expect(screen.queryByText(RESULT)).toBeNull()
     fireEvent.click(screen.getByText('Raw'))
     expect(await screen.findByText(RESULT)).toBeInTheDocument()

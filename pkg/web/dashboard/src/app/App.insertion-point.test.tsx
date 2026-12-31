@@ -21,7 +21,6 @@ const REASON = 'stage plan of tasks: plan/stages.json:\nstage "first" uses an un
 
 const stageView = (id: string, status: string, extra: Record<string, unknown> = {}) =>
   ({ id, name: `The ${id}`, status, updated_at: '2026-12-01T10:00:00Z', show_plan: false, show_dialog: false, ...extra })
-// The server shows a point only when it stands; its panel comes with it.
 const point = (status: string, extra: Record<string, unknown> = {}) => {
   const stands = status === 'failed' || status === 'paused'
   return stageView('tasks', status, { stages_from: 'plan/stages.json', show_plan: stands, ...(stands ? {} : { hidden: true }), ...extra })
@@ -51,7 +50,7 @@ function setup(first: unknown[], { mesh = false } = {}) {
 }
 
 let seq = 0
-// The page is not mounted again: the next status comes after a live event, as in a running flow.
+// No remount: the next status comes after a live event.
 async function statusBecomes(next: unknown[]) {
   stages = next
   seq += 1
@@ -85,7 +84,6 @@ it('shows only the ordinary stages before the insertion and the added ones at th
   ])
   await waitFor(() => expect(railStages()).toEqual(['plan', 'first', 'second', 'check']))
   expect(progress()).toBe('1 of 4 done')
-  // The workspace follows the run into the first of them.
   await waitFor(() => expect(title()).toHaveTextContent('first'))
 })
 
@@ -126,7 +124,6 @@ it('a failed insertion point has no agent to write to and takes no helper', asyn
   expect(screen.queryByRole('combobox', { name: 'Message the mesh' })).toBeNull()
   expect(requested().filter((url) => url.includes('assistant-profiles') && url.includes('tasks'))).toEqual([])
 
-  // The same run offers both on a stage with an agent.
   fireEvent.click(within(rail()).getByRole('button', { name: /^other/ }))
   expect(await screen.findByRole('combobox', { name: 'Message the mesh' })).toBeInTheDocument()
 })

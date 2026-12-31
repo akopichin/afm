@@ -108,7 +108,6 @@ describe('useElapsed', () => {
     act(() => {
       vi.advanceTimersByTime(5000)
     })
-    // Компонент размонтирован — значение из последнего рендера не меняется.
     expect(result.current).toBe(2000)
   })
 })

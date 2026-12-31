@@ -31,12 +31,11 @@ func TestParseLoopbackURL(t *testing.T) {
 		case err != nil || u.String() != tt.want:
 			t.Errorf("ParseLoopbackURL(%q) = %v, %v; want %q", tt.in, u, err, tt.want)
 		default:
-			// Accepted as expected.
 		}
 	}
 }
 
-// A rejected URL may carry a password; no error may repeat any part of it.
+// No error may repeat any part of a URL with a password.
 func TestParseLoopbackURLErrorsNeverEchoCredentials(t *testing.T) {
 	for _, in := range []string{
 		"http://user:hunter2@127.0.0.1:8080",

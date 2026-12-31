@@ -1,10 +1,10 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
-// Собираем assets рядом с исходниками для pkg/web/embed.go; emptyOutDir:false запрещает Vite стирать исходники.
+// Assets рядом с исходниками для pkg/web/embed.go; emptyOutDir:false, чтобы Vite их не стёр.
 export default defineConfig({
   plugins: [react()],
-  // Относительные пути к ассетам — бандл может отдаваться с любого префикса.
+  // Бандл может отдаваться с любого префикса.
   base: './',
   build: {
     outDir: '.',
@@ -21,7 +21,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
-    // Enable raw CSS imports for skin contract tests; Vitest otherwise replaces CSS with empty strings.
+    // Raw CSS imports for skin contract tests; Vitest otherwise yields empty strings.
     css: true,
   },
 })

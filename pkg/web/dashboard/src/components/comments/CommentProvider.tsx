@@ -22,8 +22,7 @@ import {
   type SentRevision,
 } from './comment-state'
 
-// FrozenSend — пакет, зафиксированный в момент нажатия Send: повтор после ошибки отправляет ровно его же,
-// а новый ввод остаётся следующей редакцией.
+// Зафиксирован в момент Send: повтор шлёт ровно его, новый ввод — следующая редакция.
 export type FrozenSend = {
   recipientId: string
   route: 'mesh' | 'assistant'
@@ -32,8 +31,7 @@ export type FrozenSend = {
   revisions: SentRevision[]
 }
 
-// Deliver не должен зависеть от размонтируемых компонентов: он может выполняться и повторяться после
-// закрытия Files.
+// Может выполняться после закрытия Files: не зависеть от размонтируемых компонентов.
 export type Deliver = (frozen: Readonly<FrozenSend>, requestId: string) => Promise<unknown>
 
 export type CommentsApi = {
@@ -43,26 +41,25 @@ export type CommentsApi = {
   edit: (key: string, text: string) => void
   save: (key: string) => void
   fold: (key: string) => void
-  // foldFile — сворачивает открытые формы файла при уходе из него; ссылка стабильна между рендерами.
+  // Ссылка стабильна между рендерами.
   foldFile: (root: string, path: string) => void
-  // saveAndFold — Save/Add: сохраняет и сворачивает форму; пустой текст ничего не меняет в сохранённом.
+  // Пустой текст сохранённое не меняет.
   saveAndFold: (key: string) => void
   discard: (key: string) => void
   setRecipient: (key: string, recipientId: string) => void
   reanchor: (key: string, target: Reanchor) => void
-  // rememberRecipient — адресат по умолчанию для новых комментариев, не меняя существующие (Send all).
+  // Существующие комментарии не меняет.
   rememberRecipient: (recipientId: string) => void
-  // scroll — положение просмотра документа по ключу; живёт в ране, чтобы переживать размонтирование панели.
+  // Живёт в ране, переживает размонтирование панели.
   scroll: { get: (key: string) => number | undefined; set: (key: string, top: number) => void }
-  // acknowledge — подтверждение приёма вне send (план, ответ на вопрос): снимает только захваченные ревизии.
-  // Функция привязана к эпохе рана, поэтому вызов, взятый до смены рана, ничего не тронет в новом.
+  // Снимает только захваченные ревизии; привязана к эпохе, вызов прошлого рана новый не тронет.
   acknowledge: (sent: readonly SentRevision[]) => void
   send: {
     pending: boolean
     error: string | null
     operation: Readonly<FrozenSend> | null
     accepted: { count: number; recipientId: string } | null
-    // start игнорируется, пока есть неразрешённая операция: разрешить её можно только retry или cancel.
+    // Игнорируется, пока есть неразрешённая операция: её разрешают retry или cancel.
     start: (frozen: FrozenSend, deliver: Deliver) => void
     retry: () => void
     cancel: () => void
@@ -71,7 +68,7 @@ export type CommentsApi = {
 }
 
 type Accepted = { count: number; recipientId: string }
-// RunComments — всё, что принадлежит одному ране; смена рана сбрасывает целиком.
+// Смена рана сбрасывает всё.
 type RunComments = { comments: CommentState; operation: Readonly<FrozenSend> | null; accepted: Accepted | null }
 
 function emptyRun(epoch: number): RunComments {
@@ -86,8 +83,7 @@ export function useComments(): CommentsApi {
   return api
 }
 
-// CommentProvider — run-scoped хранилище комментариев и единственная операция отправки. Монтируется выше
-// PlanPanel, DialogChannel и FileBrowserProvider, поэтому закрытие Files не отменяет запрос и не теряет текст.
+// Монтируется выше Files, поэтому его закрытие не отменяет запрос и не теряет текст.
 export function CommentProvider({ runId, children }: { runId: string; children: ReactNode }): React.ReactElement {
   const epoch = useRunEpoch(runId)
   const [run, setRun] = useState(() => emptyRun(epoch))
@@ -97,15 +93,14 @@ export function CommentProvider({ runId, children }: { runId: string; children: 
     setRun((r) => ({ ...r, comments: change(r.comments) }))
   }, [])
 
-  // Фенс по epoch: ответ запроса прошлого рана не вызовет onSuccess в новом.
+  // Фенс по epoch: ответ прошлого рана не вызовет onSuccess в новом.
   const submitter = useRetryableSubmit<FrozenSend>('comments', String(epoch))
   const { submit } = submitter
   const deliverRef = useRef<Deliver | null>(null)
 
   const launch = useCallback(
     (frozen: FrozenSend, deliver: Deliver) => {
-      // Состояние операции пишем внутри send: он вызывается, только если submit действительно запускает
-      // запрос, поэтому второй Send при pending не подменяет ни пакет, ни deliver.
+      // Пишем внутри send: второй Send при pending не подменит ни пакет, ни deliver.
       submit(
         frozen,
         (payload, requestId) => {
@@ -138,7 +133,7 @@ export function CommentProvider({ runId, children }: { runId: string; children: 
     if (operation !== null && deliver !== null) launch(operation, deliver)
   }, [operation, launch])
 
-  // Позиции прокрутки не влияют на рендер, поэтому лежат в ref; смена рана заводит новую карту.
+  // Не влияет на рендер, поэтому ref.
   const scrollRef = useRef({ epoch, tops: new Map<string, number>() })
   if (scrollRef.current.epoch !== epoch) scrollRef.current = { epoch, tops: new Map() }
   const scroll = useMemo(

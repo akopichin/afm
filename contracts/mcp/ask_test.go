@@ -71,7 +71,6 @@ func TestAskQuestion_NumberingIgnoresOtherPhasesAndFollowsMax(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// planning has q2 answered (answer file only) and a non-numeric manual id: next is q3.
 	if got := mustAsk(t, dir, "planning", askPayload("next?")).ID; got != "q3" {
 		t.Fatalf("id = %q, want q3", got)
 	}
@@ -109,12 +108,11 @@ func TestAskQuestion_AnsweredLastIdenticalReturnsSameID(t *testing.T) {
 	if err := WriteAnswerFile(dir, "planning", first.ID, "yes", false); err != nil {
 		t.Fatal(err)
 	}
-	// The command was cut off after the answer arrived: a retry must not start a new q2.
+	// The command was cut off after the answer arrived.
 	again := mustAsk(t, dir, "planning", askPayload("Proceed?"))
 	if again.ID != "q1" || again.Created {
 		t.Fatalf("again = %+v, want existing q1", again)
 	}
-	// A different question after the answer moves on.
 	if next := mustAsk(t, dir, "planning", askPayload("Another?")); next.ID != "q2" {
 		t.Fatalf("next = %+v, want q2", next)
 	}
@@ -131,7 +129,6 @@ func TestAskQuestion_AnsweredEarlierIdenticalIsNewQuestion(t *testing.T) {
 	}
 }
 
-// writeQuestionFile lays out a question number AskQuestion would only reach after many turns.
 func writeQuestionFile(t *testing.T, dir, phase, id, text string) {
 	t.Helper()
 	raw, err := encodeQuestion(id, askPayload(text))
@@ -143,7 +140,6 @@ func writeQuestionFile(t *testing.T, dir, phase, id, text string) {
 	}
 }
 
-// Questions order by number, not by file name: q10 comes after q9 and q2.
 func TestAskQuestion_OrderIsNumericPastNine(t *testing.T) {
 	dir := t.TempDir()
 	for _, id := range []string{"q2", "q9", "q10"} {
@@ -212,7 +208,6 @@ func TestAskQuestion_ConcurrentAsksNeverOverwrite(t *testing.T) {
 	ids := make(chan string, n)
 	for i := range n {
 		wg.Go(func() {
-			// Different texts: all but one lose to the open question, but the winners must be distinct files.
 			res, err := AskQuestion(dir, "planning", askPayload("question "+string(rune('a'+i))))
 			if err == nil {
 				ids <- res.ID
@@ -248,7 +243,6 @@ func TestAskQuestion_NumberRaceRetriesNextID(t *testing.T) {
 	}
 	t.Cleanup(func() { askBeforeLink = nil })
 	res, err := AskQuestion(dir, "planning", askPayload("mine"))
-	// The foreign q1 is open with another text, so the retry reports it instead of clobbering it.
 	if err == nil {
 		t.Fatalf("res = %+v, want question_pending for the foreign q1", res)
 	}

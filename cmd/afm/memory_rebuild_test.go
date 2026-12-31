@@ -52,8 +52,6 @@ func TestParseCommitFlags_NoCommitFalseDoesNotForceNoCommit(t *testing.T) {
 	}
 }
 
-// TestParseCommitFlags_NoCommitTrueForcesNoCommit is the positive control:
-// a bare --no-commit (value true) still forces no-commit as before.
 func TestParseCommitFlags_NoCommitTrueForcesNoCommit(t *testing.T) {
 	cmd := newMemoryRebuildCmd()
 	if err := cmd.Flags().Parse([]string{"--no-commit"}); err != nil {
@@ -121,10 +119,7 @@ func TestResolveExplicitRunDir_RejectsSymlink(t *testing.T) {
 	}
 }
 
-// --- rebuildHandler integration test helpers -------------------------------
-
-// nonEmptyDatasetYAML — валидный reflect_dataset.yaml (та же форма, что и
-// pkg/memorypipeline's аналог), используется fakeMemoryRunner для KindReflect.
+// Та же форма, что в тестах pkg/memorypipeline.
 const nonEmptyDatasetYAML = `project_level:
   - prompt: "p1"
     chosen: "c1"
@@ -133,7 +128,6 @@ const nonEmptyDatasetYAML = `project_level:
 session_level: []
 `
 
-// fakeMemoryRunner подменяет reflect/aggregate/prioritize/update без реальных агентов.
 func fakeMemoryRunner() implmemorypipeline.AgentRunner {
 	return func(_ context.Context, spec implmemorypipeline.AgentSpec) error {
 		switch spec.Kind {
@@ -151,14 +145,12 @@ func fakeMemoryRunner() implmemorypipeline.AgentRunner {
 	}
 }
 
-// isolateHome prevents the developer's global Docker config from affecting rebuild tests.
+// The developer's global Docker config must not affect rebuild tests.
 func isolateHome(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 }
 
-// withFakeMemoryPipeline overrides newRebuildPipeline for the duration of the test so rebuildHandler never
-// spawns a real agent process; restores the original seam on cleanup.
 func withFakeMemoryPipeline(t *testing.T) {
 	t.Helper()
 	prev := newRebuildPipeline
@@ -168,8 +160,6 @@ func withFakeMemoryPipeline(t *testing.T) {
 	}
 }
 
-// writeFlowFile writes yaml content to a flow file under dir and returns its
-// absolute path.
 func writeFlowFile(t *testing.T, dir, name, content string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -179,8 +169,6 @@ func writeFlowFile(t *testing.T, dir, name, content string) string {
 	return path
 }
 
-// mkRunCLI creates a run directory under base with real FSM transitions for each given stage id, mirroring
-// pkg/state's own mkRun test helper.
 func mkRunCLI(t *testing.T, base, name string, statuses map[string]state.StageStatus) string {
 	t.Helper()
 	runDir := filepath.Join(base, name)
@@ -207,8 +195,7 @@ func mkRunCLI(t *testing.T, base, name string, statuses map[string]state.StageSt
 	return runDir
 }
 
-// writeStageSession creates <runDir>/<stageID>/execution_summary.md — the minimal artifact
-// SourceInventory.HasAgentSession recognizes as a real agent session.
+// The minimal artifact SourceInventory.HasAgentSession recognizes as an agent session.
 func writeStageSession(t *testing.T, runDir, stageID string) {
 	t.Helper()
 	dir := filepath.Join(runDir, stageID)
@@ -232,8 +219,6 @@ stages:
       mode: rw
 `
 
-// --- Step 1: preflight gates, before any pipeline/agent is touched ---------
-
 func TestRebuildHandler_MissingMemoryConfig(t *testing.T) {
 	isolateHome(t)
 	dir := chdirTemp(t)
@@ -252,8 +237,7 @@ stages:
 func TestRebuildHandler_NoWritableTarget(t *testing.T) {
 	isolateHome(t)
 	dir := chdirTemp(t)
-	// memory.mode:w set, but no stage declares reflect at all — review #12:
-	// a bare mode:w is not "writable" without an actual write-reflect stage.
+	// A bare mode:w is not writable without a write-reflect stage.
 	flowPath := writeFlowFile(t, dir, "flow.yaml", `name: testflow
 memory:
   path: memory
@@ -268,8 +252,6 @@ stages:
 		t.Fatalf("want 'no writable memory target' error, got %v", err)
 	}
 }
-
-// --- stage-set mismatch (independent of AllDone, review #1) ----------------
 
 func TestCheckStageSetMatchesExact_SortedMissingAndExtra(t *testing.T) {
 	rs := state.RunState{Stages: map[string]state.StageState{
@@ -290,8 +272,7 @@ func TestCheckStageSetMatchesExact_SortedMissingAndExtra(t *testing.T) {
 func TestRebuildHandler_StageSetMismatch(t *testing.T) {
 	isolateHome(t)
 	dir := chdirTemp(t)
-	// current flow declares TWO stages; the historical run only ever ran s1 — checkStageSetMatchesExact must
-	// catch this even though resolveExplicitRunDir does not filter by topology.
+	// resolveExplicitRunDir does not filter by topology.
 	flowPath := writeFlowFile(t, dir, "flow.yaml", `name: testflow
 memory:
   path: memory
@@ -321,8 +302,6 @@ stages:
 	}
 }
 
-// --- no completed run: the error names what was searched ---
-
 func TestRebuildHandler_NoRunNamesTheFlowOrWorktree(t *testing.T) {
 	isolateHome(t)
 	dir := chdirTemp(t)
@@ -333,8 +312,6 @@ func TestRebuildHandler_NoRunNamesTheFlowOrWorktree(t *testing.T) {
 		t.Fatalf("the error must name the flow, got: %v", err)
 	}
 }
-
-// --- explicit --run on an incomplete run (AllDone check) --------------------
 
 func TestRebuildHandler_ExplicitRunIncomplete(t *testing.T) {
 	isolateHome(t)
@@ -352,8 +329,6 @@ func TestRebuildHandler_ExplicitRunIncomplete(t *testing.T) {
 	}
 }
 
-// --- an active run (live afm process holding the flock) ---------------------
-
 func TestRebuildHandler_ActiveRunLocked(t *testing.T) {
 	isolateHome(t)
 	dir := chdirTemp(t)
@@ -362,7 +337,7 @@ func TestRebuildHandler_ActiveRunLocked(t *testing.T) {
 		map[string]state.StageStatus{"s1": state.StatusDone})
 	writeStageSession(t, runDir, "s1")
 
-	// Simulate a live `afm run` still holding the run's flock.
+	// A live `afm run` still holds the run's flock.
 	store, err := implstate.Open(runDir, []string{"s1"})
 	if err != nil {
 		t.Fatalf("state.Open: %v", err)
@@ -377,8 +352,6 @@ func TestRebuildHandler_ActiveRunLocked(t *testing.T) {
 		t.Errorf("expected friendly ErrRunLocked message, got: %v", err)
 	}
 }
-
-// --- stale "promoting" manifest from a prior attempt: warning, not error ----
 
 func TestRebuildHandler_StalePromotingManifestWarns(t *testing.T) {
 	isolateHome(t)
@@ -409,8 +382,6 @@ func TestRebuildHandler_StalePromotingManifestWarns(t *testing.T) {
 		t.Fatalf("expected stale-promotion warning in stdout, got: %s", out)
 	}
 }
-
-// --- headline guarantee: dry-run touches neither the FSM nor any target ----
 
 func TestRebuildHandler_DryRun_NoFSMMutation(t *testing.T) {
 	isolateHome(t)
@@ -463,12 +434,10 @@ func TestRebuildHandler_DryRun_NoFSMMutation(t *testing.T) {
 	}
 }
 
-// --- persistent --dir resolves runsDir/memory under it ----------------------
-
 func TestRebuildHandler_PersistentDirResolvesRunsDir(t *testing.T) {
 	isolateHome(t)
 	withFakeMemoryPipeline(t)
-	chdirTemp(t) // an unrelated cwd — the handler must NOT fall back to it
+	chdirTemp(t) // an unrelated cwd the handler must not fall back to
 	custom := t.TempDir()
 
 	prevRootDir := rootDir
@@ -484,8 +453,7 @@ func TestRebuildHandler_PersistentDirResolvesRunsDir(t *testing.T) {
 		t.Fatalf("rebuildHandler: %v", err)
 	}
 
-	// The attempt's work dir must have been allocated under the CUSTOM dir's run, proving
-	// runsDir()/engine.ResolveMemoryDir honored rootDir rather than the process's actual cwd.
+	// Under the custom dir's run, not the process's cwd.
 	matches, err := filepath.Glob(filepath.Join(runDir, "memory-rebuild", "*", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -494,8 +462,6 @@ func TestRebuildHandler_PersistentDirResolvesRunsDir(t *testing.T) {
 		t.Fatalf("expected exactly one manifest under custom --dir run, got %v", matches)
 	}
 }
-
-// --- --worktree finds the run and resolves memory under .worktrees/<name> --
 
 func TestRebuildHandler_WorktreeMissingFails(t *testing.T) {
 	isolateHome(t)
@@ -513,7 +479,7 @@ func TestRebuildHandler_WorktreeMissingFails(t *testing.T) {
 	if !strings.Contains(err.Error(), filepath.Join(dir, ".worktrees", "feature-x")) {
 		t.Errorf("error should name the expected path, got: %v", err)
 	}
-	// No manifest written anywhere under .afm/runs — the failure happened before any run was even looked up.
+	// The failure happened before any run was looked up.
 	matches, _ := filepath.Glob(filepath.Join(dir, ".afm", "runs", "*", "memory-rebuild", "*", "manifest.json"))
 	if len(matches) != 0 {
 		t.Errorf("expected no manifest to be written, got %v", matches)
@@ -531,7 +497,6 @@ func TestRebuildHandler_WorktreeUsesWorktreeRunsAndMemoryDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A plain-flow-name run (must NOT be picked when --worktree is given) and a feature-x run (must be).
 	plainRunDir := mkRunCLI(t, filepath.Join(dir, ".afm", "runs"), "testflow-20260101-000000-aaaa",
 		map[string]state.StageStatus{"s1": state.StatusDone})
 	writeStageSession(t, plainRunDir, "s1")
@@ -565,17 +530,13 @@ func TestRebuildHandler_WorktreeUsesWorktreeRunsAndMemoryDir(t *testing.T) {
 		t.Errorf("manifest MemoryDir = %q, want %q", manifest.MemoryDir, wantMemDir)
 	}
 
-	// Control: no manifest was ever written under the plain-flow-name run.
 	plainMatches, _ := filepath.Glob(filepath.Join(plainRunDir, "memory-rebuild", "*", "manifest.json"))
 	if len(plainMatches) != 0 {
 		t.Errorf("expected no manifest under the plain-flow-name run, got %v", plainMatches)
 	}
 }
 
-// --- Task 12: commit path hardening -----------------------------------
-
-// initGitRepoCLI initializes a git repo in a fresh t.TempDir() with a local user.email/name configured, so
-// commits work without touching global git config. Returns the repo root.
+// Local user config, so commits work without touching the global one.
 func initGitRepoCLI(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
@@ -626,7 +587,7 @@ func TestCommitPreflight_RejectsPreStagedChangesUnderMemDir(t *testing.T) {
 	}
 }
 
-// afm started from a git hook inherits the hook's GIT_DIR: the preflight must still look at the memory repository.
+// afm started from a git hook inherits its GIT_DIR.
 func TestCommitPreflight_IgnoresTheCallersGitEnvironment(t *testing.T) {
 	caller := initGitRepoCLI(t)
 	repo := initGitRepoCLI(t)
@@ -656,7 +617,6 @@ func TestCommitPreflight_ClonesCleanlyWhenNothingStaged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(memDir, "memory.md"), []byte("# rules\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	// Not staged (no `git add`) -> preflight must pass.
 	if err := commitPreflight(memDir); err != nil {
 		t.Fatalf("commitPreflight: %v", err)
 	}
@@ -675,8 +635,7 @@ func TestCommitPreflight_WorksWhenMemDirDoesNotExistYet(t *testing.T) {
 }
 
 func TestCommitPreflight_NonGitAncestorIsNoOp(t *testing.T) {
-	// Not inside any git repo at all -> preflight defers to the real commit
-	// attempt to surface the error, not itself.
+	// Outside a git repo the preflight leaves the error to the real commit.
 	dir := t.TempDir()
 	memDir := filepath.Join(dir, "memory")
 	if err := commitPreflight(memDir); err != nil {
@@ -684,8 +643,6 @@ func TestCommitPreflight_NonGitAncestorIsNoOp(t *testing.T) {
 	}
 }
 
-// newAwaitingCommitManifest writes a manifest already parked at StatusAwaitingCommit — the exact state
-// maybeCommit receives it in from rebuildHandler.
 func newAwaitingCommitManifest(t *testing.T, manifestPath, runID string) {
 	t.Helper()
 	m := implmemorypipeline.NewRunningManifest(implmemorypipeline.OperationMeta{RunID: runID})
@@ -696,8 +653,7 @@ func newAwaitingCommitManifest(t *testing.T, manifestPath, runID string) {
 }
 
 func TestMaybeCommit_FailureMarksManifestFailed(t *testing.T) {
-	// memDir does not exist and is not a git repo -> CommitPaths' own `git
-	// add -- <path>` fails immediately (a real error, not "no diff").
+	// Not a git repo, so `git add` fails with a real error, not "no diff".
 	dir := t.TempDir()
 	memDir := filepath.Join(dir, "memory")
 	manifestPath := filepath.Join(dir, "manifest.json")
@@ -719,7 +675,6 @@ func TestMaybeCommit_FailureMarksManifestFailed(t *testing.T) {
 	if lerr != nil {
 		t.Fatalf("LoadManifest: %v", lerr)
 	}
-	// Commit failure must mark the manifest failed with its error and FinishedAt.
 	if got.Status != implmemorypipeline.StatusFailed {
 		t.Fatalf("want manifest Status=%q, got %q", implmemorypipeline.StatusFailed, got.Status)
 	}
@@ -749,8 +704,7 @@ func TestMaybeCommit_SuccessRecordsCommitCreatedAndSHA(t *testing.T) {
 		RunID: "testflow-20260101-000000-aaaa",
 		Targets: []implmemorypipeline.TargetResult{
 			{FinalPath: target, Changed: true, Published: true},
-			// An unpublished/unchanged target must not be swept into the
-			// commit's pathspec.
+			// An unpublished target must not be swept into the pathspec.
 			{FinalPath: filepath.Join(memDir, "other.md"), Changed: false, Published: false},
 		},
 	}

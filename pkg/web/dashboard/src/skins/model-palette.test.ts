@@ -2,15 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { EXTENDED_FIRST_ORDINAL, extendedHue, PALETTE_SIZE } from '../lib/model-colors'
 import { colorOf, contrast, MODES, oklabDistance, oklchToRgba, paletteOf, SKINS, type Vars } from './palette'
 
-// Model colours mark bars, dots and timeline jobs. Every mark also has a text label, so the bar to meet is the
-// 3:1 floor for graphics on the two surfaces they sit on, plus enough spread to tell neighbours apart.
+// Every mark has a text label, so the floor is 3:1 for graphics plus enough spread between neighbours.
 
 const SURFACES = ['--surface-raised', '--surface-canvas']
-// 20 models: the 12 palette slots and 8 generated ones. Beyond that the colours get closer on the hue circle and
-// the text label carries the identity.
+// 12 palette slots and 8 generated; beyond that the label carries identity.
 const GENERATED = 8
 const MIN_GRAPHIC_CONTRAST = 3
-// A just-noticeable difference in OKLab is about 0.02; the first three colours are the ones every run uses.
+// OKLab JND is about 0.02.
 const MIN_SPREAD = 0.02
 const MIN_SPREAD_FROM_FIRST_THREE = 0.024
 

@@ -15,25 +15,21 @@ import (
 var rootDir string
 var debugEnabled bool
 
-// rootDirFlag and rootDirEnv name the afm root: the flag wins over the environment variable, and without both it is
-// the current directory (resolveRootDir).
+// The flag wins over the environment variable; without both the root is the current directory.
 const (
 	rootDirFlag = "dir"
 	rootDirEnv  = "AFM_DIR"
 )
 
-// version вшивается через -ldflags "-X main.version=…" при сборке
-// (Makefile build/install, Dockerfile.runtime ARG AFM_VERSION). По умолчанию "dev".
+// Вшивается при сборке через -ldflags "-X main.version=…".
 var version = "dev"
 
-// absRootDir — afm-root (rootDir: флаг --dir, иначе AFM_DIR, иначе ".") абсолютным путём на момент вызова.
-// Пути, выведенные из afm-root (раны, worktree, root_dir, память), уходят агентам, чей CWD может быть
-// worktree, поэтому они должны быть абсолютными.
+// Абсолютный: пути из afm-root уходят агентам, чей CWD может быть worktree.
 func absRootDir() string {
 	return absPath(rootDir)
 }
 
-// absPath is filepath.Abs that keeps the path as is when the working directory is unreadable.
+// Keeps the path as is when the working directory is unreadable.
 func absPath(p string) string {
 	if abs, err := filepath.Abs(p); err == nil {
 		return abs
@@ -41,24 +37,19 @@ func absPath(p string) string {
 	return p
 }
 
-// fmDir возвращает путь к служебному каталогу .afm относительно rootDir. rootDir задаётся флагом --dir,
-// иначе переменной AFM_DIR, иначе "." (PersistentPreRunE в корневой команде).
 func fmDir() string {
 	return filepath.Join(rootDir, config.AfmDir)
 }
 
-// runsDir возвращает путь к каталогу с ранами внутри .afm.
 func runsDir() string {
 	return filepath.Join(fmDir(), "runs")
 }
 
-// flowsDir возвращает путь к каталогу с flow.yaml внутри .afm.
 func flowsDir() string {
 	return filepath.Join(fmDir(), "flows")
 }
 
-// resolveRootDir определяет базовую директорию для .afm по приоритету: явный флаг --dir важнее переменной
-// окружения AFM_DIR, а та важнее текущей директории. dirFlag пуст, если флаг не задан.
+// dirFlag пуст, если флаг не задан.
 func resolveRootDir(dirFlag, envDir string) string {
 	switch {
 	case dirFlag != "":
@@ -70,7 +61,6 @@ func resolveRootDir(dirFlag, envDir string) string {
 	}
 }
 
-// resolveDebug: флаг --debug важнее env AFM_DEBUG (1/true/yes/on).
 func resolveDebug(flag bool, env string) bool {
 	if flag {
 		return true
@@ -79,8 +69,7 @@ func resolveDebug(flag bool, env string) bool {
 	return enabled
 }
 
-// parseEnvBool разбирает булево значение env: 1/true/yes/on и 0/false/no/off, пустое — выключено.
-// known=false для любого другого значения.
+// Пустое значение выключено; known=false для неизвестного.
 func parseEnvBool(env string) (enabled, known bool) {
 	switch strings.ToLower(strings.TrimSpace(env)) {
 	case "1", "true", yesString, "on":
@@ -93,14 +82,14 @@ func parseEnvBool(env string) (enabled, known bool) {
 }
 
 func main() {
-	// A copy of afm started as an agent's process group anchor does nothing else (see pkg/executor).
+	// A copy of afm started as an agent's process group anchor does nothing else.
 	if host.Bootstrap(os.Args) {
 		return
 	}
 	os.Exit(runMain(os.Args[1:]))
 }
 
-// runMain возвращает код завершения команды без os.Exit, чтобы его можно было проверить в тестах.
+// Без os.Exit, чтобы код завершения можно было проверить в тестах.
 func runMain(args []string) int {
 	root := newRootCmd()
 	root.SetArgs(args)
@@ -111,7 +100,6 @@ func runMain(args []string) int {
 
 	var subprocessErr *docker.SubprocessExitError
 	if errors.As(err, &subprocessErr) {
-		// Возвращаем код завершения контейнера, включая сигнальный выход.
 		return subprocessErr.Code
 	}
 
@@ -139,13 +127,13 @@ func newRootCmd() *cobra.Command {
 			rootDir = resolveRootDir(rootDir, os.Getenv(rootDirEnv))
 			debugEnabled = resolveDebug(debugEnabled, os.Getenv("AFM_DEBUG"))
 			if debugEnabled {
-				// чтобы re-exec внутри Docker тоже логировал (launcher прокидывает AFM_DEBUG)
+				// чтобы re-exec внутри Docker тоже логировал
 				_ = os.Setenv("AFM_DEBUG", "1")
 			}
 			return nil
 		},
 	}
-	root.Version = version // cobra регистрирует флаг --version
+	root.Version = version
 	root.PersistentFlags().StringVar(&rootDir, rootDirFlag, "", "base directory for .afm (default: current dir, env: AFM_DIR)")
 	root.PersistentFlags().BoolVar(&debugEnabled, "debug", false, "log exact agent input (prompt) to <run>/debug.log and per-stage <phase>.prompt.log (env: AFM_DEBUG)")
 	root.AddCommand(

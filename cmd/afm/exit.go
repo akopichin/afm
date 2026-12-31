@@ -13,14 +13,13 @@ import (
 	orchestrator "github.com/akopichin/afm/contracts/control"
 )
 
-// interruptedExitCode is the conventional exit code of a process stopped by SIGINT (128 + 2).
+// 128 + SIGINT.
 const interruptedExitCode = 130
 
-// budgetHeldExitCode is the exit code of a run without a dashboard that a budget limit holds: unfinished, but
-// neither failed nor interrupted (EX_TEMPFAIL).
+// Unfinished, but neither failed nor interrupted (EX_TEMPFAIL).
 const budgetHeldExitCode = 75
 
-// Committed failure wins over a later signal; both are runtime outcomes, so neither prints usage.
+// A committed failure wins over a later signal; neither prints usage.
 func runExitError(signalCtx context.Context, runErr error, runDir string) error {
 	var failed *orchestrator.StageFailedError
 	if errors.As(runErr, &failed) {
@@ -35,8 +34,7 @@ func runExitError(signalCtx context.Context, runErr error, runDir string) error 
 	return fmt.Errorf("run: %w", runErr)
 }
 
-// preparationError is err of a preparation step, or the exit of an interrupted command when a stop request came
-// before the run started: the step then mostly saw only its context end, and nothing has started to resume.
+// A stop before the run started: the step mostly saw only its context end, and there is nothing to resume.
 func preparationError(ctx context.Context, err error) error {
 	if err == nil || ctx.Err() == nil {
 		return err
@@ -45,7 +43,7 @@ func preparationError(ctx context.Context, err error) error {
 	return &host.ExitError{Code: interruptedExitCode, Silent: true}
 }
 
-// Keep joined persistence errors visible without repeating the primary failure or cancellation.
+// Show joined persistence errors without repeating the primary failure or cancellation.
 func printAdditionalRunErrors(err error) {
 	if err == nil || err == context.Canceled {
 		return

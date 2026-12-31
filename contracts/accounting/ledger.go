@@ -1,19 +1,14 @@
 package accounting
 
-// usageRecordVersion is the current shape of a persisted usage.jsonl line. Bump it (and teach readers to
-// cope) if the JSON shape ever changes incompatibly.
+// Bump on an incompatible change of the usage.jsonl line shape.
 const usageRecordVersion = 1
 
-// ScopeRunOverhead marks a UsageRecord as run-level rather than stage-attributed (currently only the
-// end-of-run memory pipeline). Every other record uses the zero value "" (stage-attributed).
+// ScopeRunOverhead marks run-level usage (memory pipeline); "" means stage-attributed.
 const ScopeRunOverhead = "run_overhead"
 
-// costToleranceUSD is the absolute reconciliation tolerance between a vendor-reported cost and our own
-// list-price estimate.
 const costToleranceUSD = 0.01
 
-// RateSnapshot freezes the rate actually used to price a UsageRecord, so the
-// record stays reproducible even if pricing config changes later.
+// RateSnapshot keeps the rate used, so a record survives later pricing config changes.
 type RateSnapshot struct {
 	Key          string `json:"key"`
 	Source       string `json:"source"` // "builtin" | "config"
@@ -23,12 +18,11 @@ type RateSnapshot struct {
 	CacheWrite5m Rate   `json:"cache_write_5m"`
 	CacheWrite1h Rate   `json:"cache_write_1h"`
 	Output       Rate   `json:"output"`
-	// Explicit: the config card set input, output, cache_read and cache_write itself (money budgets).
+	// The config card set input, output, cache_read and cache_write itself (money budgets).
 	Explicit bool `json:"explicit,omitempty"`
 }
 
-// UsageRecord is one line of usage.jsonl: one process invocation's usage,
-// priced (or honestly marked unpriced/unmetered) at write time.
+// UsageRecord is one line of usage.jsonl: the usage of one process invocation.
 type UsageRecord struct {
 	RecordVersion int    `json:"record_version"`
 	StartedAt     string `json:"started_at,omitempty"`
@@ -38,9 +32,7 @@ type UsageRecord struct {
 	Phase   string `json:"phase"`
 	Scope   string `json:"scope,omitempty"`
 
-	// Task attribution (T3.8) — all omitempty, so a record with none of them set (every pre-T3.8 record,
-	// and every non-task record going forward) parses identically to before: old usage.jsonl lines still
-	// parse, and the zero value ("") for every one of these fields means "not a helper-task invocation".
+	// Task fields are omitempty so older lines still parse; "" means not a helper task.
 	TaskID       string `json:"task_id,omitempty"`
 	RootStageID  string `json:"root_stage_id,omitempty"`
 	ParentTaskID string `json:"parent_task_id,omitempty"`
@@ -50,7 +42,7 @@ type UsageRecord struct {
 	Channel string `json:"channel,omitempty"`
 	Schema  Schema `json:"schema,omitempty"`
 	Model   string `json:"model,omitempty"`
-	// ModelSource and JobID are absent on records written before agent jobs existed.
+	// Absent on older records.
 	ModelSource string `json:"model_source,omitempty"`
 	JobID       string `json:"job_id,omitempty"`
 
@@ -67,8 +59,7 @@ type UsageRecord struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// BuildRecord turns one Observation into a fully-priced UsageRecord: it resolves a rate, computes the
-// estimate, snapshots the rate used, and reconciles against any vendor-reported cost.
+// BuildRecord prices one Observation and snapshots the rate used.
 func BuildRecord(r *Resolver, obs Observation, stageID, phase, scope string) UsageRecord {
 	rec := UsageRecord{
 		RecordVersion:   usageRecordVersion,
@@ -88,19 +79,16 @@ func BuildRecord(r *Resolver, obs Observation, stageID, phase, scope string) Usa
 	}
 
 	if !obs.Metered {
-		// Unmetered: no tokens, no cost, just the reason why. Leave
-		// Priced=false — there is nothing to price.
 		return rec
 	}
 
 	rr, ok := r.Resolve(obs.Channel, obs.Model)
 	if !ok {
-		// Metered but we don't know a rate for it: unpriced, not $0.
+		// Unknown rate is unpriced, not $0.
 		return rec
 	}
 	if rr.missingCategory(obs.Tokens) {
-		// Resolved but a category the tokens actually use has no rate: unpriced entirely, not a misleadingly
-		// partial total that silently prices the rest at $0.
+		// A used category without a rate leaves the whole record unpriced, not partly $0.
 		return rec
 	}
 
@@ -125,10 +113,7 @@ func BuildRecord(r *Resolver, obs Observation, stageID, phase, scope string) Usa
 	return rec
 }
 
-// TaskMeta carries the cost-attribution identity for one helper task's invocation (T3.8): which task it
-// belongs to, that task's root stage and parent task (empty for a top-level task), the profile that ran,
-// and an execution_id distinguishing repeated invocations of the SAME task (e.g. a future retry) so each
-// invocation remains individually identifiable in usage.jsonl.
+// TaskMeta attributes a helper task invocation; execution_id tells repeats of one task apart.
 type TaskMeta struct {
 	TaskID       string
 	RootStageID  string
@@ -137,11 +122,7 @@ type TaskMeta struct {
 	ExecutionID  string
 }
 
-// BuildTaskRecord is BuildRecord plus task attribution: identical pricing logic (same Observation →
-// estimate/rate-snapshot/reconciliation pipeline), with the task identity fields folded on afterward. scope
-// stays a free parameter — a helper task's cost is still stage-attributed via meta.RootStageID so it shows
-// up in that stage's SummaryByStage bucket, PLUS carries the finer task_id/profile_id/parent_task_id
-// identity CostOwnVsSubtree (below) needs to tell tasks apart within that stage.
+// BuildTaskRecord is BuildRecord plus task attribution.
 func BuildTaskRecord(r *Resolver, obs Observation, meta TaskMeta, phase, scope string) UsageRecord {
 	rec := BuildRecord(r, obs, meta.RootStageID, phase, scope)
 	rec.TaskID = meta.TaskID
@@ -152,11 +133,7 @@ func BuildTaskRecord(r *Resolver, obs Observation, meta TaskMeta, phase, scope s
 	return rec
 }
 
-// TaskCost is one task's own cost (its OWN invocations only) and subtree cost (own + every descendant's own,
-// each invocation counted exactly once) — computed from primary UsageRecords, never summed twice per level.
-// Incomplete is true when ANY contributing invocation (own or any descendant's) was unmetered (interrupted
-// before a terminal usage line, or an otherwise-unresolvable cost) — a $0 total must never be read as
-// "verified free" when it might just be "unknown" (TestCost_InterruptedNotShownAsZero).
+// TaskCost is own and subtree cost of a task; Incomplete means $0 may be unknown, not free.
 type TaskCost struct {
 	TaskID         string
 	OwnCostUSD     float64
@@ -164,16 +141,7 @@ type TaskCost struct {
 	Incomplete     bool
 }
 
-// ComputeTaskCosts aggregates records' task-attributed costs into a per-task own/subtree view. parentOf maps
-// a task id to its PARENT TASK id (absent/"" = top-level, parented directly by its root stage, not by
-// another task) — the same shape as assistants.Task.ParentTaskID, deliberately untyped here so this package
-// does not need to import pkg/assistants for one string mapping.
-//
-// Every record contributes to its own task's OwnCostUSD exactly once (a flat sum keyed by task_id); subtree
-// cost is then computed bottom-up over the parent/child tree built from parentOf, so a record NEVER gets
-// added twice (once for its own task, again for every ancestor's subtree sum via redundant re-scanning) —
-// each ancestor's subtree total is the sum of its children's ALREADY-COMPUTED subtree totals, not a re-walk
-// of the raw record list.
+// ComputeTaskCosts counts each record once; parentOf maps task id to parent task id ("" = top-level).
 func ComputeTaskCosts(records []UsageRecord, parentOf map[string]string) map[string]*TaskCost {
 	own := make(map[string]float64)
 	ownIncomplete := make(map[string]bool)
@@ -200,8 +168,6 @@ func ComputeTaskCosts(records []UsageRecord, parentOf map[string]string) map[str
 			return r.SubtreeCostUSD, r.Incomplete
 		}
 		if inProgress[id] {
-			// Defensive cycle guard — assistants.ValidateTree already rejects cycles before a task is ever
-			// created, so this branch should be unreachable in practice.
 			return 0, false
 		}
 		inProgress[id] = true
@@ -230,7 +196,6 @@ func ComputeTaskCosts(records []UsageRecord, parentOf map[string]string) map[str
 	return result
 }
 
-// costDiffers reports whether a vendor-reported cost and our estimate disagree beyond costToleranceUSD.
 func costDiffers(reported, estimated float64) bool {
 	diff := reported - estimated
 	if diff < 0 {
@@ -239,13 +204,11 @@ func costDiffers(reported, estimated float64) bool {
 	return diff > costToleranceUSD
 }
 
-// Summary aggregates a group of UsageRecords: folded tokens, summed cost,
-// coverage counters, and the distinct models involved.
+// Summary aggregates a group of UsageRecords.
 type Summary struct {
 	Tokens  Tokens
 	CostUSD float64
-	// Priced is true only when the group contains at least one metered record AND every metered record in it
-	// resolved to a price.
+	// Priced only if there is a metered record and every metered one has a price.
 	Priced    bool
 	Models    []string
 	Metered   int
@@ -253,7 +216,6 @@ type Summary struct {
 	Unpriced  int
 }
 
-// summarize folds a slice of records into a Summary.
 func summarize(recs []UsageRecord) Summary {
 	var s Summary
 	seenModel := make(map[string]bool)
@@ -286,24 +248,22 @@ func summarize(recs []UsageRecord) Summary {
 	return s
 }
 
-// Ledger accumulates UsageRecords for a single run and aggregates them into per-stage and per-run
-// summaries.
+// Ledger accumulates the UsageRecords of one run.
 type Ledger struct {
 	recs []UsageRecord
 }
 
-// Add appends one record to the ledger.
+// Add appends one record.
 func (l *Ledger) Add(rec UsageRecord) {
 	l.recs = append(l.recs, rec)
 }
 
-// Records returns every record added so far, in insertion order.
+// Records returns all records in insertion order.
 func (l *Ledger) Records() []UsageRecord {
 	return l.recs
 }
 
-// SummaryByStage groups records by stage_id, excluding run_overhead-scoped records and any record with an
-// empty stage_id (run-level records carry no stage to attribute to).
+// SummaryByStage skips run_overhead records and records without a stage.
 func (l *Ledger) SummaryByStage() map[string]Summary {
 	byStage := make(map[string][]UsageRecord)
 	for _, rec := range l.Records() {
@@ -320,13 +280,12 @@ func (l *Ledger) SummaryByStage() map[string]Summary {
 	return out
 }
 
-// RunSummary folds every record in the ledger, stage-attributed and
-// run_overhead alike.
+// RunSummary includes run_overhead records.
 func (l *Ledger) RunSummary() Summary {
 	return summarize(l.Records())
 }
 
-// CoverageIssues groups unmetered/unpriced records consistently across the dashboard and reports.
+// CoverageIssues groups unmetered and unpriced records.
 func (l *Ledger) CoverageIssues() []CoverageIssue {
 	return aggregateIssues(l.Records())
 }

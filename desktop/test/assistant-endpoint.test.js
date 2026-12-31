@@ -10,7 +10,6 @@ import { eventually } from './support.js';
 
 const KEY = 'endpoint-key-abcdefgh';
 
-// An OpenAI-compatible server that streams its reply slowly and records what it was sent.
 async function endpoint(t, { status = 200, hang = false } = {}) {
   const seen = [];
   const server = createServer(async (req, res) => {

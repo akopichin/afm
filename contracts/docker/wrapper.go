@@ -12,10 +12,9 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// WrapperSpec describes one wrapper script to generate in the wrapper-dir. Model == "" with Type ""
-// selects the claude proxy-shim (BASE_URL only, no model vars).
+// WrapperSpec describes one wrapper script; Type "" with Model "" is the claude proxy-shim (BASE_URL only).
 type WrapperSpec struct {
-	Type         string // "" | "claude" = claude template; "openai" = openai-compatible; "openai-agent" = openai-compatible tool-loop; "cursor" = local cursor-agent CLI
+	Type         string // "" or claude, openai, openai-agent, cursor, codex
 	Command      string
 	AuthTo       string // auth env var name ("" for claude proxy-shim)
 	BaseURL      string // baked gateway URL; "" → omit
@@ -23,24 +22,20 @@ type WrapperSpec struct {
 	HasSysPrompt bool   // emit sysprompt block (claude type only)
 	Bare         bool   // prepend --bare to claude exec (skip CLAUDE.md/hooks/skills auto-context)
 	MaxTurns     int    // openai-agent only: OPENAI_AGENT_MAX_TURNS; 0 → omit (script default)
-	Reasoning    string // configured reasoning level (raw, may be non-canonical); clamped to the family mechanism and emitted per type; "" → omit
+	Reasoning    string // raw level, clamped per family; "" omits it
 }
 
-// CreateWrappers creates a temp dir with one executable script per spec, named after spec.Command, and
-// returns its path. Caller must defer os.RemoveAll(dir). The scripts run the claude and codex found on this
-// process's PATH.
+// CreateWrappers writes one script per spec into a temp dir; the caller removes it.
 func CreateWrappers(specs []WrapperSpec) (string, error) {
 	return CreateWrappersWith(specs, exec.LookPath)
 }
 
-// CreateWrappersWith is CreateWrappers with the claude and codex the scripts run found by lookPath, so a caller
-// whose agents start with another PATH than this process's bakes in the programs they would run.
+// CreateWrappersWith takes lookPath, for agents started with another PATH than this process's.
 func CreateWrappersWith(specs []WrapperSpec, lookPath func(file string) (string, error)) (string, error) {
 	if len(specs) == 0 {
 		return "", nil
 	}
-	// LookPath claude только если есть хотя бы один claude-тип (не openai, не openai-agent, не cursor,
-	// не codex — все четыре используют собственные адаптеры, не вызывающие claude).
+	// claude нужен только для claude-типов
 	var realClaude string
 	for _, s := range specs {
 		if s.Type != config.RecipeTypeOpenAI && s.Type != config.RecipeTypeOpenAIAgent && s.Type != config.RecipeTypeCursor && s.Type != config.RecipeTypeCodex {
@@ -81,14 +76,10 @@ func CreateWrappersWith(specs []WrapperSpec, lookPath func(file string) (string,
 	return dir, nil
 }
 
-// codexDefaultModel — codex model sentinel meaning "let codex/~/.codex/config.toml
-// decide", same value ParseFile/config.AgentRecipe.Validate accept as a no-op.
+// codexDefaultModel: модель решает сам codex.
 const codexDefaultModel = "default"
 
-// shellSingleQuote wraps s in POSIX single quotes so the value is forwarded to the generated wrapper's shell
-// VERBATIM — no parameter expansion ($VAR), command substitution ($(...)/backticks), or word-splitting.
-// An embedded single quote is emitted as the standard '\” sequence (close-quote, escaped quote, reopen).
-// Used for reasoning values, which may be non-canonical (passed through as-is per the feature contract).
+// POSIX single quotes, so a non-canonical value reaches the wrapper verbatim, without expansion.
 func shellSingleQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
@@ -102,8 +93,6 @@ func generateWrapper(s WrapperSpec, realClaude, realCodexBin string) (string, er
 	b.WriteString("#!/bin/sh\n")
 
 	if s.Type == config.RecipeTypeOpenAI {
-		// openai-compatible: OPENAI_* vars + exec openai-as-claude.
-		// realClaude не нужен — openai-as-claude не вызывает claude.
 		if s.AuthTo != "" {
 			fmt.Fprintf(&b, "export %s=\"$%s\"\n", s.AuthTo, secretVar)
 			fmt.Fprintf(&b, "unset %s\n", secretVar)
@@ -122,8 +111,6 @@ func generateWrapper(s WrapperSpec, realClaude, realCodexBin string) (string, er
 	}
 
 	if s.Type == config.RecipeTypeOpenAIAgent {
-		// openai-compatible tool-loop: OPENAI_* vars + exec openai-agent-as-claude.
-		// realClaude не нужен — openai-agent-as-claude не вызывает claude.
 		if s.AuthTo != "" {
 			fmt.Fprintf(&b, "export %s=\"$%s\"\n", s.AuthTo, secretVar)
 			fmt.Fprintf(&b, "unset %s\n", secretVar)
@@ -145,8 +132,7 @@ func generateWrapper(s WrapperSpec, realClaude, realCodexBin string) (string, er
 	}
 
 	if s.Type == config.RecipeTypeCursor {
-		// Локальный cursor-agent: ключ из auth.to, модель из рецепта; url не нужен и игнорируется.
-		// realClaude не нужен — cursor-agent-as-claude не вызывает claude.
+		// ключ из auth.to; url игнорируется
 		if s.AuthTo != "" {
 			fmt.Fprintf(&b, "export %s=\"$%s\"\n", s.AuthTo, secretVar)
 			fmt.Fprintf(&b, "unset %s\n", secretVar)
@@ -159,17 +145,13 @@ func generateWrapper(s WrapperSpec, realClaude, realCodexBin string) (string, er
 	}
 
 	if s.Type == config.RecipeTypeCodex {
-		// codex: без API/URL/auth-token — авторизация идёт через смонтированный ~/.codex, не через этот враппер.
-		// realClaude не нужен — codex-as-claude не вызывает claude.
+		// авторизация через смонтированный ~/.codex
 		if s.AuthTo != "" {
 			fmt.Fprintf(&b, "export %s=\"$%s\"\n", s.AuthTo, secretVar)
 			fmt.Fprintf(&b, "unset %s\n", secretVar)
 		}
-		// hasModel — ""/"default" означает "решает сам codex/~/.codex/config.toml",
-		// поэтому CODEX_MODEL для них не выставляется.
 		hasModel := s.Model != "" && s.Model != codexDefaultModel
-		// CODEX_BIN — abs-путь к реальному codex CLI, резолвлен ДО того как wrapper-dir попал в PATH — иначе
-		// codex-as-claude поймал бы сам этот враппер и ушёл в бесконечную рекурсию.
+		// abs-путь резолвлен до PATH с wrapper-dir, иначе враппер поймал бы сам себя
 		fmt.Fprintf(&b, "export CODEX_BIN=%q\n", realCodexBin)
 		if hasModel {
 			fmt.Fprintf(&b, "export CODEX_MODEL=%q\n", s.Model)
@@ -182,7 +164,6 @@ func generateWrapper(s WrapperSpec, realClaude, realCodexBin string) (string, er
 	}
 
 	if s.Model == "" {
-		// claude proxy-shim: BASE_URL only.
 		if s.BaseURL != "" {
 			fmt.Fprintf(&b, "export ANTHROPIC_BASE_URL=%q\n", s.BaseURL)
 		}
@@ -192,7 +173,6 @@ func generateWrapper(s WrapperSpec, realClaude, realCodexBin string) (string, er
 		fmt.Fprintf(&b, "exec %s \"$@\"\n", realClaude)
 		return b.String(), nil
 	}
-	// claude agent template
 	if s.AuthTo != "" {
 		fmt.Fprintf(&b, "export %s=\"$%s\"\n", s.AuthTo, secretVar)
 		fmt.Fprintf(&b, "unset %s\n", secretVar)
@@ -203,8 +183,7 @@ func generateWrapper(s WrapperSpec, realClaude, realCodexBin string) (string, er
 	fmt.Fprintf(&b, "export ANTHROPIC_DEFAULT_HAIKU_MODEL=%q\n", s.Model)
 	fmt.Fprintf(&b, "export ANTHROPIC_DEFAULT_SONNET_MODEL=%q\n", s.Model)
 	fmt.Fprintf(&b, "export ANTHROPIC_DEFAULT_OPUS_MODEL=%q\n", s.Model)
-	// DEFAULT_* only remap aliases; an explicit settings/session model bypasses them.
-	// Pin the recipe after caller args so settings, inherited env and --resume cannot select another model.
+	// DEFAULT_* only remap aliases; pin the model after caller args so nothing else can select another.
 	fmt.Fprintf(&b, "set -- \"$@\" --model %s\n", shellSingleQuote(s.Model))
 	if s.HasSysPrompt {
 		sysVar := config.SyspromptEnvVar(s.Command)
@@ -213,16 +192,14 @@ func generateWrapper(s WrapperSpec, realClaude, realCodexBin string) (string, er
 		b.WriteString("  set -- \"$@\" --append-system-prompt-file \"$_sp\"\n")
 		b.WriteString("fi\n")
 	}
-	// --bare: minimal mode claude Code — пропускает CLAUDE.md auto-discovery, SessionStart-хуки,
-	// skills-listing, auto-memory. Управляется config client.claude_bare (default on).
+	// --bare skips CLAUDE.md, SessionStart hooks, skills listing and auto-memory; config client.claude_bare.
 	if s.Bare {
 		b.WriteString("set -- \"$@\" --bare\n")
 	}
 	if v, _ := config.ResolveReasoning(config.MechanismClaude, s.Reasoning); v != "" {
 		fmt.Fprintf(&b, "set -- \"$@\" --effort %s\n", shellSingleQuote(v))
 	}
-	// Стриминг обязателен для всех claude-обёрток. --output-format добавляем только при отсутствии
-	// (interactive уже получает его через executor ExtraArgs), чтобы не дублировать флаг.
+	// Добавляем, только если флага ещё нет: interactive получает его через executor ExtraArgs.
 	b.WriteString("case \" $* \" in *\"--output-format\"*) : ;; *) set -- \"$@\" --output-format stream-json ;; esac\n")
 	b.WriteString("case \" $* \" in *\"--output-format stream-json\"*|*\"--output-format=stream-json\"*) set -- \"$@\" --include-partial-messages ;; esac\n")
 	fmt.Fprintf(&b, "exec %s \"$@\"\n", realClaude)

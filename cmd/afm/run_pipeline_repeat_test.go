@@ -23,8 +23,7 @@ stages:
 `, repeat, pf.log)
 }
 
-// Every cycle of a repeating package is a run of its own with its own binding, and the flow is re-read from the
-// same snapshot, so relative skills_dir values keep resolving inside it.
+// The flow is re-read from the same snapshot, so relative skills_dir values keep resolving inside it.
 func TestPipelineRepeatBindsEveryCycleToTheSnapshot(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", map[string]string{
@@ -80,7 +79,6 @@ func TestPipelineRepeatReloadsFlowFromTheSnapshot(t *testing.T) {
 	}
 }
 
-// Without a package nothing changes: the loop still reads its flow file.
 func TestPlainRepeatStillReloadsFromTheFlowFile(t *testing.T) {
 	fx := newCycleFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 2}"}))
@@ -90,7 +88,6 @@ func TestPlainRepeatStillReloadsFromTheFlowFile(t *testing.T) {
 	}
 }
 
-// A binding goes away with the run that repeat cleanup removes; the surviving run keeps its own.
 func TestPipelineRepeatCleanupRemovesBindingsOfRemovedRuns(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", map[string]string{

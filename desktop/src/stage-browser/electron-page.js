@@ -7,7 +7,7 @@ const DEFAULT_BOUNDS = { x: 0, y: 0, width: 1280, height: 800 };
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
-// Origins as AFM's servers use them: every loopback spelling of one port is the same server.
+// Every loopback spelling of one port is the same server.
 export function afmOriginKey(rawUrl) {
   try {
     const url = new URL(rawUrl);
@@ -17,8 +17,7 @@ export function afmOriginKey(rawUrl) {
   } catch { return null; }
 }
 
-// Web pages only, and never an AFM server (host MCP endpoint, run dashboards and APIs): a stage page must not
-// reach the controls of AFM, the user's other projects or other stages.
+// A stage page must never reach AFM servers: their controls, other projects or other stages.
 export function stageRequestAllowed(rawUrl, blockedOrigins = []) {
   if (rawUrl.startsWith('about:')) return true;
   if (!WEB_SCHEMES.test(rawUrl)) return false;
@@ -26,8 +25,7 @@ export function stageRequestAllowed(rawUrl, blockedOrigins = []) {
   return key !== null && !blockedOrigins.some(origin => afmOriginKey(origin) === key);
 }
 
-// A page of a stage browser: a WebContentsView in the stage's own in-memory partition, driven through its
-// DevTools debugger. The view has no preload and no access to the shell, the dashboards or other stages.
+// No preload and no access to the shell, dashboards or other stages.
 class ElectronPage extends EventEmitter {
   constructor(view) {
     super();
@@ -73,8 +71,7 @@ class ElectronPage extends EventEmitter {
   }
 }
 
-// The pages of one stage share one partition, so cookies and storage are the stage's own and are dropped with it.
-// `blocked()` lists the origins of AFM servers known right now.
+// One partition per stage, dropped with it; `blocked()` lists the AFM origins known now.
 export function electronBackend({ electron, window, shortcut, blocked = () => [] }) {
   const partition = 'afm-stage-' + randomBytes(12).toString('hex');
   const pages = new Set();
@@ -84,7 +81,7 @@ export function electronBackend({ electron, window, shortcut, blocked = () => []
     session = electron.session.fromPartition(partition);
     session.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
     session.on('will-download', event => event.preventDefault());
-    // Stage pages are the web: never the app's files, Chrome's own pages or devtools.
+    // Never the app's files, Chrome's own pages or devtools.
     session.webRequest.onBeforeRequest((details, reply) => reply({ cancel: !stageRequestAllowed(details.url, blocked()) }));
     return session;
   };
@@ -111,7 +108,7 @@ export function electronBackend({ electron, window, shortcut, blocked = () => []
         shortcut(action);
       });
       attach(page);
-      // A fresh WebContentsView has an empty URL, which the pinned MCP excludes from its page list.
+      // The pinned MCP excludes a view with an empty URL from its page list.
       try { await view.webContents.loadURL('about:blank'); }
       catch (error) { page.close(); throw error; }
       if (url !== 'about:blank') view.webContents.loadURL(url).catch(() => {});
@@ -128,7 +125,7 @@ export function electronBackend({ electron, window, shortcut, blocked = () => []
     },
     focus(page) { if (page && !page.view.webContents.isDestroyed()) page.view.webContents.focus(); },
     hide() { for (const page of pages) page.view.setVisible(false); },
-    // Windows come and go (macOS re-opens one); the pages must be re-added to the new window.
+    // macOS re-opens windows; pages must be re-added.
     reattach() { for (const page of pages) attach(page); },
     dispose() {
       for (const page of [...pages]) page.close();

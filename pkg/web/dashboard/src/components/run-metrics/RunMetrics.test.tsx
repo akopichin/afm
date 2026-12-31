@@ -3,8 +3,6 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import { RunMetrics, costReason, summarizeCoverageGroups } from './RunMetrics'
 import type { AccountingState, CostSummary, CoverageIssue } from '../../types/cost'
 
-// Управляемая заглушка matchMedia: запоминает listener'ы, чтобы тест мог
-// сымитировать переход через breakpoint (resize) вручную.
 function installControllableMatchMedia(initialMatches: boolean): {
   set: (matches: boolean) => void
   restore: () => void
@@ -29,8 +27,6 @@ function installControllableMatchMedia(initialMatches: boolean): {
 }
 
 const unsupported: AccountingState = { supported: false }
-// showMoney:true у денежных фикстур — тесты Est. cost написаны для случая, когда
-// деньги показываются. showMoney:false отдельно проверяется ниже.
 const okHealthy: AccountingState = { supported: true, health: 'ok', hasData: true, showMoney: true }
 const okHealthyNoMoney: AccountingState = { supported: true, health: 'ok', hasData: true, showMoney: false }
 const unavailableWithData: AccountingState = { supported: true, health: 'unavailable', hasData: true, showMoney: true }
@@ -73,8 +69,6 @@ function makeCostSummary(displayCost: string): CostSummary {
   }
 }
 
-// Пропсы, общие для всех тестов, не завязанных на конкретную комбинацию
-// coverageIssues/accounting — не увеличивать копипасту базовых времянок.
 const baseTimeProps = {
   startedAt: '2026-07-29T10:00:00.000Z',
   elapsedMs: 65_000,
@@ -90,7 +84,6 @@ const baseCostProps = {
 describe('RunMetrics', () => {
   it('formats started clock and mm:ss durations', () => {
     render(<RunMetrics {...baseTimeProps} {...baseCostProps} />)
-    // Started — локальные часы; проверяем формат HH:MM:SS без привязки к TZ.
     expect(document.getElementById('started-at')?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/)
     expect(document.getElementById('elapsed')).toHaveTextContent('01:05')
     expect(document.getElementById('idle')).toHaveTextContent('00:05')
@@ -115,15 +108,12 @@ describe('RunMetrics', () => {
     afterEach(() => mm?.restore())
 
     it('opening the popover on a narrow header, then widening to desktop, closes it', () => {
-      // Стартуем НЕ на desktop (matches=false для min-width:1280).
       mm = installControllableMatchMedia(false)
       render(<RunMetrics {...baseTimeProps} elapsedMs={0} idleMs={0} {...baseCostProps} />)
 
-      // Открываем поповер «⋯».
       fireEvent.click(screen.getByRole('button', { name: /show all run metrics/i }))
       expect(screen.getByRole('group', { name: /all run metrics/i })).toBeInTheDocument()
 
-      // Расширяем окно до desktop (>=1280) — поповер должен закрыться сам.
       act(() => mm.set(true))
       expect(screen.queryByRole('group', { name: /all run metrics/i })).toBeNull()
     })
@@ -206,7 +196,6 @@ describe('RunMetrics', () => {
     })
 
     it('hides the Est. cost tile entirely when accounting is unsupported', () => {
-      // Disabled accounting omits the API field and hides the entire cost tile.
       render(
         <RunMetrics
           {...baseTimeProps}
@@ -217,12 +206,11 @@ describe('RunMetrics', () => {
       )
       expect(screen.queryByRole('button', { name: /est\. cost/i })).toBeNull()
       expect(document.querySelector('.metric-cost')).toBeNull()
-      // The other four metrics still render.
       expect(document.getElementById('elapsed')).not.toBeNull()
     })
 
     it('does not render the Est. cost tile inside the popover when unsupported', () => {
-      installControllableMatchMedia(false) // narrow header → popover available
+      installControllableMatchMedia(false)
       render(
         <RunMetrics
           {...baseTimeProps}

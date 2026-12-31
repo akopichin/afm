@@ -11,7 +11,6 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-// templateOnlyFlow names its commands nowhere but in templates.
 func templateOnlyFlow(t *testing.T) *flow.Flow {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "flow.yaml")
@@ -33,7 +32,7 @@ stages:
 	return f
 }
 
-// The container is prepared once, before any stage is added: what only a template uses must be found too.
+// preparation happens once, before any stage is added, so template-only commands must be found
 func TestPreparationSeesTemplates(t *testing.T) {
 	f := templateOnlyFlow(t)
 	recipes := map[string]config.AgentRecipe{"oven": {}, "taster": {}, "unused": {}}

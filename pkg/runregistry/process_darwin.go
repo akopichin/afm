@@ -7,8 +7,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ProcessStart returns an opaque marker of when pid started: the same PID with another marker is another
-// process.
+// The same PID with another marker is another process.
 func ProcessStart(pid int) (string, error) {
 	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {

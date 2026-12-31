@@ -28,7 +28,6 @@ import { readRunStatus } from '../workspace.js';
 const MAX_MESSAGES = 60;
 const isDesktopConversation = id => id === 'main' || /^[a-f0-9-]{36}$/.test(id);
 const MAX_TEXT = 8000;
-// Text deltas reach the window in batches, so a fast model does not cost one IPC message per token.
 const DELTA_FLUSH_MS = 40;
 const CHAT_PAUSE_MS = 30_000;
 const MAX_TOOLS = 20;
@@ -42,7 +41,7 @@ const endpointModelId = (provider, model) => model || provider.models?.find(item
 const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
 const SECRET_NAME = /TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL/i;
 const SESSION_ID = /^[A-Za-z0-9][\w.-]{0,127}$/;
-// What the CLIs say when they do not know the session; any other failure is shown, not retried.
+// Unknown-session messages of the CLIs; other failures are shown, not retried.
 const SESSION_REJECTED = /no conversation found|no rollout found|session\b.*\b(not found|does not exist|expired)|unknown session|could not find\b.*\bsession/i;
 
 const WAIT_GUIDANCE = 'Use afm_run_wait for AFM runs and desktop_wait between quick status checks of other background jobs. Before waiting, name the job or run and the next step in your reply so work can continue if the user sends a follow-up.';
@@ -52,12 +51,10 @@ export class AssistantError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
-// Identifies a scope or credential choice without storing either.
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 32);
 const clip = (text, limit) => (text.length > limit ? text.slice(0, limit) + '…' : text);
 const forProvider = message => message.status !== 'error' && (message.text || message.imageCount);
 
-// The longest end of `text` that could still grow into one of `values`.
 function unfinishedValue(text, values) {
   const longest = Math.max(0, ...values.map(value => value.length));
   for (let start = Math.max(0, text.length - longest + 1); start < text.length; start++) {
@@ -67,25 +64,23 @@ function unfinishedValue(text, values) {
   return '';
 }
 
-// Removes the values of secret-looking environment variables from text that may be shown to the user.
-// `add` registers a credential resolved later, so it is hidden from everything the provider prints.
+// `add` registers a credential resolved later, so it is hidden too.
 function redactor(env) {
   const secrets = Object.entries(env).filter(([name, value]) => SECRET_NAME.test(name) && value?.length >= 8).map(([, value]) => value);
   const sessions = [];
-  // Longest first, so a short value inside a longer one cannot leave the rest of the longer one visible.
+  // Longest first, so a short value inside a longer one cannot leave the rest visible.
   const redact = text => typeof text === 'string'
     ? [...secrets, ...sessions].sort((a, b) => b.length - a.length).reduce((out, secret) => out.split(secret).join('[hidden]'), text) : text;
   redact.add = (value, minimum = 8) => {
     if (typeof value === 'string' && value.length >= minimum) secrets.push(value, JSON.stringify(value).slice(1, -1));
   };
-  // Provider session ids stay private however short they are; they only go into the provider's own command line.
+  // Session ids are redacted however short; they only go into the provider's command line.
   redact.addSession = value => { if (value && !sessions.includes(value)) sessions.push(value); };
   redact.partial = text => {
     const safe = redact(text);
     return safe.slice(0, safe.length - unfinishedValue(safe, [...sessions, ...secrets]));
   };
-  // A text delta can end in the middle of a session id, so the part that could begin one is held back until
-  // later text shows what it is. A tool call or an approval in between does not end the text; `release` does.
+  // Holds back a delta tail that may begin a session id; tool calls do not end the text, `release` does.
   let held = '';
   redact.stream = text => {
     const safe = redact(held + text);
@@ -105,11 +100,8 @@ function redactInput(redact, input) {
   try { return JSON.parse(redact(JSON.stringify(input))); } catch { return '[hidden]'; }
 }
 
-// The Desktop-wide assistant. `context` is the app's view of AFM: {endpoint(), runs(), project(id)}.
-// `bridge` says how a provider starts the AFM tool bridge: {command, script, env}.
-// `watch` is the background watch service (create, list, pause, resume, stop); without it the watch tools are not offered.
+// `context`: {endpoint(), runs(), project(id)}; `bridge`: {command, script, env}; without `watch` no watch tools.
 export class Assistant {
-  // `onTiming` receives one record per reply (milliseconds, no text), for the performance script and diagnostics.
   constructor({ home, context, bridge, watch = null, env = process.env, loginPath = async () => '', systemDirs, secrets, codexAdapter, migrateHistory = false, maxActive = 3, grace, onTiming = () => {} }) {
     Object.assign(this, { home, context, bridge, watch, baseEnv: env, loginPath, systemDirs, secrets, codexAdapter, maxActive, grace, onTiming });
     this.settings = new AssistantSettings(home);
@@ -139,12 +131,12 @@ export class Assistant {
 
   onEvent(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   #emit(event) {
-    // Anything else about a reply must not overtake the text already let through before it.
+    // Other events must not overtake the text already let through.
     if (event.type !== 'delta') this.#flushDelta(this.active.get(event.conversationId));
     for (const listener of this.listeners) listener(event);
   }
 
-  // The reply has ended, so text held back in case it began a session id can no longer become one.
+  // The reply ended, so held-back text can no longer become a session id.
   #releaseText(turn) {
     const held = turn.redact?.release();
     if (held) {
@@ -177,15 +169,14 @@ export class Assistant {
     return { settings, definitions: [...builtIns, ...settings.providers] };
   }
 
-  // Detections taken before this are dropped, and any scan still running cannot store its result afterwards.
+  // Also keeps a still running scan from storing its result.
   resetDetections() {
     this.detections.clear();
     this.modelTests.clear();
     this.detectGeneration++;
   }
 
-  // The import (and the login-shell PATH) is timed on its own, so a slow shell startup is not mistaken for a slow provider.
-  // `key` identifies the environment, so detections made under another one are not reused.
+  // Timed on its own so a slow shell is not blamed on the provider; `key` stops reuse across environments.
   async #environment(timing) {
     const started = performance.now();
     const generation = this.detectGeneration;
@@ -224,7 +215,6 @@ export class Assistant {
       && Date.now() - cached.at < DETECTION_TTL_MS ? cached.info : this.#detect(definition, environment);
   }
 
-  // Settings and whatever has been detected so far. Detection itself runs on scan(), never here.
   async state() {
     const { settings, definitions } = await this.#definitions();
     const providers = definitions.map(definition => {
@@ -309,7 +299,6 @@ export class Assistant {
     return this.state();
   }
 
-  // Setup check without a model call: the executable, what it supports and whether its credential resolves.
   async testProvider(id) {
     const info = await this.#provider(id, { fresh: true });
     return { id, found: info.found, version: info.version ?? null, permissions: info.permissions, auth: info.auth, capabilities: info.capabilities, ok: info.found && info.auth.state === 'ready' };
@@ -390,7 +379,7 @@ export class Assistant {
 
   // ---- conversations ----
 
-  // `sessions` is optional in files written before provider sessions were kept.
+  // `sessions` is optional in older files.
   #readHistory() { return readJSON(this.historyFile, { conversations: {} }); }
 
   #conversationFile(id) {
@@ -439,8 +428,7 @@ export class Assistant {
     return (await this.#readHistory()).conversations[conversationId] ?? [];
   }
 
-  // One write changes the messages and, when `session` is given, the provider session kept beside them:
-  // an object replaces it and null forgets it. Without `session` the stored one stays as it is.
+  // `session`: an object replaces the stored one, null forgets it, omitted keeps it.
   #saveMessages(conversationId, change, session) {
     return this.historyLock.run(async () => {
       if (this.#usesConversationFile(conversationId)) {
@@ -502,17 +490,15 @@ export class Assistant {
     return { text: `Saved plan #${row.number} · ${row.title}` };
   }
 
-  // The transcript and the provider session go together, so a cleared chat never resumes the old conversation.
   async clear(conversationId = 'main') {
     if (this.active.has(conversationId) || this.clearing.has(conversationId)) throw new AssistantError('busy', 'Stop the running reply before clearing the chat.');
-    // A message sent while the files are being rewritten would read the old chat and session back in.
+    // A message sent during the rewrite would read the old chat and session back in.
     this.clearing.add(conversationId);
     try { await this.#saveMessages(conversationId, () => [], null); }
     finally { this.clearing.delete(conversationId); }
   }
 
-  // The stored provider session, if it belongs to this provider, scope and identified credential and the CLI can resume it.
-  // `catchUp` is whatever was said after the session last saw the chat (another provider, a failed reply).
+  // `catchUp` is what was said after the session last saw the chat.
   async #resumableSession(turn) {
     if (!turn.sessionKey.credentialKey || !canResume(turn.provider, turn.settings)) return null;
     if (turn.images.length && turn.provider.kind === 'codex' && !turn.provider.capabilities.resumeFlags?.image) return null;
@@ -524,7 +510,7 @@ export class Assistant {
     const seen = turn.prior.findIndex(message => message.id === stored.upTo);
     if (seen < 0) return null;
     const catchUp = turn.prior.slice(seen + 1);
-    // A resumed session would silently miss what the budget drops, so the bounded transcript starts a fresh one instead.
+    // A resumed session would silently miss what the budget drops, so start a fresh one.
     if (this.#transcript(catchUp, turn.text).length < catchUp.filter(forProvider).length) return null;
     return { id: stored.sessionId, catchUp };
   }
@@ -543,7 +529,6 @@ export class Assistant {
     return { kind: 'all' };
   }
 
-  // Older turns are dropped first; the provider gets only what fits the budget.
   #transcript(messages, text) {
     const lines = messages.filter(forProvider).map(item => {
       const attached = item.imageCount ? `[${item.imageCount} image attachment(s)]` : '';
@@ -573,8 +558,7 @@ export class Assistant {
       'Answer briefly in the user\'s language.'].filter(Boolean).join('\n');
   }
 
-  // Starts a reply and returns at once; progress arrives through onEvent.
-  // `internal.readOnly` is for Desktop's own replies (watch reports): read-only mode and no tools.
+  // `internal.readOnly` is for Desktop's own replies: read-only and no tools.
   async send({ conversationId = 'main', text, images: inputImages, scope: scopeInput } = {}, internal = {}) {
     text = String(text ?? '').trim();
     const images = assistantImages(inputImages);
@@ -582,11 +566,10 @@ export class Assistant {
     if (text.length > MAX_TEXT) throw new AssistantError('invalid', `Messages are limited to ${MAX_TEXT} characters.`);
     if (this.active.has(conversationId)) throw new AssistantError('busy', 'The assistant is still answering. Stop it or wait.');
     if (this.clearing.has(conversationId)) throw new AssistantError('busy', 'The chat is being cleared. Try again in a moment.');
-    // Reports Desktop writes for itself do not take chat capacity.
     if (!internal.repeating && [...this.active.values()].filter(turn => !turn.repeating && !turn.noTools).length >= this.maxActive) throw new AssistantError('too_many', 'Too many replies are running at once.');
     const turn = { turnId: randomUUID(), conversationId, cancelled: false, noTools: internal.readOnly === true,
       repeating: internal.repeating === true, toolOrder: 0, timing: { sentAt: performance.now(), environmentMs: 0 } };
-    // close() waits on this as soon as the turn is active, so a turn that is still preparing is not cut off.
+    // close() waits on this, so a turn still preparing is not cut off.
     const { promise: finished, resolve: settle } = Promise.withResolvers();
     turn.finished = finished;
     this.active.set(conversationId, turn);
@@ -594,7 +577,7 @@ export class Assistant {
     try {
       const settings = turn.repeating ? validateSelection(internal.settings) :
         internal.readOnly ? { ...await this.settings.get(), permission: 'read' } : await this.settings.get();
-      // One snapshot serves the provider check and the process that is started from it.
+      // One snapshot serves the provider check and the process started from it.
       turn.environment = await this.#environment(turn.timing);
       const provider = await this.#provider(settings.provider, { environment: turn.environment });
       turn.provider = provider;
@@ -629,13 +612,12 @@ export class Assistant {
         turn.mcp = await this.mcp.forScope(scope, turn.environment.env);
       }
       if (provider.kind !== 'openai') {
-        // The credential is resolved once: it is both what the session is bound to and what the process gets.
+        // Resolved once: the session is bound to what the process gets.
         turn.credential = provider.remoteCwd ? {} : await this.#providerCredential(provider, turn.environment.env);
         if (provider.remoteCwd && provider.credential.type !== 'cli') turn.bridgeToken = await this.#secret(provider, turn.environment.env);
         const codexAuth = provider.localCodex ? await readFile(path.join(turn.environment.env.CODEX_HOME || path.join(this.home, '.codex'), 'auth.json'), 'utf8').catch(() => '') : '';
         const secrets = [turn.bridgeToken, provider.endpoint, codexAuth, ...Object.values(turn.credential), provider.auth.via === 'env' ? turn.environment.env[provider.auth.detail] : ''].filter(Boolean);
-        // A native CLI login gives Desktop no credential value, so one account cannot be told from another:
-        // its key stays null and its sessions are neither resumed nor kept.
+        // A native CLI login cannot tell accounts apart: key is null, sessions are neither resumed nor kept.
         turn.sessionKey = { providerId: provider.localCodex ? 'codex-acp' : provider.id, scopeKey: digest({ kind: scope.kind, runId: scope.runId, instanceId: scope.instanceId, projectId: scope.projectId, projectRoot: scope.projectRoot,
           mcp: turn.mcp?.revisions.length ? turn.mcp.revisions.sort() : undefined,
           mcpEnvironment: turn.mcp?.usesEnvironment ? turn.environment.key : undefined }),
@@ -671,8 +653,7 @@ export class Assistant {
       systemPrompt: this.#systemPrompt(turn.scope, { label: PERMISSION_LABELS[turn.settings.permission] }, hasTools, turn) });
   }
 
-  // The provider refused the resumed session before doing anything. Retrying any other failure could repeat
-  // work that already happened, so only this one is retried, and only while nothing has been said or done.
+  // Retry only a refused resume with nothing said or done; other retries could repeat work.
   #sessionRejected(turn, outcome) {
     return Boolean(outcome.error || outcome.code || turn.failure) && !turn.workStarted
       && SESSION_REJECTED.test(`${outcome.stderr ?? ''}\n${turn.failure ?? ''}`);
@@ -688,7 +669,7 @@ export class Assistant {
     const onEvent = event => this.#onProviderEvent(turn, event, redact);
     let tempDir, outcome;
     try {
-      // Stopped while preparing: nothing has been started yet, so no bridge or approval socket is created.
+      // Stopped while preparing: no bridge or approval socket yet.
       if (turn.cancelled) return this.#finish(turn, turn.yielded ? 'yielded' : 'cancelled');
       for (const text of turn.mcp?.notices ?? []) onEvent({ type: 'notice', text });
       if (isAgentEndpoint(provider.kind)) {
@@ -730,7 +711,7 @@ export class Assistant {
           ? await this.#prepareMcpProxies(turn, tempDir, cwd, turn.mcp.configs.filter(config => config.type === 'http')) : null;
         Object.values(turn.credential).forEach(value => redact.add(value));
         Object.assign(env, turn.credential);
-        // A resumed session already holds the conversation up to its catch-up point; a fresh one gets the bounded transcript.
+        // A resumed session holds the conversation up to its catch-up point; a fresh one gets the bounded transcript.
         const start = async resume => {
           const { args } = this.#invocation(turn, bridge, resume?.id, imageFiles, external);
           const context = [];
@@ -768,7 +749,7 @@ export class Assistant {
         if (turn.cancelled) return this.#finish(turn, turn.yielded ? 'yielded' : 'cancelled');
         outcome = turn.resume ? await start(turn.resume) : null;
         if (outcome && !turn.cancelled && this.#sessionRejected(turn, outcome)) {
-          // Expired or unknown session: forget it and answer from the saved chat instead.
+          // Expired or unknown session: forget it and answer from the saved chat.
           Object.assign(turn, { sessionForgotten: true, failure: null, sessionId: null });
           this.#emit({ type: 'notice', conversationId: turn.conversationId, turnId: turn.turnId, text: 'The earlier provider session could not be resumed, so this reply continues from the saved chat.' });
           outcome = null;
@@ -789,13 +770,12 @@ export class Assistant {
     }
   }
 
-  // The tool bridge is a separate stdio server per turn, bound to this turn's scope and permission mode.
+  // One stdio server per turn, bound to its scope and permission mode.
   async #prepareBridge(turn, dir) {
     if (turn.noTools || !this.bridge) return null;
     let endpoint = null;
     try { endpoint = await this.context.endpoint(); }
     catch (error) {
-      // The watch tools live in Desktop, so they still work without the host.
       this.#emit({ type: 'notice', conversationId: turn.conversationId, turnId: turn.turnId, text: this.watch ? 'AFM host is unavailable, so AFM run tools are off for this reply.' : 'AFM host is unavailable, so AFM tools are off for this reply.' });
       if (!this.watch) return null;
     }
@@ -827,15 +807,14 @@ export class Assistant {
     for (const [index, config] of configs.entries()) {
       const file = path.join(dir, `mcp-${index}.json`);
       const secrets = turn.mcp.credentials.get(config.name);
-      // A private file keeps external MCP credentials and command arguments out of the provider's argv.
+      // A private file keeps external MCP credentials and args out of the provider's argv.
       await writeFile(file, JSON.stringify({ config, cwd, env: { PATH: turn.environment.env.PATH }, secrets }), { mode: 0o600 });
       servers[config.name] = { command: runtime, args: [path.join(import.meta.dirname, 'mcp-proxy.js'), file], env: environment };
     }
     return servers;
   }
 
-  // A key file or environment variable the user configured is read here and passed to the provider's environment
-  // under the variable that provider's CLI expects; it beats a standard variable already present.
+  // A configured key goes into the variable the CLI expects and beats a standard one already set.
   async #providerCredential(provider, env) {
     const { type } = provider.credential;
     if (type !== 'file' && type !== 'env') return {};
@@ -867,7 +846,6 @@ export class Assistant {
       if (event.command) this.#trackNativeTool(turn, event.command, event.active);
     } else if (event.type === 'delta') {
       turn.workStarted = true;
-      // Received, not necessarily shown: text held back in case it begins a session id is still part of the reply.
       turn.textReceived = true;
       const text = redact.stream(event.text);
       turn.timing.firstTextAt ??= performance.now();
@@ -956,7 +934,7 @@ export class Assistant {
     if (status === 'yielded') {
       for (const tool of reply.tools) if (tool.status === 'running' && ['afm_run_wait', 'desktop_wait'].includes(tool.name)) tool.status = 'interrupted';
     }
-    // Every error passes here, so one built without redaction still cannot show a credential or session id.
+    // Every error passes here, so one built without redaction cannot leak either.
     message = turn.redact?.(message) ?? message;
     Object.assign(reply, { status, error: message ?? null, text: clip(turn.redact?.(reply.text) ?? reply.text, MAX_TEXT * 4) });
     if (!turn.repeating) await this.#saveMessages(turn.conversationId, messages => [...messages, reply], this.#sessionToKeep(turn, status));
@@ -972,12 +950,12 @@ export class Assistant {
       receiptMs: since(receiptAt), providerReadyMs: since(readyAt), firstTextMs: since(firstTextAt), totalMs: since(performance.now()) });
   }
 
-  // undefined keeps what is stored. A session that was refused is forgotten even if the reply then failed.
+  // undefined keeps what is stored; a refused session is forgotten even if the reply failed.
   #sessionToKeep(turn, status) {
     if (status === 'yielded') return null;
-    // A turn under an unidentified login also forgets the session kept before it: that one belongs to another credential.
+    // An unidentified login also forgets the kept session: it belongs to another credential.
     if (turn.sessionKey && !turn.sessionKey.credentialKey) return null;
-    // `upTo` marks the last reply this session has seen, so later messages can be handed over when it is resumed.
+    // `upTo` is the last reply this session saw.
     if (status !== 'error' && turn.sessionId && turn.sessionKey) return { sessionId: turn.sessionId, upTo: turn.reply.id, model: turn.settings.model || null, ...turn.sessionKey };
     return turn.sessionForgotten ? null : undefined;
   }
@@ -1031,18 +1009,17 @@ export class Assistant {
     if (!turn) return false;
     turn.cancelled = true;
     this.#denyApprovals(turn.turnId);
-    // Before the process exists, #run notices the flag and finishes the turn itself.
+    // Before the process exists, #run notices the flag itself.
     turn.process?.cancel();
     return true;
   }
 
   // ---- background watch tools and reports ----
 
-  // Called by the tool bridge over the local socket. The turn's own scope bounds what it may watch.
   async #watchTool({ turnId, tool, args }) {
     const turn = [...this.active.values()].find(item => item.turnId === turnId);
     if (!this.watch || !turn || turn.cancelled || turn.noTools || turn.repeating || !isWatchTool(tool)) throw new AssistantError('not_available', 'Watch tools are not available for this reply.');
-    // The title is shown and stored, so a credential or session id the model repeats in it is removed first.
+    // The title is shown and stored, so redact it first.
     const given = { ...args };
     if (typeof given.title === 'string') given.title = turn.redact(given.title);
     if (tool === SCHEDULE_TOOL && typeof given.prompt === 'string') given.prompt = turn.redact(given.prompt);
@@ -1059,7 +1036,7 @@ export class Assistant {
         }
         return this.watch.schedule(spec, { scope: this.#taskScope(scope), ...config });
       }) });
-    // The card comes from Desktop, not from what the model says about it.
+    // The card comes from Desktop, not from the model.
     if (outcome.card) this.#emit({ type: 'watch_card', conversationId: turn.conversationId, turnId, card: outcome.card });
     return outcome;
   }
@@ -1110,8 +1087,6 @@ export class Assistant {
     } finally { clearTimeout(timer); unsubscribe(); }
   }
 
-  // One read-only reply in a conversation of its own, for watch reports. It never touches the main chat or its busy state,
-  // and its transcript is dropped afterwards.
   async summarize(taskId, prompt) {
     const conversationId = `watch:${taskId}`;
     let stop;
@@ -1138,7 +1113,7 @@ export class Assistant {
     return new Promise(resolve => {
       const timer = setTimeout(() => this.approve(approvalId, false), APPROVAL_TIMEOUT_MS);
       this.pending.set(approvalId, { turnId, conversationId: turn.conversationId, resolve: value => { clearTimeout(timer); resolve(value); } });
-      // The bridge describes the action from the tool's arguments, which can name the session or carry a credential.
+      // The bridge's description comes from tool arguments, which can carry a session or credential.
       const { redact } = turn;
       this.#emit({ type: 'approval', conversationId: turn.conversationId, turnId, approvalId, tool: redact(tool), kind, scope: redact(scope), summary: redact(summary) });
     });
@@ -1157,8 +1132,7 @@ export class Assistant {
     for (const [id, pending] of this.pending) if (pending.turnId === turnId) this.approve(id, false);
   }
 
-  // Part of Quit. main.js has stopped the environment imports first, so a reply still waiting for a startup shell
-  // fails at once instead of outliving the quit deadline.
+  // main.js stops environment imports first, so a reply waiting for a shell cannot outlive the quit deadline.
   async close() {
     this.modelTestsClosed = true;
     const tests = [...this.activeModelTests];

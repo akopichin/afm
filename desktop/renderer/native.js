@@ -10,8 +10,7 @@ if(!isDemo&&nativeAFM.onLibraryLink){
   addEventListener('pagehide',stop);
   nativeAFM.libraryLink().then(link=>{if(!receivedLibraryLink)showLibraryLink(link)}).catch(showNativeError);
 }
-// One snapshot from the main process carries projects, runs and notices; nothing here polls the host.
-// A snapshot that changes nothing the page shows touches nothing.
+// Nothing here polls the host; a snapshot that changes nothing visible touches nothing.
 let attentionSignature='[]';
 let inventoryAvailable=false;
 let lastSnapshot=null;
@@ -26,14 +25,13 @@ function applyWorkspace(snapshot){
   dashboards.retain(new Set(projects.flatMap(p=>p.runs.map(r=>r.id))));
   if(inventoryAvailable&&pendingStage&&!notices().some(item=>item.id===pendingStage.id))pendingStage=null;
   const {p}=selection();
-  // Home lists every project; a project page only depends on its own runs.
   const stale=p?changed.has(p.id):changed.size>0||reordered;
   if($('picker').open && (changed.size || reordered))refreshResults();
   if(stale){const saved=rememberFocus();render();restoreFocus(saved)}
   else if(noticesChanged)paintQueue();
   openPendingNotice();
 }
-// A re-render replaces the screen's elements; a keyboard user keeps their place on the same control.
+// A re-render replaces elements; keep the keyboard user on the same control.
 function rememberFocus(){
   const el=document.activeElement;
   if(!el||!$('screen').contains(el))return null;
@@ -127,7 +125,7 @@ if(!isDemo){
   nativeAFM.workspace().then(applyWorkspace).catch(showNativeError);
   startAssistant();
   startTasks();
-  // Main skips a banner for the run page already on screen; it only needs the run's key, and only when it changes.
+  // Main skips a banner for the run page on screen.
   let reportedRun;
   const reportSelection=()=>{
     const {r,tab}=selection();
@@ -142,7 +140,6 @@ if(!isDemo){
   addEventListener('focus',refreshNative);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshNative()});
 }
-// Both modes place a native view over the Live tab. A stage browser names its view; the demo has one sample.
 {
   let tab, lastBounds, lastStage, lastDashboard, dashboardKey;
   function positionDashboard(overlaysClear){
@@ -179,7 +176,7 @@ if(!isDemo){
     const signature=JSON.stringify([bounds,stage]);
     if(signature===lastBounds)return;
     lastBounds=signature;
-    // Leaving a stage's tab hides that stage's view even though the next tab names nothing.
+    // Leaving a stage's tab hides its view even though the next tab names none.
     const target=stage??lastStage;
     if(!isDemo&&!target)return;
     lastStage=stage;

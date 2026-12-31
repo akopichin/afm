@@ -13,8 +13,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// parseGeneratedFlow marshals f, writes it to a temp file, and parses it back through flow.ParseFile —
-// failing the test if the generated flow.yaml doesn't pass real schema validation.
 func parseGeneratedFlow(t *testing.T, f *flow.Flow) *flow.Flow {
 	t.Helper()
 	data, err := yaml.Marshal(f)
@@ -48,11 +46,9 @@ func TestBuildSingleChangeStages_ProducesValidFlow(t *testing.T) {
 }
 
 func TestBuildVerifyLoopStages_CheckDefaultsToScriptAndIsValid(t *testing.T) {
-	// build: id/name defaults, mode default (standard), description, plan mode default (agent), phases
-	// default (implementation), forced verify command, advanced -> no.
+	// build: id, name, mode, description, plan mode, phases, verify command, advanced.
 	buildLines := []string{"", "", "", "implement the feature", "", "", "go test ./...", "n"}
-	// check: id/name defaults, mode default — note the mode prompt itself still reads one line even though
-	// the answer is empty, script command, advanced -> no.
+	// The mode prompt still reads a line even though the answer is empty.
 	checkLines := []string{"", "", "", "go vet ./...", "n"}
 	full := strings.Join(buildLines, "\n") + "\n" + strings.Join(checkLines, "\n") + "\n"
 	scanner := bufio.NewScanner(strings.NewReader(full))
@@ -75,15 +71,15 @@ func TestBuildVerifyLoopStages_CheckDefaultsToScriptAndIsValid(t *testing.T) {
 		t.Errorf("check.DependsOn = %v", check.DependsOn)
 	}
 	f := &flow.Flow{Name: "test", Description: "d", Stages: stages}
-	parseGeneratedFlow(t, f) // fails the test if the generated flow.yaml doesn't validate
+	parseGeneratedFlow(t, f)
 }
 
 func TestBuildParallelTracksStages_DefaultTwoTracksPlusIntegration(t *testing.T) {
 	trackAnswers := []string{"", "", "", "track work", "", "", "n"}
-	full := "\n" + // "How many parallel tracks?" -> default 2
-		strings.Join(trackAnswers, "\n") + "\n" + // track-1
-		strings.Join(trackAnswers, "\n") + "\n" + // track-2
-		strings.Join(trackAnswers, "\n") + "\n" // integration
+	full := "\n" +
+		strings.Join(trackAnswers, "\n") + "\n" +
+		strings.Join(trackAnswers, "\n") + "\n" +
+		strings.Join(trackAnswers, "\n") + "\n"
 	scanner := bufio.NewScanner(strings.NewReader(full))
 	var out bytes.Buffer
 	stages := buildParallelTracksStages(scanner, &out)
@@ -101,8 +97,8 @@ func TestBuildParallelTracksStages_DefaultTwoTracksPlusIntegration(t *testing.T)
 func TestBuildParallelTracksStages_NegativeCountClampsToOne(t *testing.T) {
 	trackAnswers := []string{"", "", "", "track work", "", "", "n"}
 	full := "-1\n" + // "How many parallel tracks?" -> negative, must clamp to 1
-		strings.Join(trackAnswers, "\n") + "\n" + // track-1
-		strings.Join(trackAnswers, "\n") + "\n" // integration
+		strings.Join(trackAnswers, "\n") + "\n" +
+		strings.Join(trackAnswers, "\n") + "\n"
 	scanner := bufio.NewScanner(strings.NewReader(full))
 	var out bytes.Buffer
 	stages := buildParallelTracksStages(scanner, &out)
@@ -162,16 +158,15 @@ func TestBuildArchetypeStages_DispatchesToEachBuilder(t *testing.T) {
 
 func TestBuildCustomStages_StopsOnEmptyID(t *testing.T) {
 	stageLines := []string{
-		"alpha",    // outer loop: stage ID
-		"",         // name -> default "alpha"
-		"",         // mode -> default standard
-		"do alpha", // description
-		"",         // plan mode -> default agent
-		"",         // phases -> default implementation
-		// no depends_on line: "alpha" is the first stage, no prior
-		// stages exist yet, so the checklist question is skipped
-		"n", // advanced? -> no
-		"",  // outer loop: empty ID -> stop
+		"alpha",
+		"",
+		"",
+		"do alpha",
+		"",
+		"",
+		// "alpha" is the first stage, so there is no depends_on question.
+		"n",
+		"",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(stageLines, "\n") + "\n"))
 	var out bytes.Buffer
@@ -185,11 +180,8 @@ func TestBuildCustomStages_StopsOnEmptyID(t *testing.T) {
 
 func TestBuildCustomStages_DependsOnOffersOnlyEarlierStagesAsChecklist(t *testing.T) {
 	stageLines := []string{
-		// stage 1: "alpha" — no prior stages, no depends_on question
 		"alpha", "", "", "do alpha", "", "", "n",
-		// stage 2: "beta" — checklist now offers only "alpha"; select it by index
 		"beta", "", "", "do beta", "", "", "1", "n",
-		// stop
 		"",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(stageLines, "\n") + "\n"))

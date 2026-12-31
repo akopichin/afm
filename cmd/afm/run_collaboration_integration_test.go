@@ -24,21 +24,8 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// TestAssistants_EndToEnd_AttachRunCompleteReadBack is the integration test the Stage 3 wiring gap asked
-// for: collaboration enabled with a profile pointing at a scripted command, a task attached through the REAL
-// HTTP layer (not a direct orchestrator.Attach call, and not an injected test seam), driven to "completed" by
-// a real subprocess, and read back through the REAL HTTP read-side — proving the whole chain
-// (cmd/afm's engine.StartCollaboration -> orchestrator.Options.AssistantsEnabled/Registry ->
-// collaborationActions/collaborationReader -> server.Config.AssistantActions/AssistantsReader -> the mux
-// routes in pkg/server/assistants.go) is actually wired together, not just unit-tested in isolation per
-// package.
-//
-// The stage's OWN agent is driven by an injected executor.Runner (fakeAutoRunner) so the test does not need a
-// second real subprocess for the stage itself — only the HELPER TASK goes through a real executor.Executor
-// subprocess, because that is the one hop (profile Command -> config.HelperCommandRejection ->
-// assistants.BuildRegistry's availability gate -> actual exec) this test exists to prove end to end. On the
-// host (outside any container) that gate only accepts the literal command name "codex-as-claude" (see
-// config.HelperCommandRejection), so the fake script is installed under exactly that name on PATH.
+// A task attached over real HTTP, run by a real subprocess and read back over HTTP proves the whole wiring.
+// The stage's agent is faked; on the host the availability gate accepts only the name "codex-as-claude".
 func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 	binDir := writeFakeCodexHelper(t, "pass", "Looks fine from the fake reviewer.")
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -63,8 +50,6 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 	}
 	f := &flow.Flow{Name: "e2e"}
 
-	// This is the exact production entry point (cmd/afm/run.go calls it the same way) — not a hand-rolled
-	// substitute for it.
 	collab := engine.StartCollaboration(store, cfg, f)
 	if !collab.Policy.Enabled || collab.Registry == nil {
 		t.Fatalf("collaboration runtime did not come up enabled with a registry: %+v", collab.Policy)
@@ -82,9 +67,7 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 		AssistantsRegistry: collab.Registry,
 	})
 
-	// Same composition cmd/afm/run_dashboard.go's startDashboard uses — reproduced here (rather than calling
-	// startDashboard itself) only because that helper gates on a configured positive port and always binds
-	// the configured port; the test needs an ephemeral one.
+	// Same composition as startDashboard, which always binds the configured port; the test needs an ephemeral one.
 	control := engine.StageControlFor(orch, runDir, store)
 	collabAPI := engine.CollaborationOf(orch)
 	srv := server.New(server.Config{
@@ -117,22 +100,19 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() { runDone <- orch.Run(ctx) }()
 
-	// Wait for the stage to actually be running (fakeAutoRunner blocks inside RunAgent) so Attach hits the
-	// "parent already active" branch and the task is queued/spawned immediately, same as a real live run.
+	// Wait for running so Attach takes the "parent already active" branch.
 	select {
 	case <-runner.acquired:
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for the stage to start")
 	}
 
-	// --- Attach a task via the REAL HTTP path. ---
 	attachBody, _ := json.Marshal(map[string]string{
 		"request_id": "req-1", "profile_id": "reviewer", "title": "Sanity check",
 		"instruction": "Please take a look.",
 	})
 	taskID := postAssistant(t, baseURL, "/api/stages/"+stageID+"/assistants", attachBody)
 
-	// --- Poll the REAL HTTP read-side until the task reaches a terminal status. ---
 	deadline := time.Now().Add(15 * time.Second)
 	var finalStatus string
 	var finalReadonlyEnforcement string
@@ -156,13 +136,7 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 		t.Fatalf("task final status (via HTTP) = %q, want %q", finalStatus, assistants.StatusCompleted)
 	}
 
-	// The dashboard-facing AssistantTaskView must carry the SAME read-only-enforcement verdict the registry's
-	// availability check reported for "codex-as-claude" at admission time — frozen into ProfileSnapshot by
-	// orchestrator.Attach (pkg/orchestrator/assistants.go), surfaced here by collaborationReader.TaskTree
-	// (cmd/afm/run_collaboration.go). Computed from the SAME config.HelperReadonlyEnforcement the production
-	// `available` closure in engine.StartCollaboration calls, rather than hardcoding "os"/"none", so this assertion
-	// stays correct whether the test happens to run on a bare host or inside a container (config.InContainer()
-	// changes the answer — see pkg/config/verify_resolve.go).
+	// Computed, not hardcoded: the enforcement differs between a bare host and a container.
 	wantEnforcement := config.HelperReadonlyEnforcement("codex-as-claude", cfg)
 	if wantEnforcement == "" {
 		t.Fatal("test setup: config.HelperReadonlyEnforcement(\"codex-as-claude\", cfg) returned empty — test cannot assert a meaningful expectation")
@@ -174,7 +148,6 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 		t.Fatalf("AssistantTaskView.ReadonlyEnforcement (via HTTP) = %q, want %q", finalReadonlyEnforcement, wantEnforcement)
 	}
 
-	// --- The durable per-task event history is also readable back over HTTP. ---
 	var evOut struct {
 		Events []server.AssistantEventView `json:"events"`
 	}
@@ -207,10 +180,7 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 	if !sawCompleted {
 		t.Error("task event history (via HTTP) is missing task_status_changed -> completed")
 	}
-	// This is the gap the fix closes: the decoded verdict/summary a real subprocess produced must be visible
-	// through the REAL HTTP read path (not just persisted to disk) — the frontend's AssistantTaskView already
-	// scans every event's `data` for exactly this shape and was, until this fix, a no-op against the real
-	// backend because no such event was ever emitted.
+	// The verdict and summary must be visible through the HTTP read path, not just persisted.
 	if !sawResult {
 		t.Fatal("task event history (via HTTP) is missing a task_result event")
 	}
@@ -221,8 +191,7 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 		t.Errorf("task_result event summary (via HTTP) = %q, want %q", resultSummary, "Looks fine from the fake reviewer.")
 	}
 
-	// Let the stage's own agent finish so orch.Run can return cleanly, and confirm the task's outcome never
-	// touched the stage's own FSM status either way (Этап 3's acceptance criterion).
+	// The task's outcome never touches the stage's FSM status.
 	close(runner.release)
 	select {
 	case runErr := <-runDone:
@@ -236,10 +205,7 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 		t.Fatalf("stage status = %s, want done (the advisory task must not affect it)", got)
 	}
 
-	// The decoded verdict/summary a real subprocess produced is durably persisted to disk — proof the helper
-	// actually ran for real, not just that the status flipped. The dashboard HTTP read-side does not surface
-	// this content yet (only status/reason — see server.AssistantTaskView); that is explicitly T3.9/T3.10
-	// (frontend) scope, not this wiring task.
+	// Proof the helper really ran, not just that the status flipped.
 	resultPath := filepath.Join(runDir, "assistants", taskID, "result.json")
 	raw, err := os.ReadFile(resultPath)
 	if err != nil {
@@ -254,18 +220,14 @@ func TestAssistants_EndToEnd_AttachRunCompleteReadBack(t *testing.T) {
 	}
 }
 
-// fakeAutoRunner is an executor.Runner for a single flow.AgentAuto stage: it blocks in RunAgent until the
-// test signals release, then writes execution_summary.md (the file-probe stagefiles.CheckAutonomousCompletion
-// requires) so the stage can complete normally — modeled on pkg/orchestrator/maxparallel_test.go's
-// blockingAutoRunner, trimmed to the single-stage case this test needs.
+// Blocks until release, then writes execution_summary.md, which autonomous completion requires.
 type fakeAutoRunner struct {
 	acquired chan string
 	release  chan struct{}
 }
 
 func (r *fakeAutoRunner) RunPlanning(_ context.Context, _, _, outFile, _ string) error {
-	// flow.AgentAuto stages never call this — defensive only, so a wiring mistake fails on a clear write
-	// error instead of a nil-pointer panic.
+	// Defensive: AgentAuto stages never call this.
 	return os.WriteFile(outFile, []byte("## Tasks\n- x\n"), 0o644)
 }
 
@@ -286,10 +248,7 @@ func (r *fakeAutoRunner) RunAgent(ctx context.Context, _, _, _, logFile string) 
 	return os.WriteFile(filepath.Join(stageDir, "execution_summary.md"), []byte("# Summary\n\nDone.\n"), 0o644)
 }
 
-// writeFakeCodexHelper writes a script named exactly "codex-as-claude" (the literal name
-// config.HelperCommandRejection trusts on the host, see IsCodexCommand) that emits one final assistant
-// text block containing a valid assistants-result envelope, followed by a stream-json success line — the
-// same shape pkg/executor's own verify/helper tests use for the real agent protocol.
+// The name is the one the host trusts; emits one assistants-result envelope and a success line.
 func writeFakeCodexHelper(t *testing.T, verdict, summary string) string {
 	t.Helper()
 	resultJSON, err := json.Marshal(map[string]any{
@@ -317,8 +276,7 @@ func writeFakeCodexHelper(t *testing.T, verdict, summary string) string {
 	return dir
 }
 
-// postAssistant POSTs body to path with the dashboard's own Origin, as the browser sends it, and returns the
-// created task id.
+// With the dashboard's own Origin, as the browser sends it.
 func postAssistant(t *testing.T, baseURL, path string, body []byte) string {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, baseURL+path, bytes.NewReader(body))
@@ -348,7 +306,6 @@ func postAssistant(t *testing.T, baseURL, path string, body []byte) string {
 	return out.TaskID
 }
 
-// fetchJSON GETs url and decodes the JSON body into out.
 func fetchJSON(t *testing.T, url string, out any) {
 	t.Helper()
 	resp, err := http.Get(url) //nolint:gosec // test-only, url is built from a loopback test server address

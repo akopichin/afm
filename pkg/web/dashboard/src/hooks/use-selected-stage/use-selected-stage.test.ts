@@ -31,7 +31,6 @@ describe('useSelectedStage — stage selections (unchanged real-stage behavior)'
     const { result, rerender } = renderHook(({ stages }: { stages: Stage[] }) => useSelectedStage(stages, null), {
       initialProps: { stages: [stage('a', 'done'), stage('b', 'running')] },
     })
-    // Manual pick of the already-done stage (as handleSelectStage would do).
     act(() => result.current[1]({ kind: 'stage', stageId: 'a' }))
     rerender({ stages: [stage('a', 'done'), stage('b', 'running')] })
     expect(result.current[0]).toEqual({ kind: 'stage', stageId: 'a' })
@@ -62,8 +61,6 @@ describe('TestSelection_SurvivesCollapseOfAncestor', () => {
     })
     act(() => result.current[1]({ kind: 'assistant', stageId: 'a', taskId: 't1' }))
 
-    // Simulate several poll ticks passing (the kind of re-render a rail-branch collapse/expand would also
-    // cause upstream) — the selection must not move.
     rerender({ stages: [stage('a', 'running')] })
     rerender({ stages: [stage('a', 'running')] })
     expect(result.current[0]).toEqual({ kind: 'assistant', stageId: 'a', taskId: 't1' })
@@ -72,9 +69,7 @@ describe('TestSelection_SurvivesCollapseOfAncestor', () => {
 
 describe('helper-task completion is not stage completion', () => {
   it('does not auto-advance when a helper task would notionally be "done" — the hook has no notion of task status at all, only stage status', () => {
-    // There is no task-status input to this hook by design (AGENTS.md: a helper's outcome never flips its
-    // root stage's FSM status) — the only lever that could wrongly fire auto-advance is the STAGE'S OWN
-    // status, which stays 'running' here throughout.
+    // Only the stage's own status may fire auto-advance, and it stays 'running' here.
     const { result, rerender } = renderHook(({ stages }: { stages: Stage[] }) => useSelectedStage(stages, null), {
       initialProps: { stages: [stage('a', 'running')] },
     })
@@ -89,7 +84,6 @@ describe('helper-task completion is not stage completion', () => {
     })
     act(() => result.current[1]({ kind: 'assistant', stageId: 'a', taskId: 't1' }))
 
-    // Root stage 'a' finishes and 'b' starts while the user is looking at the (now-completed) helper task.
     rerender({ stages: [stage('a', 'done'), stage('b', 'running')] })
     expect(result.current[0]).toEqual({ kind: 'assistant', stageId: 'a', taskId: 't1' })
   })
@@ -111,19 +105,14 @@ describe('regression: manually clicking back onto a stage after detouring throug
     const { result, rerender } = renderHook(({ stages }: { stages: Stage[] }) => useSelectedStage(stages, null), {
       initialProps: { stages: [stage('a', 'running'), stage('b', 'pending')] },
     })
-    // Watching stage 'a' live sets wasLive.current = true for it.
     expect(result.current[0]).toEqual({ kind: 'stage', stageId: 'a' })
 
-    // User opens a helper task nested under still-running 'a'.
     act(() => result.current[1]({ kind: 'assistant', stageId: 'a', taskId: 't1' }))
 
-    // 'a' finishes and 'b' starts in the background while the task view stays open (simulates a poll tick).
     rerender({ stages: [stage('a', 'done'), stage('b', 'running')] })
     expect(result.current[0]).toEqual({ kind: 'assistant', stageId: 'a', taskId: 't1' })
 
-    // User manually clicks back onto stage 'a' (now done).
     act(() => result.current[1]({ kind: 'stage', stageId: 'a' }))
-    // A subsequent render (e.g. the next poll tick) must not auto-advance away from the manual click.
     rerender({ stages: [stage('a', 'done'), stage('b', 'running')] })
     expect(result.current[0]).toEqual({ kind: 'stage', stageId: 'a' })
   })

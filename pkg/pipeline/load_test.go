@@ -67,7 +67,7 @@ func TestLoadFlowPinsSkillsDirsInsideSnapshot(t *testing.T) {
 	}
 }
 
-// A template's libraries lie in the snapshot like a stage's: the stages made from it are added long after the start.
+// Stages from a template are added long after the start, so its libraries lie in the snapshot.
 func TestLoadFlowPinsSkillsDirsOfTemplates(t *testing.T) {
 	const flowYAML = "name: demo\ntemplates:\n  t: {agents: [auto], skills_dir: %s, assistants: [{profile: demo-pipe-writer, skills_dir: %s}]}\n" +
 		"stages:\n  - {id: s, agents: [auto]}\n  - {id: p, depends_on: [s], stages_from: s/plan.json}\n"

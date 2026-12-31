@@ -105,7 +105,7 @@ func TestControlReviseChecksThenRevises(t *testing.T) {
 func TestControlRetryPauseContinue(t *testing.T) {
 	h := newHarness(t, "stages")
 	ctx := context.Background()
-	// Each command moves the run before it returns, so the state in the answer must be read afterwards.
+	// The answer's state must be read after the command moved the run.
 	h.cmds.after = func(call string) {
 		switch {
 		case strings.HasPrefix(call, "retry:"):
@@ -163,7 +163,6 @@ func TestControlApproveStateIsReadAfterCommand(t *testing.T) {
 		t.Fatalf("answer cursor %s is not the post-command cursor %s", got.State.Cursor, want)
 	}
 
-	// A conflict that arrives after the run moved reports where the run stands now.
 	h.approval.onApprove = func() { h.run.setStatus("plan", state.StatusDone) }
 	h.approval.approveErr = &engine.Error{Kind: engine.KindConflict, Code: control.CodeApprovalStale, Message: "stale"}
 	res = h.svc.decide(ctx, decideInput{RunID: "run-1", StageID: "plan", Decision: decisionApprove, ExpectedRevision: "rev-1"})
@@ -177,7 +176,7 @@ func TestControlApproveStateIsReadAfterCommand(t *testing.T) {
 func TestControlRunMismatchReachesNothing(t *testing.T) {
 	h := newHarness(t, "reply,stages,approve,budget")
 	ctx := context.Background()
-	// An awaiting stage and a held budget are what the post-state would read; a mismatch must read neither.
+	// A mismatch must read neither.
 	h.run.setStatus("s", state.StatusAwaitingApproval)
 	h.budgets.views = []budget.View{{Scope: budget.RunScope(), Hold: &budget.Hold{Reason: "limit"}}}
 	reads := h.run.reads.Load()
@@ -367,8 +366,7 @@ func approveRevision(h *harness, revision string) *sdkmcp.CallToolResult {
 	return h.svc.decide(context.Background(), decideInput{RunID: "run-1", StageID: "plan", Decision: decisionApprove, ExpectedRevision: revision})
 }
 
-// Calling afm_stage_decide directly applies the policy behind allowed_actions: a plan the status does not offer
-// for approval cannot be approved anyway.
+// A direct call applies the policy behind allowed_actions.
 func TestControlApproveNeedsReviewablePlan(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "plan.md")
 	if err := os.WriteFile(outside, []byte("same text"), 0o600); err != nil {
@@ -427,7 +425,6 @@ func TestControlApproveNeedsReviewablePlan(t *testing.T) {
 	}
 }
 
-// A valid current snapshot B never authorizes the revision A the caller sent.
 func TestControlApproveRequiresTheCurrentRevision(t *testing.T) {
 	h := newHarness(t, "approve")
 	awaitingPlan(h, "plan B")
@@ -439,7 +436,7 @@ func TestControlApproveRequiresTheCurrentRevision(t *testing.T) {
 	}
 }
 
-// After the preflight the engine still decides atomically, with the caller's revision and not the latest one.
+// After the preflight the engine still decides atomically, with the caller's revision.
 func TestControlApproveKeepsEngineFence(t *testing.T) {
 	h := newHarness(t, "approve")
 	awaitingPlan(h, "plan A")
@@ -457,7 +454,6 @@ func TestControlApproveKeepsEngineFence(t *testing.T) {
 	}
 }
 
-// Two clients of one revision and a retry after a lost answer: one approve applies, the rest are stale.
 func TestControlApproveTwiceIsStale(t *testing.T) {
 	h := newHarness(t, "approve")
 	awaitingPlan(h, "plan")

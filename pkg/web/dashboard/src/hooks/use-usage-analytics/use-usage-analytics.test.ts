@@ -18,7 +18,6 @@ vi.mock('../../api/usage-analytics-client', async (importOriginal) => ({
 type Call = { request: UsageRequest; signal: AbortSignal | undefined; resolve: (data: UsageAnalytics) => void; reject: (error: unknown) => void }
 let calls: Call[] = []
 
-// answerFor builds the response the server would give to the request, from the golden fixtures.
 function answerFor(
   request: UsageRequest,
   extra: Record<string, unknown> = {},
@@ -286,7 +285,7 @@ describe('useUsageAnalytics — jobs paging and focus', () => {
     const { result } = await openJobs()
     act(() => result.current.nextPage())
     expect(calls[2]?.request.cursor).toBe('c.10')
-    // The visible rows are still the first page until the answer arrives.
+    // Still the first page until the answer arrives.
     expect(result.current.page).toBe(0)
     await answer(2, { jobs: { ...fullJobs.jobs, total: 25, limit: 10, next_cursor: 'c.20', prev_cursor: 'p.0' } })
     expect(result.current.page).toBe(1)

@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// baseMessage returns a message that passes every ValidateMessage rule, so each test below only
-// has to break exactly one rule.
+// passes every rule, so each test breaks exactly one
 func baseMessage() Message {
 	return Message{
 		ID:         "m1",
@@ -162,9 +161,6 @@ func TestValidateMessage_RecipientThreadMemberAccepted(t *testing.T) {
 	}
 }
 
-// TestValidateMessage_EachRejectionIsDistinguishable proves every rejection above maps to its
-// own, distinguishable sentinel error rather than a single generic "invalid message" error a
-// caller could not tell apart (dev-plan.md T0.2's explicit-rejection requirement).
 func TestValidateMessage_EachRejectionIsDistinguishable(t *testing.T) {
 	sentinels := []error{
 		ErrUnknownMessageKind,
@@ -191,8 +187,6 @@ func TestValidateMessage_EachRejectionIsDistinguishable(t *testing.T) {
 	}
 }
 
-// A loop tick is the one message that may be addressed to its own sender: the loop marker names the exception,
-// and only for a message whose single recipient is that sender.
 func TestValidateMessage_LoopTickMayBeSelfAddressed(t *testing.T) {
 	msg := baseMessage()
 	msg.Sender = "agent-1"

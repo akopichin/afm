@@ -23,8 +23,7 @@ import { LineCommentedDocument, StaleComments, staleComments, type DocumentComme
 import { LimitResetButton } from '../stages-list/LimitResetButton'
 import { QuotaCountdown, quotaPausedReasonText } from '../stages-list/QuotaCountdown'
 
-// EMPTY_DOC — zero-state владельца для случая «review, но плана нет»: панель
-// действий (Approve/Send revision) должна остаться доступной без комментариев.
+// Плана нет, а Approve/Send revision должны остаться доступны.
 const EMPTY_DOC: LineCommentDocumentApi = {
   body: null,
   comments: [],
@@ -33,7 +32,7 @@ const EMPTY_DOC: LineCommentDocumentApi = {
   hasOpenDraft: false,
 }
 
-// planVersion — короткий отпечаток текста плана: ключ комментария не должен тащить весь план.
+// Отпечаток, чтобы ключ комментария не тащил весь план.
 function planVersion(markdown: string): string {
   let hash = 0x811c9dc5
   for (let i = 0; i < markdown.length; i++) hash = Math.imul(hash ^ markdown.charCodeAt(i), 0x01000193)
@@ -43,48 +42,38 @@ function planVersion(markdown: string): string {
 type PlanPanelProps = {
   stage: Stage | null
   attention?: boolean
-  // banner — attention-шапка, рендерится ПЕРВЫМ ребёнком внутри скролл-области #plan-section, а не над
-  // панелью.
+  // banner рендерится первым внутри скролл-области #plan-section.
   banner?: ReactNode
-  // statusAvailable — свежесть /api/status из useStatus: пока он устарел, счётчик ожидания лимита замирает.
   statusAvailable?: boolean
   onContinue?: () => void
-  // budgetHeld — паузу держит бюджет: баннер уже объяснил причину, общий текст про ручную паузу не нужен.
+  // Паузу держит бюджет: общий текст про ручную паузу не нужен.
   budgetHeld?: boolean
-  // conditionalApproval — сервер умеет одобрять по ревизии: план читается через GET /approval, а Approve уходит
-  // с показанной ревизией. Без capability остаётся безусловный approve.
+  // Сервер одобряет по ревизии: план из GET /approval, без capability безусловный approve.
   conditionalApproval?: boolean
 }
 
-// Панель плана стадии: загрузка markdown, рендер, действия Approve/Send revision/Retry.
 export function PlanPanel({ stage, attention = false, banner, statusAvailable = true, onContinue, budgetHeld = false, conditionalApproval = false }: PlanPanelProps): ReactElement {
   const stageId = stage?.id ?? ''
   const { comments: allComments, acknowledge, scroll } = useComments()
   const hostZone = useMessageTimeZone()
   const [planMarkdown, setPlanMarkdown] = useState('')
-  // loadedStageId — стадия, для которой попытка загрузки плана ЗАВЕРШИЛАСЬ (не «идёт»); привязка к стадии
-  // не даёт принять план прошлой стадии за текущий в первом рендере после переключения.
+  // Стадия, для которой загрузка плана завершилась: чужой план не примется за текущий после переключения.
   const [loadedStageId, setLoadedStageId] = useState<string | null>(null)
   const planLoaded = loadedStageId === stageId
-  // approval — ревизия показанного плана; null, пока план не загружен или загрузка по ревизии не удалась.
   const [approval, setApproval] = useState<Pick<ApprovalSnapshot, 'runId' | 'revision'> | null>(null)
-  // planFetched — план стадии успешно прочитан; без него Approve недоступен на любом маршруте.
   const [planFetched, setPlanFetched] = useState(false)
-  // reloadCount увеличивается, когда сервер отверг устаревшую ревизию: эффект загрузки читает план заново.
+  // Растёт, когда сервер отверг устаревшую ревизию: план читается заново.
   const [reloadCount, setReloadCount] = useState(0)
   const sectionRef = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
-  // stageId — чей отказ: ответ на запрос прошлой стадии может прийти уже после переключения.
+  // stageId: ответ прошлой стадии может прийти после переключения.
   const [reviseError, setReviseError] = useState<{ stageId: string; message: string } | null>(null)
   const [approveError, setApproveError] = useState<{ stageId: string; message: string } | null>(null)
   const [clicked, setClicked] = useState<'approve' | 'revise' | null>(null)
   const action = useStageAction(stage)
 
   const isReview = stage?.status === 'awaiting_approval'
-  // commentable — построчные комментарии + Approve/Send revision. Только когда
-  // план реально ждёт ручного одобрения (не auto-approve).
   const commentable = isReview && stage !== null && !stage.autoApprove
-  // Одобрять можно только план, который пользователь увидел: Approve ждёт успешной загрузки.
   const approveBlocked = !planFetched
   const showAutoApprovedBadge = stage !== null && stage.autoApprove && planMarkdown.trim() !== ''
   const showRetry = stage?.status === 'failed'
@@ -95,8 +84,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
   const planEmpty = planMarkdown.trim() === ''
   const version = planVersion(planMarkdown)
   const staleEntries = staleComments(allComments, stageId, 'plan', { kind: 'plan', version })
-  // Устарелость известна только по загруженному непустому плану: пока он грузится или не загрузился (404/ошибка),
-  // живые комментарии нельзя выдавать за чужие — они подписаны как неотправленные и всё равно блокируют Approve.
+  // Пока план не загружен, живые комментарии не чужие: они неотправленные и блокируют Approve.
   const staleNotice = !planLoaded ? null : planEmpty ? (
     <StaleComments entries={staleEntries} source="previous version" unsentReason="the plan could not be loaded" />
   ) : (
@@ -104,7 +92,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
   )
   const unsentWithoutPlan = planLoaded && planEmpty ? staleEntries.filter((entry) => entry.text.trim() !== '').length : 0
 
-  // Положение просмотра хранится по тексту плана: тот же план после возврата открывается там же, новый — сверху.
+  // По тексту плана: тот же план открывается там же, новый сверху.
   const scrollKey = `plan:${stageId}:${version}`
   useLayoutEffect(() => {
     const top = scroll.get(scrollKey)
@@ -117,8 +105,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
   }
 
   useEffect(() => {
-    // stage === null: панель смонтирована для стабильности лейаута, но реальной стадии нет — не гоняем
-    // пустой fetch GET /api/stages//plan.
+    // stage === null: панель смонтирована ради лейаута, fetch не нужен.
     const current = stage
     if (current === null) return
 
@@ -130,7 +117,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
     setPlanFetched(false)
     if (runsNoAgent(current)) return
 
-    // Ревизия одобряемого плана приходит вместе с его текстом: другой запрос мог бы вернуть уже новую версию.
+    // Ревизия приходит вместе с текстом: отдельный запрос мог бы вернуть уже новую.
     async function loadApprovalSnapshot(stageId: string) {
       try {
         const snapshot = await getApprovalSnapshot(stageId)
@@ -149,8 +136,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
       try {
         response = await fetch(`/api/stages/${encodeURIComponent(stageId)}/plan`)
       } catch {
-        // Сетевая ошибка — попытка завершена (план пуст), но review-действия
-        // должны остаться доступны (codex): помечаем loaded.
+        // Сетевая ошибка: review-действия должны остаться доступны.
         if (!cancelled) setLoadedStageId(stageId)
         return
       }
@@ -170,7 +156,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
       setLoadedStageId(stageId)
     }
 
-    // Причина отказа относится к прошлой стадии или статусу, после смены она устарела.
+    // Причина отказа от прошлой стадии или статуса устарела.
     setReviseError(null)
     if (conditionalApproval && current.status === 'awaiting_approval' && !current.autoApprove) {
       void loadApprovalSnapshot(current.id)
@@ -183,7 +169,6 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
     }
   }, [stage?.id, stage?.status, conditionalApproval, reloadCount])
 
-  // Отказ относится к прошлой стадии или статусу, после смены он устарел.
   useEffect(() => {
     setApproveError(null)
   }, [stage?.id, stage?.status])
@@ -201,7 +186,6 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
       }
     } catch (err) {
       if (err instanceof FlowApiError && err.code === APPROVAL_STALE_CODE) {
-        // План сменился, пока вкладка его смотрела: показываем актуальный и просим просмотреть его заново.
         setApproveError({ stageId: stage.id, message: 'The plan changed while you were reviewing it. Review the current version before approving.' })
         setReloadCount((count) => count + 1)
       } else {
@@ -226,8 +210,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
       await reviseStage(stage.id, feedback)
       acknowledge(sent)
     } catch (err) {
-      // Стадия могла уйти из awaiting_approval за время правки, либо сеть отвалилась: комментарии остаются,
-      // причину показываем рядом с кнопкой.
+      // Стадия могла уйти из awaiting_approval или отвалилась сеть: комментарии остаются.
       setReviseError({ stageId: stage.id, message: err instanceof Error ? err.message : String(err) })
     } finally {
       setBusy(false)
@@ -359,12 +342,7 @@ export function PlanPanel({ stage, attention = false, banner, statusAvailable = 
               {emptyHint}
             </div>
 
-            {/* Стадия в review, а план так и не загрузился (пустой/404/сетевая
-                ошибка — planLoaded после оседания fetch): всё равно показываем
-                Approve/Send revision — иначе стадию нельзя было бы одобрить из
-                панели до перезагрузки (регресс, codex). Гейт на planLoaded, чтобы
-                панель не мигала в окне загрузки НОРМАЛЬНОГО плана. Zero-state doc:
-                Send revision заблокирован, Approve блокируют лишь неотправленные комментарии стадии. */}
+            {/* План не загрузился (пустой, 404, сеть): Approve/Send revision всё равно нужны, иначе стадию не одобрить до перезагрузки. Гейт на planLoaded, чтобы панель не мигала. */}
             {commentable && planLoaded && renderActions({ ...EMPTY_DOC, commentCount: unsentWithoutPlan })}
 
             {showAutoApprovedBadge && (

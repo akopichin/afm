@@ -20,8 +20,6 @@ func TestRestart_DisplayOrderRecomputedFromSnapshot(t *testing.T) {
 	dynamic := []state.DynamicStageAdded{
 		{Stage: flow.Stage{ID: "n", DependsOn: []string{"a"}}, ExtraDeps: map[string][]string{"b": {"n"}}},
 	}
-	// The run's restored StageOrder (state.RunState.StageOrder), exactly as Store.AddStageToGraph's own
-	// Payload.Order would have recorded it durably.
 	restoredOrder := []string{"a", "n", "b"}
 
 	materialized := implgraph.Materialize(frozen, dynamic, restoredOrder)
@@ -30,8 +28,7 @@ func TestRestart_DisplayOrderRecomputedFromSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Same trivial DependsOn mapping cmd/afm's dashboardStageConfig does — BuildStageViews/DisplayOrder only
-	// ever reads StageConfig.DependsOn, not the full flow.Stage.
+	// BuildStageViews only reads StageConfig.DependsOn.
 	stages := make(map[string]StageConfig, len(materialized))
 	for _, s := range materialized {
 		stages[s.ID] = StageConfig{DependsOn: s.DependsOn}

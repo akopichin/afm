@@ -18,22 +18,19 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// Requirement check outcomes.
 const (
 	checkOK         = "ok"
 	checkMissing    = "missing"
 	checkNotChecked = "not_checked"
 )
 
-// requirementCheck is one environment need of a pipeline and whether this machine meets it.
 type requirementCheck struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
 	Detail string `json:"detail,omitempty"`
 }
 
-// executorReport is what a command runs as after layering: the recipe's client, model and secret reference, or a
-// plain executable when no recipe defines the command.
+// Falls back to a plain executable when no recipe defines the command.
 type executorReport struct {
 	Command      string `json:"command"`
 	CommandLayer string `json:"command_layer,omitempty"`
@@ -44,9 +41,7 @@ type executorReport struct {
 	AuthFrom     string `json:"auth_from,omitempty"`
 }
 
-// roleReport is a manifest role with its effective settings after layering, shown by the banner and inspect.
-// ProfileExecutor is what the helper profile runs when it names a command other than the role's;
-// ProfileExecutorInheritance replaces it for a profile without a command, whose executor depends on where it starts.
+// ProfileExecutor: the profile names another command; ProfileExecutorInheritance: it names none.
 type roleReport struct {
 	ID          string `json:"id"`
 	Description string `json:"description,omitempty"`
@@ -58,10 +53,9 @@ type roleReport struct {
 	ProfileExecutorInheritance string          `json:"profile_executor_inheritance,omitempty"`
 }
 
-// inheritedHelperExecutor is the order assistants.ResolveExecution inherits an executor in.
+// The order assistants.ResolveExecution inherits in.
 const inheritedHelperExecutor = "the delegating agent's executor, else stage.command, else client.command"
 
-// describeExecutor resolves command through the effective docker.agents recipes.
 func describeExecutor(command string, cfg config.Config, prov pipeline.Provenance) executorReport {
 	report := executorReport{Command: command}
 	if recipe, ok := cfg.Docker.Agents[command]; ok {
@@ -72,8 +66,7 @@ func describeExecutor(command string, cfg config.Config, prov pipeline.Provenanc
 	return report
 }
 
-// describeRoles lists the manifest roles in id order with their effective recipe and profile. Only references to
-// secrets (auth.from) are shown, never their values.
+// Only secret references (auth.from) are shown, never values.
 func describeRoles(m pipeline.Manifest, cfg config.Config, prov pipeline.Provenance) []roleReport {
 	ids := slices.Sorted(maps.Keys(m.Roles))
 	reports := make([]roleReport, 0, len(ids))
@@ -83,8 +76,7 @@ func describeRoles(m pipeline.Manifest, cfg config.Config, prov pipeline.Provena
 		if profile, ok := cfg.Collaboration.Profiles[role.Profile]; ok && role.Profile != "" {
 			report.ProfileTitle = profile.Title
 			report.ProfileLayer = string(prov.Profiles[role.Profile])
-			// Without a run there is nothing to inherit from, so the shared resolver fixes an executor only for a
-			// profile that names its own command.
+			// With no run to inherit from, only a profile naming its own command has a fixed executor.
 			helper, err := assistants.ResolveExecution(assistants.Profile{Command: profile.Command}, assistants.ExecutionInputs{})
 			switch {
 			case errors.Is(err, assistants.ErrNoExecutor):
@@ -93,7 +85,6 @@ func describeRoles(m pipeline.Manifest, cfg config.Config, prov pipeline.Provena
 				executor := describeExecutor(helper.Command, cfg, prov)
 				report.ProfileExecutor = &executor
 			default:
-				// The profile runs the role's own command, which the report already shows.
 			}
 		}
 		reports = append(reports, report)
@@ -101,7 +92,7 @@ func describeRoles(m pipeline.Manifest, cfg config.Config, prov pipeline.Provena
 	return reports
 }
 
-// recipeClient names the client a recipe drives; an empty type is the default claude.
+// An empty type means claude.
 func recipeClient(r config.AgentRecipe) string {
 	if r.Type == "" {
 		return config.ClaudeCommand
@@ -109,8 +100,7 @@ func recipeClient(r config.AgentRecipe) string {
 	return r.Type
 }
 
-// checkPipelineRequirements checks what the package declares plus what its recipes need to run here. It reads only
-// configuration, the environment and PATH; it never starts an agent or probes a provider.
+// Reads only config, environment and PATH; never starts an agent or probes a provider.
 func checkPipelineRequirements(f *flow.Flow, cfg config.Config, m pipeline.Manifest) ([]requirementCheck, error) {
 	dockerOn, autoShim := cfg.Docker.IsDockerEnabled(), cfg.Docker.IsAutoShim()
 	var checks []requirementCheck
@@ -176,8 +166,7 @@ func checkPipelineRequirements(f *flow.Flow, cfg config.Config, m pipeline.Manif
 	return checks, nil
 }
 
-// secretChecks verifies that every secret a used recipe references can be resolved by the existing resolver
-// (project secrets.env, global secrets.env, process environment). Values are never read into the report.
+// Secret values are never read into the report.
 func secretChecks(proj engine.DockerProjection, transported bool, cfg config.Config) []requirementCheck {
 	if !transported {
 		return nil
@@ -201,7 +190,6 @@ func secretChecks(proj engine.DockerProjection, transported bool, cfg config.Con
 	return checks
 }
 
-// missingRequirements renders the failed checks for an error message.
 func missingRequirements(checks []requirementCheck) []string {
 	var missing []string
 	for _, c := range checks {
@@ -212,8 +200,6 @@ func missingRequirements(checks []requirementCheck) []string {
 	return missing
 }
 
-// pipelinePreflight is everything checked before a worktree or run exists: references that must resolve, then the
-// environment the package asks for.
 func pipelinePreflight(f *flow.Flow, cfg config.Config, m pipeline.Manifest, continuedRunDir string) error {
 	if err := checkHelperProfiles(f, cfg, continuedRunDir); err != nil {
 		return err

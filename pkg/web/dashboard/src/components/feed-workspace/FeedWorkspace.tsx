@@ -29,47 +29,37 @@ export { FeedGroupView } from './feed-rows'
 
 type FeedWorkspaceProps = {
   events: AfmEvent[]
-  // arrivals — live events accepted for these events so far, cumulative (see ArrivalCounts): the list length stops
-  // growing at its cap, the counter does not. Feeds the unseen count.
+  // Cumulative accepted live events: unlike the capped list length it keeps growing. Feeds the unseen count.
   arrivals?: number
-  // The caller supplies the events for this stage or read-only activity view.
   stageId: string | null
-  // emptyHint — текст пустого состояния, когда events пуст.
+  // Текст пустого состояния.
   emptyHint?: string
-  // Клик по navigable-элементу ленты — открыть диалог соответствующей стадии на нужном вопросе. Сама
-  // навигация — задача другой таски (T6); здесь только проброс координат из FeedItem.
   onOpenDialog?: (stageId: string, phase: string, id: string) => void
-  // noteTarget — стадия, живому агенту которой можно послать заметку прямо из ленты. null → messenger-поле
-  // не показываем.
+  // null — messenger-поле не показываем.
   noteTarget?: string | null
   onSendNote?: (stageId: string, text: string) => Promise<void>
-  // mesh (Agent Mesh Phase 7, T7.4) — проброс в FeedComposer как есть. undefined → легаси-поведение, без
-  // Message/Revise табов (см. FeedComposer.tsx).
+  // undefined — без режимов Message/Revise.
   mesh?: FeedComposerMeshProps
-  // --- Pause on focus — сквозной проброс в FeedComposer (стейт живёт в App). ---
   pauseOnFocusEnabled?: boolean
   onTogglePauseOnFocus?: (v: boolean) => void
-  // paused — стадия композера на паузе И поставлена на неё нами (считает App).
+  // На паузе, и поставили её мы.
   composerPaused?: boolean
   onComposerFocus?: () => void
   onComposerBlur?: (hasDraft: boolean) => void
   onComposerResumeNow?: () => void
-  // imagePolicy — как трактовать маркеры [AFM image: …] в прозе агента. 'stage' (дефолт) — разбирать в
-  // <FeedImage> с per-stage URL (лента стадий).
+  // 'stage' (дефолт) разбирает маркеры [AFM image: …] в <FeedImage> с per-stage URL.
   imagePolicy?: 'stage' | 'none'
-  // reviseAvailable — with mesh: the composer's stage takes a Restart with note now.
-  // Without mesh the composer is the Restart note itself and is shown only when it is available.
+  // Without mesh the composer is the Restart note itself, shown only when available.
   reviseAvailable?: boolean
-  // draftStore — the run's composer drafts, owned by the caller so a draft outlives this view too (the Team tab
-  // and back). Without it the drafts live as long as this FeedWorkspace.
+  // Owned by the caller so drafts outlive this view.
   draftStore?: ComposerDraftStore
-  // holdActive — Hold has an operation on the composer's stage (App's usePauseOnFocus).
+  // Hold has an operation on the composer's stage.
   holdActive?: boolean
   paused?: boolean
   onReplyNeededChange?: (stageId: string | null, count: number) => void
-  // Filled with a function that goes to the next question awaiting the user's reply.
+  // Set to a function that jumps to the next question awaiting a reply.
   replyJumpRef?: { current: (() => void) | null }
-  // aboveFeed — a block between the filter row and the feed (the Stage note); it stays outside the scroll area.
+  // Stays outside the scroll area.
   aboveFeed?: ReactNode
 }
 
@@ -83,7 +73,6 @@ const ENTRANCE_MS = 2400
 type FilterChoice = { stageId: string | null; filter: FeedFilter }
 type PendingStart = ListStart & { listKey: string }
 
-// FeedWorkspace — единый воркспейс ленты: мессенджер-презентация РЕАЛЬНЫХ событий.
 export function FeedWorkspace({
   events,
   arrivals = 0,
@@ -108,13 +97,12 @@ export function FeedWorkspace({
   replyJumpRef,
   aboveFeed,
 }: FeedWorkspaceProps): ReactElement {
-  // Drafts are per stage: switching stages (or the Feed following the run) remounts the composer for the new
-  // stage, and coming back restores what was written and picked there.
+  // Drafts are per stage and survive switching stages.
   const [ownDraftStore] = useState(createComposerDraftStore)
   const drafts = draftStore ?? ownDraftStore
-  // Only the reply context is read here: typing in the composer does not re-render the feed.
+  // Only the reply context is read, so typing does not re-render the feed.
   const context = useComposerContext(drafts, noteTarget)
-  // focusRequest — an action that wants the input focused (↩, Reply in conversation); a restored draft never does.
+  // A restored draft never takes focus.
   const [focusRequest, setFocusRequest] = useState({ stageId: '', seq: 0 })
   const requestFocus = useCallback((id: string): void => setFocusRequest((prev) => ({ stageId: id, seq: prev.seq + 1 })), [])
   const list = useRef<FeedListHandle>(null)
@@ -122,8 +110,7 @@ export function FeedWorkspace({
   const unknownPrefix = useUnknownCommandName()
   const { names: budgetNames } = useBudgetUi()
   const items = useMemo(() => toFeedItems(events, unknownPrefix, budgetNames), [events, unknownPrefix, budgetNames])
-  // The stage's conversations, interleaved with its events — only in a stage feed with the mesh on — together
-  // with its conversation log with its agent: the "Not answered" marks and the posts only that log has.
+  // Only in a stage feed with the mesh on.
   const conversation = useStageConversation(mesh !== undefined ? stageId : null)
   const stageStatus = mesh?.stages.find((s) => s.id === stageId)?.status
   const discussionLog = useStageDiscussion(mesh !== undefined ? stageId : null, stageStatus === 'done' || stageStatus === 'failed')
@@ -133,7 +120,7 @@ export function FeedWorkspace({
   )
   const participants = mesh?.roster.participants ?? EMPTY_PARTICIPANTS
 
-  // A stage starts with every filter on: the choice belongs to the stage it was made in, decided while rendering.
+  // The filter choice belongs to its stage, so it resets during render.
   const [choice, setChoice] = useState<FilterChoice>({ stageId, filter: 'all' })
   if (choice.stageId !== stageId) setChoice({ stageId, filter: 'all' })
   const filter = choice.stageId === stageId ? choice.filter : 'all'
@@ -143,7 +130,7 @@ export function FeedWorkspace({
   const filterCounts = useMemo(() => feedFilterCounts(items, conversationMessages), [items, conversationMessages])
   const messageById = useMemo(() => new Map(conversationMessages.map((m) => [m.id, m])), [conversationMessages])
 
-  // What outlives an unmounted row: the open series, reports and Raw sections and the image retries, per stage.
+  // What outlives an unmounted row, per stage.
   const { state: rowState, actions: rowActions } = useFeedRowState(stageId ?? '')
   const [reports] = useState(createReportCache)
   useEffect(() => () => reports.clear(), [reports, stageId])
@@ -159,27 +146,26 @@ export function FeedWorkspace({
     })
   }, [rowState, rowActions, items, conversationMessages, fullTimeline])
 
-  // follow: the feed leads the bottom until the reader scrolls up; a new stage opens at the bottom.
+  // The feed follows the bottom until the reader scrolls up.
   const [following, dispatchFollow] = useReducer(followReducer, true)
   const [followStage, setFollowStage] = useState(stageId)
   if (followStage !== stageId) {
     setFollowStage(stageId)
     dispatchFollow({ type: 'reset' })
   }
-  // start — where the list opens when it is remounted by another filter: at the reader's row, if it is still there.
+  // Where the list reopens after a filter change.
   const [pendingStart, setPendingStart] = useState<PendingStart | null>(null)
   const start = pendingStart?.listKey === listKey ? pendingStart : null
   function changeFilter(next: FeedFilter): void {
     const anchor = following ? null : (list.current?.anchor() ?? null)
     const nextKey = `${stageId ?? ''}|${next}`
     setPendingStart(anchor === null ? null : { listKey: nextKey, key: anchor.key, align: 'start', offset: -anchor.offset })
-    // Без якоря список откроется на хвосте: и follow должен вести его, а не остаться снятым.
+    // Без якоря список откроется на хвосте, и follow должен вести его.
     if (anchor === null) dispatchFollow({ type: 'reset' })
     setChoice({ stageId, filter: next })
   }
 
-  // Jump to a quoted message: show it (Author's work may hide it), scroll to it and flash it. A message that is not
-  // in the loaded data is said so and the position stays.
+  // A message not in the loaded data is reported and the position stays.
   const [highlight, setHighlight] = useState<{ id: string } | null>(null)
   const [outsideHistory, setOutsideHistory] = useState(false)
   function jumpTo(id: string): void {
@@ -209,13 +195,12 @@ export function FeedWorkspace({
   }
   const onToggleRow = useCallback((rowKey: string, open: boolean): void => {
     list.current?.hold(rowKey)
-    // Свёртывание follow не трогает: геометрия в момент клика ещё старая, решает watchBottom после раскладки.
+    // Свёртывание follow не трогает: геометрия в момент клика старая, решает watchBottom после раскладки.
     if (open) dispatchFollow({ type: 'expanded' })
     else list.current?.watchBottom()
   }, [])
 
-  // Анимация появления: только самая свежая строка ленты и только когда её КОНТЕНТ отличается от прошлой
-  // свежей строки.
+  // Анимация только когда контент свежей строки изменился.
   const lastItem = items[items.length - 1]
   const lastKey = lastItem?.key ?? null
   const lastSig = lastItem ? feedItemSignature(lastItem) : null
@@ -237,7 +222,6 @@ export function FeedWorkspace({
 
   const activeReplyKey = context?.kind === 'thought' ? context.key : null
   const activeMeshReplyId = context?.kind === 'conversation' ? context.target.messageId : null
-  // A conversation closed while its reply is written keeps the reply and the input; the composer says so.
   const conversationClosed = context?.kind === 'conversation' && conversation.threads[context.target.threadId]?.status === 'closed'
   const waitingForYou = new Set(conversationMessages.filter((m) => m.kind === 'request' && isAgentMessageToUser(m) && canReplyInConversation(m, conversation.threads[m.thread_id], participants) && !conversationMessages.some((answer) => m.recipient_ids.includes(answer.sender_id) && answer.in_reply_to === m.id)).map((m) => m.id))
   const replyNeeded = waitingForYou.size
@@ -256,7 +240,6 @@ export function FeedWorkspace({
   })
 
   const composerMounted = noteTarget !== null && onSendNote !== undefined
-  // A reply is a context of the composer's one input: it needs the composer, and Chat for a conversation.
   const canAnswerInConversation = composerMounted && mesh !== undefined
   const canAnswerThought = composerMounted
   const meshOn = mesh !== undefined
@@ -360,7 +343,7 @@ export function FeedWorkspace({
           {filterContext && <span className="feed-filter-context" title={executorTooltip(stageExecutor) || undefined}>{filterContext}</span>}
         </div>
       )}
-      {/* Фрагмент отделяет ключ слота от key={noteTarget} композера: совпавшие ключи среди детей section осиротят DOM слота. */}
+      {/* Фрагмент отделяет ключ слота от key={noteTarget} композера: совпавшие ключи осиротят DOM слота. */}
       <>{aboveFeed}</>
       {model.rows.length === 0 ? (
         <div className="feed-scroll-frame">
@@ -385,8 +368,7 @@ export function FeedWorkspace({
         />
       )}
 
-      {/* The composer is pinned under the feed while the stage takes notes. key=noteTarget: each stage has its own
-          composer over its own draft, so a draft never moves to another stage. */}
+      {/* key=noteTarget: черновик не переезжает на другую стадию. */}
       {composerMounted && (
         <FeedComposer
           key={noteTarget}
@@ -411,7 +393,6 @@ export function FeedWorkspace({
   )
 }
 
-// liveImageUrls — адреса картинок, на которые ссылаются сообщения ленты.
 function liveImageUrls(items: FeedItem[]): Set<string> {
   const urls = new Set<string>()
   for (const item of items) {
@@ -421,9 +402,7 @@ function liveImageUrls(items: FeedItem[]): Set<string> {
   return urls
 }
 
-// useUnseenCount — сколько событий пришло, пока лента отпущена от низа: без счётчика она выглядит замершей.
-// arrived растёт только вверх и не зависит от порядка и капа списка, поэтому счёт — разница с моментом
-// отпускания; он сбрасывается при возврате вниз и при смене стадии.
+// Счёт — разница arrived с моментом отпускания: не зависит от порядка и капа списка.
 function useUnseenCount(stick: boolean, stageId: string | null, arrived: number): number {
   const [released, setReleased] = useState<{ stageId: string | null; arrived: number } | null>(null)
   if (stick) {
@@ -442,8 +421,7 @@ const EMPTY_DELIVERIES: ReadonlySet<string> = new Set()
 
 const FILTER_LABEL: Record<FeedFilter, string> = { all: 'All activity', conversations: 'Conversations', author: "Author's work" }
 
-// FeedFilterChips — «All / Conversations / Author's work» with counts. Messages addressed to you stay visible
-// under every filter.
+// Messages addressed to you stay visible under every filter.
 function FeedFilterChips({ filter, onChange, counts }: { filter: FeedFilter; onChange: (f: FeedFilter) => void; counts: Record<FeedFilter, number> }): ReactElement {
   return (
     <div className="feed-filter-chips" role="group" aria-label="Show in the feed">
@@ -457,8 +435,7 @@ function FeedFilterChips({ filter, onChange, counts }: { filter: FeedFilter; onC
   )
 }
 
-// workingLabel — "@qa is working": the agents this stage talks to (members of its conversations, its helpers)
-// whose turn is running now, from the roster's activity. The stage agent's own work is the feed itself.
+// The stage agent's own work is the feed itself, so it is not listed.
 function workingLabel(stageId: string, participants: MeshParticipant[], conversation: StageConversation): string | null {
   const members = new Set(Object.values(conversation.threads).flatMap((t) => t.members))
   const working = participants.filter(
@@ -470,7 +447,6 @@ function workingLabel(stageId: string, participants: MeshParticipant[], conversa
   return `${names} ${working.length === 1 ? 'is' : 'are'} working`
 }
 
-// WorkingLine — the working label under the last row.
 function WorkingLine({ label }: { label: string }): ReactElement {
   return (
     <div className="feed-working" role="status">

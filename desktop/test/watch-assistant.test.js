@@ -9,7 +9,7 @@ import { makeAssistant, providerHome, settled, stubContext } from './assistant-s
 import { eventually } from './support.js';
 
 const NOW = Date.parse('2026-06-01T08:00:00Z');
-// Project replies run in the project's folder, so it has to exist.
+// Project replies run in the project folder, so it must exist.
 const makeContext = async home => {
   const folder = path.join(home, 'alpha');
   await mkdir(folder);
@@ -18,7 +18,7 @@ const makeContext = async home => {
     project: async id => { if (id === 'alpha') return { id: 'alpha', path: folder, name: 'Alpha' }; throw Error('unknown'); } });
 };
 
-// A fake provider that calls the real tool bridge, and the real watch service behind it; nothing reaches a host or a paid provider.
+// Nothing reaches a host or a paid provider.
 async function world(t, vars = {}) {
   const ctx = await providerHome(t, { FAKE_SCENARIO: 'bridge', ...vars });
   const clock = { now: NOW };
@@ -225,7 +225,7 @@ const snapshot = (attention = []) => ({ host: { state: 'connected', error: null 
 
 async function scheduled(t, ask) {
   let service;
-  // Cleanup runs in the order it was added, so the last write finishes before the home below is removed.
+  // Cleanup runs in the order added, so the last write finishes before the home is removed.
   t.after(() => service?.flush());
   const ctx = await providerHome(t);
   const clock = { now: NOW };
@@ -287,7 +287,6 @@ test('a Codex report is refused so the plain report stands in, while a normal Co
   assert.deepEqual(buildInvocation({ provider, settings, bridge: null }).args, ['exec', '--json', '--sandbox', 'read-only', '-']);
 });
 
-// Re-creates the service on the same home, as a restart does.
 const restarted = (w, runner) => new WatchService({ home: w.ctx.home, now: () => w.clock.now, onSummaryDue: item => runner.run(item) });
 
 test('quitting while the provider is replying gives one plain report after the restart, with no second provider call', async t => {
@@ -351,7 +350,6 @@ test('a summary mark that cannot be stored writes the plain report without askin
   assert.deepEqual([w.service.list()[0].reports.length, w.service.list()[0].unread], [before.reports.length, before.unread]);
 });
 
-// A task whose summary time has passed, as the observer leaves it.
 async function dueTask(w, title) {
   const task = w.service.create({ title });
   w.service.store.get(task.id).summaryDue = true;
@@ -359,7 +357,6 @@ async function dueTask(w, title) {
   return w.service.store.get(task.id);
 }
 
-// A restart on the same home that waits for every report it starts.
 async function restart(w) {
   const calls = [];
   const jobs = [];
@@ -374,7 +371,7 @@ async function restart(w) {
 
 const onDisk = async w => JSON.parse(await readFile(w.service.store.file, 'utf8')).tasks;
 
-// Holds the next save once it is on disk, before the caller learns it finished: the window between the started mark and the provider.
+// Holds the next save after it is on disk: the window between the started mark and the provider.
 function holdNextSave(service) {
   const saved = Promise.withResolvers();
   const release = Promise.withResolvers();
@@ -386,7 +383,6 @@ function holdNextSave(service) {
   return { saved: saved.promise, release: release.resolve };
 }
 
-// A provider whose reply is held until the test answers it.
 async function heldReply(t) {
   const calls = [];
   const asked = Promise.withResolvers();
@@ -395,7 +391,7 @@ async function heldReply(t) {
   return { w, calls, asked: asked.promise, reply };
 }
 
-// Two summaries due together: the first reply is held, so the second one waits in the queue.
+// The first reply is held, so the second summary waits in the queue.
 async function queuedPair(t) {
   const { w, calls, asked, reply } = await heldReply(t);
   const first = await dueTask(w, 'A');
@@ -419,7 +415,7 @@ test('Quit stops queued summaries before their provider starts, waits for the ru
   const { w, calls, first, second, jobs, reply } = await queuedPair(t);
   const late = await dueTask(w, 'C');
   const closed = w.holder.runner.close();
-  // Refused at once instead of waiting behind the running report.
+  // Refused at once, not queued behind the running report.
   assert.equal(await Promise.race([w.holder.runner.run(late), 'queued']), null, 'no summary is admitted after Quit began');
   reply.resolve('Report');
   await closed;
@@ -545,7 +541,7 @@ test('a mark that cannot be taken back stays on disk and Quit reports the failed
   assert.deepEqual([(await onDisk(w))[0].summaryStarted, calls.length], [true, 0]);
   const again = await restart(w);
   assert.deepEqual([again.calls.length, again.service.list()[0].reports[0].source], [0, 'fallback']);
-  // The disk works again, so the cleanup's flush passes.
+  // The disk works again, so the cleanup flush passes.
   w.service.store.save = working;
   await w.service.store.save();
 });
@@ -562,7 +558,7 @@ test('Quit as Desktop does it cancels the real provider reply, keeps the queued 
   const second = await dueTask(w, 'B');
   const jobs = [runner.run(first), runner.run(second)];
   await eventually(async () => (await ctx.invocations()).length === 1, { what: 'the provider process' });
-  // The order of main.js before-quit: close the runner, cancel the Assistant together with the drain, then save.
+  // main.js before-quit order: close the runner, cancel the Assistant with the drain, then save.
   const closed = runner.close();
   await Promise.allSettled([assistant.close(), closed]);
   await service.flush();

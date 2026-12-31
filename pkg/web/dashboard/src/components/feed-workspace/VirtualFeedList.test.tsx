@@ -118,8 +118,7 @@ describe('VirtualFeedList', () => {
   })
 })
 
-// A reader who is not following: the geometry of jsdom is replaced by a fixed one (20px rows, a 200px scroller
-// scrolled by `layout.offset`), so that the anchor of the list is observable.
+// jsdom geometry is replaced by a fixed one so the anchor is observable.
 describe('VirtualFeedList anchor and follow', () => {
   const layout = { keys: [] as string[], offset: 0 }
   const keysOf = (rows: ReturnType<typeof rowsOf>) => rows.map((row) => row.key)
@@ -131,7 +130,6 @@ describe('VirtualFeedList anchor and follow', () => {
     scrollBy = vi.spyOn(Element.prototype, 'scrollBy')
     Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return (this as HTMLElement).id === 'feed-content' ? 200 : 0 } })
     rectOf = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      // A feed item inside a row stands where its row does.
       const key = this.getAttribute('data-virtual-row-key') ?? (this.hasAttribute('data-feed-item') ? this.closest('[data-virtual-row-key]')?.getAttribute('data-virtual-row-key') ?? null : null)
       const top = this.id === 'feed-content' ? 0 : key === null ? 0 : layout.keys.indexOf(key) * 20 - layout.offset
       const height = this.id === 'feed-content' ? 200 : key === null ? 0 : 20
@@ -189,7 +187,6 @@ describe('VirtualFeedList anchor and follow', () => {
   })
 
   it('does not take a sliver of a row at the top edge for the anchor', async () => {
-    // seq:3 shows 6px of itself above seq:4: the reader is looking at seq:4.
     layout.offset = 54
     const handle = createRef<FeedListHandle>()
     const view = mount(rowsOf(30), { ref: handle })
@@ -220,7 +217,6 @@ describe('VirtualFeedList anchor and follow', () => {
     await readAnchor(view.scroller)
     resetListCalls()
     view.update(without(rows, 'seq:3'))
-    // seq:6 is now row 4; its top was 10px above the scroller's top.
     expect(lastScroll()).toEqual({ index: 4, align: 'start', offset: 10, behavior: 'auto' })
   })
 
@@ -258,7 +254,7 @@ describe('VirtualFeedList anchor and follow', () => {
     await readAnchor(view.scroller)
     vi.useFakeTimers()
     view.update(without(rows, 'seq:3'))
-    // The row now sits 20px higher than before, at the same scroll offset.
+    // Same scroll offset, row now 20px higher.
     vi.advanceTimersByTime(160)
     expect(scrollBy).toHaveBeenCalledWith({ top: -20, behavior: 'auto' })
   })
@@ -291,7 +287,6 @@ describe('VirtualFeedList anchor and follow', () => {
     await readAnchor(view.scroller)
     vi.useFakeTimers()
     view.update(without(rows, 'seq:3'))
-    // Without the gesture the same correction does happen (see the test above).
     gesture(view.scroller)
     vi.advanceTimersByTime(2000)
     expect(scrollBy).not.toHaveBeenCalled()
@@ -302,7 +297,6 @@ describe('VirtualFeedList anchor and follow', () => {
     const handle = createRef<FeedListHandle>()
     const rows = rowsOf(30)
     const view = mount(rows, { ref: handle })
-    // seq:8 is row 7: 30px below the scroller's top.
     act(() => handle.current?.hold('seq:8'))
     resetListCalls()
     view.update(without(rows, 'seq:3'))
@@ -318,7 +312,7 @@ describe('VirtualFeedList anchor and follow', () => {
     const afterFirst = without(rows, 'seq:6')
     view.update(afterFirst)
     expect(lastScroll()).toEqual({ index: 5, align: 'start', offset: -0, behavior: 'auto' })
-    // The list settles with seq:7 at the top; no scroll event has re-read the anchor since.
+    // No scroll event has re-read the anchor since.
     vi.advanceTimersByTime(160)
     resetListCalls()
     view.update(without(afterFirst, 'seq:7'))
@@ -331,7 +325,6 @@ describe('VirtualFeedList anchor and follow', () => {
     const view = mount(rows)
     await readAnchor(view.scroller)
     view.update(without(rows, 'seq:6'))
-    // The captured anchor (seq:6) is gone from the previous keys too.
     resetListCalls()
     view.update(without(rows, 'seq:6', 'seq:7'))
     expect(listCalls.scrolls.every((call) => (call as { index: number }).index !== 0)).toBe(true)
@@ -346,7 +339,7 @@ describe('VirtualFeedList anchor and follow', () => {
     act(() => handle.current?.hold('seq:8'))
     act(() => handle.current?.watchBottom())
     view.update(without(rows, 'seq:3'), { onFollow })
-    // After the shrink the list stands at its end; no scroll event is fired by that.
+    // No scroll event is fired by the shrink.
     Object.defineProperty(view.scroller, 'scrollHeight', { value: 1000, configurable: true })
     Object.defineProperty(view.scroller, 'scrollTop', { value: 800, writable: true, configurable: true })
     vi.advanceTimersByTime(160)
@@ -359,7 +352,7 @@ describe('VirtualFeedList anchor and follow', () => {
     const handle = createRef<FeedListHandle>()
     const view = mount(rowsOf(30), { ref: handle, onFollow })
     act(() => handle.current?.watchBottom())
-    // Nothing reschedules the settle timers here: the list simply ends up at the bottom without a scroll event.
+    // No settle timers and no scroll event here.
     Object.defineProperty(view.scroller, 'scrollHeight', { value: 1000, configurable: true })
     Object.defineProperty(view.scroller, 'scrollTop', { value: 800, writable: true, configurable: true })
     vi.advanceTimersByTime(400)
@@ -435,7 +428,7 @@ describe('VirtualFeedList anchor and follow', () => {
     const view = mount(rows, { ref: handle, onFollow })
     act(() => handle.current?.hold('seq:8'))
     view.update(without(rows, 'seq:3'), { onFollow })
-    // Team is opened over the feed: display:none gives the scroller zero geometry.
+    // display:none gives the scroller zero geometry.
     Object.defineProperty(view.scroller, 'clientHeight', { value: 0, configurable: true })
     Object.defineProperty(view.scroller, 'scrollHeight', { value: 0, configurable: true })
     scrollBy.mockClear()
@@ -465,7 +458,7 @@ describe('VirtualFeedList anchor and follow', () => {
     const view = mount(rows, { ref: handle, onFollow })
     act(() => handle.current?.hold('seq:8'))
     act(() => handle.current?.watchBottom())
-    // restoreAnchor runs here and cancels the corrections it had scheduled before.
+    // restoreAnchor cancels the corrections it scheduled before.
     view.update(without(rows, 'seq:3'), { onFollow })
     view.update(without(rows, 'seq:3', 'seq:4'), { onFollow })
     Object.defineProperty(view.scroller, 'scrollHeight', { value: 1000, configurable: true })
@@ -483,7 +476,6 @@ describe('VirtualFeedList anchor and follow', () => {
     try {
       now.mockReturnValue(10_000)
       act(() => handle.current?.watchBottom())
-      // 331px from the bottom for the whole window.
       Object.defineProperty(view.scroller, 'scrollHeight', { value: 1331, configurable: true })
       Object.defineProperty(view.scroller, 'scrollTop', { value: 800, writable: true, configurable: true })
       now.mockReturnValue(10_000 + 1999)
@@ -497,7 +489,6 @@ describe('VirtualFeedList anchor and follow', () => {
     } finally { now.mockRestore() }
   })
 
-  // follow after every event the list reported, from a reader who is not following.
   const followAfter = (onFollow: ReturnType<typeof vi.fn>, from = false): boolean =>
     onFollow.mock.calls.reduce((following, [event]) => followReducer(following, event), from)
   const place = (scroller: HTMLElement, scrollHeight: number, scrollTop: number, onFollow: ReturnType<typeof vi.fn>): void => {
@@ -506,7 +497,7 @@ describe('VirtualFeedList anchor and follow', () => {
     fireEvent.scroll(scroller)
     onFollow.mockClear()
   }
-  // The list answers scrollBy the way a browser does: the scroller moves and fires a scroll event.
+  // Like a browser, scrollBy moves the scroller and fires a scroll event.
   const scrollByMoves = (): void => {
     scrollBy.mockImplementation(function (this: unknown, ...args: unknown[]) {
       const el = this as HTMLElement
@@ -520,8 +511,7 @@ describe('VirtualFeedList anchor and follow', () => {
     const handle = createRef<FeedListHandle>()
     const rows = rowsOf(30)
     const view = mount(rows, { ref: handle, onFollow })
-    // An expansion left 30px to the bottom.
-    // 30px from the end of a 230px content; the rows stay mounted, as the stand-in windows them by scrollTop.
+    // Rows stay mounted: the stand-in windows them by scrollTop.
     act(() => handle.current?.hold('seq:8'))
     place(view.scroller, 230, 0, onFollow)
     scrollByMoves()
@@ -585,7 +575,7 @@ describe('VirtualFeedList anchor and follow', () => {
     const handle = createRef<FeedListHandle>()
     const rows = rowsOf(30)
     const view = mount(rows, { ref: handle, onFollow })
-    // At click time the expanded series still stands 331px below the viewport and no scroll event follows the collapse.
+    // No scroll event follows the collapse.
     place(view.scroller, 1331, 800, onFollow)
     act(() => handle.current?.hold('seq:8'))
     act(() => handle.current?.watchBottom())
@@ -617,7 +607,6 @@ describe('VirtualFeedList anchor and follow', () => {
     place(view.scroller, 1331, 800, onFollow)
     fireEvent.wheel(view.scroller, { deltaY: -50 })
     act(() => handle.current?.watchBottom())
-    // The collapsed content ends at the bottom; no scroll event follows.
     Object.defineProperty(view.scroller, 'scrollHeight', { value: 1000, configurable: true })
     vi.advanceTimersByTime(100)
     expect(followAfter(onFollow)).toBe(true)
@@ -668,7 +657,7 @@ describe('VirtualFeedList anchor and follow', () => {
       fireEvent.keyDown(view.scroller, { key: 'PageDown' })
       moveScroller(view.scroller, 700)
       resetListCalls()
-      // An event evicted behind rows that stay put: the anchor would be restored, but the PageDown is still moving.
+      // The PageDown is still moving.
       view.update(without(rows, 'seq:4'), { onFollow })
       expect(listCalls.scrolls).toEqual([])
       moveScroller(view.scroller, 820)
@@ -677,7 +666,7 @@ describe('VirtualFeedList anchor and follow', () => {
       view.update(without(rows, 'seq:4'), { onFollow, following: true })
       now.mockReturnValue(1600)
       vi.advanceTimersByTime(600)
-      // The restore waited for the end of the gesture, which handed the list to the tail.
+      // The restore waited for the gesture to end, which handed the list to the tail.
       expect(listCalls.scrolls).toEqual([{ index: 'LAST', align: 'end', behavior: 'auto' }])
     } finally { now.mockRestore() }
   })
@@ -695,7 +684,6 @@ describe('VirtualFeedList anchor and follow', () => {
       resetListCalls()
       view.update(without(rows, 'seq:2'))
       expect(listCalls.scrolls).toEqual([])
-      // seq:8 is row 6 now: 10px below the scroller's top.
       act(() => handle.current?.hold('seq:8'))
       view.update(without(rows, 'seq:2', 'seq:3'))
       const held = { index: 5, align: 'start', offset: -10, behavior: 'auto' }
@@ -745,7 +733,7 @@ describe('VirtualFeedList anchor and follow', () => {
       expect(listCalls.scrolls).toEqual([])
       now.mockReturnValue(1600)
       vi.advanceTimersByTime(500)
-      // The anchor seq:4 is only in the first composition; seq:6 is its next surviving row.
+      // seq:6 is the anchor's next surviving row.
       expect(listCalls.scrolls).toEqual([{ index: 3, align: 'start', offset: -0, behavior: 'auto' }])
     } finally { now.mockRestore() }
   })
@@ -762,7 +750,6 @@ describe('VirtualFeedList anchor and follow', () => {
       fireEvent.wheel(view.scroller, { deltaY: -50 })
       resetListCalls()
       view.update(without(rows, 'seq:4'))
-      // The wheel goes on: seq:9, row 7 now, is captured 6px below the top.
       layout.offset = 134
       moveScroller(view.scroller, 134)
       vi.advanceTimersByTime(20)
@@ -773,7 +760,7 @@ describe('VirtualFeedList anchor and follow', () => {
   })
 
   it('a tool series renamed by two capped evictions during a gesture moves to the row after the name captured between them', async () => {
-    // A window of 30 events behind three conversation rows that stay; calls 4-6 make one series, keyed by its first call.
+    // Calls 4-6 make one series, keyed by its first call.
     const messages = [1, 2, 3].map((n): MeshMessage => ({ id: `conv:${n}`, thread_id: 't1', sender_id: 'run:qa', recipient_ids: ['stage:s1'], kind: 'message', body: `conversation ${n}`, seq: n, created_at: new Date(Date.UTC(2026, 6, 10, 9, 59, n)).toISOString() }))
     const eventsFrom = (from: number): AfmEvent[] => Array.from({ length: 30 }, (_, i) => from + i).map((n) => (n <= 6 ? ({ ...text(n), payload: { tool: 'Read', detail: `file ${n}` } } as AfmEvent) : text(n)))
     const windowFrom = (from: number) => buildVirtualFeedRows(buildFeedTimeline(toFeedItems(eventsFrom(from)), messages, 'all'), new Set()).rows
@@ -789,7 +776,6 @@ describe('VirtualFeedList anchor and follow', () => {
       fireEvent.wheel(view.scroller, { deltaY: -10 })
       resetListCalls()
       view.update(windowFrom(5))
-      // The wheel goes on and captures the series under its new key.
       layout.offset = 53
       moveScroller(view.scroller, 53)
       vi.advanceTimersByTime(20)
@@ -798,7 +784,6 @@ describe('VirtualFeedList anchor and follow', () => {
       expect(listCalls.scrolls).toEqual([])
       now.mockReturnValue(1600)
       vi.advanceTimersByTime(500)
-      // tools:seq:5 stood right before seq:7 in the composition it was captured in.
       expect(listCalls.scrolls).toEqual([{ index: 4, align: 'start', offset: -0, behavior: 'auto' }])
     } finally { now.mockRestore() }
   })
@@ -847,8 +832,7 @@ describe('VirtualFeedList anchor and follow', () => {
     })
   })
 
-  // A live window of `to - from` events slid to start at `from`; the last event may have grown. Calls 1 and 2 make one
-  // series: sliding past call 1 keeps the series and adds a row, as a capped append usually does.
+  // Calls 1 and 2 make one series: sliding past call 1 keeps it and adds a row.
   const slide = (from: number, to: number, last = '') =>
     buildVirtualFeedRows(buildFeedTimeline(toFeedItems(Array.from({ length: to - from }, (_, i) => {
       const event = text(from + i)
@@ -863,8 +847,7 @@ describe('VirtualFeedList anchor and follow', () => {
     try {
       const onFollow = vi.fn()
       const view = mount(slide(1, 31), { onFollow, following: true })
-      // Under the mock context a scroll of the list's own moves only its state. The browser moves the scroller too, and
-      // the list scrolls by itself only to follow its output, to the bottom.
+      // Under the mock the browser must move the scroller too; the list scrolls itself only to follow output.
       const list = listRender.mock.calls.find(([props]) => props !== undefined)?.[1] as { current: VirtuosoHandle }
       const deliverOwnScrolls = (): void => list.current.getState(({ scrollTop }) => {
         if (scrollTop !== view.scroller.scrollTop) moveScroller(view.scroller, view.scroller.scrollHeight - 200)
@@ -889,7 +872,7 @@ describe('VirtualFeedList anchor and follow', () => {
       view.update(slide(2, 32, 'message 31, now much longer'), { onFollow, following: true, footer: <div className="feed-working">@qa is working</div>, footerKey: 'working' })
       height(1097)
       wait(100)
-      // The image of the last row loaded: the list grew without a commit.
+      // The list grew without a commit.
       height(1297)
       wait(100)
       expect(listCalls.scrolls).toEqual([])
@@ -899,9 +882,9 @@ describe('VirtualFeedList anchor and follow', () => {
       expect(listCalls.scrolls).toEqual([{ index: 'LAST', align: 'end', behavior: 'auto' }])
       expect(view.scroller.scrollHeight - view.scroller.scrollTop - 200).toBeLessThanOrEqual(2)
       expect(followAfter(onFollow, true)).toBe(true)
-      // The list's own follow stays off in every render, also where this sequence would not trigger it.
+      // Off in every render, not only where this sequence would trigger it.
       const followsOutput = (option: unknown): unknown => (typeof option === 'function' ? option(true) : option)
-      // React also calls the render without props to describe a component stack.
+      // React also calls render without props to describe a component stack.
       const renders = listRender.mock.calls.filter(([props]) => props !== undefined)
       expect(renders.length).toBeGreaterThan(0)
       for (const [props] of renders) expect(followsOutput(props.followOutput)).toBe(false)
@@ -923,7 +906,7 @@ describe('VirtualFeedList anchor and follow', () => {
       fireEvent.pointerUp(window)
       moveScroller(view.scroller, 1790)
       expect(followAfter(onFollow)).toBe(true)
-      // The attribution is that of the drag only: a later scroll without a gesture is not the reader's.
+      // A later scroll without a gesture is not the reader's.
       onFollow.mockClear()
       now.mockReturnValue(3000)
       moveScroller(view.scroller, 1500)
@@ -941,7 +924,7 @@ describe('VirtualFeedList anchor and follow', () => {
     place(view.scroller, 1000, 100, onFollow)
     const heldTop = (): number => (view.scroller.querySelector('[data-virtual-row-key="seq:8"]') as HTMLElement).getBoundingClientRect().top
     const before = heldTop()
-    // The list and its rows share one geometry: scrollToIndex and scrollBy move what the row rectangles report.
+    // The list and its rows share one geometry.
     listCalls.move = (location) => {
       const { index, offset } = location as { index: number; offset?: number }
       layout.offset = index * 20 + (offset ?? 0)
@@ -982,7 +965,6 @@ describe('VirtualFeedList anchor and follow', () => {
         layout.offset = offset
         const view = mount(rowsOf(30), { onFollow, renderRow: (row, isFirst) => <RowFrame row={row} isFirst={isFirst}><div data-feed-item>{row.key}</div></RowFrame> })
         place(view.scroller, 600, offset, onFollow)
-        // The reading row is captured on the frame after the scroll event.
         vi.advanceTimersByTime(20)
         const frame = view.container.querySelector('.feed-scroll-frame') as Element
         const reading = [...view.scroller.querySelectorAll<HTMLElement>('[data-feed-item]')].find((el) => el.getBoundingClientRect().top === 100) as HTMLElement
@@ -996,7 +978,6 @@ describe('VirtualFeedList anchor and follow', () => {
         const notify = (): void => callback([], {} as ResizeObserver)
         size(frame, 0, 0)
         act(notify)
-        // Hidden: the browser keeps no meaningful position; shown again the list stands at its tail.
         layout.offset = 400
         moveScroller(view.scroller, 400)
         onFollow.mockClear()
@@ -1083,7 +1064,7 @@ describe('VirtualFeedList anchor and follow', () => {
     expect(onFollow).not.toHaveBeenCalled()
   })
 
-  // Высоту списка и scrollTop раздвигает уточнение размеров строк уже после коммита.
+  // Высоту и scrollTop раздвигает уточнение размеров строк после коммита.
   const driftFromBottom = (scroller: HTMLElement, distance: number): void => {
     Object.defineProperty(scroller, 'scrollHeight', { value: 1000 + distance, configurable: true })
     Object.defineProperty(scroller, 'scrollTop', { value: 800, writable: true, configurable: true })

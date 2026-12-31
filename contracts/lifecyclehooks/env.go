@@ -10,7 +10,7 @@ import (
 	"github.com/akopichin/afm/contracts/transportenv"
 )
 
-// ResolveHookEnv резолвит env-ссылки хука в конкретные значения через pkg/secrets. Пустой env → nil.
+// ResolveHookEnv резолвит env-ссылки хука; пустой env: nil.
 func ResolveHookEnv(h Hook, loaded map[string]string) (map[string]string, error) {
 	if len(h.Env) == 0 {
 		return nil, nil
@@ -26,18 +26,15 @@ func ResolveHookEnv(h Hook, loaded map[string]string) (map[string]string, error)
 	return out, nil
 }
 
-// HookSecretTransportPrefix — префикс transient env-переменных, которыми хост докер-режима передаёт УЖЕ
-// РЕЗОЛВНУТЫЕ секреты хуков в контейнер.
+// HookSecretTransportPrefix: префикс env, которыми докер-хост передаёт в контейнер уже резолвнутые секреты хуков.
 const HookSecretTransportPrefix = transportenv.HookSecretPrefix
 
-// TransportName использует индекс combined-хука и индекс отсортированного Env-ключа; хост и контейнер
-// должны делить один combined.
+// TransportName: индекс combined-хука и отсортированного Env-ключа; хост и контейнер должны делить один combined.
 func TransportName(hookIdx, varIdx int) string {
 	return fmt.Sprintf("%s%d_%d", HookSecretTransportPrefix, hookIdx, varIdx)
 }
 
-// SortedEnvKeys возвращает имена переменных h.Env в детерминированном порядке — источник varIdx для
-// TransportName.
+// SortedEnvKeys: детерминированный порядок ключей, источник varIdx для TransportName.
 func SortedEnvKeys(h Hook) []string {
 	keys := make([]string, 0, len(h.Env))
 	for k := range h.Env {
@@ -47,8 +44,7 @@ func SortedEnvKeys(h Hook) []string {
 	return keys
 }
 
-// ResolveHookEnvFromTransport читает секреты, переданные хостом; пустая или отсутствующая переменная
-// завершает резолв ошибкой.
+// ResolveHookEnvFromTransport читает секреты от хоста; пустая или отсутствующая переменная: ошибка.
 func ResolveHookEnvFromTransport(hookIdx int, h Hook) (map[string]string, error) {
 	if len(h.Env) == 0 {
 		return nil, nil
@@ -66,7 +62,7 @@ func ResolveHookEnvFromTransport(hookIdx int, h Hook) (map[string]string, error)
 	return out, nil
 }
 
-// UnsetTransportVars удаляет AFM_HOOK_SECRET_* после резолва всех хуков и до запуска дочерних процессов.
+// UnsetTransportVars вызывать после резолва всех хуков и до запуска дочерних процессов.
 func UnsetTransportVars() {
 	for _, kv := range os.Environ() {
 		name, _, ok := strings.Cut(kv, "=")

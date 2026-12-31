@@ -15,9 +15,9 @@ export type CostPanelProps = {
   runOverheadCost?: CostSummary
   coverageIssues: CoverageIssue[]
   accounting: AccountingState
-  // onOpenDetails — вход в «Models & agents»; без него (нет capability на сервере) вход не показывается.
+  // Без capability на сервере вход не показывается.
   onOpenDetails?: () => void
-  // usageCounts — число моделей и агентов из /api/status; без них (старый сервер) вход только с текстом.
+  // Нет у старого сервера.
   usageCounts?: UsageCounts
 }
 
@@ -73,10 +73,9 @@ export function CostPanel({ stages, times, elapsedMs, runCost, runOverheadCost, 
   function renderRow(row: CostRow, index: number): ReactElement {
     const expandable = row.time !== null || row.cost !== undefined
     const isExpanded = expandable && expanded.has(row.key)
-    // Position-derived DOM IDs also work for stage IDs containing spaces.
     const regionId = `${idBase}-region-${index}`
     const labelId = `${idBase}-label-${index}`
-    // Idle is human waits and pauses only; helper, backoff and scheduling waits are not idle.
+    // Idle is human waits and pauses only.
     const idleSec = row.time !== null ? row.time.approvalSec + row.time.pausedSec : 0
     return (
       <Fragment key={row.key}>
@@ -187,8 +186,7 @@ export function CostPanel({ stages, times, elapsedMs, runCost, runOverheadCost, 
   )
 }
 
-// ModelsAgentsEntry — компактный вход в детали по моделям и агентам; время agent jobs не зависит от учёта
-// токенов, поэтому вход есть и без usage.
+// Время agent jobs не зависит от учёта токенов, поэтому вход есть и без usage.
 function ModelsAgentsEntry({ onOpen, counts }: { onOpen: () => void; counts?: UsageCounts }): ReactElement {
   return (
     <button type="button" className="usage-entry" onClick={onOpen}>
@@ -237,9 +235,7 @@ function TimeBreakdown({ time }: { time: StageTimeView }): ReactElement {
   )
 }
 
-// CoverageBadge — «Full coverage», когда пробелов нет; иначе компактный бейдж-раскрывашка с полным списком
-// пробелов (длинный текст не должен занимать экран). При недоступном хранилище бейдж молчит: об этом
-// уже говорит баннер.
+// При недоступном хранилище бейдж молчит: об этом говорит баннер.
 function CoverageBadge({ issues, unavailable }: { issues: CoverageIssue[]; unavailable: boolean }): ReactElement | null {
   if (issues.length > 0) {
     return (
@@ -255,7 +251,6 @@ function CoverageBadge({ issues, unavailable }: { issues: CoverageIssue[]; unava
   return <span className="cost-badge cost-badge-ok">Full coverage</span>
 }
 
-// UsageBreakdown — токены всего рана по типам, из тех же полей CostSummary, что и строки таблицы.
 function UsageBreakdown({ cost }: { cost: CostSummary }): ReactElement {
   const items = [
     { label: 'Input', value: cost.uncachedInput },
@@ -278,8 +273,6 @@ function UsageBreakdown({ cost }: { cost: CostSummary }): ReactElement {
   )
 }
 
-// TokenMixBar — сегментированная полоса токенов одной строки: доли
-// cacheRead/cacheWrite/output/uncachedInput от totalTokens.
 function TokenMixBar({ cost }: { cost: CostSummary }): ReactElement {
   const total = cost.totalTokens
   if (total <= 0) {
@@ -307,8 +300,6 @@ function TokenMixBar({ cost }: { cost: CostSummary }): ReactElement {
   )
 }
 
-// FigureGrid — детальная сетка цифр под баром: разбивка cache write по TTL, output, uncached input,
-// cache-hit ratio и phases×count.
 function FigureGrid({ cost }: { cost: CostSummary }): ReactElement {
   const phaseEntries = Object.entries(cost.phases)
   return (

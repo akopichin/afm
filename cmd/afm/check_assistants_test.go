@@ -13,11 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// appendControlLine appends one raw state.Control record to runDir/events.jsonl with the given seq — the
-// same "mixed Transition/Control lines in one log" shape AppendControl itself produces, built by hand here
-// (package main cannot reach pkg/state's unexported AppendControl machinery convenience wrappers used by
-// pkg/state's own tests) so these tests can seed a required-task barrier without spinning up a full
-// orchestrator.
+// Built by hand: package main cannot reach pkg/state's unexported AppendControl helpers.
 func appendControlLine(t *testing.T, runDir string, seq uint64, c implstate.Control) {
 	t.Helper()
 	c.Seq = seq
@@ -40,9 +36,6 @@ func appendControlLine(t *testing.T, runDir string, seq uint64, c implstate.Cont
 	}
 }
 
-// TestCheck_ShowsAwaitingAssistantsAndBlockingTask — T11.5: a stage stuck in awaiting_assistants must name
-// its actual blocker (task id, status, profile) in `afm check`'s output, not just the bare status word —
-// before this test, check.go never touched rs.Assistants at all (see dev-plan.md's T11.5 code-map notes).
 func TestCheck_ShowsAwaitingAssistantsAndBlockingTask(t *testing.T) {
 	chdirTemp(t)
 	runDir := makeRunState(t, "flow-20260101-120000", "impl", state.StatusAwaitingAssistants)
@@ -91,10 +84,7 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 	return data
 }
 
-// TestCheck_ReadsDynamicStageIds — T11.5: a stage added at runtime via AddStageToGraph (Stage 9/T9.4) must
-// show up in `afm check`'s output even though flow.yaml on disk was never edited — check.go is log-driven
-// (state.LoadRunState replays events.jsonl), not flow.yaml-driven, so this pins that invariant rather than
-// fixing a regression.
+// check is driven by the event log, not flow.yaml, so runtime-added stages must show.
 func TestCheck_ReadsDynamicStageIds(t *testing.T) {
 	chdirTemp(t)
 	runDir := filepath.Join(".afm", "runs", "flow-20260101-120000")
@@ -123,8 +113,7 @@ func TestCheck_ReadsDynamicStageIds(t *testing.T) {
 	})
 
 	if !strings.Contains(stdout, "\nn ") && !strings.Contains(stdout, "\nn\t") {
-		// The dynamically-added stage id must appear as its own row, not just incidentally as a substring
-		// (e.g. inside "run" or another id) — check for the id as the first column of some line.
+		// Match the first column: the id may occur as a substring elsewhere.
 		found := false
 		for _, line := range strings.Split(stdout, "\n") {
 			fields := strings.Fields(line)
@@ -139,8 +128,7 @@ func TestCheck_ReadsDynamicStageIds(t *testing.T) {
 	}
 }
 
-// TestCheck_ShowsPreCompletionRound seeds the round with the journal's own park transition, so the check reads it
-// back through the same replay as a real run.
+// The round is seeded by the journal's own park transition, read back through replay.
 func TestCheck_ShowsPreCompletionRound(t *testing.T) {
 	chdirTemp(t)
 	runDir := makeRunState(t, "flow-20260101-120000", "impl", state.StatusAwaitingPreCompletion)
@@ -162,7 +150,7 @@ func TestCheck_ShowsPreCompletionRound(t *testing.T) {
 	if !strings.Contains(stdout, "pre-completion round-1: reviewing, 0 corrections") {
 		t.Fatalf("round note missing:\n%s", stdout)
 	}
-	// The status column must fit the longest status without pushing the next column out of line.
+	// The longest status must not push the next column out of line.
 	if !strings.Contains(stdout, "awaiting_pre_completion"+colorReset+"  ") {
 		t.Fatalf("status column too narrow:\n%s", stdout)
 	}

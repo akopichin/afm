@@ -24,9 +24,7 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// Сквозные проверки режимов запуска: реальный `afm run` дочерним процессом (startAfmChild) и только HTTP снаружи.
-// Общая часть идёт в обоих режимах и сравнивает журнал; остальное — только core. Агентов и LLM нет: flows и
-// фейковые скрипты лежат в testdata/core-mode.
+// Реальный `afm run` дочерним процессом, снаружи только HTTP; без LLM, фикстуры в testdata/core-mode.
 
 const (
 	coreModeData = "testdata/core-mode"
@@ -34,21 +32,19 @@ const (
 
 var bothModes = []string{modeDashboard, modeCore}
 
-// modeFixture — afm-root с flow.yaml из testdata и свободным портом для одного `afm run --mode <mode>`.
 type modeFixture struct {
 	t          *testing.T
 	mode       string
 	root       string
 	flowPath   string
-	agentPath  string // команда стадий flow: динамическая стадия обязана использовать уже подготовленную команду
+	agentPath  string // динамическая стадия обязана использовать уже подготовленную команду
 	port       int
 	runsLog    string
 	releaseDir string
 	env        []string
 }
 
-// newModeFixture подставляет в flows/<flowFile> абсолютные пути фейковых агентов; flowTail дописывается в конец
-// flow.yaml (корневые ключи вроде hooks).
+// flowTail дописывается в конец flow.yaml (корневые ключи вроде hooks).
 func newModeFixture(t *testing.T, mode, flowFile, flowTail string) *modeFixture {
 	t.Helper()
 	port, err := pickFreeLoopbackPort()
@@ -78,7 +74,6 @@ func newModeFixture(t *testing.T, mode, flowFile, flowTail string) *modeFixture 
 	return fx
 }
 
-// gateImplementation заставляет фейковых агентов держать реализацию, пока тест не вызовет release.
 func (fx *modeFixture) gateImplementation() {
 	fx.t.Helper()
 	if err := os.MkdirAll(fx.releaseDir, 0o755); err != nil { //nolint:gosec // test fixture directory
@@ -105,7 +100,7 @@ func readTestdata(t *testing.T, rel string) string {
 	return string(raw)
 }
 
-// useAfmBinary собирает afm во временный каталог: фейковые агенты question/board вызывают `afm stage|agent`.
+// Фейковые агенты question/board вызывают `afm stage|agent`.
 func (fx *modeFixture) useAfmBinary() {
 	fx.t.Helper()
 	bin := filepath.Join(fx.t.TempDir(), "afm")
@@ -128,9 +123,7 @@ func (fx *modeFixture) start(extra ...string) *afmChild {
 	return child
 }
 
-// interruptOnCleanup завершает ещё живой core через SIGINT и ждёт его выхода: это чистый путь, сохраняющий
-// состояние рана. Kill из startAfmChild — аварийный, он лишь зачищает группы агентов. Регистрируется позже,
-// поэтому выполняется раньше.
+// SIGINT сохраняет состояние рана, а kill из startAfmChild аварийный; регистрируется позже, выполняется раньше.
 func interruptOnCleanup(t *testing.T, c *afmChild) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -154,7 +147,7 @@ func (fx *modeFixture) runDir(runID string) string {
 	return filepath.Join(fx.root, ".afm", "runs", runID)
 }
 
-// agentRuns — строки `<stage>:<phase>`, которые фейковые агенты дописали за всё время.
+// Строки `<stage>:<phase>`.
 func (fx *modeFixture) agentRuns() []string {
 	raw, err := os.ReadFile(fx.runsLog)
 	if err != nil {
@@ -163,13 +156,11 @@ func (fx *modeFixture) agentRuns() []string {
 	return strings.Fields(string(raw))
 }
 
-// release открывает стадию, на которой фейковый агент ждёт файл в releaseDir.
 func (fx *modeFixture) release(stage string) {
 	fx.t.Helper()
 	writeFile(fx.t, filepath.Join(fx.releaseDir, stage), "")
 }
 
-// call отправляет запрос с Origin своего порта; ответ — код, тело и заголовки.
 func (fx *modeFixture) call(method, path, body string, header map[string]string) (int, string, http.Header) {
 	fx.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -195,7 +186,6 @@ func (fx *modeFixture) call(method, path, body string, header map[string]string)
 	return resp.StatusCode, string(raw), resp.Header
 }
 
-// mustPost — POST, который обязан вернуть 200.
 func (fx *modeFixture) mustPost(path, body string) string {
 	fx.t.Helper()
 	code, got, _ := fx.call(http.MethodPost, path, body, nil)
@@ -240,7 +230,6 @@ func (st statusInfo) stage(id string) (stageInfo, bool) {
 	return stageInfo{}, false
 }
 
-// waitReady ждёт /api/runtime с ready=true и возвращает run_id; ребёнок за это время не должен выйти.
 func (fx *modeFixture) waitReady(child *afmChild) string {
 	fx.t.Helper()
 	var runID string
@@ -285,7 +274,6 @@ func (fx *modeFixture) waitRunStatus(want string) {
 	waitFor(fx.t, "run_status "+want, func() bool { return fx.status().RunStatus == want })
 }
 
-// driveToFinish одобряет каждый план, который ждёт approval, пока ран не завершится.
 func (fx *modeFixture) driveToFinish() {
 	fx.t.Helper()
 	waitFor(fx.t, "the run to finish", func() bool {
@@ -299,7 +287,7 @@ func (fx *modeFixture) driveToFinish() {
 	})
 }
 
-// transitions — журнал рана без seq и времени: именно такие последовательности должны совпасть между режимами.
+// Без seq и времени: эти последовательности должны совпасть между режимами.
 func transitions(t *testing.T, runDir string) []string {
 	t.Helper()
 	var out []string
@@ -309,7 +297,6 @@ func transitions(t *testing.T, runDir string) []string {
 	return out
 }
 
-// runToFinish проходит весь сценарий в одном режиме и возвращает переходы и capabilities.
 func runToFinish(t *testing.T, mode, flowFile, flowTail string) (seq []string, capabilities string) {
 	t.Helper()
 	fx := newModeFixture(t, mode, flowFile, flowTail)
@@ -325,8 +312,6 @@ func runToFinish(t *testing.T, mode, flowFile, flowTail string) (seq []string, c
 	}
 	return transitions(t, fx.runDir(runID)), capabilities
 }
-
-// --- оба режима ---
 
 func TestCoreMode_SameTransitionsInBothModes(t *testing.T) {
 	for _, scenario := range []string{"auto", "manual", "preplanned", "script", "autonomous"} {
@@ -358,7 +343,6 @@ func TestCoreMode_SameCapabilitiesInBothModes(t *testing.T) {
 	}
 }
 
-// Observer-hook, упавший на flow_started, не меняет ни одного перехода.
 func TestCoreMode_FailingObserverHookKeepsTransitions(t *testing.T) {
 	for _, mode := range bothModes {
 		t.Run(mode, func(t *testing.T) {
@@ -378,9 +362,7 @@ func TestCoreMode_FailingObserverHookKeepsTransitions(t *testing.T) {
 	}
 }
 
-// --- только core ---
-
-// Вопрос и approval приходят только по HTTP: без человека ран стоит, а не одобряет себя сам.
+// Без человека ран стоит, а не одобряет себя сам.
 func TestCoreMode_QuestionAndManualApprovalOverHTTP(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "question.yaml", "")
 	fx.useAfmBinary()
@@ -421,7 +403,7 @@ func TestCoreMode_QuestionAndManualApprovalOverHTTP(t *testing.T) {
 	}
 }
 
-// Failed-стадия не завершает ран: core держит API, и Retry запускает её заново.
+// Failed-стадия не завершает ран: core держит API.
 func TestCoreMode_RetryFailedStage(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "script-failed.yaml", "")
 	child := fx.start()
@@ -451,7 +433,7 @@ func TestCoreMode_PauseAndContinue(t *testing.T) {
 	fx.gateImplementation()
 	child := fx.start()
 	fx.waitReady(child)
-	// Стадия дошла до реализации и ждёт release: агент жив, пауза ставится поверх него.
+	// Агент жив, пауза ставится поверх него.
 	waitFor(t, "the implementation agent to start", func() bool { return slices.Contains(fx.agentRuns(), "build:implementation") })
 
 	fx.mustPost("/api/stages/build/pause", "{}")
@@ -463,8 +445,6 @@ func TestCoreMode_PauseAndContinue(t *testing.T) {
 	fx.waitRunStatus("finished")
 }
 
-// Обсуждение и помощники стадии, которой нет в ране, — 404 not_found с её именем; обсуждение известной стадии без
-// сообщений — пустая страница.
 func TestCoreMode_UnknownStageDiscussionAndHelpersAreNotFound(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "auto.yaml", "")
 	fx.gateImplementation()
@@ -488,7 +468,6 @@ func TestCoreMode_UnknownStageDiscussionAndHelpersAreNotFound(t *testing.T) {
 	fx.release("build")
 }
 
-// Стадия, добавленная через graph commit в идущем ране, исполняется как обычная.
 func TestCoreMode_GraphCommitAddsAndRunsStage(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "autonomous.yaml", "")
 	fx.gateImplementation()
@@ -504,7 +483,7 @@ func TestCoreMode_GraphCommitAddsAndRunsStage(t *testing.T) {
 	fx.waitRunStatus("finished")
 }
 
-// commitExtraStage добавляет стадию extra после build с командой build: других команд динамическая стадия не принимает.
+// Других команд, кроме подготовленной, динамическая стадия не принимает.
 func (fx *modeFixture) commitExtraStage() {
 	fx.t.Helper()
 	body, err := json.Marshal(map[string]any{
@@ -517,7 +496,6 @@ func (fx *modeFixture) commitExtraStage() {
 	fx.mustPost("/api/run/graph/commit", string(body))
 }
 
-// Перезапуск над раном с открытым вопросом: тот же ран, вопрос на месте.
 func TestCoreMode_RestartKeepsOpenQuestion(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "question.yaml", "")
 	fx.useAfmBinary()
@@ -542,7 +520,6 @@ func TestCoreMode_RestartKeepsOpenQuestion(t *testing.T) {
 	}
 }
 
-// Перезапуск над раном с закоммиченной, ещё не выполненной динамической стадией: стадия на месте и выполняется.
 func TestCoreMode_RestartKeepsCommittedDynamicStage(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "autonomous.yaml", "")
 	fx.gateImplementation()
@@ -559,7 +536,7 @@ func TestCoreMode_RestartKeepsCommittedDynamicStage(t *testing.T) {
 	if got := fx.waitReady(again); got != runID {
 		t.Fatalf("restart opened run %s, want the interrupted %s", got, runID)
 	}
-	// Автовосстановление после прерывания идёт после ready: сначала стадия ещё failed от каскада прерванного рана.
+	// Автовосстановление идёт после ready: сначала стадия ещё failed от каскада прерванного рана.
 	fx.waitStage("extra", "pending")
 	fx.release("build")
 	fx.release("extra")
@@ -567,7 +544,7 @@ func TestCoreMode_RestartKeepsCommittedDynamicStage(t *testing.T) {
 	fx.waitRunStatus("finished")
 }
 
-// Занятый порт — отказ до запуска агентов, а run directory остаётся свободной для следующего запуска.
+// Run directory остаётся свободной для следующего запуска.
 func TestCoreMode_BusyPortFailsBeforeAgentsStart(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "auto.yaml", "")
 	busy, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", fx.port))
@@ -600,7 +577,6 @@ func TestCoreMode_BusyPortFailsBeforeAgentsStart(t *testing.T) {
 	}
 }
 
-// Транспортные отказы core те же, что у dashboard: Origin, bearer агента и owner token.
 func TestCoreMode_TransportRefusals(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "auto.yaml", "")
 	child, ownerToken := startCoreWithOwnerToken(t, fx)
@@ -634,8 +610,7 @@ func TestCoreMode_TransportRefusals(t *testing.T) {
 	})
 }
 
-// startCoreWithOwnerToken запускает core с AFM_OWNER_TOKEN_FD и читает выданный токен. startAfmChild не умеет
-// передавать дескрипторы, поэтому окружение и ожидание повторены здесь.
+// startAfmChild не передаёт дескрипторы, поэтому окружение и ожидание повторены здесь.
 func startCoreWithOwnerToken(t *testing.T, fx *modeFixture) (*afmChild, string) {
 	t.Helper()
 	pr, pw, err := os.Pipe()
@@ -665,7 +640,7 @@ func startCoreWithOwnerToken(t *testing.T, fx *modeFixture) (*afmChild, string) 
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	_ = pw.Close() // у ребёнка своя копия; без этого чтение не увидит EOF после его выхода
+	_ = pw.Close() // без закрытия чтение не увидит EOF после выхода ребёнка
 	go func() {
 		c.err = cmd.Wait()
 		close(c.done)

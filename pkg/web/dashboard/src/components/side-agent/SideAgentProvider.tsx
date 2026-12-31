@@ -5,44 +5,30 @@ import { useAssistantProfiles } from '../../hooks/use-assistant-profiles'
 import { SideAgentModal } from './SideAgentModal'
 import { SideAgentContext, useSideAgentContext, type SideAgentContextValue } from './side-agent-context'
 
-// Контекст вынесен в листовой модуль side-agent-context.ts (см. комментарий там) — здесь только
-// ре-экспорт, чтобы существующие импортёры (index.ts, GlobalHeader и т.п.) не менялись.
 export { useSideAgentContext, type SideAgentContextValue }
 
 export type SideAgentProviderProps = {
-  // run_id текущего прогона (поколение беседы: смена run_id инвалидирует старую).
+  // Смена run_id инвалидирует беседу.
   runId: string
-  // capability side_agent с бэкенда: выключено → провайдер инертен (ни API-
-  // вызовов, ни модалки, ни хоткея).
+  // Выключено: провайдер инертен (ни API, ни модалки, ни хоткея).
   enabled: boolean
-  // currentStageId — стадия, подсвеченная активной в рейле дашборда прямо сейчас (T4.3): дефолт для
-  // "Context: …" в модалке, замораживается в момент Send (см. use-side-agent.ts's contextStageIdRef).
-  // '' → адресата по умолчанию нет.
+  // Дефолт "Context: …", замораживается в момент Send; '' значит без адресата.
   currentStageId?: string
-  // stages — id/title известных стадий, для селектора смены контекста ДО отправки (T4.3). Пусто → контекст
-  // показывается как есть (raw id), без выпадающего списка.
   stages?: { id: string; title: string }[]
-  // mentionsEnabled — capability collaboration с бэкенда (НЕЗАВИСИМАЯ от side_agent capability: ран может
-  // иметь помощников без бокового чата, или наоборот). Выключено → @mention-меню (T4.2) недостижимо: список
-  // профилей не грузится вовсе.
+  // Capability collaboration, независимая от side_agent; выключено: профили не грузятся.
   mentionsEnabled?: boolean
-  // blocked — поверх воркспейса открыт другой модальный ввод (Files/Review/
-  // pre-note): Cmd/Ctrl+` тогда не открывает беседу (не крадём хоткей).
+  // Открыт другой модальный ввод: хоткей Cmd/Ctrl+` не крадём.
   blocked?: boolean
-  // onOpenChange — App использует для anyModalOpen (подавление авто-открытия
-  // attention за модалкой) и подсветки.
+  // Для anyModalOpen в App: подавить авто-открытие attention за модалкой.
   onOpenChange?: (open: boolean) => void
-  // attentionShortcut — ждущее действие стадии; пробрасывается в модалку, чтобы
-  // явный переход к ожиданию скрывал Side agent, сохраняя его работу. null → нет.
+  // Переход к ожиданию скрывает Side agent, сохраняя его работу.
   attentionShortcut?: { label: string; onActivate: () => void } | null
-  // deps — тест-шов useSideAgent (SSE/HTTP за инъектируемыми функциями). В
-  // проде опускается → дефолтные deps (реальные fetch/EventSource).
+  // Тест-шов; в проде реальные fetch/EventSource.
   deps?: SideAgentDeps
   children: ReactNode
 }
 
-// SideAgentProvider — владелец состояния беседы на уровне приложения. Выключенная capability делает
-// провайдер полностью инертным, не меняя дерево для App.
+// Выключенная capability не меняет дерево для App.
 export function SideAgentProvider({ runId, enabled, blocked = false, onOpenChange, attentionShortcut = null, currentStageId = '', stages = [], mentionsEnabled = false, deps, children }: SideAgentProviderProps): ReactElement {
   const api = useSideAgent(runId, enabled, deps, currentStageId)
   const assistantProfiles = useAssistantProfiles(enabled && mentionsEnabled)
@@ -55,7 +41,6 @@ export function SideAgentProvider({ runId, enabled, blocked = false, onOpenChang
     blocked,
   })
 
-  // Сообщаем наверх о видимости беседы (anyModalOpen/подавление attention).
   useEffect(() => {
     onOpenChange?.(enabled && isOpen)
   }, [enabled, isOpen, onOpenChange])

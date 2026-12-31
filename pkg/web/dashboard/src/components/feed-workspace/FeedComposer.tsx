@@ -35,58 +35,48 @@ import { ReplyContextChip } from './ReplyContextChip'
 
 export type { MeshReplyTarget } from './composer-draft'
 
-// FeedComposerMeshProps — the mesh with collaboration on: Chat joins Restart with note. Without it the composer
-// only restarts the stage agent with the note.
+// Collaboration on: Chat joins Restart with note.
 export type FeedComposerMeshProps = {
-  // roster — the SAME useMeshRoster poll App.tsx already owns, passed down (no second poller here).
+  // App's one useMeshRoster poll: no second poller here.
   roster: MeshRoster
-  // profiles — configured helper roles, for the "Attach to stage" mention group.
   profiles: AssistantProfile[]
-  // stages — for the recipients' own stage status (paused, waiting for helpers).
   stages: Stage[]
-  // pick — the stage's people panel picked someone (seq tells two clicks on the same person apart): the
-  // composer switches to Chat and adds them to the recipients. A pick made before this composer mounted
-  // (another stage, no composer yet) is ignored.
+  // seq tells repeated clicks apart. A pick made before the composer mounted is ignored.
   pick?: MeshPick | null
-  // deliveries — the run's real delivery receipts (meshDeliveries over the run events), for "Delivered".
   deliveries?: ReadonlySet<string>
   sideFailures?: ReadonlySet<string>
 }
 
-// MeshPick — someone to add to the recipients.
 export type MeshPick = { participantId: string; seq: number }
 
 type FeedComposerProps = {
   stageId: string
-  // onSend — Restart with note. It MUST reject when the note was not delivered: the draft is then kept.
+  // MUST reject when the note was not delivered: the draft is then kept.
   onSend: (text: string) => Promise<void>
-  // draftStore — the run's drafts (App owns it, so a draft outlives this view); without it the composer keeps its own.
+  // Passed by App so a draft outlives this view.
   draftStore?: ComposerDraftStore
-  // focusRequest — changes when an action asks for the input (↩ on a thought, Reply in conversation); the value
-  // seen at mount is ignored, so a restored draft never takes the focus (and never starts Hold) by itself.
+  // The value seen at mount is ignored, so a restored draft never takes focus or starts Hold.
   focusRequest?: number
-  // conversationClosed — the conversation of the message being answered has been closed.
   conversationClosed?: boolean
-  // holdActive — Hold has an operation on this stage: like started input, a late mesh keeps the mode then.
+  // With an active Hold a late mesh keeps the mode.
   holdActive?: boolean
-  // --- Hold the agent while you type (its state lives in usePauseOnFocus in App) ---
+  // --- Hold the agent while you type (state in usePauseOnFocus) ---
   pauseOnFocusEnabled?: boolean
   onTogglePauseOnFocus?: (v: boolean) => void
-  // paused — the stage is paused and we paused it: the amber banner and a tinted input row.
+  // We paused the stage.
   paused?: boolean
-  // onFocus asks for the pause (Restart only); onBlur tells whether a draft remains (an empty field resumes).
+  // onFocus asks for the pause (Restart only); onBlur reports whether a draft remains.
   onFocus?: () => void
   onBlur?: (hasDraft: boolean) => void
   onResumeNow?: () => void
   mesh?: FeedComposerMeshProps
-  // reviseAvailable — the stage takes a Restart with note now (running, awaiting_approval, awaiting_assistants, awaiting_pre_completion).
+  // The stage takes a Restart with note now.
   reviseAvailable?: boolean
-  // conversationMessages — the stage feed's conversation messages (FeedWorkspace's one poll), for the receipts.
+  // FeedWorkspace's one poll, used for receipts.
   conversationMessages?: MeshMessage[]
 }
 
-// FeedComposer — the one input of a stage Feed. Its draft (text, attachments, reply context) lives in the run's
-// store, so Chat and Restart with note send the same input and the draft outlives the view.
+// The draft lives in the run's store, so both modes send one input and it outlives the view.
 export function FeedComposer({
   stageId,
   onSend,
@@ -108,14 +98,13 @@ export function FeedComposer({
   const store = draftStore ?? ownStore
   const hasMesh = mesh !== undefined
   const stored = useComposerDraft(store, stageId)
-  // shown — a stage nobody wrote to yet shows its default mode before the layout effect below stores it.
+  // An untouched stage shows its default mode before the layout effect stores it.
   const shown = useCallback((d: ComposerDraft) => (d === EMPTY_COMPOSER_DRAFT ? withDefaultMode(d, { hasMesh, holdActive: false }) : d), [hasMesh])
   const draft = shown(stored)
   const mode = draft.mode
   const edit = useCallback((fn: (d: ComposerDraft) => ComposerDraft) => store.update(stageId, fn), [store, stageId])
 
-  // The mesh can arrive after the composer mounted: an untouched draft follows it, started input or an active
-  // Hold keep the mode shown. A stage nobody wrote to has no mode in effect yet, so it just takes the default.
+  // A late mesh: an untouched draft follows it, started input or an active Hold keep the mode.
   const holdRef = useRef(holdActive)
   holdRef.current = holdActive
   useLayoutEffect(() => {
@@ -130,7 +119,7 @@ export function FeedComposer({
     }
   }, [])
 
-  // The attachments' owner while this composer is mounted: a late success discards through it.
+  // A late success discards attachments through it.
   const attachmentActions = useRef<AttachmentActions | null>(null)
   useLayoutEffect(() => store.registerAttachments(stageId, attachmentActions), [store, stageId])
 
@@ -156,28 +145,25 @@ export function FeedComposer({
   const problems = recipients.flatMap((r) => (r.problem !== null ? [r.problem] : []))
   const route = messageRoute(stageId, recipientIds, draft.context?.kind === 'conversation')
   const offerInterrupt = chatMode && !loopMode && draft.attaching === null && offersInterrupt(route, stageStatus === 'running')
-  // The stage agent waiting for its helpers reads a note only through Restart: say so where its problem is.
+  // A stage agent waiting for helpers reads a note only through Restart.
   const awaitingAgent = chatMode && !loopMode && awaitingAgentNeedsRestart({ recipients, defaultProblem, stageId, stages })
 
-  // loopMode — the draft is a /loop command: an operation of its own, never a message. The reply, the picked
-  // people, the stage agent and an attaching profile take no part in it.
+  // A /loop command is an operation: reply, picked people, stage agent and attach take no part.
   const loopParse = loopMode ? parseLoopCommand(draft.text) : null
   const loopCommand = loopParse?.ok === true ? loopParse.command : null
-  // loopTargetToken — a resolved `@target` shows its row even while the rest of the command is still typed.
+  // A resolved `@target` shows its row before the command is complete.
   const loopTargetToken = loopCommand?.kind === 'add' ? loopCommand.target : (loopParse !== null && !loopParse.ok ? loopParse.target : undefined)
   const loopTarget = loopTargetToken !== undefined ? resolveLoopTarget(loopTargetToken, participants, stageId) : null
   const loopProblem = loopTarget !== null && 'problem' in loopTarget ? loopTarget.problem : null
   const intervalSlot = loopMode ? loopIntervalSlot(draft.text) : null
   const loopHintId = useId()
   const reasonId = useId()
-  // loopOutcome — the result of the last /loop command, shown until the next edit or Escape. Its own submitter
-  // keeps the loop's request ids; the shared lock still keeps the same input from going out another way.
+  // Its own submitter keeps loop request ids; the shared lock still blocks sending the same input another way.
   const [loopOutcome, setLoopOutcome] = useState<LoopOutcome | null>(null)
   const loopSubmitter = useRetryableSubmit<LoopPayload>('mesh-feed-loop', stageId)
   const [localError, setLocalError] = useState<string | null>(null)
   const [lastSend, setLastSend] = useState<LastSend | null>(null)
-  // attachPreview — an "Attach to stage" pick is never sent straight away: Send opens this preview with the text
-  // it was opened for, and only its own "Attach and send" sends. Cancel keeps the draft.
+  // "Attach to stage" never sends straight away: only the preview's "Attach and send" does.
   const [attachPreview, setAttachPreview] = useState<{ profileId: string; instruction: string; text: string } | null>(null)
 
   const setText = useCallback((text: string) => edit((d) => patchDraft(d, { text })), [edit])
@@ -194,7 +180,7 @@ export function FeedComposer({
   const messageGroups = useMemo(() => buildMeshMentionGroups(participants, mesh?.profiles ?? NO_PROFILES, stageId), [participants, mesh?.profiles, stageId])
   const loopGroups = useMemo(() => buildLoopMentionGroups(participants, stageId), [participants, stageId])
   const groups = loopMode ? loopGroups : messageGroups
-  // A person picked with @ stays in the text as @handle (a typed recipient); a profile to attach becomes a chip.
+  // A picked person stays in the text as @handle; a profile to attach becomes a chip.
   const mention = useMentionMenu<MeshMentionItem>({
     matchesFor: (query) => filterMentionGroups(groups, query).flatMap((g) => g.items),
     showEmpty: true,
@@ -208,7 +194,7 @@ export function FeedComposer({
   })
   const matchGroups = mention.query !== null ? filterMentionGroups(groups, mention.query) : []
 
-  // Focus only on an action that asks for it, never because a draft with a reply was restored.
+  // Never focus just because a draft with a reply was restored.
   const seenFocus = useRef(focusRequest)
   useEffect(() => {
     if (focusRequest === seenFocus.current) return
@@ -216,7 +202,6 @@ export function FeedComposer({
     textareaRef.current?.focus()
   }, [focusRequest])
 
-  // A people-panel pick writes to that person: Chat, with them added, and the input focused.
   const pick = mesh?.pick ?? null
   const seenPickSeq = useRef(pick?.seq ?? 0)
   useEffect(() => {
@@ -226,7 +211,7 @@ export function FeedComposer({
     textareaRef.current?.focus()
   }, [pick, edit])
 
-  // Hold: only a focus while Restart is chosen pauses the agent; leaving an empty field resumes it in any mode.
+  // Only focus in Restart pauses the agent; leaving an empty field resumes it in any mode.
   function handleFocus(): void {
     if (shown(store.get(stageId)).mode === 'restart') onFocus?.()
   }
@@ -248,7 +233,6 @@ export function FeedComposer({
     })
   }
 
-  // openPicker — "+" opens the same @ list at the caret.
   function openPicker(): void {
     const el = textareaRef.current
     const caret = el?.selectionStart ?? draft.text.length
@@ -259,13 +243,11 @@ export function FeedComposer({
     el?.focus()
   }
 
-  // pickInterval — an interval example replaces the interval typed so far; the caret stays in the draft.
   function pickInterval(slot: IntervalSlot, example: string): void {
     replaceRange(slot.start, slot.end, `${slot.lead}${example} `)
     textareaRef.current?.focus()
   }
 
-  // submit — Send and Enter do what the chosen mode says, from the draft as it is now.
   function submit(): void {
     const current = shown(store.get(stageId))
     const next = buildSubmission(current, envWith(recipientsFor(current)))
@@ -286,8 +268,7 @@ export function FeedComposer({
     }
   }
 
-  // Each send takes the shared lock before its request and settles in the request's own promise chain, through
-  // the store it was sent from: the result applies even after this composer unmounted.
+  // Sends settle through the store they started from, so results apply after unmount.
   function sendRestart(body: string): void {
     const token = nextLockToken()
     const locked = edit((d) => takeLock(d, 'restart', token))
@@ -320,14 +301,13 @@ export function FeedComposer({
     )
   }
 
-  // succeedWithReceipt — receipts belong to this composer and to the reply context the request was sent in.
   function succeedWithReceipt(snap: SendSnapshot, receipt: LastSend): void {
     const sameContext = store.get(stageId).contextGeneration === snap.contextGeneration
     settleSuccess(store, stageId, snap)
     if (mounted.current && sameContext) setLastSend(receipt)
   }
 
-  // submitLoop — a malformed command is rejected visibly with the draft kept; a target problem is already shown.
+  // A target problem is already shown.
   function submitLoop(text: string): void {
     const parse = parseLoopCommand(text)
     if (!parse.ok) {
@@ -359,8 +339,7 @@ export function FeedComposer({
     )
   }
 
-  // sendAttach — the attach preview's request, under the shared lock: the dialog keeps its own request id and
-  // error, the composer applies the result to the draft it was opened for.
+  // The dialog keeps its own request id and error.
   function sendAttach(req: AttachAndSendMeshRequest): Promise<MeshAttachAndSendResult> {
     const token = nextLockToken()
     const locked = edit((d) => takeLock(d, 'attach', token))
@@ -465,7 +444,7 @@ export function FeedComposer({
                 key={r.key}
                 recipient={r}
                 participants={participants}
-                // The stage agent by default and the recipient a reply requires (remove the reply) have no ×.
+                // The default stage agent and a reply's recipient cannot be removed.
                 onRemove={r.source === 'default' || r.source === 'reply' ? undefined : () => removeRecipient(r)}
               />
             ))}
@@ -484,7 +463,7 @@ export function FeedComposer({
           </ComposerRecipients>
         )}
         {hasMesh && mode === 'restart' && (
-          // Restart with note goes to the stage agent only; Chat's recipients wait for the way back.
+          // Restart goes to the stage agent only; Chat's recipients are kept.
           <ComposerRecipients>
             {stageAgentChip !== undefined ? (
               <RecipientChip recipient={loopTargetChip(stageAgentChip, participants)} participants={participants} />
@@ -605,7 +584,6 @@ export function FeedComposer({
   )
 }
 
-// SwitchModeButton — the explicit way to the other mode when the chosen one cannot send.
 function SwitchModeButton({ mode, onSelect }: { mode: ComposerMode; onSelect: (mode: ComposerMode) => void }): ReactElement {
   return (
     <button type="button" className="mesh-recipients-use-revise" onClick={() => onSelect(mode)}>
@@ -617,7 +595,7 @@ function SwitchModeButton({ mode, onSelect }: { mode: ComposerMode; onSelect: (m
 const PAUSED_IN_RESTART = "Stage paused. The agent is on hold — it'll resume when you send."
 const PAUSED_IN_CHAT = "Stage paused by you — Chat messages don't resume it."
 
-// composerHint — what Send does in the chosen mode, without promising work a finished agent will not do.
+// Must not promise work a finished agent will not do.
 function composerHint(mode: ComposerMode, stageStatus: string | undefined, awaitingAgent: boolean): string {
   if (mode === 'restart') return 'The agent stops and restarts its current phase with your note.'
   if (stageStatus === 'done' || stageStatus === 'failed') return "Only the recipients above receive this. This stage has finished — its agent won't read it."
@@ -625,7 +603,6 @@ function composerHint(mode: ComposerMode, stageStatus: string | undefined, await
   return 'Only the recipients above receive this. The agent keeps working on its task.'
 }
 
-// restartUnavailableReason — why a stage that is shown takes no Restart with note now (App's reviseAvailable gate).
 function restartUnavailableReason(status: string | undefined): string {
   if (status === undefined) return 'the stage is not running'
   if (status === 'revising') return 'the agent is already restarting with a note'
@@ -641,12 +618,10 @@ const NO_PROFILES: AssistantProfile[] = []
 const NO_RECIPIENTS: Recipients = { recipients: [], defaultProblem: null }
 const MAX_TEXTAREA_HEIGHT = 200
 
-// LoopPayload — a /loop command as the intent a retry is recognised by: plain JSON data, with the target already
-// resolved to its participant id.
+// The intent a retry is recognised by: plain JSON with a resolved target.
 type LoopPayload = { kind: 'add'; target: string; every: string; prompt: string; untilStageEnd: boolean } | { kind: 'stop'; loopId: string } | { kind: 'list' }
 
-// runLoopCommand — the one request a /loop command is. originStage is the Feed it runs in: a new loop shows there,
-// and --until-stage-end ends it with that stage.
+// originStage: the loop shows there and --until-stage-end ends it with that stage.
 function runLoopCommand(p: LoopPayload, requestId: string, originStage: string): Promise<LoopOutcome> {
   switch (p.kind) {
     case 'add':
@@ -660,11 +635,9 @@ function runLoopCommand(p: LoopPayload, requestId: string, originStage: string):
   }
 }
 
-// LastSend — the most recent successful send, for its per-recipient receipts. messageId is null when an
-// attach-and-send result carried no message id yet.
+// messageId is null when attach-and-send returned none yet.
 type LastSend = { messageId: string | null; recipientIds: string[] }
 
-// deliveryReceipts — each recipient of the last send with its own state, "Answered" once that one replied.
 function deliveryReceipts(
   lastSend: LastSend | null,
   participants: MeshParticipant[],
@@ -690,7 +663,6 @@ function deliveryReceipts(
   })
 }
 
-// loopPayload — the request intent of a valid command; the target of an add is the participant it resolved to.
 function loopPayload(command: LoopCommand, target: LoopTarget | null): LoopPayload {
   switch (command.kind) {
     case 'add':
@@ -702,19 +674,15 @@ function loopPayload(command: LoopCommand, target: LoopTarget | null): LoopPaylo
   }
 }
 
-// loopSendLabel distinguishes creating a loop from running list or stop, even during an incomplete draft.
 function loopSendLabel(kind: 'add' | 'list' | 'stop' | null): string {
   return kind === 'list' || kind === 'stop' ? 'Run' : 'Start loop'
 }
 
-// loopTargetChip — a single participant (the loop target, the stage agent of a restart) as a "To" chip.
 function loopTargetChip(p: MeshParticipant, participants: MeshParticipant[]): ComposerRecipient {
   const handle = mentionHandles(participants).get(p.id) ?? p.id
   return { key: p.id, handle, participantId: p.id, source: 'typed', picked: false, typedTokens: [], problem: null, note: null }
 }
 
-// RecipientChip — one "To" chip: @handle; the stage agent chosen by default says so, the recipient a reply
-// requires says "in reply"; a recipient with a problem is marked (the problem is listed under the input).
 function RecipientChip({ recipient, participants, onRemove }: { recipient: ComposerRecipient; participants: MeshParticipant[]; onRemove?: () => void }): ReactElement {
   const p = participants.find((x) => x.id === recipient.participantId)
   const name = p !== undefined ? participantLabel(p) : recipient.handle

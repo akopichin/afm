@@ -83,7 +83,7 @@ func TestCreateReceiptConflictOnDifferentParams(t *testing.T) {
 func TestCreateReceiptSurvivesCrashBeforeLink(t *testing.T) {
 	h, dir := acquire(t)
 	launches := filepath.Join(dir, launchesDirName)
-	// A crash between writing the temp file and linking leaves only a partial temp file behind.
+	// A crash between writing the temp file and linking.
 	stray := filepath.Join(launches, "."+LaunchID("req-1")+".tmp-crash")
 	if err := os.WriteFile(stray, []byte(`{"launch_id": "tru`), 0o600); err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestCreateReceiptSurvivesCrashBeforeLink(t *testing.T) {
 	}
 }
 
-// A receipt rewrite killed before its rename leaves the temp file of fsutil.AtomicWriteFile, named without a dot.
+// AtomicWriteFile's temp file is named without a dot.
 func TestAcquireRemovesTheTempOfAnInterruptedRewrite(t *testing.T) {
 	h, dir := acquire(t)
 	r, _, err := h.CreateReceipt("req-1", baseParams, LaunchIdentity{}, t0)
@@ -237,7 +237,6 @@ func TestReceiptOutcomeIsBoundToTheObservedRun(t *testing.T) {
 
 func exitedLaunch(r *Receipt) { r.State, r.PID, r.ProcessGone = StateExited, 7, true }
 
-// endLaunch records a launch that reached its last state at the given time, with its log.
 func endLaunch(t *testing.T, h *Host, requestID string, at time.Time, end func(*Receipt)) string {
 	t.Helper()
 	if _, _, err := h.CreateReceipt(requestID, baseParams, LaunchIdentity{}, at); err != nil {
@@ -253,8 +252,6 @@ func endLaunch(t *testing.T, h *Host, requestID string, at time.Time, end func(*
 	return launchID
 }
 
-// The receipt and log of a launch whose process the host proved gone more than endedLaunchKept ago go; a launch
-// whose process may still run, or was never known, or that ended later, keeps both.
 func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 	h, _ := acquire(t)
 	now := t0.Add(30 * 24 * time.Hour)
@@ -307,7 +304,6 @@ func TestPruneEndedLaunchesKeepsWhatMayStillRun(t *testing.T) {
 	}
 }
 
-// A receipt the host cannot read stops the pass: nothing is removed, not even a launch that ended long ago.
 func TestPruneRemovesNothingWhenAReceiptIsUnreadable(t *testing.T) {
 	h, _ := acquire(t)
 	now := t0.Add(30 * 24 * time.Hour)
@@ -327,8 +323,7 @@ func TestPruneRemovesNothingWhenAReceiptIsUnreadable(t *testing.T) {
 	}
 }
 
-// The seven days count from the end of a launch: what a later look adds to its runs does not restart them, also for
-// a receipt written before the host kept that moment.
+// Later additions to the runs do not restart the seven days, also for receipts without EndedAt.
 func TestPruneCountsFromTheEndOfTheLaunch(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
 		t.Run(fmt.Sprintf("legacy=%v", legacy), func(t *testing.T) {
@@ -354,8 +349,7 @@ func TestPruneCountsFromTheEndOfTheLaunch(t *testing.T) {
 	}
 }
 
-// Each acceptance of a request_id names its own child, and a receipt accepted by a host that did not save that name
-// still knows its child by the start of its launch id.
+// Receipts of hosts that did not save the instance id know the child by the start of the launch id.
 func TestRecordOfLaunchKnowsTheChildOfEachAcceptance(t *testing.T) {
 	h, _ := acquire(t)
 	r, _, err := h.CreateReceipt("req", baseParams, LaunchIdentity{}, t0)

@@ -1,9 +1,9 @@
-// A small reader of skin CSS for the contract tests: what each rule declares, without the browser cascade.
+// Reads what skin CSS rules declare, without the browser cascade.
 
 export type Block = { prelude: string; body: string }
 export type Rule = { media: string; selectors: string[]; body: string }
 
-// Splits CSS into its top-level blocks; an at-rule keeps its raw body so a media query can be parsed again.
+// An at-rule keeps its raw body so it can be parsed again.
 export function blocks(css: string): Block[] {
   const source = css.replace(/\/\*[\s\S]*?\*\//g, '')
   const found: Block[] = []
@@ -27,7 +27,7 @@ export function blocks(css: string): Block[] {
 
 const selectorsOf = (prelude: string): string[] => prelude.split(',').map((s) => s.replace(/\s+/g, ' ').trim())
 
-// The value one rule body gives a property; a later declaration in the body wins.
+// A later declaration wins.
 export function valueOf(body: string, property: string): string | undefined {
   let value: string | undefined
   for (const declaration of body.split(';')) {
@@ -37,7 +37,7 @@ export function valueOf(body: string, property: string): string | undefined {
   return value
 }
 
-// The value a property finally takes for an exact selector at the top level: the last declaring rule wins.
+// Exact top-level selector; the last declaring rule wins.
 export function declared(css: string, selector: string, property: string): string | undefined {
   let value: string | undefined
   for (const { prelude, body } of blocks(css)) {
@@ -47,14 +47,13 @@ export function declared(css: string, selector: string, property: string): strin
   return value
 }
 
-// The rules of every `@media <query>` block in source order, ready for `declared`.
 export const media = (css: string, query: string): string =>
   blocks(css)
     .filter((b) => b.prelude === `@media ${query}`)
     .map((b) => b.body)
     .join('\n')
 
-// Every style rule with the media query it sits in ('' at the top level).
+// query '' at the top level.
 export function rules(css: string, query = ''): Rule[] {
   return blocks(css).flatMap(({ prelude, body }) => {
     if (prelude.startsWith('@media')) return rules(body, prelude.slice('@media'.length).trim())

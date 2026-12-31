@@ -32,7 +32,6 @@ func TestReadPrompt_OutputSchema(t *testing.T) {
 	}
 }
 
-// Кастомный промпт из overrideDir используется, когда файл есть.
 func TestReadPrompt_OverrideUsedWhenPresent(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "planning.md"), []byte("CUSTOM PLAN"), 0644); err != nil {
@@ -50,10 +49,9 @@ func TestReadPrompt_OverrideUsedWhenPresent(t *testing.T) {
 	}
 }
 
-// Отсутствующий в overrideDir промпт (напр. autonomous.md) берётся из вкомпиленного
-// дефолта — afm не должен падать, если кастомная папка неполная.
+// Неполная кастомная папка не должна ронять afm.
 func TestReadPrompt_FallbackToEmbeddedWhenMissing(t *testing.T) {
-	dir := t.TempDir() // autonomous.md здесь НЕТ
+	dir := t.TempDir()
 	text, fromOverride, err := ReadPrompt("autonomous.md", dir)
 	if err != nil {
 		t.Fatalf("fallback must not error: %v", err)
@@ -66,7 +64,6 @@ func TestReadPrompt_FallbackToEmbeddedWhenMissing(t *testing.T) {
 	}
 }
 
-// Без overrideDir всегда вкомпиленный дефолт.
 func TestReadPrompt_EmbeddedWhenNoOverrideDir(t *testing.T) {
 	text, fromOverride, err := ReadPrompt("planning.md", "")
 	if err != nil {
@@ -80,8 +77,7 @@ func TestReadPrompt_EmbeddedWhenNoOverrideDir(t *testing.T) {
 	}
 }
 
-// The afm-live-run skill must ship in the embedded bundle so the managed-browser
-// capability does not depend on a user's personal ~/.claude/skills/live-run.
+// The embedded bundle must not depend on a user's personal live-run skill.
 func TestSkillsFS_IncludesLiveRun(t *testing.T) {
 	data, err := SkillsFS.ReadFile("claude/skills/afm-live-run/SKILL.md")
 	if err != nil {
@@ -92,9 +88,7 @@ func TestSkillsFS_IncludesLiveRun(t *testing.T) {
 	}
 }
 
-// Каждый встроенный скилл называется afm-* (не путается с личными скиллами
-// пользователя), а frontmatter содержит name = имя папки и description —
-// Codex требует оба поля.
+// Префикс afm- отличает от личных скиллов; Codex требует name и description.
 func TestEmbeddedSkillsNamingAndFrontmatter(t *testing.T) {
 	entries, err := SkillsFS.ReadDir("claude/skills")
 	if err != nil {
@@ -131,7 +125,6 @@ type skillFrontmatter struct {
 	Description string `yaml:"description"`
 }
 
-// parseFrontmatter разбирает YAML между строкой "---" в самом начале файла и следующей строкой "---".
 func parseFrontmatter(text string) (skillFrontmatter, error) {
 	var meta skillFrontmatter
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")

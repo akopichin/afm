@@ -13,22 +13,17 @@ import (
 	"github.com/akopichin/afm/internal/stagestatus"
 )
 
-// GraphActions is the write/read service for Этап 9's dynamic-stage API — a SEPARATE, narrow interface, same
-// convention as AssistantActions: nil = capability off, every route 404s.
+// GraphActions: nil means the capability is off, every route 404s.
 type GraphActions interface {
-	// PreviewAddStage validates req against the CURRENT registry and returns the resolved dependency diff
-	// WITHOUT mutating anything.
+	// Does not mutate anything.
 	PreviewAddStage(req orchestrator.AddStageDraft) (orchestrator.AddStagePreview, error)
-	// CommitAddStage durably adds the stage and wakes the scheduler.
 	CommitAddStage(ctx context.Context, req orchestrator.AddStageDraft) (orchestrator.AddStageResult, error)
-	// GraphRevision returns the registry's current revision — surfaced in GET /api/status for the dashboard
-	// to detect a stale dialog without a round trip to preview.
+	// Lets the dashboard detect a stale dialog without a preview round trip.
 	GraphRevision() int64
 }
 
 const maxAddStageBodyBytes = 16 << 10
 
-// addStageRequest is the shared wire shape for POST /api/run/graph/preview and /api/run/graph/commit.
 type addStageRequest struct {
 	Kind             string   `json:"kind"`
 	ID               string   `json:"id"`
@@ -38,7 +33,7 @@ type addStageRequest struct {
 	TargetID         string   `json:"target_id,omitempty"`
 	DependsOn        []string `json:"depends_on,omitempty"`
 	ExpectedRevision int64    `json:"expected_revision,omitempty"`
-	// RequestID is required for /commit (idempotency key), ignored for /preview.
+	// Idempotency key for /commit, ignored for /preview.
 	RequestID string `json:"request_id,omitempty"`
 }
 
@@ -55,8 +50,6 @@ func (req addStageRequest) toDraft() orchestrator.AddStageDraft {
 	}
 }
 
-// stagePreviewView is the JSON-facing projection of a graph.InsertionPlan — T9.6's dialog reads DependsOn/
-// ExtraDeps/Order/Warnings to render the actual dependency diff, not just "a new row will appear."
 type stagePreviewView struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name,omitempty"`
@@ -64,8 +57,7 @@ type stagePreviewView struct {
 	CommandName string   `json:"command_name,omitempty"`
 	Prompt      string   `json:"prompt"`
 	DependsOn   []string `json:"depends_on"`
-	// PlannedIn gives every hidden insertion point of DependsOn the plan file whose stages it still has to add; "" once
-	// it has added them, because they are in DependsOn themselves.
+	// Plan file per hidden insertion point of DependsOn; "" once it has added its stages.
 	PlannedIn map[string]string   `json:"planned_in,omitempty"`
 	ExtraDeps map[string][]string `json:"extra_deps,omitempty"`
 	Order     []string            `json:"order"`
@@ -95,7 +87,6 @@ func plannedIn(dependsOn []string, rs state.RunState, configs map[string]StageCo
 	return planned
 }
 
-// routeRunGraph handles POST /api/run/graph/{preview|commit}.
 func (s *Server) routeRunGraph(w http.ResponseWriter, r *http.Request) {
 	if s.graphActions == nil {
 		http.NotFound(w, r)

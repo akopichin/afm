@@ -5,9 +5,7 @@ import (
 	"testing"
 )
 
-// T6 (dev-plan.md, D4): AFM_RUN_DIR/AFM_ROOT_DIR в окружении hook-процесса пересекают границу процесса
-// (cmd.Dir = root_dir для не-inherit хука) — поэтому абсолютизируются, в отличие от JSON payload на stdin,
-// у которого свой контракт схемы и он не трогается.
+// Пути в env абсолютные: cwd хука может быть другим. JSON payload не трогается.
 func TestHookEnv_RunDirAndRootDirAreAbsolute(t *testing.T) {
 	cfg := DispatcherConfig{
 		FlowName: "f",
@@ -17,7 +15,6 @@ func TestHookEnv_RunDirAndRootDirAreAbsolute(t *testing.T) {
 	}
 	p := BuildPayload(cfg, Event{Type: EventFlowStarted}, "id")
 
-	// Контракт схемы: JSON payload несёт исходные (относительные) значения, не абсолютные.
 	if p.Flow.RunDir != cfg.RunDir {
 		t.Fatalf("payload.Flow.RunDir = %q, want unchanged %q", p.Flow.RunDir, cfg.RunDir)
 	}
@@ -44,9 +41,7 @@ func TestHookEnv_RunDirAndRootDirAreAbsolute(t *testing.T) {
 	}
 }
 
-// TestHookEnv_EmptyRootDirStaysEmpty закрепляет, что absEnvPath не превращает легитимно-пустой RootDir
-// (наследование CWD afm) в CWD-путь: filepath.Abs("") вернул бы процессный CWD, что было бы сменой
-// семантики "не задано" на конкретный путь.
+// filepath.Abs("") вернул бы cwd процесса вместо "не задано".
 func TestHookEnv_EmptyRootDirStaysEmpty(t *testing.T) {
 	cfg := DispatcherConfig{FlowName: "f", RunID: "r1", RunDir: "runs/r1", RootDir: ""}
 	p := BuildPayload(cfg, Event{Type: EventFlowStarted}, "id")

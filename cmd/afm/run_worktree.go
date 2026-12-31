@@ -15,20 +15,15 @@ import (
 	"github.com/akopichin/afm/contracts/worktree"
 )
 
-// parentDir is the ".." path segment, named so goconst (min-occurrences: 2) does not flag its reuse
-// across this package (engine.IsSubPath here and resolveExplicitRunDir in memory_rebuild.go).
+// A constant only so goconst does not flag the reuse.
 const parentDir = ".."
 
-// flowLocksDir holds one flock file per flow (worktree.FlowLock), separate from any run directory so
-// it survives a run restarting into a fresh run dir.
+// Outside run directories, so the lock survives a restart into a fresh run dir.
 func flowLocksDir() string {
 	return filepath.Join(runsDir(), ".worktree-locks")
 }
 
-// worktreesEnabled resolves the effective git-worktree toggle: --worktree=<name> (if non-empty) > flow (if
-// set) > env AFM_WORKTREES > config worktrees.enabled > default OFF. An explicit --worktree is an explicit
-// opt-in that outranks every other layer, including a flow that turned worktrees off. Otherwise mirrors
-// sideAgentEnabled's shape, but the default is inverted (worktrees are opt-in, the side agent is opt-out).
+// --worktree > flow > env AFM_WORKTREES > config > off. An explicit --worktree even overrides a flow's off.
 func worktreesEnabled(worktreeName string, cfg config.Config, f *flow.Flow) bool {
 	if worktreeName != "" {
 		return true
@@ -39,23 +34,17 @@ func worktreesEnabled(worktreeName string, cfg config.Config, f *flow.Flow) bool
 	return cfg.Worktrees.IsEnabled()
 }
 
-// disableWorktrees turns worktrees off for this run only, outranking the flow's own `worktrees: true`; the flow file
-// is not touched.
+// For this run only; the flow file is not touched.
 func disableWorktrees(f *flow.Flow) {
 	off := false
 	f.Worktrees = &off
 }
 
-// runNameFor resolves the run directory prefix / flow-lock key: an explicit --worktree name when given,
-// otherwise the flow's own name. f.Name itself is never changed by --worktree — the flow still shows up
-// under its real name in lifecycle payloads, the dashboard, and memory config; this only decides the
-// prefix of .afm/runs/<name>-... and the worktree's branch/directory name.
+// --worktree sets only the run directory prefix, flow-lock key and branch; f.Name is never changed.
 func runNameFor(worktreeName, flowName string) string {
 	return cmp.Or(worktreeName, flowName)
 }
 
-// clearModeFromFlags turns the two mutually exclusive CLI flags into a worktree.ClearMode. Extracted as its
-// own function so the mutual-exclusion rule is unit-testable without going through cobra flag parsing.
 func clearModeFromFlags(wantClear, clearForce bool) (worktree.ClearMode, error) {
 	switch {
 	case wantClear && clearForce:
@@ -69,27 +58,9 @@ func clearModeFromFlags(wantClear, clearForce bool) (worktree.ClearMode, error) 
 	}
 }
 
-// resolveWorktree prepares the flow's worktree on the host and returns its absolute path ("" when the
-// feature is off), plus a lock the caller must hold for the matching duration described below.
-//
-// Serializing a run against a destructive clear needs a lock scoped to the FLOW, not to any run
-// directory: resolveRun (run.go) starts a brand-new run directory whenever the latest one is locked, so
-// a run can restart into a fresh directory mid-flight, and nothing about "which run directories exist"
-// stays valid across that restart. worktree.FlowLock has no such snapshot to go stale.
-//
-//   - Disabled, or re-exec'd into Docker with the feature off: (_, nil, nil) — nothing to hold.
-//   - Otherwise: the returned lock is non-nil and must be held by the caller for the run's ENTIRE
-//     lifetime (released only when the run finishes), regardless of mode. A clear flag is never a
-//     standalone operation — "Both additionally force a fresh run" — so the SAME invocation that clears
-//     the worktree immediately starts using it; the lock guarding that use must already be held by the
-//     time Ensure's destructive calls run, with no gap in between.
-//
-// Docker mode needs no special handling here: docker.ReExec (via execFunc) spawns `docker run` as an
-// ordinary child process and blocks until it exits — it does NOT replace the host's process image — so
-// RunE's `defer wtLock.Close()` already spans the container's entire execution with no handoff gap. The
-// re-exec'd container's own call to this function (ReExecedIntoContainer branch) must NOT acquire the
-// lock again: the host already holds it for the container's whole lifetime, and a second exclusive
-// attempt on the same underlying (bind-mounted) lock file would deadlock against the host's own hold.
+// "" and nil lock when the feature is off. A non-nil lock must be held for the run's entire lifetime:
+// run directories can change mid-flight, so the lock is per flow, and a clear is followed by a run.
+// In the re-exec'd container it is not taken: the host holds it, and a second attempt would deadlock.
 func resolveWorktree(ctx context.Context, afmRoot string, f *flow.Flow, cfg config.Config, mode worktree.ClearMode, worktreeName string) (string, *worktree.FlowLock, error) {
 	if config.ReExecedIntoContainer() {
 		return os.Getenv(docker.WorktreeEnvVar), nil, nil
@@ -106,10 +77,7 @@ func resolveWorktree(ctx context.Context, afmRoot string, f *flow.Flow, cfg conf
 		return "", nil, err
 	}
 
-	// Docker containment guard: reexecFlow only bind-mounts filepath.Abs(afmRoot) as ProjectDir, at the
-	// identical container path. An absolute root_dir pointing outside afm-root would put the worktree on a
-	// path that simply does not exist in the container. This is a pre-existing root_dir+Docker limitation,
-	// not one worktrees introduce — the guard just turns a silent failure into a fail-fast one.
+	// Only afm-root is mounted in Docker: a root_dir outside it would not exist there, so fail fast.
 	if cfg.Docker.IsDockerEnabled() {
 		absAfmRoot, absErr := filepath.Abs(afmRoot)
 		if absErr != nil {
@@ -125,10 +93,7 @@ func resolveWorktree(ctx context.Context, afmRoot string, f *flow.Flow, cfg conf
 		return "", nil, err
 	}
 
-	// Acquired here, right before the first mutating git call, and held by the caller for the run that
-	// follows — whether Ensure reused the worktree as-is or cleared it first. Keyed by p.Branch (the
-	// worktree's effective name), the same source the error below names it from, so the lock and the
-	// message it produces can never disagree.
+	// Taken before the first mutating git call; keyed by p.Branch, the same name the error below reports.
 	runLock, err := worktree.TryLockFlow(flowLocksDir(), p.Branch)
 	if err != nil {
 		return "", nil, flowLockError(err, p.Branch)
@@ -140,9 +105,7 @@ func resolveWorktree(ctx context.Context, afmRoot string, f *flow.Flow, cfg conf
 	return p.Path, runLock, nil
 }
 
-// flowLockError turns worktree.ErrFlowLockBusy into an actionable message naming the worktree (the flow
-// name by default, or an explicit --worktree override); any other error (e.g. failure to create the lock
-// directory) passes through unwrapped.
+// Other errors pass through unwrapped.
 func flowLockError(err error, name string) error {
 	if errors.Is(err, worktree.ErrFlowLockBusy) {
 		return fmt.Errorf("worktree: %q's worktree is in use by another `afm run` or `--worktree-clear`; wait a moment and retry", name)

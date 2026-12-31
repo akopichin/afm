@@ -72,7 +72,7 @@ func TestWaitForDashboardDrain_CtxCancel_ReturnsImmediately(t *testing.T) {
 	}
 }
 
-// Между циклами core и dashboard держат сервер одинаково — interCycleDrainGrace; отличается только метка сервера.
+// Обе используют interCycleDrainGrace; отличается только метка сервера.
 func TestHoldAfterResult_BeforeTheNextCycleHoldsTheGraceInBothModes(t *testing.T) {
 	prev := interCycleDrainGrace
 	interCycleDrainGrace = 20 * time.Millisecond

@@ -20,7 +20,6 @@ import (
 	"github.com/akopichin/afm/contracts/secrets"
 )
 
-// LayerOrigin names who defined a configuration record.
 type LayerOrigin string
 
 const (
@@ -31,28 +30,24 @@ const (
 
 const filePrefix = "file:"
 
-// commandNamePattern keeps a recipe name a plain file name: Docker writes a wrapper script under it.
+// Docker writes a wrapper script under the recipe name.
 var commandNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// Layer is the strict subset of config.Config a package or an options file may define: agent recipes and
-// helper profiles. Everything else (image, mounts, browser, ...) belongs to the user's environment.
+// Only recipes and helper profiles; image, mounts, browser etc. belong to the user's environment.
 type Layer struct {
 	Origin   LayerOrigin
 	Agents   map[string]config.AgentRecipe
 	Profiles map[string]config.ProfileConfig
 }
 
-// Warning is a non-fatal observation about the assembled configuration.
 type Warning string
 
-// Provenance records which layer defined each effective record.
 type Provenance struct {
 	Agents   map[string]LayerOrigin
 	Profiles map[string]LayerOrigin
 }
 
-// ParseLayer decodes a package agents file or an options file. baseDir is the snapshot directory for a package and
-// the options file's directory for options: relative file: references are made absolute against it, once.
+// baseDir anchors relative file: refs: the snapshot for a package, the options file's dir for options.
 func ParseLayer(data []byte, origin LayerOrigin, baseDir string) (Layer, error) {
 	layer := Layer{Origin: origin, Agents: map[string]config.AgentRecipe{}, Profiles: map[string]config.ProfileConfig{}}
 	var doc yaml.Node
@@ -145,8 +140,7 @@ func (p layerParser) recipe(at string, n *yaml.Node) (config.AgentRecipe, error)
 	return p.pinPaths(at, r)
 }
 
-// pinPaths applies the layer's file-reference rules. A package may only name env: secrets and prompt files inside
-// its snapshot; options keep the user's full semantics but get absolute paths.
+// A package may name only env: secrets and prompts inside its snapshot; options get absolute paths.
 func (p layerParser) pinPaths(at string, r config.AgentRecipe) (config.AgentRecipe, error) {
 	if ref, ok := strings.CutPrefix(r.SystemPrompt, filePrefix); ok {
 		abs, err := p.filePath(at+".system_prompt", ref)
@@ -168,8 +162,7 @@ func (p layerParser) pinPaths(at string, r config.AgentRecipe) (config.AgentReci
 	return r, nil
 }
 
-// filePath turns a file: reference into an absolute path without opening it: a named pipe or device named by a
-// hostile package must never be read during loading.
+// Never opens the file: a pipe or device named by a hostile package must not be read during loading.
 func (p layerParser) filePath(at, ref string) (string, error) {
 	if ref == "" {
 		return "", fmt.Errorf("%s: file: reference has no path", at)
@@ -237,8 +230,7 @@ type layerDoc struct {
 	Collaboration *layerCollaboration `yaml:"collaboration,omitempty"`
 }
 
-// EncodeLayer renders a layer as YAML that ParseLayer reads back, so a container rebuilds the same options layer
-// from the launch record without access to the options file. Only selectors are written, never secret values.
+// A container rebuilds the options layer from the launch record; only selectors, never secret values.
 func EncodeLayer(l Layer) ([]byte, error) {
 	var doc layerDoc
 	if len(l.Agents) > 0 {
@@ -250,8 +242,7 @@ func EncodeLayer(l Layer) ([]byte, error) {
 	return yaml.Marshal(doc)
 }
 
-// ValidatePackage checks what only a package must satisfy: names carry the package prefix, and every manifest role
-// points at a record the package defines.
+// Names carry the package prefix, and every manifest role points at a record of the package.
 func (l Layer) ValidatePackage(m Manifest) error {
 	prefix := m.Name + "-"
 	for _, name := range slices.Sorted(maps.Keys(l.Agents)) {
@@ -276,8 +267,8 @@ func (l Layer) ValidatePackage(m Manifest) error {
 	return nil
 }
 
-// Assemble builds the effective config: base, then the package layer, then options; a record is replaced as a whole by
-// key. base is not modified. The snapshot is added to docker.extra_mounts so a container sees it at the same path.
+// Base, then package, then options; records replaced whole by key, base not modified.
+// The snapshot goes to docker.extra_mounts so a container sees it at the same path.
 func Assemble(base config.Config, pkg Layer, opts *Layer, snapshotDir string) (config.Config, Provenance, []Warning, error) {
 	cfg := base
 	cfg.Docker.Agents = maps.Clone(base.Docker.Agents)
@@ -325,8 +316,7 @@ func Assemble(base config.Config, pkg Layer, opts *Layer, snapshotDir string) (c
 	return cfg, prov, warnings, nil
 }
 
-// MountSnapshot is mounts with the snapshot at dir added unless one of them mounts it already: a container reads the
-// snapshot at the host's path, read-only. mounts itself is never written.
+// Mounts the snapshot read-only at the host's path unless already there; mounts is never written.
 func MountSnapshot(mounts config.ExtraMounts, dir string) config.ExtraMounts {
 	clean := filepath.Clean(dir)
 	if slices.ContainsFunc(mounts, func(m config.ExtraMount) bool { return filepath.Clean(m.Path) == clean }) {
@@ -351,7 +341,6 @@ func setProfile(cfg *config.Config, prov Provenance, id string, p config.Profile
 	prov.Profiles[id] = origin
 }
 
-// CheckKeys rejects mapping keys that are not yaml fields of typ, naming the full key path.
 func CheckKeys(at string, n *yaml.Node, typ reflect.Type) error {
 	known := map[string]bool{}
 	for i := range typ.NumField() {
@@ -374,7 +363,6 @@ func deref(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-// mappingPairs iterates a mapping node's keys with their values in document order.
 func mappingPairs(n *yaml.Node) iter.Seq2[string, *yaml.Node] {
 	return func(yield func(string, *yaml.Node) bool) {
 		for i := 0; i+1 < len(n.Content); i += 2 {
@@ -385,12 +373,9 @@ func mappingPairs(n *yaml.Node) iter.Seq2[string, *yaml.Node] {
 	}
 }
 
-// maxOptionsBytes bounds an options file, which is user input.
 const maxOptionsBytes = 1 << 20
 
-// LoadOptions reads an options file once. Relative file: references inside it are pinned to absolute paths here,
-// on the host, so the container never has to guess a working directory. The reference carries the digest of the
-// bytes that were parsed.
+// file: refs become absolute on the host; the reference carries the digest of the parsed bytes.
 func LoadOptions(path string) (OptionsRef, Layer, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {

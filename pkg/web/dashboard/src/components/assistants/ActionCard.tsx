@@ -5,23 +5,16 @@ export type ActionCardProps = {
   stageTitle: string
   title: string
   instruction: string
-  // executor — the profile's fixed command (e.g. "claude"/"codex"), same "Configured executor, no model
-  // selector" concept AddRunAgentDialog (T7.3) already shows: the executor is decided by the profile's own
-  // configuration, never a per-request choice.
+  // Fixed by the profile's configuration, never a per-request choice.
   executor: string
-  // executorTitle — the executor's tooltip: the full name and, unless a skin hides it, the raw command.
   executorTitle?: string
   mode?: 'advisory' | 'required'
-  // maxDepth/remainingDepth — effective_max_depth and the depth budget left AFTER this task is created
-  // (dev-plan.md T4.6, §12.4). Optional: a caller that has no depth data yet (e.g. the Feed's attach preview,
-  // T7.5) simply omits the depth row rather than showing a misleading 0/0.
+  // Depth budget left after this task is created. Without depth data the row is omitted, not shown as 0/0.
   maxDepth?: number
   remainingDepth?: number
   atDepthLimit?: boolean
 }
 
-// ActionCard — the read-only policy summary inside AttachAssistantDialog: everything §12.4 requires a
-// confirmation card to show before a helper task is actually created.
 export function ActionCard({ roleTitle, stageTitle, title, instruction, executor, executorTitle, mode = 'advisory', maxDepth, remainingDepth, atDepthLimit = false }: ActionCardProps): ReactElement {
   return (
     <div className="action-card">

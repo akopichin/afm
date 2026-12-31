@@ -9,10 +9,10 @@ import (
 	"github.com/akopichin/afm/pkg/usageview"
 )
 
-// costUnit says what the cost block counts; it differs from analytics, which counts jobs.
+// The cost block counts invocations; analytics counts jobs.
 const costUnit = "invocations"
 
-// Cost states: ok and no_data come from a readable ledger, the rest mirror the ledger source.
+// ok and no_data come from a readable ledger, the rest mirror the ledger source.
 const (
 	CostOK      = "ok"
 	CostNoData  = "no_data"
@@ -20,8 +20,7 @@ const (
 	CostUnread  = "unavailable"
 )
 
-// Cost is the usage ledger, counted in invocations. Total is the whole ledger; stage rows, overhead and
-// unattributed usage are its parts, so the sum of stages and overhead is never presented as the run total.
+// Total is the whole ledger, so stages plus overhead is never presented as the run total.
 type Cost struct {
 	Unit         string         `json:"unit"`
 	State        string         `json:"state"`
@@ -34,13 +33,11 @@ type Cost struct {
 	Mismatches   []CostMismatch `json:"reported_vs_estimated"`
 }
 
-// CostStage is one stage row.
 type CostStage struct {
 	StageID string `json:"stage_id"`
 	CostLine
 }
 
-// CostLine is the accounting.CostView of a group of records with the money and tokens the mode allows.
 type CostLine struct {
 	Invocations int            `json:"invocations"`
 	Metered     int            `json:"metered"`
@@ -52,7 +49,7 @@ type CostLine struct {
 	Money       *CostMoney     `json:"money,omitempty"`
 }
 
-// CostTokens uses the accounting convention: total = uncached input + cache read + cache writes + output.
+// total = uncached input + cache read + cache writes + output.
 type CostTokens struct {
 	UncachedInput   uint64   `json:"uncached_input"`
 	CacheRead       uint64   `json:"cache_read"`
@@ -66,7 +63,7 @@ type CostTokens struct {
 	CacheHitRatio   *float64 `json:"cache_hit_ratio"`
 }
 
-// CostMoney is a partial sum when some invocations are unpriced; DisplayCost marks it with "+".
+// A partial sum when some invocations are unpriced; DisplayCost marks it with "+".
 type CostMoney struct {
 	DisplayCost       string  `json:"display_cost"`
 	Coverage          string  `json:"coverage"`
@@ -74,25 +71,22 @@ type CostMoney struct {
 	PricedInvocations int     `json:"priced_invocations"`
 }
 
-// CostIssue is a group of unmetered or unpriced invocations (the dashboard's coverage issue).
 type CostIssue = accounting.CoverageIssue
 
-// CostRate is a pricing rate used by at least one priced invocation.
 type CostRate struct {
 	Key    string `json:"key"`
 	Source string `json:"source"`
 	AsOf   string `json:"as_of,omitempty"`
 }
 
-// CostMismatch is an invocation whose reported cost differs from the estimate. The amounts exist only where
-// money is shown; otherwise the entry is the fact of the mismatch.
+// Amounts exist only where money is shown.
 type CostMismatch struct {
 	Attribution accounting.Attribution `json:"attribution"`
 	Phase       string                 `json:"phase"`
 	Money       *MismatchMoney         `json:"money,omitempty"`
 }
 
-// MismatchMoney holds the two amounts; reported is null when the provider gave none.
+// Reported is null when the provider gave none.
 type MismatchMoney struct {
 	ReportedUSD  *float64 `json:"reported_usd"`
 	EstimatedUSD float64  `json:"estimated_usd"`
@@ -119,7 +113,7 @@ func buildCost(src *Sources, mode usageview.Mode, stageID string) *Cost {
 	byStage, overhead, unattributed := splitRecords(recs)
 	inScope := recs
 	if stageID != "" {
-		// A stage report carries the stage's own rows only; overhead and unattributed usage are run-wide.
+		// Overhead and unattributed usage are run-wide.
 		inScope = byStage[stageID]
 		byStage = map[string][]accounting.UsageRecord{stageID: inScope}
 		overhead, unattributed = nil, nil
@@ -152,8 +146,7 @@ func buildCost(src *Sources, mode usageview.Mode, stageID string) *Cost {
 	return cost
 }
 
-// splitRecords groups the ledger the way accounting.Ledger.SummaryByStage and the cost bundle do: overhead is
-// its own group, and a record with neither a stage nor the overhead scope is unattributed.
+// Groups as SummaryByStage does: overhead apart, no stage and no overhead scope is unattributed.
 func splitRecords(recs []accounting.UsageRecord) (byStage map[string][]accounting.UsageRecord, overhead, unattributed []accounting.UsageRecord) {
 	byStage = map[string][]accounting.UsageRecord{}
 	for _, r := range recs {
@@ -170,7 +163,7 @@ func splitRecords(recs []accounting.UsageRecord) (byStage map[string][]accountin
 	return byStage, overhead, unattributed
 }
 
-// orderedStages is the flow order, then stages the flow no longer has in name order, so rows are stable.
+// Stages the flow no longer has go last by name, so rows are stable.
 func orderedStages(order []string, byStage map[string][]accounting.UsageRecord) []string {
 	ids := slices.Clone(order)
 	var extra []string
@@ -183,8 +176,7 @@ func orderedStages(order []string, byStage map[string][]accounting.UsageRecord) 
 	return append(ids, extra...)
 }
 
-// costLine mirrors the cost bundle: accounting.BuildCostView over the summary and the invocation count per
-// phase of the group (afm contracts/accounting/provider.go, buildCostBundle).
+// Mirrors buildCostBundle in contracts/accounting/provider.go.
 func costLine(recs []accounting.UsageRecord, mode usageview.Mode) *CostLine {
 	var ledger accounting.Ledger
 	phases := map[string]int{}

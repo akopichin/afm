@@ -32,7 +32,7 @@ describe('series state', () => {
 
   it('returns the same state when nothing changes', () => {
     const sync = (state: ReturnType<typeof emptyRowState>) => syncRowState(state, live({ itemKeys: new Set(['a', 'b']), seriesTails: ['b'] }))
-    // The first sync only notes how many occurrences of each key there are.
+    // The first sync only counts occurrences of each key.
     const settled = sync(toggleSeries(emptyRowState('s1'), ['a', 'b']))
     expect(sync(settled)).toBe(settled)
   })

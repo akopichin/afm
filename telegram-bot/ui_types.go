@@ -2,10 +2,9 @@ package main
 
 import "time"
 
-// RunKey identifies one local registration, even when an AFM dashboard port is reused.
+// One local registration, even when an AFM dashboard port is reused.
 type RunKey string
 
-// DataState distinguishes a live snapshot from a loading, absent, or stale one.
 type DataState string
 
 const (
@@ -16,8 +15,7 @@ const (
 	DataError   DataState = "error"
 )
 
-// Telegram callback_data carries only a short, stored callback ID. It never
-// carries a serialized Intent, which can be much larger than this byte limit.
+// Telegram's limit in bytes: a button carries a stored callback ID, not an Intent.
 const CallbackDataLimit = 64
 
 type IntentKind string
@@ -56,8 +54,7 @@ const (
 	IntentDone            IntentKind = "done"
 )
 
-// Intent is the typed action behind a button. Each target and precondition has
-// its own field; the backend binds it to a random callback ID and Telegram user.
+// The backend binds it to a random callback ID and a Telegram user.
 type Intent struct {
 	Kind           IntentKind `json:"kind"`
 	RunKey         RunKey     `json:"run_key,omitempty"`
@@ -79,7 +76,7 @@ type Intent struct {
 	OptionValue    string     `json:"option_value,omitempty"`
 }
 
-// View is what the bot shows. Card names the kind of card, Reply is where a Telegram reply to it goes.
+// Card names the kind of card, Reply is where a Telegram reply to it goes.
 type View struct {
 	Parts  []ViewPart
 	Card   string
@@ -129,14 +126,13 @@ type HomeCard struct {
 	Error        string
 }
 
-// StageLine is one stage in the list of the home card.
 type StageLine struct {
 	Icon   string
 	Name   string
 	Status string
 }
 
-// RunCard contains the complete run selector, with the selected run as context.
+// Runs is the complete selector, the selected run is context.
 type RunCard struct {
 	State    DataState
 	RunKey   RunKey
@@ -239,8 +235,7 @@ type QuestionCard struct {
 	Error          string
 }
 
-// Plan holds the complete source text. Rendering may split it into View.Parts;
-// PlanDigest always identifies the complete source bytes, not an individual part.
+// PlanDigest identifies the complete source, not one of the View.Parts.
 type PlanCard struct {
 	State                     DataState
 	RunKey                    RunKey
@@ -343,8 +338,6 @@ type ComposerCard struct {
 	Error          string
 }
 
-// These function types freeze the renderer signatures while the frontend writer
-// owns the implementations in ui.go and ui_decisions.go.
 type RenderHomeFunc func(HomeCard) View
 type RenderRunsFunc func(RunCard) View
 type RenderInboxFunc func(InboxCard) View

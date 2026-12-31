@@ -10,7 +10,6 @@ import { StageBrowsers } from '../src/stage-browser/broker.js';
 import { pipeFramer } from '../src/stage-browser/wire.js';
 import { eventually } from './support.js';
 
-// A page that records what reaches it and answers like a tiny Chrome tab. No browser is involved.
 export class FakePage extends EventEmitter {
   constructor(url) {
     super();
@@ -39,7 +38,7 @@ export class FakeBackend {
   dispose() { this.disposed = true; for (const page of this.pages) page.close(); }
 }
 
-// StageBrowsers with fake pages, a disposable HOME and the real companion launched the way AFM launches Chrome.
+// The real companion is launched the way AFM launches Chrome.
 export async function stageFixture(t, options = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'stagebrowser-'));
   const backends = new Map();
@@ -67,7 +66,7 @@ export async function stageFixture(t, options = {}) {
     made.push(dir);
     return dir;
   };
-  // What `afm` does when a stage first calls a browser tool: starts the executable with the pipe on fds 3 and 4.
+  // AFM starts the executable with the pipe on fds 3 and 4.
   const launch = (dir, extra = {}) => {
     const child = spawn(wrapper, ['--remote-debugging-pipe', '--user-data-dir=' + dir, '--no-first-run', 'about:blank'],
       { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env: { ...process.env, ...extra.env } });
@@ -78,7 +77,7 @@ export async function stageFixture(t, options = {}) {
   return { home, browsers, backends, inspected, wrapper, profile, launch };
 }
 
-// The client side of AFM's pipe: NUL-terminated JSON out on fd 3, in on fd 4.
+// NUL-terminated JSON out on fd 3, in on fd 4.
 function cdpClient(child) {
   const framer = pipeFramer();
   const client = { child, events: [], pending: new Map(), nextId: 0, stderr: '', exited: new Promise(resolve => child.on('exit', (code, signal) => resolve({ code, signal }))) };
@@ -101,7 +100,7 @@ function cdpClient(child) {
   return client;
 }
 
-// A raw companion handshake, for refusals the real companion would never send.
+// For refusals the real companion would never send.
 export async function rawHello(browsers, hello, { token = browsers.token } = {}) {
   const socket = net.connect(browsers.socketPath);
   await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); });

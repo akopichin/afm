@@ -3,37 +3,32 @@ package browser
 
 import "fmt"
 
-// BrowserMode selects how the MCP package and the tested-app URL are produced.
+// BrowserMode selects where the MCP and the tested-app URL come from.
 type BrowserMode int
 
 const (
-	// BrowserModeNative runs afm on the host: the MCP is the already-installed
-	// pinned chrome-devtools-mcp and the app is served on the host port directly.
+	// Host run: pinned MCP already installed, app on the host port.
 	BrowserModeNative BrowserMode = iota
-	// BrowserModeDocker runs the agent in the afm container: the MCP comes from the
-	// image and the app URL is a host loopback publish.
+	// In the afm container: MCP from the image, app URL is a host loopback publish.
 	BrowserModeDocker
 )
 
-// TransportProtocolVersion is the host↔container transport-compatibility version. Bump ONLY on a breaking
-// transport change (descriptor shape, WS path scheme, framing).
+// Bump only on a breaking host/container transport change.
 const TransportProtocolVersion = 1
 
-// Descriptor is the versioned runtime descriptor that tells the native or in-container `afm browser mcp`
-// how to reach the manager and the tested app.
+// Descriptor tells `afm browser mcp` how to reach the manager and the app.
 type Descriptor struct {
 	Version  int    `json:"version"`
 	Endpoint string `json:"endpoint"` // host:port of the WS listener (loopback native, host.docker.internal in Docker)
 	Token    string `json:"token"`
 	AppURL   string `json:"app_url"`
 	Epoch    string `json:"epoch"`
-	// Docker reports whether the agent runs inside the afm container.
+	// Docker: the agent runs inside the afm container.
 	Docker bool `json:"docker"`
 }
 
-// StageEndpoint derives the deterministic per-stage WebSocket URL.
+// StageEndpoint is the per-stage WebSocket URL.
 func (d *Descriptor) StageEndpoint(stageID string) string {
-	// Loopback / host.docker.internal transport authenticated by a bearer token;
-	// plain ws is intentional (no TLS on localhost), so wss is not applicable.
+	// Plain ws is fine: loopback or host.docker.internal, authenticated by a bearer token.
 	return fmt.Sprintf("ws://%s/session/%s/%s", d.Endpoint, d.Epoch, stageID) //nolint:revive // loopback transport, token-authenticated, no TLS
 }

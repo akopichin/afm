@@ -88,13 +88,11 @@ func TestRunRegistrar_UpdatesFollowTheRun(t *testing.T) {
 		t.Errorf("project = %+v", rec.Project)
 	}
 
-	// A repeat cycle: the new run replaces the old one, which moves into the history, and is not ready yet.
 	reg.SetRun("run-2")
 	rec = readRecord(t, dir, reg.InstanceID())
 	if rec.RunID != "run-2" || rec.Ready || !slices.Equal(rec.PreviousRunIDs, []string{"run-1"}) {
 		t.Errorf("after the next cycle: %+v", rec)
 	}
-	// The same run id again is not another cycle.
 	reg.SetRun("run-2")
 	if rec = readRecord(t, dir, reg.InstanceID()); len(rec.PreviousRunIDs) != 1 {
 		t.Errorf("history = %v", rec.PreviousRunIDs)
@@ -112,7 +110,6 @@ func TestRunRegistrar_CloseRemovesOnlyOwnRecord(t *testing.T) {
 	if err != nil || len(records) != 1 || records[0].InstanceID != other.InstanceID {
 		t.Fatalf("records after Close = %+v, %v; want only the foreign one", records, err)
 	}
-	// A late update after Close must not bring the record back.
 	reg.SetRun("late")
 	reg.Touch()
 	if records, _ = runregistry.List(dir); len(records) != 1 {
@@ -155,7 +152,6 @@ func TestWatchContainerRuntime(t *testing.T) {
 	}
 }
 
-// Another process that answers on the published port is not this run.
 func TestWatchContainerRuntime_IgnoresForeignInstance(t *testing.T) {
 	reg, dir := newTestRegistrar(t)
 	var answered atomic.Bool
@@ -170,7 +166,7 @@ func TestWatchContainerRuntime_IgnoresForeignInstance(t *testing.T) {
 	}
 }
 
-// fakeDockerOnPath puts a docker that does nothing on PATH: docker.ReExec looks it up before its exec seam.
+// docker.ReExec looks docker up before its exec seam.
 func fakeDockerOnPath(t *testing.T) {
 	t.Helper()
 	binDir := t.TempDir()
@@ -222,8 +218,7 @@ func TestReexecWithRetry(t *testing.T) {
 	}
 }
 
-// Стоп во время неудачного `docker run` — остановка до запуска на любой попытке: контейнера ещё нет, пауза перед
-// следующей попыткой не ждётся, новая попытка не начинается, а последняя не отдаёт код сбоя docker.
+// Контейнера ещё нет: пауза не ждётся, новых попыток нет, последняя не отдаёт код сбоя docker.
 func TestReexecWithRetry_StopDuringAFailedAttemptEndsAsAStop(t *testing.T) {
 	prevDelay := dockerRetryDelay
 	dockerRetryDelay = time.Hour
@@ -266,7 +261,6 @@ func TestReexecWithRetry_StopDuringAFailedAttemptEndsAsAStop(t *testing.T) {
 	}
 }
 
-// waitRecord waits for the only record in the registry that satisfies ok.
 func waitRecord(t *testing.T, dir, what string, ok func(runregistry.Record) bool) runregistry.Record {
 	t.Helper()
 	var found runregistry.Record
@@ -334,7 +328,6 @@ func TestRunRegistry_RefusedFlagsCreateNothing(t *testing.T) {
 	}
 }
 
-// newRootCmdWith is the root command with an `afm run` of these deps.
 func newRootCmdWith(deps runDeps) *cobra.Command {
 	root := newRootCmd()
 	if run, _, err := root.Find([]string{"run"}); err == nil {
@@ -344,8 +337,7 @@ func newRootCmdWith(deps runDeps) *cobra.Command {
 	return root
 }
 
-// The run registry record must exist while the pipeline is being prepared, so a process that hangs or dies there
-// is still discoverable. Preparation is held at its entry; moving openRegistrar below it fails this.
+// So a process that hangs or dies during preparation is discoverable.
 func TestRunDiscovery_RegistersBeforePipelinePreparation(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -374,7 +366,7 @@ func TestRunDiscovery_RegistersBeforePipelinePreparation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- root.ExecuteContext(ctx) }()
-	// Joined before the environment and rootDir are restored, on every path out of the test.
+	// Joined before the environment and rootDir are restored, on every path.
 	finish := sync.OnceValue(func() error {
 		close(release)
 		defer func() { cancel(); rootDir = prevRootDir }()

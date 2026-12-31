@@ -77,7 +77,7 @@ func TestStatus_DeclaredAssistantsOmittedWhenEmpty(t *testing.T) {
 	}
 }
 
-// timing.started is the durable "stage has ever started" flag the orbit hides on: Retry keeps it, replay restores it.
+// The orbit hides on timing.started: Retry keeps it, replay restores it.
 func TestStageTimingStarted_SurvivesRetryAndReplay(t *testing.T) {
 	runDir := t.TempDir()
 	store, err := implstate.Open(runDir, []string{testStageID})

@@ -1,5 +1,3 @@
-/* pkg/web/dashboard/public/skins/base/reset.css
-   Box-sizing reset, reduced-motion gate, base typography/link/selection. */
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -25,10 +23,10 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Form controls ignore the page font by default; mono is opted into per selector via --font-mono. */
+/* Form controls ignore the page font by default. */
 button, input, textarea, select { font: inherit; }
 
-/* One themed checkbox for the whole dashboard: components may change its layout, never its colours. */
+/* Components may change the checkbox layout, never its colours. */
 input[type="checkbox"] {
   appearance: none;
   display: inline-grid;
@@ -57,9 +55,9 @@ input[type="checkbox"]:checked {
   border-color: var(--accent-primary);
 }
 input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-/* Opacity rather than a token: --text-disabled equals --control-border, so an empty box would not look muted. */
+/* --text-disabled equals --control-border, so a token would not look muted. */
 input[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
-/* Forced colours repaint the tick's background as Canvas, which would hide it on the box. */
+/* Forced colours would repaint the tick as Canvas and hide it. */
 @media (forced-colors: active) {
   input[type="checkbox"]::before { background-color: CanvasText; }
 }
@@ -71,18 +69,16 @@ a:hover { text-decoration: underline; }
 
 .hidden { display: none !important; }
 
-/* Скроллбар по умолчанию скрыт везде — на Windows/Linux и на macOS с "always show scrollbars" дефолтный
-   OS-скроллбар выглядит как жирная светлая полоса, режущая тёмную тему. Firefox: */
+/* Дефолтный OS-скроллбар режет тёмную тему светлой полосой. Firefox: */
 * {
   scrollbar-width: none;
 }
 
-/* WebKit/Blink (Chrome, Safari, Edge): */
+/* WebKit/Blink: */
 ::-webkit-scrollbar {
   display: none;
 }
 
-/* Реальные скролл-контейнеры трёх основных колонок. */
 .stages-scroll,
 .markdown-body,
 #plan-content,

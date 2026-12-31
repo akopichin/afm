@@ -19,8 +19,6 @@ import (
 	"github.com/akopichin/afm/pkg/server/workspace"
 )
 
-// MIME-типы растровых картинок, используемые в нескольких местах пакета — вынесены в константы, чтобы
-// литералы не дублировались.
 const (
 	mimePNG  = "image/png"
 	mimeJPEG = "image/jpeg"
@@ -28,89 +26,80 @@ const (
 	mimeWebP = "image/webp"
 )
 
-// RunStateReader is the read-only view of the run's state the dashboard needs; the server has no writable store.
+// The server has no writable store.
 type RunStateReader interface {
 	Snapshot() state.RunState
 	History() ([]state.Transition, error)
 }
 
-// EventStream is a subscription to the dashboard event bus, without the right to publish.
+// Subscribe only, no publishing.
 type EventStream interface {
 	Subscribe(bufSize int) (id uint64, events <-chan bus.Event)
 	Unsubscribe(id uint64)
 	SubscriberDroppedCount(id uint64) uint64
 }
 
-// MCPHandler serves /mcp. Close must release every request and stream it holds, because Shutdown calls it
-// before the run's state is closed.
+// Close must release every request and stream: Shutdown calls it before the run's state is closed.
 type MCPHandler interface {
 	http.Handler
 	Close(ctx context.Context) error
 }
 
-// Server is the HTTP server for the dashboard and API.
 type Server struct {
 	runDir             string
-	Description        string // корневой description флоу (для хедера дашборда)
+	Description        string
 	stages             RuntimeStageProvider
 	store              RunStateReader
 	uiBus              EventStream
-	accounting         accounting.CostProvider      // nil = accounting unsupported (server built without it); see handleStatus
-	showMoney          bool                         // показывать ли денежные ($) величины в дашборде (accounting.show_money); токены показываются всегда
-	usageAnalytics     UsageAnalyticsSource         // nil = capability off (GET /api/usage/analytics не регистрируется)
-	usageMode          UsageAnalyticsMode           // режим показа аналитики; никогда не пустой (New подставляет time_only)
-	usageNow           func() time.Time             // as_of ответа аналитики; подменяется в тестах
-	actions            StageActions                 // never nil in practice — see StageActions doc
-	secondary          SecondaryActions             // may be nil — see SecondaryActions doc
-	flowActions        FlowActions                  // review-pause commands; nil = respond 404 (see routeFlow)
-	reviewState        func() (string, []string)    // lock-free read of flow_pause_state/flow_paused_stages; nil = "none"
-	workspace          workspace.FS                 // Docker project file browser backend; nil = capability off
-	sideAgent          SideAgentService             // «боковой» разговор; nil = capability off (маршруты /api/side-agent/* не регистрируются)
-	assistantProfiles  AssistantProfilesService     // реестр помощников (collaboration); nil = capability off (/api/assistant-profiles не регистрируется)
-	collaborationMode  assistants.CollaborationMode // режим collaboration (раскладка dashboard, доступность Board); никогда не пустой (New подставляет "team")
-	hideAttachHelpers  bool                         // скрыть кнопки ручного прикрепления helper в dashboard; только видимость, не capability
-	assistantActions   AssistantActions             // write-команды задач помощников; nil = capability off (POST/pause/continue/cancel 404)
-	assistantsReader   AssistantsReader             // read-сторона: дерево задач/история событий; nil = capability off (GET 404)
-	discussionService  DiscussionService            // обсуждение стадии (T6.7); nil = capability off (GET|POST .../discussion 404)
-	graphActions       GraphActions                 // динамические стадии (Этап 9); nil = capability off (/api/run/graph/* 404)
-	agentMesh          AgentMeshActions             // Agent Mesh Phase 3 (T3.1); nil = capability off (/api/agent-mesh/* 404)
-	mesh               MeshActions                  // Agent Mesh Phase 7 (T7.1); nil = capability off (/api/mesh/* 404)
+	accounting         accounting.CostProvider // nil = accounting unsupported
+	showMoney          bool                    // accounting.show_money
+	usageAnalytics     UsageAnalyticsSource    // nil = capability off
+	usageMode          UsageAnalyticsMode      // никогда не пустой (New подставляет time_only)
+	usageNow           func() time.Time        // подменяется в тестах
+	actions            StageActions
+	secondary          SecondaryActions
+	flowActions        FlowActions                  // nil = 404
+	reviewState        func() (string, []string)    // nil = "none"
+	workspace          workspace.FS                 // nil = capability off
+	sideAgent          SideAgentService             // nil = capability off
+	assistantProfiles  AssistantProfilesService     // nil = capability off
+	collaborationMode  assistants.CollaborationMode // никогда не пустой (New подставляет "team")
+	hideAttachHelpers  bool                         // только видимость, не capability
+	assistantActions   AssistantActions             // nil = capability off
+	assistantsReader   AssistantsReader             // nil = capability off
+	discussionService  DiscussionService            // nil = capability off
+	graphActions       GraphActions                 // nil = capability off
+	agentMesh          AgentMeshActions             // nil = capability off
+	mesh               MeshActions                  // nil = capability off
 	mcp                MCPHandler                   // nil = /mcp answers 404 mcp_disabled
-	approval           ApprovalActions              // условное approval; nil = capability off (/api/stages/{id}/approval 404)
-	budgets            BudgetActions                // лимиты расходов; nil = capability off (/api/budgets* 404)
-	budgetExport       BudgetExportCheck            // проверка «Save to flow.yaml»; nil = save_to_yaml недоступен
-	ownerWaits         OwnerWaitActions             // owner wait recovery; nil, or without ownerTokenDigest = its two routes 404
-	ownerTokenDigest   *[sha256.Size]byte           // SHA-256 of the run owner's bearer token; the token itself is not kept
-	redact             func(string) string          // removes the run's secret values from logged text; nil = environment secrets only
-	commandNames       map[string]string            // config command_names; read by commandName
-	unknownCommandName string                       // dashboard fallback label prefix, never empty (New defaults it)
-	runtime            RuntimeInfo                  // режим и готовность для /api/runtime
-	version            string                       // версия afm-бинарника, отдаётся в /api/status для футера дашборда
-	ui                 http.Handler                 // Web UI на "/"; nil = API-only, "/" отвечает 404
+	approval           ApprovalActions              // nil = capability off
+	budgets            BudgetActions                // nil = capability off
+	budgetExport       BudgetExportCheck            // nil = save_to_yaml недоступен
+	ownerWaits         OwnerWaitActions             // nil, or no ownerTokenDigest = its routes 404
+	ownerTokenDigest   *[sha256.Size]byte           // the token itself is not kept
+	redact             func(string) string          // nil = environment secrets only
+	commandNames       map[string]string
+	unknownCommandName string // never empty (New defaults it)
+	runtime            RuntimeInfo
+	version            string
+	ui                 http.Handler // nil = API-only
 	httpSrv            *http.Server
-	// Keepalive-таймауты вебсокета.
-	wsPongWait   time.Duration
-	wsPingPeriod time.Duration
-	wsWriteWait  time.Duration
-	// webSockets — открытые /ws-соединения. Их число CLI смотрит при завершении run'а, чтобы не гасить дашборд,
-	// пока за ним кто-то следит (см. waitForDashboardDrain в cmd/afm/run.go). http.Server после Upgrade их не
-	// знает, поэтому Close рвёт их сам и ждёт их обработчики; после Close новое соединение сразу закрывается.
+	wsPongWait         time.Duration
+	wsPingPeriod       time.Duration
+	wsWriteWait        time.Duration
+	// CLI смотрит их число перед гашением дашборда. http.Server после Upgrade их не знает, поэтому Close рвёт их сам.
 	webSockets webSocketSet
 
-	// done закрывается в Shutdown — server-level сигнал для долгоживущих стрим-хендлеров, чтобы они не
-	// держали http.Server.Shutdown открытым бесконечно.
+	// Закрывается в Shutdown, чтобы стрим-хендлеры не держали http.Server.Shutdown.
 	done         chan struct{}
 	shutdownOnce sync.Once
 }
 
-// ConnectedClients возвращает текущее число открытых /ws-соединений.
 func (s *Server) ConnectedClients() int {
 	return s.webSockets.count()
 }
 
-// stageConfigs returns ONE consistent snapshot of every stage's static config — callers building a response
-// that spans multiple stages (handleStatus/BuildStageViews) must call this exactly once and reuse the
-// result (see RuntimeStageProvider's doc comment).
+// Responses spanning several stages must call this once and reuse the result.
 func (s *Server) stageConfigs() map[string]StageConfig {
 	if s.stages == nil {
 		return nil
@@ -118,33 +107,29 @@ func (s *Server) stageConfigs() map[string]StageConfig {
 	return s.stages.StageConfigs()
 }
 
-// stageConfig returns one stage's static config (zero value if unknown or no provider is configured).
 func (s *Server) stageConfig(id string) StageConfig {
 	return s.stageConfigs()[id]
 }
 
-// StageConfig is the immutable, per-stage configuration used by the dashboard.
 // Runtime status and filesystem-derived flags belong to StageView.
 type StageConfig struct {
-	// Name is the stage's display name from the runtime registry, so a stage added during the run has one too.
+	// From the runtime registry, so a stage added during the run has one too.
 	Name        string
 	Interactive bool
 	AutoApprove bool
 	IsScript    bool
 	DependsOn   []string
-	Buttons     []string // Labels only; the orchestrator resolves prompts on click.
-	// Artifacts are the files the stage declares in flow.yaml, so a reader can tell which ones to expose.
-	Artifacts []DeclaredArtifact
-	// Assistants are the helpers the stage declares in flow.yaml, in YAML order, reduced to what a reader shows.
+	Buttons     []string // Labels only; the orchestrator resolves prompts.
+	Artifacts   []DeclaredArtifact
+	// In YAML order.
 	Assistants []DeclaredAssistant
-	// PreCompletionMaxFailures is the stage's effective correction budget (default 1, explicit 0 allowed).
+	// Default 1, explicit 0 allowed.
 	PreCompletionMaxFailures int
-	// StagesFrom is set for an insertion point only: the plan file whose stages it adds.
+	// Insertion points only: the plan file whose stages it adds.
 	StagesFrom string
 }
 
-// DeclaredAssistant is one helper a stage declares, with Trigger and Mode already defaulted. It carries no
-// instruction, skills, budget or loop prompt: the dashboard only names the helper.
+// Trigger and Mode are already defaulted.
 type DeclaredAssistant struct {
 	Profile   string             `json:"profile"`
 	Name      string             `json:"name"`
@@ -153,114 +138,88 @@ type DeclaredAssistant struct {
 	LoopEvery string             `json:"loop_every,omitempty"`
 }
 
-// DeclaredArtifact is one artifact a stage declares; Path is the flow.yaml value, where "./" means the stage's
-// run directory.
+// In Path "./" means the stage's run directory.
 type DeclaredArtifact struct {
 	Name string
 	Path string
 }
 
-// RuntimeStageProvider is the dashboard's one source of per-stage static configuration (T8.3). Unlike a bare
-// map captured once at startup, an implementation backed by the orchestrator's runtime registry
-// (cmd/afm/run_dashboard.go) re-derives its answer from the registry's CURRENT revision on every call — so a
-// dashboard built before a registry change (Этап 9: dynamic stages) still reflects it, without this package
-// needing to know anything about registries or revisions.
-//
-// A single call must return every stage's config computed from ONE consistent registry revision: a caller
-// building a response that joins several stages (BuildStageViews) must call StageConfigs() exactly ONCE and
-// reuse the result, never once per stage — otherwise two stages in the same response could be drawn from two
-// different registry revisions (TestStatusRead_NeverMixesTwoGraphVersions).
+// One call must return every stage from a single registry revision, so join several stages from one call.
 type RuntimeStageProvider interface {
 	StageConfigs() map[string]StageConfig
 }
 
-// StaticStageConfigs adapts a fixed map to RuntimeStageProvider — for tests, and for any caller that has no
-// versioned registry to back it.
 type StaticStageConfigs map[string]StageConfig
 
-// StageConfigs implements RuntimeStageProvider.
 func (m StaticStageConfigs) StageConfigs() map[string]StageConfig { return map[string]StageConfig(m) }
 
-// Config holds server settings.
 type Config struct {
 	Port        int
 	RunDir      string
-	Description string // корневой description флоу (для хедера дашборда)
-	// Stages — provider of per-stage static config; nil means no stages (e.g. no flow loaded yet). Production
-	// wiring passes an orchestrator-registry-backed provider (cmd/afm/run_dashboard.go); tests can use a plain
-	// StaticStageConfigs map.
-	Stages RuntimeStageProvider
-	Store  RunStateReader
-	// Accounting — источник данных о стоимости/токенах run'а для /api/status.
+	Description string
+	// nil means no stages.
+	Stages     RuntimeStageProvider
+	Store      RunStateReader
 	Accounting accounting.CostProvider
-	// ShowMoney включает показ денежных ($) величин в дашборде
-	// (accounting.show_money). Токены отображаются всегда, независимо от флага.
+	// Токены отображаются всегда.
 	ShowMoney bool
-	// UsageAnalytics — read model «Models & agents»; nil = capability off. Не зависит от Accounting: при
-	// выключенном accounting доступно время (UsageModeTimeOnly).
+	// nil = capability off. Не зависит от Accounting: без него доступно время.
 	UsageAnalytics UsageAnalyticsSource
-	// UsageMode — режим показа аналитики (см. UsageModeFor); пустое значение читается как time_only.
+	// Пустое значение читается как time_only.
 	UsageMode   UsageAnalyticsMode
 	UIBus       EventStream
 	Actions     StageActions
 	Secondary   SecondaryActions
 	FlowActions FlowActions
 	ReviewState func() (string, []string)
-	// Workspace is the Docker project file browser backend; nil = capability off. The caller closes it: the run
-	// reads files through it until the run is closed, after the server stopped.
+	// nil = capability off. The caller closes it after the server stopped, once the run is closed.
 	Workspace workspace.FS
-	SideAgent SideAgentService // «боковой» разговор; nil = capability off
-	// AssistantProfiles — реестр помощников (collaboration); nil = capability off.
+	SideAgent SideAgentService // nil = capability off
+	// nil = capability off.
 	AssistantProfiles AssistantProfilesService
-	// CollaborationMode — режим collaboration (раскладка dashboard и доступность Board); нулевое значение
-	// нормализуется в "team" в New. Не зависит от AssistantProfiles (capability).
+	// Пустое значение становится "team". Не зависит от AssistantProfiles.
 	CollaborationMode assistants.CollaborationMode
-	// HideAttachHelpers прячет в dashboard кнопки ручного прикрепления helper к стадии. Меняет только
-	// видимость: attach через Feed, API и CLI остаются доступны.
+	// Только видимость: attach через Feed, API и CLI остаётся.
 	HideAttachHelpers bool
-	// AssistantActions/AssistantsReader — write/read стороны задач помощников; nil = capability off.
+	// nil = capability off.
 	AssistantActions AssistantActions
 	AssistantsReader AssistantsReader
-	// DiscussionService — обсуждение стадии; nil = capability off.
+	// nil = capability off.
 	DiscussionService DiscussionService
-	// GraphActions — Этап 9's dynamic-stage API; nil = capability off.
+	// nil = capability off.
 	GraphActions GraphActions
-	// AgentMesh — Agent Mesh Phase 3 (T3.1) agent-facing adapter; nil = capability off (/api/agent-mesh/* 404).
+	// nil = capability off.
 	AgentMesh AgentMeshActions
-	// Mesh — Agent Mesh Phase 7 (T7.1) UI-facing adapter; nil = capability off (/api/mesh/* 404).
+	// nil = capability off.
 	Mesh MeshActions
-	// Budgets — spending limits of the run; nil = capability off (/api/budgets* 404).
+	// nil = capability off.
 	Budgets BudgetActions
-	// MCP serves /mcp; nil keeps the route registered but answering 404 mcp_disabled.
+	// nil keeps the route registered, answering 404 mcp_disabled.
 	MCP MCPHandler
-	// Approval — conditional approval (GET/POST /api/stages/{id}/approval); nil = capability off (404).
+	// nil = capability off.
 	Approval ApprovalActions
-	// BudgetExport describes whether a limit can be saved to the flow file; nil leaves the yaml block out.
+	// nil leaves the yaml block out.
 	BudgetExport BudgetExportCheck
-	// OwnerWaits and OwnerToken enable the owner's wait recovery routes under /api/mesh/stages/{id}; both are
-	// required, and without the token the routes 404 rather than open to same-origin trust.
+	// Both required: without the token the routes 404 rather than open to same-origin trust.
 	OwnerWaits OwnerWaitActions
 	OwnerToken string
-	// RedactSecrets removes the run's secret values (environment, secrets.env, live mesh tokens) from text
-	// the server logs. Required: New panics without it, since no fallback knows the run's secrets.
+	// Required, New panics without it: no fallback knows the run's secrets.
 	RedactSecrets func(string) string
-	// CommandNames are the configured dashboard names of agent commands (config command_names).
+	// config command_names.
 	CommandNames map[string]string
-	// UnknownCommandName is the dashboard's fallback label prefix; empty means config.DefaultUnknownCommandName.
+	// Empty means config.DefaultUnknownCommandName.
 	UnknownCommandName string
-	// Version — версия afm-бинарника, отдаётся в /api/status для футера дашборда.
-	Version string
-	// UI — обработчик Web UI на "/"; nil = только API, "/" отвечает 404.
-	UI http.Handler
-	// Runtime — режим процесса и признак готовности для /api/runtime.
+	Version            string
+	// nil = только API, "/" отвечает 404.
+	UI      http.Handler
 	Runtime RuntimeInfo
-	// Keepalive-таймауты вебсокета. Нулевые значения → дефолты из websocket.go.
+	// Нулевые значения берут дефолты из websocket.go.
 	WSPongWait   time.Duration
 	WSPingPeriod time.Duration
 	WSWriteWait  time.Duration
 }
 
-// New creates a Server. It panics when cfg.RedactSecrets is nil: a server that could log a secret must not start.
+// A server that could log a secret must not start.
 func New(cfg Config) *Server {
 	if cfg.RedactSecrets == nil {
 		panic("server.New: Config.RedactSecrets is required (pass the run's secret redactor, for example Run.RedactSecrets)")
@@ -346,36 +305,27 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("/api/files/", s.routeFiles)
 	mux.HandleFunc("/api/flow/", s.routeFlow)
 	mux.HandleFunc("POST /api/usage-limit/reset", s.handleLimitReset)
-	// Маршруты бокового агента регистрируются только при включённой фиче — иначе запрос доходит до статики и
-	// возвращает 404. Нужны обе формы: точный путь и поддерево (/stream, /messages…).
+	// Без фичи запрос уходит в статику и получает 404. Нужны и точный путь, и поддерево.
 	if s.sideAgent != nil {
 		mux.HandleFunc("/api/side-agent", s.routeSideAgent)
 		mux.HandleFunc("/api/side-agent/", s.routeSideAgent)
 	}
-	// Маршрут профилей помощников — только при включённой collaboration (capability off → 404, та же схема,
-	// что у бокового агента выше).
 	if s.assistantProfiles != nil {
 		mux.HandleFunc("/api/assistant-profiles", s.handleAssistantProfiles)
 	}
-	// /api/stages/{id}/assistants is handled inside routeStages (always registered) — capability-off is
-	// checked per-handler, same as every other stage sub-route. /api/assistants/{id}/... (task-scoped
-	// actions/events) gets its own mux entry, same conditional-registration convention as side-agent above.
+	// /api/stages/{id}/assistants lives in routeStages and checks capability per handler.
 	if s.assistantActions != nil || s.assistantsReader != nil {
 		mux.HandleFunc("/api/assistants/", s.routeAssistants)
 	}
-	// /api/run/graph/{preview|commit} (Этап 9) — same conditional-registration convention as above.
 	if s.graphActions != nil {
 		mux.HandleFunc("/api/run/graph/", s.routeRunGraph)
 	}
-	// /api/agent-mesh/* (Agent Mesh Phase 3, T3.1) — same conditional-registration convention as above.
 	if s.agentMesh != nil {
 		mux.HandleFunc("/api/agent-mesh/", s.routeAgentMesh)
 	}
-	// /api/mesh/* (Agent Mesh Phase 7, T7.1) — UI-facing surface, same conditional-registration convention.
 	if s.mesh != nil {
 		mux.HandleFunc("/api/mesh/", s.routeMesh)
 	}
-	// /api/budgets* — same conditional-registration convention as above.
 	if s.budgets != nil {
 		mux.HandleFunc("/api/budgets", s.routeBudgets)
 		mux.HandleFunc("/api/budgets/", s.routeBudgets)
@@ -397,7 +347,6 @@ func New(cfg Config) *Server {
 	return s
 }
 
-// dashboardListenAddr выбирает адрес прослушивания.
 func dashboardListenAddr(port int, inContainer bool) string {
 	if inContainer {
 		return fmt.Sprintf(":%d", port)
@@ -451,17 +400,16 @@ func (s *Server) routeStages(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// isAttachmentUpload reports POST /api/stages/{id}/attachments, the one route whose body exceeds maxBodyBytes.
+// The one route whose body exceeds maxBodyBytes.
 func isAttachmentUpload(r *http.Request) bool {
 	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/stages/") && strings.HasSuffix(r.URL.Path, "/attachments")
 }
 
-// Handler returns the HTTP handler for testing.
 func (s *Server) Handler() http.Handler {
 	return s.httpSrv.Handler
 }
 
-// Start starts the HTTP server. Returns actual address.
+// Returns the actual address.
 func (s *Server) Start() (string, error) {
 	ln, err := net.Listen("tcp", s.httpSrv.Addr)
 	if err != nil {
@@ -470,13 +418,12 @@ func (s *Server) Start() (string, error) {
 	return s.StartOn(ln)
 }
 
-// StartOn serves on a listener the caller opened earlier, so its port is known before the server starts.
+// The port is known before the server starts.
 func (s *Server) StartOn(ln net.Listener) (string, error) {
 	go func() { _ = s.httpSrv.Serve(ln) }()
 	return ln.Addr().String(), nil
 }
 
-// routeMCP serves /mcp under the local guard, or 404 mcp_disabled when MCP is off.
 func (s *Server) routeMCP(w http.ResponseWriter, r *http.Request) {
 	if s.mcp == nil {
 		writeErrorCode(w, http.StatusNotFound, "mcp_disabled")
@@ -485,7 +432,6 @@ func (s *Server) routeMCP(w http.ResponseWriter, r *http.Request) {
 	LocalGuard(s.mcp).ServeHTTP(w, r)
 }
 
-// Shutdown gracefully stops the server.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.shutdownOnce.Do(func() { close(s.done) })
 	// MCP streams and waits must end first, or http.Server.Shutdown would block on them.
@@ -496,12 +442,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return errors.Join(mcpErr, s.httpSrv.Shutdown(ctx))
 }
 
-// Close stops the server without waiting: unlike Shutdown, it drops every connection, WebSockets and requests still
-// being read or handled included. It waits only for the WebSocket handlers, which end with their connections.
+// Unlike Shutdown, drops every connection without waiting; only WebSocket handlers are waited for.
 func (s *Server) Close() error {
 	s.shutdownOnce.Do(func() { close(s.done) })
 	if s.mcp != nil {
-		// An ended context starts the MCP stop without waiting for its handlers; their connections drop below.
+		// An ended context starts the MCP stop without waiting for its handlers.
 		ended, cancel := context.WithCancel(context.Background())
 		cancel()
 		_ = s.mcp.Close(ended)

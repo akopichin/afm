@@ -19,13 +19,12 @@ function inputFiles(list){
   }
   return files;
 }
-// Only the manifest fields displayed in the preview are read here.
 function scalar(text,key){
   const value=text.match(new RegExp('^'+key+':\\s*([^\\r\\n#]+)','m'))?.[1]?.trim();
   return value?.replace(/^(['"])(.*)\1$/,'$2');
 }
 function gitMode(text){
-  // A branch-only declaration is a Desktop prototype extension to the AFM flow format.
+  // A branch-only declaration is a Desktop prototype extension to the flow format.
   const block=text.match(/^git:[^\S\n]*(?:#.*)?\r?\n((?:[ \t]+[^\n]*\n?)+)/m)?.[1];
   const mode=block?.match(/^[ \t]+mode:[ \t]*(branch|worktree|current)[ \t]*(?:#.*)?$/m)?.[1];
   if(mode)return mode;

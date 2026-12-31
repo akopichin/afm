@@ -1,4 +1,4 @@
-// Заметка ревьюера, привязанная к строке/файлу проекта во время flow-wide review-pause.
+// Создаётся во время flow-wide review-pause.
 export type ReviewNote = {
   id: string
   root: string

@@ -10,8 +10,7 @@ import chatComposerCss from '../../public/chat-composer.css?raw'
 import gogaCss from '../../skins/goga/index.css?raw'
 import { declared, media } from './css-blocks'
 
-// Typography and compact-area contract: the sizes the design review fixed. Heights come from min-height and
-// padding (never a fixed height), so wrapped text can still grow an area.
+// Sizes come from min-height and padding, never a fixed height, so wrapped text can grow.
 
 describe('typography contract — run header', () => {
   it('is 72px tall with a 3px gap between the run name and its caption', () => {

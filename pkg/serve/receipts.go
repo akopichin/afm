@@ -16,7 +16,7 @@ import (
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
-// Receipt states. uncertain is non-terminal: the host crashed after accepting but before it knew the child's pid.
+// uncertain is non-terminal: the host crashed after accepting but before it knew the child's pid.
 const (
 	StateAccepted  = "accepted"
 	StateStarting  = "starting"
@@ -33,11 +33,9 @@ const (
 	outcomeProcessExited = "process_exited"
 )
 
-// ErrRequestConflict means a request_id was reused with different parameters.
 var ErrRequestConflict = errors.New("request_id was already used with different parameters")
 
-// LaunchParams are the typed, allowlist-resolved parameters of a start request. The task text is kept only as
-// its digest; the text itself lives in the tasks directory.
+// Only the task's digest is kept; the text lives in the tasks directory.
 type LaunchParams struct {
 	MatchingImage bool     `json:"matching_image,omitempty"`
 	Project       string   `json:"project"`
@@ -50,7 +48,7 @@ type LaunchParams struct {
 	TaskSHA256    string   `json:"task_sha256,omitempty"`
 }
 
-// Receipt is the durable record of one accepted start request, stored in launches/<launch_id>.json.
+// Stored in launches/<launch_id>.json.
 type Receipt struct {
 	CancelRequestedRunID string       `json:"cancel_requested_run_id,omitempty"`
 	OutcomeRunID         string       `json:"outcome_run_id,omitempty"`
@@ -60,24 +58,23 @@ type Receipt struct {
 	RequestID            string       `json:"request_id"`
 	ParamsHash           string       `json:"params_hash"`
 	Params               LaunchParams `json:"params"`
-	// Identity is what admission compared when the request was accepted; it never follows later config edits.
+	// What admission compared at accept time; never follows later config edits.
 	Identity LaunchIdentity `json:"identity,omitzero"`
 	State    string         `json:"state"`
-	// ProcessGone is proof that the launch's process no longer runs; until then a failed launch still holds
-	// its running slot and its identity.
+	// Until proven, a failed launch still holds its running slot and identity.
 	ProcessGone  bool   `json:"process_gone,omitempty"`
 	PID          int    `json:"pid,omitempty"`
 	ProcessStart string `json:"process_start,omitempty"`
 	InstanceID   string `json:"instance_id,omitempty"`
 	RunID        string `json:"run_id,omitempty"`
-	// PreviousRunIDs are the earlier repeat cycles of the process, kept so their reports resolve after it exits.
+	// Kept so reports of earlier repeat cycles resolve after the process exits.
 	PreviousRunIDs []string  `json:"previous_run_ids,omitempty"`
 	RunsDir        string    `json:"runs_dir,omitempty"`
 	ExitCode       *int      `json:"exit_code,omitempty"`
 	Error          string    `json:"error,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
-	// EndedAt is when the host proved the process gone; zero before, and in a receipt written before the host kept it.
+	// Zero before the proof and in receipts written before it was kept.
 	EndedAt time.Time `json:"ended_at,omitzero"`
 }
 
@@ -94,20 +91,17 @@ func (r Receipt) outcomeFor(runID string) string {
 	}
 }
 
-// LaunchIdentity is the checkout a launch works in and the name of its run directory: two launches with the same
-// identity would run the same flow over each other. The zero value is an identity that is not known.
+// Checkout and run directory name: equal identities would run a flow over each other. Zero means unknown.
 type LaunchIdentity struct {
 	Checkout string `json:"checkout"`
 	RunName  string `json:"run_name"`
 }
 
-// startingSlot reports whether the launch counts against max_starting.
 func (r Receipt) startingSlot() bool {
 	return r.State == StateAccepted || r.State == StateStarting || r.State == StateUncertain
 }
 
-// holdsRuntime reports whether the launch's process may still run: such a launch counts against max_running and
-// keeps its identity, even after its start failed, until its exit is proven.
+// Holds max_running and the identity until exit is proven, even after a failed start.
 func (r Receipt) holdsRuntime() bool {
 	switch r.State {
 	case StateAccepted, StateStarting, StateUncertain, StateReady:
@@ -119,15 +113,13 @@ func (r Receipt) holdsRuntime() bool {
 	}
 }
 
-// forgettable reports whether the host proved the launch's process gone more than endedLaunchKept before now. A Docker
-// run whose container answered at its afm's exit is not proven gone, nor is a lost launch or one without a pid.
+// A Docker run whose container answered at afm's exit is not proven gone, nor is a lost or pid-less launch.
 func (r Receipt) forgettable(now time.Time) bool {
 	provenGone := r.ProcessGone && r.PID != 0 && (r.State == StateExited || r.State == StateFailed)
 	return provenGone && now.Sub(r.endedAt()) > endedLaunchKept
 }
 
-// endedAt is when the launch's process was proven gone; a receipt written before the host kept it ended by its last
-// update.
+// Older receipts have no EndedAt: their last update ends them.
 func (r Receipt) endedAt() time.Time {
 	if r.EndedAt.IsZero() {
 		return r.UpdatedAt
@@ -135,21 +127,18 @@ func (r Receipt) endedAt() time.Time {
 	return r.EndedAt
 }
 
-// sameLaunch reports whether two reads of a receipt are of one launch: a request_id used again after the host forgot
-// its launch makes a new launch under the same id.
+// A request_id reused after its launch was forgotten is a new launch under the same id.
 func (r Receipt) sameLaunch(other Receipt) bool {
 	return r.LaunchID == other.LaunchID && r.CreatedAt.Equal(other.CreatedAt)
 }
 
-// instanceIDFor is the process id the host gives the child of a launch accepted at acceptedAt, so the child can be
-// recognised before it reports anything; a launch accepted again under its request_id is another process.
+// Lets the child be recognised before it reports anything; a re-accepted launch is another process.
 func instanceIDFor(launchID string, acceptedAt time.Time) string {
 	sum := sha256.Sum256([]byte(launchID + " " + acceptedAt.UTC().Format(time.RFC3339Nano)))
 	return hex.EncodeToString(sum[:16])
 }
 
-// childInstanceID is the instance id the launch's child was given; a host that did not save it at acceptance gave
-// every launch of a request_id the start of its launch id.
+// Hosts that did not save it gave each launch the start of its launch id.
 func (r Receipt) childInstanceID() string {
 	if r.InstanceID == "" {
 		return r.LaunchID[:32]
@@ -157,13 +146,11 @@ func (r Receipt) childInstanceID() string {
 	return r.InstanceID
 }
 
-// LaunchID is the stable child identity derived from the client's request_id.
 func LaunchID(requestID string) string {
 	sum := sha256.Sum256([]byte(requestID))
 	return hex.EncodeToString(sum[:])
 }
 
-// TaskDigest is the value stored in LaunchParams.TaskSHA256; an empty task has no digest.
 func TaskDigest(task string) string {
 	if task == "" {
 		return ""
@@ -172,17 +159,15 @@ func TaskDigest(task string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ParamsHash identifies the canonical parameters: the order of MCPAllow does not matter.
+// The order of MCPAllow does not matter.
 func ParamsHash(p LaunchParams) string {
 	p.MCPAllow = slices.Sorted(slices.Values(p.MCPAllow))
-	data, _ := json.Marshal(p) // a struct of strings cannot fail to marshal
+	data, _ := json.Marshal(p)
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-// CreateReceipt records an accepted request and its admitted identity atomically (temp, fsync, link). The same
-// request_id with the same parameters returns the existing receipt, with others ErrRequestConflict; the identity
-// is not compared, since it may resolve differently later.
+// Atomic (temp, fsync, link). The identity is not compared on a repeat: it may resolve differently later.
 func (h *Host) CreateReceipt(requestID string, params LaunchParams, identity LaunchIdentity, now time.Time) (r Receipt, created bool, err error) {
 	if err := h.lockWriter(); err != nil {
 		return Receipt{}, false, err
@@ -218,8 +203,7 @@ func (h *Host) CreateReceipt(requestID string, params LaunchParams, identity Lau
 	return existing, false, nil
 }
 
-// UpdateReceipt applies fn to a receipt and rewrites it atomically. It keeps the moment the process was proven gone:
-// a later change, such as more run history, does not move it.
+// Keeps EndedAt: later changes do not move it.
 func (h *Host) UpdateReceipt(launchID string, now time.Time, fn func(*Receipt)) (Receipt, error) {
 	if err := h.lockWriter(); err != nil {
 		return Receipt{}, err
@@ -241,7 +225,6 @@ func (h *Host) UpdateReceipt(launchID string, now time.Time, fn func(*Receipt)) 
 	case r.ProcessGone:
 		r.EndedAt = now
 	default:
-		// The process is not proven gone: nothing ended yet.
 	}
 	if err := writeJSON(h.receiptPath(launchID), r); err != nil {
 		return Receipt{}, err
@@ -249,14 +232,12 @@ func (h *Host) UpdateReceipt(launchID string, now time.Time, fn func(*Receipt)) 
 	return r, nil
 }
 
-// Receipt returns one receipt; os.ErrNotExist means the launch is unknown.
 func (h *Host) Receipt(launchID string) (Receipt, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.readReceipt(launchID)
 }
 
-// Receipts lists all receipts, oldest first.
 func (h *Host) Receipts() ([]Receipt, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -276,11 +257,10 @@ func (h *Host) Receipts() ([]Receipt, error) {
 	return out, nil
 }
 
-// endedLaunchKept is how long the receipt and log of an ended launch stay; after that its request_id starts anew.
+// After this the request_id starts anew.
 const endedLaunchKept = 7 * 24 * time.Hour
 
-// pruneEndedLaunches removes the receipt and log of every forgettable launch. A receipt it cannot read stops the pass
-// before anything is removed.
+// An unreadable receipt stops the pass before anything is removed.
 func (h *Host) pruneEndedLaunches(now time.Time) (pruned []string, err error) {
 	if err := h.lockWriter(); err != nil {
 		return nil, err
@@ -316,7 +296,6 @@ func (h *Host) pruneEndedLaunches(now time.Time) (pruned []string, err error) {
 	return pruned, errors.Join(errs...)
 }
 
-// receiptIDs lists the launch ids of the receipts on disk; the caller holds h.mu.
 func (h *Host) receiptIDs() ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(h.dir, launchesDirName))
 	if err != nil {
@@ -343,7 +322,6 @@ func (h *Host) readReceipt(launchID string) (Receipt, error) {
 	return r, nil
 }
 
-// linkReceipt publishes r under its final name only if nobody has yet; false means the name already exists.
 func (h *Host) linkReceipt(r Receipt) (bool, error) {
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
@@ -383,27 +361,22 @@ func syncDir(path string) error {
 	return d.Sync()
 }
 
-// maxRunHistory bounds the earlier run ids kept for one process.
 const maxRunHistory = 64
 
-// runBinding is what the host knows about the runs of one process: the current run, its earlier repeat cycles
-// and where their directories are.
 type runBinding struct {
 	RunID          string
 	PreviousRunIDs []string
 	RunsDir        string
-	// Live means RunID is what the process itself answered after the caller read the saved binding.
+	// RunID is what the process answered after the caller read the saved binding.
 	Live bool
 }
 
-// names reports whether runID is the current or an earlier run of the binding.
 func (b runBinding) names(runID string) bool {
 	return b.RunID == runID || slices.Contains(b.PreviousRunIDs, runID)
 }
 
-// mergeRunBinding folds an observation into the saved binding (history only grows); based is the saved run read
-// before observing. A run is current only if provably newer; one that lost the race stays in the history, and only
-// a live answer given after the last commit takes a run back out of it, repairing a raced run that was newer.
+// History only grows; based is the saved run read before observing. A run is current only if provably newer;
+// a raced one stays in history, and only a live answer given after the last commit takes it back out.
 func mergeRunBinding(saved runBinding, based string, observed runBinding) runBinding {
 	out := runBinding{RunID: saved.RunID, RunsDir: saved.RunsDir}
 	if observed.RunsDir != "" {
@@ -439,8 +412,7 @@ func (r *Receipt) setBinding(b runBinding) {
 	r.RunID, r.PreviousRunIDs, r.RunsDir = b.RunID, b.PreviousRunIDs, b.RunsDir
 }
 
-// recordBinding is what a registry record says about its process's runs; runtime, when the endpoint answered,
-// is fresher than the record about the current run.
+// runtime is fresher than the record about the current run.
 func recordBinding(rec runregistry.Record, runtime *Runtime) runBinding {
 	b := runBinding{RunID: rec.RunID, PreviousRunIDs: rec.PreviousRunIDs, RunsDir: rec.RunsDir}
 	if runtime == nil || runtime.RunID == "" {
@@ -454,8 +426,7 @@ func recordBinding(rec runregistry.Record, runtime *Runtime) runBinding {
 	return b
 }
 
-// recordOfLaunch reports whether a registry record belongs to the launch's own process: the launch and instance
-// ids must match, and so must the process once the receipt knows it.
+// The process must match too once the receipt knows it.
 func recordOfLaunch(r Receipt, rec runregistry.Record) bool {
 	if rec.LaunchID != r.LaunchID || rec.InstanceID != r.childInstanceID() {
 		return false
@@ -463,16 +434,14 @@ func recordOfLaunch(r Receipt, rec runregistry.Record) bool {
 	return r.PID == 0 || (rec.PID == r.PID && (r.ProcessStart == "" || rec.ProcessStart == r.ProcessStart))
 }
 
-// mergeObserved folds what the launch's own record, and the endpoint that answered for it, say about its runs into
-// the receipt and leaves its state alone; a record of another process is ignored.
+// Leaves the state alone and ignores a record of another process.
 func (r *Receipt) mergeObserved(rec runregistry.Record, runtime *Runtime, based string) {
 	if recordOfLaunch(*r, rec) {
 		r.setBinding(mergeRunBinding(r.binding(), based, recordBinding(rec, runtime)))
 	}
 }
 
-// bindRecord merges what the launch's own record says into the receipt: its process, its runs directory and its
-// runs. based is the receipt's current run as the caller saw it before observing.
+// based is the receipt's current run as seen before observing.
 func (r *Receipt) bindRecord(rec runregistry.Record, runtime *Runtime, based string) {
 	if r.PID == 0 {
 		r.PID, r.ProcessStart = rec.PID, rec.ProcessStart

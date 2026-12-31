@@ -21,7 +21,6 @@ func SingleObject(raw []byte) ([]byte, bool) {
 			case b == '"':
 				inString = false
 			default:
-				// Any other byte inside a string is content.
 			}
 			continue
 		}
@@ -37,7 +36,6 @@ func SingleObject(raw []byte) ([]byte, bool) {
 				candidate = raw[start : i+1]
 			}
 		default:
-			// Bytes outside strings and braces do not change the nesting.
 		}
 	}
 	return candidate, count == 1 && depth == 0

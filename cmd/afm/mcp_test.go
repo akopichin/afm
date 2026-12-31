@@ -24,8 +24,7 @@ import (
 
 const testStatusURI = "afm://runs/run-1/status"
 
-// bridgeBackend is an MCP endpoint with one tool and one subscribable resource; it records what the bridge
-// sends and can pretend that the session vanished.
+// Records what the bridge sends and can pretend the session vanished.
 type bridgeBackend struct {
 	server *sdkmcp.Server
 	http   *httptest.Server
@@ -35,13 +34,13 @@ type bridgeBackend struct {
 	deletes  int
 	gone     atomic.Bool
 
-	parked  chan struct{} // receives one value when afm_park is waiting on the server
+	parked  chan struct{} // receives a value when afm_park is waiting on the server
 	release chan struct{} // closed on cleanup so a parked call never outlives the test
 }
 
 func newBridgeBackend(t *testing.T) *bridgeBackend { return newIdleBridgeBackend(t, 0) }
 
-// newIdleBridgeBackend closes a session no POST reached for idle, like the afm endpoint does; zero never does.
+// Closes a session no POST reached for idle, like the afm endpoint; zero never does.
 func newIdleBridgeBackend(t *testing.T, idle time.Duration) *bridgeBackend {
 	t.Helper()
 	b := &bridgeBackend{parked: make(chan struct{}, 4), release: make(chan struct{})}
@@ -91,7 +90,7 @@ func (b *bridgeBackend) record(r *http.Request) {
 			b.versions = append(b.versions, r.Header.Get("MCP-Protocol-Version"))
 		}
 	default:
-		// Other methods (the notification GET) are not recorded.
+		// The notification GET and other methods are not recorded.
 	}
 }
 
@@ -103,7 +102,6 @@ func (b *bridgeBackend) recorded() (versions []string, deletes int) {
 	return slices.Clone(b.versions), b.deletes
 }
 
-// recordingWriter keeps everything the bridge wrote to stdout.
 type recordingWriter struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -142,7 +140,6 @@ func (l *lockedBuffer) String() string {
 	return l.buf.String()
 }
 
-// bridgeRun is one bridge between an in-process MCP client (over io.Pipe) and an endpoint.
 type bridgeRun struct {
 	session *sdkmcp.ClientSession
 	stdout  *recordingWriter
@@ -153,13 +150,12 @@ type bridgeRun struct {
 	stdin   *io.PipeWriter
 }
 
-// openBridge returns the client's connect error instead of failing the test.
+// Returns the connect error instead of failing the test.
 func openBridge(t *testing.T, endpoint string) (*bridgeRun, error) {
 	t.Helper()
 	return openBridgeVia(t, endpoint, http.DefaultTransport)
 }
 
-// openBridgeVia is openBridge whose HTTP requests go through base.
 func openBridgeVia(t *testing.T, endpoint string, base http.RoundTripper) (*bridgeRun, error) {
 	t.Helper()
 	inR, inW := io.Pipe()
@@ -287,7 +283,7 @@ func TestMCPServeDeliversResourceUpdates(t *testing.T) {
 	if err := bridge.session.Subscribe(ctx, &sdkmcp.SubscribeParams{URI: testStatusURI}); err != nil {
 		t.Fatalf("subscribe: %v", err)
 	}
-	// The bridge opens its notification stream right after initialized; repeat until it is attached.
+	// The notification stream may not be attached yet, so repeat.
 	waitFor(t, "a resources/updated notification on stdio", func() bool {
 		_ = backend.server.ResourceUpdated(ctx, &sdkmcp.ResourceUpdatedNotificationParams{URI: testStatusURI})
 		select {
@@ -367,7 +363,7 @@ func TestMCPServeMCPDisabledFailsClearly(t *testing.T) {
 	}
 }
 
-// Stdin EOF must end the session even while a call is parked on the server, and other messages keep flowing.
+// Other messages must keep flowing meanwhile.
 func TestMCPServeStdinEOFWithParkedCallDeletesSession(t *testing.T) {
 	backend := newBridgeBackend(t)
 	bridge := startBridge(t, backend.endpoint())
@@ -396,7 +392,7 @@ func TestMCPServeStdinEOFWithParkedCallDeletesSession(t *testing.T) {
 	}
 }
 
-// A redirect away from the loopback endpoint must not receive the session's JSON-RPC bodies.
+// Must not send JSON-RPC bodies off the loopback endpoint.
 func TestMCPServeRefusesRedirects(t *testing.T) {
 	var reached atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Add(1) }))
@@ -425,7 +421,6 @@ type staticReader struct{}
 func (staticReader) Snapshot() state.RunState             { return state.RunState{} }
 func (staticReader) History() ([]state.Transition, error) { return nil, nil }
 
-// The real service behind the bridge lists the same tools as over plain HTTP.
 func TestMCPServeListsRealServiceTools(t *testing.T) {
 	svc, err := mcpserver.New(mcpserver.Config{RunID: "run-1", Reader: staticReader{}})
 	if err != nil {
@@ -468,7 +463,7 @@ func TestParseMCPConnect(t *testing.T) {
 	}
 }
 
-// bridgeGuard bounds waits for events that must happen; reaching it is the failure, not the evidence.
+// Reaching the bound is the failure, not the evidence.
 const bridgeGuard = 10 * time.Second
 
 func within(t *testing.T, what string, ch <-chan struct{}) {
@@ -480,8 +475,7 @@ func within(t *testing.T, what string, ch <-chan struct{}) {
 	}
 }
 
-// holdingTransport holds the POST of one tool call before it is dispatched and reports whether its request was
-// cancelled by then; it also reports when a cancellation notification has been delivered.
+// Holds the tool call's POST before dispatch; reports its cancellation and delivery of the cancel notification.
 type holdingTransport struct {
 	base       http.RoundTripper
 	tool       string
@@ -524,7 +518,7 @@ func (h *holdingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-// parkTool adds a tool that reports its start and then waits for cancellation or the end of the test.
+// Waits for cancellation or the end of the test.
 func (b *bridgeBackend) parkTool(name string) (entered, cancelled chan struct{}) {
 	entered, cancelled = make(chan struct{}), make(chan struct{})
 	sdkmcp.AddTool(b.server, &sdkmcp.Tool{Name: name, Description: "parks"}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
@@ -539,8 +533,7 @@ func (b *bridgeBackend) parkTool(name string) (entered, cancelled chan struct{})
 	return entered, cancelled
 }
 
-// A call cancelled while it still waits to be sent is never sent: the server has already consumed the
-// cancellation by then and would ignore it for a call it does not know.
+// The server would already have consumed a cancellation for a call it does not know, and ignored it.
 func TestMCPServeCancelledCallIsNotSentLater(t *testing.T) {
 	backend := newBridgeBackend(t)
 	entered, _ := backend.parkTool("queued_park")
@@ -560,7 +553,7 @@ func TestMCPServeCancelledCallIsNotSentLater(t *testing.T) {
 
 	cancel()
 	within(t, "the cancellation to reach the server", hold.cancelSent)
-	// An unrelated round trip after the cancellation: the server has processed it.
+	// A round trip after the cancellation: the server has processed it.
 	if err := bridge.session.Ping(t.Context(), nil); err != nil {
 		t.Fatalf("ping: %v", err)
 	}
@@ -591,7 +584,6 @@ func TestMCPServeCancelledCallIsNotSentLater(t *testing.T) {
 	}
 }
 
-// A call the server already runs is cancelled there by the forwarded notification; the session stays usable.
 func TestMCPServeCancelsAdmittedCall(t *testing.T) {
 	backend := newBridgeBackend(t)
 	entered, cancelled := backend.parkTool("active_park")
@@ -616,7 +608,6 @@ func TestMCPServeCancelsAdmittedCall(t *testing.T) {
 	}
 }
 
-// scriptConn is an sdkmcp.Connection that reads a fixed script and records what is written to it.
 type scriptConn struct {
 	mu       sync.Mutex
 	incoming []jsonrpc.Message
@@ -694,7 +685,6 @@ func cancelMsg(t *testing.T, requestID any) *jsonrpc.Request {
 	return &jsonrpc.Request{Method: mcpMethodCancelled, Params: params}
 }
 
-// scriptBridge is a bridge between two script connections; it fails the test on any bridge failure.
 func scriptBridge(t *testing.T) (*mcpBridge, *scriptConn, *scriptConn) {
 	t.Helper()
 	local, remote := &scriptConn{}, &scriptConn{}
@@ -702,7 +692,6 @@ func scriptBridge(t *testing.T) (*mcpBridge, *scriptConn, *scriptConn) {
 	return b, local, remote
 }
 
-// pump runs the stdin side over the scripted messages and waits for every forward.
 func pump(ctx context.Context, t *testing.T, b *mcpBridge) {
 	t.Helper()
 	if err := b.toServer(ctx); !errors.Is(err, io.EOF) {
@@ -717,8 +706,7 @@ func (b *mcpBridge) pending(id jsonrpc.ID) *bridgeCall {
 	return b.calls[id]
 }
 
-// Answer headers do not end a call: it stays registered, with a live exchange, until its response arrives;
-// a refused call is answered locally and forgotten; stopping the bridge ends every exchange.
+// Answer headers do not end a call: it stays registered until its response arrives.
 func TestMCPBridgeCallRegistryLifetime(t *testing.T) {
 	t.Run("answered", func(t *testing.T) {
 		b, local, remote := scriptBridge(t)
@@ -765,8 +753,7 @@ func TestMCPBridgeCallRegistryLifetime(t *testing.T) {
 	})
 }
 
-// A cancellation names one call by its typed ID: string "1" is not numeric 1, an unknown or repeated
-// cancellation changes nothing, and every notification still reaches the server.
+// By typed ID: string "1" is not numeric 1; every notification still reaches the server.
 func TestMCPBridgeCancellationMatchesTypedID(t *testing.T) {
 	b, local, remote := scriptBridge(t)
 	numeric, text := mustID(t, 1.0), mustID(t, "1")
@@ -776,7 +763,7 @@ func TestMCPBridgeCancellationMatchesTypedID(t *testing.T) {
 	if b.pending(numeric) == nil || remote.ctxOf(numeric).Err() != nil {
 		t.Fatal("cancelling string id \"1\" ended numeric id 1")
 	}
-	// The cancelled call keeps its ID until its answer, but its exchange has stopped.
+	// The cancelled call keeps its ID until its answer.
 	if b.pending(text) == nil || remote.ctxOf(text).Err() == nil {
 		t.Fatal("the cancelled call gave up its ID or is still live")
 	}
@@ -794,8 +781,6 @@ func TestMCPBridgeCancellationMatchesTypedID(t *testing.T) {
 	}
 }
 
-// A second call with the ID of a pending one is refused locally and never sent; the first keeps the ID until its
-// answer, after which the ID may be used again.
 func TestMCPBridgeDuplicateIDIsRefusedLocally(t *testing.T) {
 	b, local, remote := scriptBridge(t)
 	id := mustID(t, 7.0)
@@ -822,8 +807,7 @@ func TestMCPBridgeDuplicateIDIsRefusedLocally(t *testing.T) {
 	}
 }
 
-// A response retires its call whether or not the call was cancelled, a cancellation after the response finds
-// nothing to do, and an old exchange ending late never retires a newer call that reused its ID.
+// An old exchange ending late must not retire a newer call that reused its ID.
 func TestMCPBridgeResponseAndCancelRace(t *testing.T) {
 	b, local, remote := scriptBridge(t)
 	id := mustID(t, 5.0)
@@ -831,14 +815,12 @@ func TestMCPBridgeResponseAndCancelRace(t *testing.T) {
 	pump(t.Context(), t, b)
 	old := b.pending(id)
 
-	// Cancellation first, then the late response.
 	local.script(cancelMsg(t, 5))
 	pump(t.Context(), t, b)
 	remote.script(&jsonrpc.Response{ID: id})
 	if err := b.fromServer(t.Context()); !errors.Is(err, io.EOF) {
 		t.Fatal(err)
 	}
-	// Response first, then the late cancellation, for a new call with the same ID.
 	local.script(callMsg(id))
 	pump(t.Context(), t, b)
 	newer := b.pending(id)
@@ -870,8 +852,7 @@ func callsWithID(msgs []jsonrpc.Message, id jsonrpc.ID) int {
 	return n
 }
 
-// A response names its call by ID only, so a cancelled call that was sent keeps its ID until its late answer: a
-// call reusing the ID before that is refused locally, and the late answer cannot retire or cancel any other call.
+// An answer carries only the ID, so a sent cancelled call keeps it until the late answer.
 func TestMCPBridgeCancelledCallKeepsIDUntilAnswer(t *testing.T) {
 	t.Run("late answer", func(t *testing.T) {
 		b, local, remote := scriptBridge(t)
@@ -882,7 +863,6 @@ func TestMCPBridgeCancelledCallKeepsIDUntilAnswer(t *testing.T) {
 		pump(parent, t, b)
 		first := b.pending(id)
 
-		// Cancel A, then a new call B with A's ID, then A's late answer.
 		local.script(cancelMsg(t, 5))
 		pump(parent, t, b)
 		local.script(callMsg(id))
@@ -906,7 +886,6 @@ func TestMCPBridgeCancelledCallKeepsIDUntilAnswer(t *testing.T) {
 			t.Fatal("the late answer did not end the cancelled call")
 		}
 
-		// After the late answer the ID is free, and the new call's exchange stays live.
 		local.script(callMsg(id))
 		pump(parent, t, b)
 		newer := b.pending(id)
@@ -926,7 +905,7 @@ func TestMCPBridgeCancelledCallKeepsIDUntilAnswer(t *testing.T) {
 			return nil
 		}
 		id := mustID(t, 6.0)
-		// The send of A fails on its cancellation, so no answer can come and B may take the ID at once.
+		// A's send fails on cancellation, so no answer can come and B may take the ID at once.
 		local.script(callMsg(id), cancelMsg(t, 6))
 		pump(t.Context(), t, b)
 		if b.pending(id) != nil {
@@ -940,12 +919,10 @@ func TestMCPBridgeCancelledCallKeepsIDUntilAnswer(t *testing.T) {
 	})
 }
 
-// A cancelled call may never be answered, so past the bound the oldest cancelled call gives up its ID: a long-lived
-// bridge does not keep every cancelled call, while the latest ones still keep their IDs for a late answer.
+// Past the bound the oldest gives up its ID, so a long-lived bridge does not keep every cancelled call.
 func TestMCPBridgeBoundsCancelledCalls(t *testing.T) {
 	exchangeEnded := make(chan struct{}, 1)
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Answer headers, then no answer until the bridge ends the exchange.
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()
@@ -994,7 +971,7 @@ func TestMCPBridgeBoundsCancelledCalls(t *testing.T) {
 	}
 }
 
-// refusingTransport holds requests until n of them arrived, then refuses them all at once.
+// Refuses all at once when n requests have arrived.
 type refusingTransport struct {
 	n       int
 	mu      sync.Mutex
@@ -1013,8 +990,7 @@ func (r *refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errors.New("connection refused")
 }
 
-// Failed forwards and the two pumps share one report queue: three forward failures before the pumps report must
-// not leave a pump blocked on it, or the bridge never returns.
+// Forward failures share the pumps' report queue and must not leave a pump blocked on it.
 func TestMCPServeReturnsAfterManyFailedForwards(t *testing.T) {
 	refusing := &refusingTransport{n: 3, all: make(chan struct{})}
 	inR, inW := io.Pipe()
@@ -1040,7 +1016,7 @@ func TestMCPServeReturnsAfterManyFailedForwards(t *testing.T) {
 	}
 }
 
-// The endpoint's idle timer counts only POSTs, so the bridge pings a quiet session; the answers stay off stdout.
+// The idle timer counts only POSTs; ping answers stay off stdout.
 func TestMCPServeKeepsAQuietSessionAlive(t *testing.T) {
 	const idle = 300 * time.Millisecond
 	prev := mcpKeepAliveEvery
@@ -1066,8 +1042,7 @@ func TestMCPServeKeepsAQuietSessionAlive(t *testing.T) {
 	}
 }
 
-// The bridge's own ping and the client's calls never share an ID on the endpoint side: a client call that takes
-// the ID of a pending ping is sent under another one, and its answer and cancellation keep the client's ID.
+// A client call taking a pending ping's ID is sent under another, keeping the client's ID for answer and cancel.
 func TestMCPBridgeClientCallMayTakeThePingID(t *testing.T) {
 	b, local, remote := scriptBridge(t)
 	if b.ping(t.Context(), 1) == nil {
@@ -1115,7 +1090,6 @@ func TestMCPBridgeClientCallMayTakeThePingID(t *testing.T) {
 	}
 }
 
-// A call in the bridge's ID namespace that could not be sent is refused under the client's own ID.
 func TestMCPBridgeRefusesABridgeLikeIDUnderTheClientID(t *testing.T) {
 	b, local, remote := scriptBridge(t)
 	remote.write = func(context.Context, jsonrpc.Message) error { return errors.New("refused") }

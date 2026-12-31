@@ -1,4 +1,4 @@
-// Package stagefiles defines the values exchanged with the execution engine.
+// Package activity defines the values exchanged with the execution engine.
 package activity
 
 import (

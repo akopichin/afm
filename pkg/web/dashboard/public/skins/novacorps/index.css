@@ -1,5 +1,4 @@
-/* pkg/web/dashboard/public/skins/novacorps/index.css — Nova Corps skin Hi-tech holographic UI: neon
-   accents, scanlines, ray-sweep decor. */
+/* Neon accents, scanlines, ray-sweep decor. */
 
 @import url("../base/tokens.css");
 @import url("../base/reset.css");
@@ -25,12 +24,11 @@
 @import url("../base/comments.css");
 
 :root[data-theme="dark"] {
-  /* base surfaces — идентичны текущему style.css:23-56 */
+  /* base surfaces */
   --bg:        #08141a;
   --bg-elev:   #0c1c24;
   --panel-bg:  rgba(8, 20, 26, 0.88);
 
-  /* text */
   --ink:       #cfeeea;
   --ink-hi:    #e7faf7;
   --ink-dim:   #55948f;
@@ -43,29 +41,25 @@
   --violet:    #b787ff;
   --coral:     #ff6b5a;
 
-  /* cost-ui increment2 (task-12): novacorps already has a genuine violet
-     distinct from --amber (yellow) and --mint (teal) — reuse it verbatim. */
   --cost-cachewrite: var(--violet);
 
-  /* Use dedicated cost colors to meet AA contrast on the rail's raised surface. */
+  /* Dedicated cost colors meet AA on the rail's raised surface. */
   --cost-rail:        #549a94;
   --cost-rail-strong: #8fc3bd;
   --cost-warning:     #e5d442;
 
-  /* dialog accents (dark-mode-tuned pale hues, как раньше) */
+  /* dialog accents */
   --qa-answer:              #9fe0d8;
   --dialog-option-text:     #d4baff;
   --btn-cancel-dialog-text: #ff8a7a;
 
-  /* overlay scrim (модалки, agent-note-modal.css) — RGB-триплет, чёрная затемняющая вуаль,
-     одинаковая во всех темах/скинах (не тонируется под палитру, как --bg) */
+  /* Scrim чёрный во всех темах и скинах, под палитру не тонируется. */
   --overlay-scrim-rgb: 0, 0, 0;
-  /* Tint triplets equal the tones above: rgba(var(--*-rgb), a) washes follow the palette (palette-contrast.test.ts). */
+  /* Tint triplets equal the tones above (palette-contrast.test.ts). */
   --accent-primary-rgb: 229, 212, 66;
   --attention-rgb:      229, 212, 66;
   --success-rgb:        111, 212, 204;
   --danger-rgb:         255, 107, 90;
-  /* Form borders, disabled text and the focus ring keep 3:1 on canvas and raised surfaces. */
   --text-disabled:  #3d7a75;
   --control-border: #3d7a75;
   --focus-ring:     #6fd4cc;
@@ -73,24 +67,23 @@
   /* legacy aliases used by inline styles */
   --text:    var(--ink);
   --text-dim: var(--ink-dim);
-  /* Stage time bar: work, waiting and paused must differ in hue — --accent-primary and --attention share one colour in most skins. */
+  /* Time bar: work, waiting and paused must differ in hue. */
   --cost-time-work:    var(--mint);
   --cost-time-waiting: var(--amber);
   --cost-time-paused:  #8a8fa0;
 }
 
 :root[data-theme="light"] {
-  /* base surfaces — новая светлая палитра, того же характера (тёплый нейтраль + teal) */
+  /* base surfaces */
   --bg:        #f4f9f8;
   --bg-elev:   #ffffff;
   --panel-bg:  rgba(255, 255, 255, 0.88);
 
-  /* text */
   --ink:       #16302c;
   --ink-hi:    #08201c;
   --ink-dim:   #46756e;
 
-  /* accents — сдвинуты темнее относительно dark-варианта для контраста на светлом фоне */
+  /* accents, темнее для контраста на светлом фоне */
   --mint:      #17766e;
   --mint-soft: rgba(31, 143, 134, 0.18);
   --grid:      rgba(31, 143, 134, 0.05);
@@ -98,34 +91,27 @@
   --violet:    #7c3aed;
   --coral:     #c2410c;
 
-  /* cost-ui increment2 (task-12): same reuse as dark — already AA-safe on
-     white (used for --dialog-option-text/awaiting-user status there too). */
   --cost-cachewrite: var(--violet);
 
-  /* Darken teal and amber to meet AA contrast. */
+  /* Darkened to meet AA contrast. */
   --cost-rail:        #457871;
   --cost-rail-strong: #245049;
   --cost-warning:     #8d6100;
 
-  /* dialog accents — переподобраны под светлый фон */
+  /* dialog accents */
   --qa-answer:              #0e6a63;
   --dialog-option-text:     #6d28d9;
   --btn-cancel-dialog-text: #b91c1c;
 
-  /* overlay scrim (модалки, agent-note-modal.css) — та же
-     чёрная вуаль, что и в тёмной теме (сознательно не меняется на светлой) */
   --overlay-scrim-rgb: 0, 0, 0;
-  /* Tint triplets equal the tones above: rgba(var(--*-rgb), a) washes follow the palette (palette-contrast.test.ts). */
   --accent-primary-rgb: 138, 98, 8;
   --attention-rgb:      138, 98, 8;
   --success-rgb:        23, 118, 110;
   --danger-rgb:         194, 65, 12;
-  /* Form borders, disabled text and the focus ring keep 3:1 on canvas and raised surfaces. */
   --text-disabled:  #729590;
   --control-border: #729590;
   --focus-ring:     #1f8f86;
 
-  /* legacy aliases used by inline styles */
   --text:    var(--ink);
   --text-dim: var(--ink-dim);
   --cost-time-work:    var(--mint);
@@ -133,7 +119,7 @@
   --cost-time-paused:  #8a8fa0;
 }
 
-/* === Scanlines overlay on body (novacorps-only decor) === */
+/* Scanlines overlay */
 body::after {
   content: "";
   position: fixed;
@@ -149,7 +135,7 @@ body::after {
   );
 }
 
-/* === Yellow scanner ray on grid lines (novacorps-only decor) === */
+/* Yellow scanner ray */
 .ray {
   position: absolute;
   inset: 0;

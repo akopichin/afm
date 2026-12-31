@@ -14,7 +14,7 @@ func TestStageSnapshot_AccumulatesAttemptsAndHelpersAndNothingElse(t *testing.T)
 	at := anT0.Add(10 * time.Minute)
 	got := f.StageSnapshot("build", at, false)
 
-	// j1 and j2 are two attempts of the stage agent, j3 a helper of the same root stage, j7 died in a crash.
+	// j1, j2 are attempts of the stage agent, j3 a helper of the same root stage, j7 died in a crash.
 	if !got.Jobs.Known || got.Jobs.Count != 4 || got.Jobs.Active != 0 || got.Jobs.Measured != 3 || got.Jobs.UnknownTime != 1 {
 		t.Fatalf("jobs = %+v", got.Jobs)
 	}
@@ -39,8 +39,7 @@ func TestStageSnapshot_IsFrozenAtTheTransitionTime(t *testing.T) {
 	f := BuildFacts(anFullRun())
 	got := f.StageSnapshot("build", anT0.Add(250*time.Second), false)
 
-	// j7 starts later and is out. j2 and j3 were still running at that moment, although the journal
-	// already knows how they ended.
+	// j7 starts later. j2, j3 were still running then, although the journal knows how they ended.
 	if got.Jobs.Count != 3 || got.Jobs.Active != 2 || got.Jobs.Measured != 1 || got.Jobs.DurationMS != 120000 {
 		t.Fatalf("jobs = %+v", got.Jobs)
 	}
@@ -58,7 +57,7 @@ func TestStageSnapshot_IsFrozenAtTheTransitionTime(t *testing.T) {
 func TestStageSnapshot_TakesOnlyItsOwnStage(t *testing.T) {
 	got := BuildFacts(anFullRun()).StageSnapshot("review", anT0.Add(10*time.Minute), false)
 
-	// j4 is review's verify step, j5 is still running; the Assistant and the build stage are not here.
+	// j4 is review's verify step, j5 still running; no Assistant or build stage.
 	if got.Jobs.Count != 2 || got.Jobs.Active != 1 || got.Jobs.Measured != 1 || got.Jobs.DurationMS != 60000 {
 		t.Fatalf("jobs = %+v", got.Jobs)
 	}
@@ -148,7 +147,7 @@ func TestStageSnapshot_PendingStartMakesItPartial(t *testing.T) {
 	if got.Jobs.Complete || !slices.Contains(got.Jobs.Reasons, "pending_start") {
 		t.Fatalf("jobs = %+v", got.Jobs)
 	}
-	// The known subtotal stays, but a job that has not started yet may still add tokens.
+	// A job not started yet may still add tokens.
 	if got.Usage.Tokens == nil || got.Usage.Tokens.Total() != 2500 || got.Usage.Coverage == CoverageFull || !slices.Contains(got.Usage.Reasons, "pending_start") {
 		t.Fatalf("usage = %+v, want the known 2500 tokens without full coverage", got.Usage)
 	}
@@ -161,9 +160,7 @@ func TestStageSnapshot_PendingStartMakesItPartial(t *testing.T) {
 	}
 }
 
-// The jobs of a snapshot are frozen before its usage is read: usage of a job that is not on that journal (a
-// Retry that published its job and usage in between) stays out. Only legacy usage without a job ID is taken
-// by its fields.
+// A Retry may publish a job and usage after the jobs are frozen; legacy usage without a job ID goes by fields.
 func TestStageSnapshot_UsageOfAJobNotOnTheFrozenJournalStaysOut(t *testing.T) {
 	in := anFullRun()
 	at := anT0.Add(250 * time.Second)
@@ -185,8 +182,7 @@ func TestStageSnapshot_UsageOfAJobNotOnTheFrozenJournalStaysOut(t *testing.T) {
 	}
 }
 
-// A stage migrated from state.json ran before anything recorded it: zero recorded jobs and tokens are not a
-// proven zero, whatever its first start looks like now.
+// A stage migrated from state.json: zero recorded jobs and tokens are not a proven zero.
 func TestStageSnapshot_StageThatRanBeforeTheRunWasRecordedIsNotProven(t *testing.T) {
 	in := anFullRun()
 	in.Meta.Stages = append(in.Meta.Stages, StageMeta{ID: "old", Title: "Old", StartUnknown: true})
@@ -205,8 +201,7 @@ func TestStageSnapshot_FactsAfterTheTransitionDoNotChangeIt(t *testing.T) {
 	at := anT0.Add(250 * time.Second)
 	first := BuildFacts(in).StageSnapshot("build", at, false)
 
-	// New work starts and finishes after the transition and j2 has long ended: a rebuild at the same
-	// instant shows the same picture, apart from the revisions that identify the facts.
+	// A rebuild at the same instant shows the same picture despite later work, apart from revisions.
 	jr := newAnJournal(anT0)
 	jr.records = slices.Clone(in.Jobs.Records)
 	jr.start(withTitle(anStageMeta("build", "", anT0), "late", "late"), anT0.Add(260*time.Second), 260000)

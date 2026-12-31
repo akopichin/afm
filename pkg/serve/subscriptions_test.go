@@ -36,7 +36,6 @@ func joinCall(t *testing.T, done <-chan error, what string) error {
 	}
 }
 
-// notAnsweredWhileHeld checks that a call waiting behind a held transition has not been answered yet.
 func notAnsweredWhileHeld(t *testing.T, done chan error, what string) {
 	t.Helper()
 	select {
@@ -59,8 +58,7 @@ func wantUpdate(t *testing.T, updates <-chan string, uri string) {
 	}
 }
 
-// subscribeHeld subscribes in the background while held may stop it inside the host. On every exit of the test the
-// held subscribe is released and joined before its client closes: Close waits for the subscribe to return.
+// Released and joined before the client closes: Close waits for the subscribe.
 func subscribeHeld(t *testing.T, cs *sdkmcp.ClientSession, held *callGate) (chan error, func()) {
 	t.Helper()
 	release := sync.OnceFunc(func() { close(held.release) })
@@ -88,8 +86,7 @@ func subscribeAsync(cs *sdkmcp.ClientSession, uri string) chan error {
 	return done
 }
 
-// The last unsubscribe is still on its way to the run when another client subscribes: the new subscription must be
-// made after it, or the run drops it and the client never hears of a change.
+// Made before the unsubscribe arrives, the new subscription would be dropped by the run.
 func TestLastUnsubscribeCannotUndoANewerSubscribe(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -121,7 +118,6 @@ func TestLastUnsubscribeCannotUndoANewerSubscribe(t *testing.T) {
 	wantUpdate(t, updates, run1Status)
 }
 
-// The same race through a host client that disconnects: its release must not undo a newer subscribe either.
 func TestReleasedHostCannotUndoANewerSubscribe(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -145,8 +141,7 @@ func TestReleasedHostCannotUndoANewerSubscribe(t *testing.T) {
 	wantUpdate(t, f.updates, run1Status)
 }
 
-// The first subscriber's request to the run fails while a second one waits: the second must not be told it
-// subscribed to a subscription the run does not have.
+// The follower must not be told it subscribed to a subscription the run does not have.
 func TestFailedFirstSubscribeLeavesNoFollowerWithoutTheRun(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -175,7 +170,6 @@ func TestFailedFirstSubscribeLeavesNoFollowerWithoutTheRun(t *testing.T) {
 	wantUpdate(t, updates, run1Status)
 }
 
-// Closing the host ends a subscription change that the run does not answer.
 func TestCloseCancelsABlockedSubscription(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -197,7 +191,7 @@ func TestCloseCancelsABlockedSubscription(t *testing.T) {
 	}
 }
 
-// A repeat cycle is another run: a new session to it must not subscribe to the resources of the old run.
+// A repeat cycle is another run.
 func TestRepeatDoesNotCarryOldRunSubscriptions(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -216,7 +210,6 @@ func TestRepeatDoesNotCarryOldRunSubscriptions(t *testing.T) {
 	}
 }
 
-// A session that was lost is replaced by one that subscribes again to what its clients still want.
 func TestReconnectReplaysSubscriptionsOfTheSameRun(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -236,7 +229,6 @@ func TestReconnectReplaysSubscriptionsOfTheSameRun(t *testing.T) {
 	wantUpdate(t, f.updates, run1Status)
 }
 
-// liveSession is the host's only session to a run.
 func liveSession(f *hostFixture) *childSession {
 	f.sessions.mu.Lock()
 	defer f.sessions.mu.Unlock()
@@ -247,8 +239,7 @@ func liveSession(f *hostFixture) *childSession {
 	return nil
 }
 
-// The run's session is lost after a subscribe was made on it but before the SDK recorded the new subscriber, so
-// the loss is broadcast without it. The subscriber must still hear of it, or it waits on a session that is gone.
+// The loss is broadcast without the unrecorded subscriber; it must still hear of it.
 func TestLossBeforeTheSubscriberIsRecordedReachesIt(t *testing.T) {
 	for name, joined := range map[string]bool{"first subscriber": false, "joined while another subscriber exists": true} {
 		t.Run(name, func(t *testing.T) {
@@ -295,7 +286,7 @@ func TestLossBeforeTheSubscriberIsRecordedReachesIt(t *testing.T) {
 			}
 			wantUpdate(t, updates, run1Status)
 
-			// Looking again reaches the run through a new session, which subscribes for the client again.
+			// The new session subscribes for the client again.
 			if body, isErr := callOn(t, second, "afm_run_status", map[string]any{"run_id": "run-1"}); isErr {
 				t.Fatalf("status after the loss = %v", body)
 			}
@@ -308,9 +299,7 @@ func TestLossBeforeTheSubscriberIsRecordedReachesIt(t *testing.T) {
 	}
 }
 
-// A subscribe and an unsubscribe of the same client and URI meet: the subscribe already reached the run, but the SDK
-// has not recorded its subscriber yet. The unsubscribe must come after that record, or the SDK keeps a subscriber
-// the run no longer has, and the loss of the run's session never reaches it.
+// Otherwise the SDK keeps a subscriber the run no longer has, and the session loss never reaches it.
 func TestUnsubscribeWaitsForTheSubscribeItMeets(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -359,8 +348,7 @@ func TestUnsubscribeWaitsForTheSubscribeItMeets(t *testing.T) {
 	}
 }
 
-// parkWait forwards an afm_run_wait that stays on the run until the test ends: a call unrelated to subscriptions
-// that keeps the run's session busy.
+// A call unrelated to subscriptions that keeps the run's session busy.
 func parkWait(t *testing.T, f *hostFixture, child *fakeChild) {
 	t.Helper()
 	status, _ := f.call("afm_run_status", map[string]any{"run_id": "run-1"})
@@ -376,14 +364,12 @@ func parkWait(t *testing.T, f *hostFixture, child *fakeChild) {
 	eventually(t, "the wait to reach the run", func() bool { return child.count("tool:afm_run_wait") == 1 })
 }
 
-// A subscription change whose request to the run breaks gives up the run's session, but does not wait for the
-// other calls still running on it: they may last minutes, and every subscription change waits for this one.
+// Those calls may last minutes, and every subscription change would wait.
 func TestBrokenSubscriptionChangeDoesNotWaitForOtherCalls(t *testing.T) {
 	changes := map[string]struct {
 		method          string
 		subscribedFirst bool
-		// change makes the subscription change whose request to the run breaks.
-		change func(f *hostFixture)
+		change          func(f *hostFixture)
 	}{
 		"unsubscribe": {"resources/unsubscribe", true, func(f *hostFixture) {
 			_ = f.client.Unsubscribe(context.Background(), &sdkmcp.UnsubscribeParams{URI: run1Status})
@@ -440,8 +426,6 @@ func TestBrokenSubscriptionChangeDoesNotWaitForOtherCalls(t *testing.T) {
 	}
 }
 
-// A control call whose connection broke gives up the run's session: its subscribers are told to look again, and
-// the session that replaces it subscribes again.
 func TestBrokenCallTellsSubscribersTheirSessionWasLost(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -467,8 +451,7 @@ func TestBrokenCallTellsSubscribersTheirSessionWasLost(t *testing.T) {
 	wantUpdate(t, f.updates, run1Status)
 }
 
-// The run refuses a subscription that a new session replays: nobody may stay subscribed without the run's
-// subscription, so its subscribers are told and the next subscriber asks the run again.
+// Nobody may stay subscribed without the run's subscription.
 func TestRefusedReplayLeavesNoSubscriberWithoutTheRun(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")
@@ -503,7 +486,6 @@ func TestRefusedReplayLeavesNoSubscriberWithoutTheRun(t *testing.T) {
 	wantUpdate(t, updates, run1Status)
 }
 
-// pingLog notes when a client received the last ping from the host.
 type pingLog struct {
 	mu   sync.Mutex
 	last time.Time
@@ -526,8 +508,7 @@ func (l *pingLog) since(t time.Time) bool {
 	return l.last.After(t)
 }
 
-// A client that subscribed and then only listens keeps hearing the run past every idle timeout: the SDK counts only
-// POSTs as activity, so the host pings its client sessions and its own session to the run.
+// The SDK counts only POSTs as activity, so the host pings both sides.
 func TestListeningSubscriberOutlivesTheIdleTimeouts(t *testing.T) {
 	const idle = time.Second
 	f := newIdleHostFixture(t, AllHostGroups(), idle)
@@ -549,7 +530,7 @@ func TestListeningSubscriberOutlivesTheIdleTimeouts(t *testing.T) {
 	}
 	upstream := liveSession(f)
 
-	// Pings on both sessions well past the moment either would have expired without them.
+	// Well past the moment either would have expired.
 	beyond := time.Now().Add(2 * idle)
 	eventually(t, "pings on both sessions past the idle timeouts", func() bool {
 		return pings.since(beyond) && child.lastCall("ping").After(beyond)
@@ -570,8 +551,7 @@ func TestListeningSubscriberOutlivesTheIdleTimeouts(t *testing.T) {
 	}
 }
 
-// A client without a notification stream cannot receive the host's pings, so their failure must not close its
-// session while it keeps calling: only the idle timeout ends a session.
+// Such a client can't receive pings; only the idle timeout ends a session.
 func TestClientWithoutANotificationStreamKeepsItsSession(t *testing.T) {
 	const idle = time.Second
 	f := newIdleHostFixture(t, AllHostGroups(), idle)
@@ -592,7 +572,7 @@ func TestClientWithoutANotificationStreamKeepsItsSession(t *testing.T) {
 		}
 	})
 
-	// After the first failure the SDK would close the session at once; only a session kept open sees a second ping.
+	// The SDK would close at the first failure; only an open session sees a second ping.
 	for i := range 2 {
 		select {
 		case <-failed:
@@ -605,8 +585,7 @@ func TestClientWithoutANotificationStreamKeepsItsSession(t *testing.T) {
 	}
 }
 
-// The host's own session to a run sends pings too: one the run never answers must not outlive the host's close, nor
-// hold it for half the keep-alive period.
+// An unanswered ping must not outlive the host's close or hold it for half the keep-alive period.
 func TestCloseEndsAnUnansweredPingToARun(t *testing.T) {
 	const keepAlive = 2 * time.Second
 	f := newIdleHostFixture(t, AllHostGroups(), 5*keepAlive)
@@ -634,8 +613,6 @@ func TestCloseEndsAnUnansweredPingToARun(t *testing.T) {
 	}
 }
 
-// A ping a client received but never answered holds the gateway's close of that session for half the keep-alive
-// period, unless the gateway ends its own outgoing calls first.
 func TestCloseDoesNotWaitForAnUnansweredPing(t *testing.T) {
 	const keepAlive = 2 * time.Second
 	f := newIdleHostFixture(t, AllHostGroups(), 5*keepAlive)

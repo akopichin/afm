@@ -20,7 +20,6 @@ import (
 
 var fixtureStart = time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 
-// writeEvents writes a run whose stages go pending -> running -> done, one second apart.
 func writeEvents(t *testing.T, runDir string, stages ...string) {
 	t.Helper()
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
@@ -60,7 +59,7 @@ func writeUsage(t *testing.T, dir string, recs ...accounting.UsageRecord) {
 	}
 }
 
-// writeJobs journals one finished job through the real store, the only writer of the format.
+// The real store is the only writer of the format.
 func writeJobs(t *testing.T, dir string, metas ...agentjobs.JobMeta) {
 	t.Helper()
 	store, err := agentjobs.Open(dir, agentjobs.Header{RecordingStartedAt: fixtureStart})
@@ -111,7 +110,6 @@ func treeHash(t *testing.T, root string) map[string][32]byte {
 	return out
 }
 
-// newAfmRoot returns <afm>/runs/<id> with its events written and the sibling side-agent dir created.
 func newAfmRoot(t *testing.T, id string, stages ...string) (afm, runDir, sideDir string) {
 	t.Helper()
 	afm = t.TempDir()
@@ -196,7 +194,7 @@ func TestLoadStatusesOfBrokenAndMissingSources(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(runDir, "usage.jsonl"), []byte("not json\n{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// A conflicting second started line is a degraded journal, not a missing one.
+	// A conflicting second started line degrades the journal.
 	writeJobs(t, runDir, agentjobs.JobMeta{JobID: "j1"})
 	appendRaw(t, filepath.Join(runDir, agentjobs.FileName),
 		`{"type":"started","job_id":"j1","agent_id":"other","at":"2026-11-01T10:00:09Z"}`+"\n")
@@ -215,7 +213,6 @@ func TestLoadStatusesOfBrokenAndMissingSources(t *testing.T) {
 
 func TestLoadLegacyRunHasAbsentSources(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
-	// A run kept outside <afm>/runs has no Assistant directory to look in.
 	elsewhere := filepath.Join(t.TempDir(), "copy")
 	if err := os.CopyFS(elsewhere, os.DirFS(runDir)); err != nil {
 		t.Fatal(err)
@@ -248,8 +245,7 @@ func TestLoadFailsOnUnreplayableState(t *testing.T) {
 	}
 }
 
-// The engine reads a run by its ID. A directory named otherwise still has a state, usage and jobs to report: only
-// the analytics meta is missing, and the report says so.
+// The engine reads a run by its ID: only the meta is missing.
 func TestLoadReportsADirectoryNotNamedLikeARunWithoutTheMeta(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
 	renamed := filepath.Join(t.TempDir(), "copy")
@@ -273,8 +269,6 @@ func TestLoadReportsADirectoryNotNamedLikeARunWithoutTheMeta(t *testing.T) {
 	}
 }
 
-// The catalog of the finished report, not only the meta, has no stages and agents when the engine could not read the
-// meta, though the jobs and usage records name a stage agent.
 func TestBuildOfARunWithoutTheMetaHasAnEmptyCatalogOfStagesAndAgents(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
 	writeJobs(t, runDir, stageJob("j1", "build"))
@@ -302,7 +296,6 @@ func TestBuildOfARunWithoutTheMetaHasAnEmptyCatalogOfStagesAndAgents(t *testing.
 	}
 }
 
-// A torn stage registry costs the analytics its stage catalog, not the report its time and cost.
 func TestLoadSurvivesACorruptStageRegistry(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
 	if err := os.WriteFile(filepath.Join(runDir, "graph_registry.json"), []byte(`{"stages":`), 0o644); err != nil {
@@ -326,7 +319,6 @@ func TestLoadSurvivesACorruptStageRegistry(t *testing.T) {
 	}
 }
 
-// A run that adds a stage between the two reads of one report shows it in both stage lists or in neither.
 func TestLoadReadsStateAndMetaFromOneJournal(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
 	appended := false
@@ -357,8 +349,6 @@ func TestLoadReadsStateAndMetaFromOneJournal(t *testing.T) {
 	}
 }
 
-// A journal that grows between the reads on every attempt has no consistent pair: the state stays, the meta says why
-// it is missing, and no stage appears in the analytics that the state does not have.
 func TestLoadOfAJournalThatKeepsGrowingKeepsTheStateAndDropsTheMeta(t *testing.T) {
 	_, runDir, _ := newAfmRoot(t, "flow-20261101-100000", "build")
 	grown := 0
@@ -386,7 +376,6 @@ func TestLoadOfAJournalThatKeepsGrowingKeepsTheStateAndDropsTheMeta(t *testing.T
 	}
 }
 
-// transitionLines journals a stage's start and end after the run's first seq-1 records.
 func transitionLines(t *testing.T, firstSeq uint64, id string) string {
 	t.Helper()
 	var out string

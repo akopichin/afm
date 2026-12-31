@@ -10,9 +10,8 @@ import { runView } from '../src/runs.js';
 import { WatchService } from '../src/watch/index.js';
 import { Notifier } from '../src/notifier.js';
 
-// A run's own HTTP API: identity, run status with its stages, and the dialog of a stage.
 async function fakeRun(t, { runId = 'r1', instanceId = 'i1', stages = [], runStatus = 'running' } = {}) {
-  // `hold` is a promise the server awaits before answering, so a slow run can be imitated exactly.
+  // `hold` is awaited before answering, to imitate a slow run.
   const state = { runId, instanceId, stages, runStatus, fail: false, hold: null, dialogDelay: 0, hits: [], dialogs: {} };
   const server = http.createServer(async (req, res) => {
     state.hits.push(req.url);
@@ -31,7 +30,7 @@ async function fakeRun(t, { runId = 'r1', instanceId = 'i1', stages = [], runSta
   return state;
 }
 
-// Inventory rows shaped like the host's: a discovered row has neither run_status nor attention_required.
+// Like the host's rows: a discovered one has neither run_status nor attention_required.
 const discovered = fake => ({ run_id: fake.runId, instance_id: 'i1', run_name: 'terminal', project_root: '/p', mode: 'dashboard',
   api_url: fake.url, ownership: 'discovered', liveness: 'active', actions: ['attach'] });
 const core = fake => ({ run_id: fake.runId, instance_id: 'i1', run_name: 'core', project_root: '/p', mode: 'core',

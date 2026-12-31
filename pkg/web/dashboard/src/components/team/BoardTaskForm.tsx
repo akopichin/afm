@@ -8,40 +8,35 @@ import type { RunTeamListStage } from './RunTeamList'
 const TASK_PREFIX = 'task/'
 const MAX_BOARD_NOTIFY = 16
 
-// BoardTaskMode — how the run keeps its tasks: 'unknown' until the board's first load says it.
+// 'unknown' until the board's first load.
 export type BoardTaskMode = 'unknown' | 'legacy' | 'typed'
 
-// boardTaskModeOf — the task mode the board's last successful load reported.
 export function boardTaskModeOf(board: MeshBoard): BoardTaskMode {
   if (board.status === 'loading' || board.status === 'error') return 'unknown'
   return board.typedTasks ? 'typed' : 'legacy'
 }
 
-// TypedCreate — a typed task's create request as plain data (useRetryableSubmit compares intents by JSON).
+// Plain data: useRetryableSubmit compares intents by JSON.
 type TypedCreate = { key: string; title: string; description?: string; to?: string }
 
-// TypedAttempt — a create together with the form text it was built from: a resend keeps both, so a success removes
-// only the text that was really sent, never what was typed after it.
+// A resend keeps both, so success removes only the text really sent.
 type TypedAttempt = { create: TypedCreate; sentTitle: string; sentDetails: string }
 
 export type BoardTaskFormProps = {
-  // participants / stages — who can be notified: reachable run agents and agents of working stages.
   participants: MeshParticipant[]
   stages: RunTeamListStage[]
-  // mode — 'typed': the task is created through /api/mesh/tasks and may be assigned to one agent at once;
-  // 'legacy': it is published with a list of agents to notify; 'unknown': the form posts nothing, so a typed
-  // run never gets a legacy publish before its board has loaded.
+  // 'typed': /api/mesh/tasks with one assignee; 'legacy': published with agents to notify.
+  // 'unknown': posts nothing, so a typed run never gets a legacy publish before the board loads.
   mode: BoardTaskMode
-  // onPosted — the task was published; the caller refreshes its board (and may close the dialog the form sits
-  // in). draftRemains — text typed while the post was in flight is still in the form.
+  // draftRemains: text typed during the post is still in the form.
   onPosted: (draftRemains: boolean) => void
 }
 
-// The server's whole key is at most 200 bytes (agentcomm.ValidBoardTaskKey).
+// Server limit (agentcomm.ValidBoardTaskKey).
 const MAX_KEY_BYTES = 200
 const utf8 = new TextEncoder()
 
-// truncateToBytes — the longest prefix of text that fits maxBytes of UTF-8, cut between code points.
+// Cuts between code points.
 function truncateToBytes(text: string, maxBytes: number): string {
   let bytes = 0
   let out = ''
@@ -53,8 +48,7 @@ function truncateToBytes(text: string, maxBytes: number): string {
   return out
 }
 
-// taskKey — "task/<slug>" for a task title ("CSV export" → "task/csv-export"). The slug has only the characters the
-// server accepts in a task key (letters, digits, "." "_" "-") and keeps the whole key within MAX_KEY_BYTES.
+// Only the characters the server accepts in a task key.
 function taskKey(title: string): string {
   const slug = truncateToBytes(
     title
@@ -67,33 +61,27 @@ function taskKey(title: string): string {
   return TASK_PREFIX + (slug !== '' ? slug : 'untitled')
 }
 
-// BoardTaskForm — the one form that posts a task for the agents, used by Team's Board and the Board tab. The
-// operator only names the task and picks who to notify (legacy) or, optionally, who to assign it to (typed): a
-// new task is always Todo, agents own its status.
+// A new task is always Todo, agents own its status.
 export function BoardTaskForm({ participants, stages, mode, onPosted }: BoardTaskFormProps): ReactElement {
   const typed = mode === 'typed'
   const [title, setTitle] = useState('')
   const [details, setDetails] = useState('')
-  // assignTo — the typed task's assignee picked in the form; '' is nobody yet.
   const [assignTo, setAssignTo] = useState('')
-  // uncheckedIds — candidates the operator opted out of; everyone else (incl. agents that appear later) is notified.
+  // Opt-outs, so agents that appear later are notified too.
   const [uncheckedIds, setUncheckedIds] = useState<ReadonlySet<string>>(new Set())
-  // submitter — a retry of the same task reuses its request id; an edited task is a new one.
+  // A retry reuses the request id; an edited task is a new one.
   const submitter = useRetryableSubmit<{ key: string; status: string; notify: string[] }>('mesh-board')
   const typedSubmitter = useRetryableSubmit<TypedCreate>('mesh-task')
-  // unsettledCreate — a create whose response was lost is resent as it was (assignee included) while the same task
-  // is posted again, even if the assignee left the candidates meanwhile; a success or a refusal settles it.
+  // A create with a lost response is resent as it was, even if the assignee left the candidates.
   const unsettledCreate = useUnsettledChange<TypedAttempt>((a, b) => a.create.key === b.create.key)
-  // draftRef — the form's text as last rendered: a post that resolves later reads what was typed meanwhile.
+  // A post that resolves later reads what was typed meanwhile.
   const draftRef = useRef({ title, details })
   draftRef.current = { title, details }
 
   const candidates = boardNotifyCandidates(participants, stages)
-  // assignee — the picked agent while it is still a candidate; the select shows and the create sends only it.
   const assignee = candidates.some((p) => p.id === assignTo) ? assignTo : ''
   const notifyIds = candidates.filter((p) => !uncheckedIds.has(p.id)).map((p) => p.id)
-  // A task notifies at most MAX_BOARD_NOTIFY agents (the server's agentcomm.MaxBoardNotify); a typed task notifies
-  // only its assignee.
+  // Server's agentcomm.MaxBoardNotify; a typed task notifies only its assignee.
   const tooManyNotified = !typed && notifyIds.length > MAX_BOARD_NOTIFY
   const pending = typed ? typedSubmitter.pending : submitter.pending
   const error = typed ? typedSubmitter.error : submitter.error
@@ -105,7 +93,6 @@ export function BoardTaskForm({ participants, stages, mode, onPosted }: BoardTas
     if (name === '' || tooManyNotified || mode === 'unknown') return
     const text = submittedDetails.trim()
     const key = taskKey(name)
-    // clearSent — after a success: the draft without the sent text; text typed meanwhile stays.
     const clearSent = (sentTitle: string, sentDetails: string): void => {
       const restTitle = removeSubmittedText(draftRef.current.title, sentTitle)
       const restDetails = removeSubmittedText(draftRef.current.details, sentDetails)

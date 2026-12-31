@@ -4,8 +4,7 @@ import gogaCss from '../../skins/goga/index.css?raw'
 import coffeeCss from '../../skins/coffee/index.css?raw'
 import novacorpsCss from '../../skins/novacorps/index.css?raw'
 
-// Resolves each skin x mode palette the way the browser cascade does (tokens.css fallbacks under the skin's
-// own :root[data-theme] block) and measures WCAG contrast over stacks of translucent layers.
+// Resolves each palette as the cascade does and measures WCAG contrast over translucent layers.
 
 export type Rgba = { r: number; g: number; b: number; a: number }
 export type Vars = Map<string, string>
@@ -13,13 +12,11 @@ export type Vars = Map<string, string>
 export const SKINS = { graphite: graphiteCss, goga: gogaCss, coffee: coffeeCss, novacorps: novacorpsCss }
 export const MODES = ['dark', 'light'] as const
 
-// Palette tokens the stylesheets paint as a bare text `color:`, with the pairs palette-contrast.test.ts measures for
-// them. skins-contract.test.ts fails on any skin-declared token used as text colour that is missing here.
+// Tokens used as bare text `color:`; skins-contract.test.ts fails on any skin token used so but missing here.
 export const NEUTRAL_TEXT_TOKENS = ['--text-primary', '--text-secondary', '--text-muted', '--ink', '--ink-hi']
-// Skin-specific text of the dialog panel and of the cost figure in the rail.
 export const DIALOG_TEXT_TOKENS = ['--qa-answer', '--dialog-option-text']
 export const COST_RAIL_TEXT_TOKENS = ['--cost-rail', '--cost-rail-strong']
-// Tone text for links and syntax highlighting: the tone pulled toward the text colour, never the pure tone.
+// The tone pulled toward the text colour, never pure.
 export const TONE_TEXT_TOKENS = ['--accent-text', '--attention-text', '--success-text', '--danger-text']
 export const MEASURED_TEXT_TOKENS = [
   ...NEUTRAL_TEXT_TOKENS,
@@ -32,7 +29,7 @@ export const MEASURED_TEXT_TOKENS = [
   '--surface-raised',
 ]
 
-// declarationsOf collects custom properties from every block whose selector is exactly `selector`.
+// Exact selector only.
 function declarationsOf(css: string, selector: string): Vars {
   const vars: Vars = new Map()
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -50,7 +47,6 @@ export function paletteOf(skinCss: string, mode: (typeof MODES)[number]): Vars {
   ])
 }
 
-// substituteVars inlines every var(--name) so a value becomes a literal colour, rgba(r, g, b, a) or color-mix().
 function substituteVars(vars: Vars, text: string, depth = 0): string {
   if (depth > 8) throw new Error(`var() nesting too deep in ${text}`)
   return text.replace(/var\((--[\w-]+)\)/g, (_, name: string) => {
@@ -60,7 +56,7 @@ function substituteVars(vars: Vars, text: string, depth = 0): string {
   })
 }
 
-// splitTopLevel splits on commas outside parentheses.
+// Commas outside parentheses.
 function splitTopLevel(text: string): string[] {
   const parts: string[] = []
   let depth = 0
@@ -90,7 +86,7 @@ function parseLiteral(value: string): Rgba {
   throw new Error(`unsupported color: ${value}`)
 }
 
-// oklchToRgba converts through OKLab to sRGB (Björn Ottosson's matrices) and clips to the gamut.
+// Björn Ottosson's matrices, clipped to the gamut.
 export function oklchToRgba(lightness: number, chroma: number, hueDeg: number): Rgba {
   const hue = (hueDeg * Math.PI) / 180
   const a = chroma * Math.cos(hue)
@@ -111,7 +107,7 @@ export function oklchToRgba(lightness: number, chroma: number, hueDeg: number): 
   }
 }
 
-// oklabDistance is the Euclidean distance in OKLab: about 0.02 is a just-noticeable difference.
+// About 0.02 is just noticeable.
 export function oklabDistance(x: Rgba, y: Rgba): number {
   const lab = ({ r, g, b }: Rgba): [number, number, number] => {
     const lin = (c: number): number => {
@@ -133,7 +129,7 @@ export function oklabDistance(x: Rgba, y: Rgba): number {
   return Math.hypot(l1 - l2, a1 - a2, b1 - b2)
 }
 
-// parseColor understands the forms the dashboard CSS uses, including opaque color-mix(in srgb, A p%, B).
+// Only the forms the dashboard CSS uses.
 function parseColor(value: string): Rgba {
   const mix = value.match(/^color-mix\(\s*in srgb\s*,([\s\S]*)\)$/)
   if (!mix) return parseLiteral(value)
@@ -151,7 +147,7 @@ function parseColor(value: string): Rgba {
   }
 }
 
-// colorOf takes a token name (--text-muted) or a CSS expression (rgba(var(--accent-primary-rgb), 0.16)).
+// A token name or a CSS expression.
 export function colorOf(vars: Vars, token: string): Rgba {
   return parseColor(substituteVars(vars, token.startsWith('--') ? `var(${token})` : token))
 }
@@ -169,7 +165,7 @@ function luminance({ r, g, b }: Rgba): number {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 }
 
-// contrast composites the layers bottom-first (a solid surface, then any translucent tints) and measures fg on the result.
+// Layers bottom-first: a solid surface, then tints.
 export function contrast(fg: string, layers: string[], vars: Vars): number {
   const back = layers.map((layer) => colorOf(vars, layer)).reduce((below, layer) => over(layer, below))
   const front = over(colorOf(vars, fg), back)

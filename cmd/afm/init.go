@@ -19,7 +19,6 @@ const cmdInit = "init"
 
 const flowSchemaLine = "# yaml-language-server: $schema=https://raw.githubusercontent.com/akopichin/afm/main/schema/flow.schema.json\n"
 
-// renderFlow marshals f into the text of a flow file.
 func renderFlow(f *flow.Flow) ([]byte, error) {
 	body, err := yaml.Marshal(f)
 	if err != nil {
@@ -28,7 +27,7 @@ func renderFlow(f *flow.Flow) ([]byte, error) {
 	return append([]byte(flowSchemaLine), body...), nil
 }
 
-// saveDraft copies the draft file to outPath as it is. Directories made by a failed attempt are removed again.
+// Directories made by a failed attempt are removed again.
 func saveDraft(draftPath, outPath string) (err error) {
 	data, err := os.ReadFile(draftPath)
 	if err != nil {
@@ -39,7 +38,7 @@ func saveDraft(draftPath, outPath string) (err error) {
 	defer func() {
 		if err != nil {
 			for _, dir := range created {
-				_ = os.Remove(dir) // fails, and keeps the directory, unless it is empty
+				_ = os.Remove(dir) // only an empty directory is removed
 			}
 		}
 	}()
@@ -52,8 +51,7 @@ func saveDraft(draftPath, outPath string) (err error) {
 	return nil
 }
 
-// missingDirs lists dir and its ancestors that do not exist yet, deepest first. A dangling symlink exists:
-// it is not ours to remove.
+// Deepest first. A dangling symlink exists: it is not ours to remove.
 func missingDirs(dir string) []string {
 	var missing []string
 	for {
@@ -69,7 +67,6 @@ func missingDirs(dir string) []string {
 	}
 }
 
-// writeDraft renders f into the draft file.
 func writeDraft(draftPath string, f *flow.Flow) error {
 	data, err := renderFlow(f)
 	if err != nil {
@@ -103,7 +100,7 @@ func newInitCmd() *cobra.Command {
 	}
 }
 
-// createFlow runs the wizard and writes the flow it built. Nothing is written when input ends mid-wizard.
+// Nothing is written when input ends mid-wizard.
 func createFlow(scanner *bufio.Scanner) (f *flow.Flow, outPath string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -117,8 +114,7 @@ func createFlow(scanner *bufio.Scanner) (f *flow.Flow, outPath string, err error
 	return writeValidFlow(scanner, f, filepath.Join(flowsDir(), f.Name+".yaml"))
 }
 
-// writeValidFlow saves f to outPath once it is valid. The flow lives in a draft file until then, so an invalid
-// flow, or input that ends while the user repairs it, never touches a flow already in the flows directory.
+// The flow stays in a draft until valid, so an existing flow is never touched by a failed attempt.
 func writeValidFlow(scanner *bufio.Scanner, f *flow.Flow, outPath string) (*flow.Flow, string, error) {
 	draftDir, err := os.MkdirTemp("", "afm-flow-draft-")
 	if err != nil {
@@ -131,7 +127,7 @@ func writeValidFlow(scanner *bufio.Scanner, f *flow.Flow, outPath string) (*flow
 	}
 
 	for {
-		// The draft lives in a temporary directory, where a local pack path would not resolve.
+		// The draft is in a temp directory, where a local pack path would not resolve.
 		parsed, err := stagepack.ParseWithoutPacks(draftPath)
 		if err != nil {
 			err = fmt.Errorf("invalid flow.yaml: %w", err)
@@ -177,14 +173,12 @@ func splitComma(s string) []string {
 	return result
 }
 
-// ensureGitignoreEntry дописывает entry в .gitignore в repoDir, если его там ещё нет. Создаёт .gitignore
-// при отсутствии.
 func ensureGitignoreEntry(repoDir, entry string) error {
 	giPath := filepath.Join(repoDir, ".gitignore")
 	data, _ := os.ReadFile(giPath)
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.TrimSpace(line) == entry {
-			return nil // уже есть
+			return nil
 		}
 	}
 	content := entry + "\n"
@@ -200,8 +194,7 @@ func ensureGitignoreEntry(repoDir, entry string) error {
 	return err
 }
 
-// runInitWizard runs the full interactive flow: archetype selection, flow-level name/description, and
-// per-stage questions. Returns the fully built Flow — nothing is written to disk yet.
+// Nothing is written to disk.
 func runInitWizard(scanner *bufio.Scanner, w io.Writer) *flow.Flow {
 	name := promptLine(scanner, w, "Flow name (e.g. my-feature): ")
 	for name == "" {

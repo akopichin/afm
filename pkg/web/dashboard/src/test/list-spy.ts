@@ -1,8 +1,6 @@
-// What the feed asked of its virtual list, recorded by the Virtuoso stand-in of the test setup: every scrollToIndex
-// location and the initial position of every mounted list. A test may set `move` to run on each location and
-// move the scroller with a real scroll event, as the list does.
+// Recorded by the Virtuoso stand-in of the test setup. `move` may scroll the scroller with a real scroll event.
 export const listCalls = { scrolls: [] as unknown[], mounts: [] as unknown[], move: null as ((location: unknown) => void) | null }
-// Non-enumerable: the recorded locations are still compared as a plain array.
+// Non-enumerable, so the locations still compare as a plain array.
 Object.defineProperty(listCalls.scrolls, 'push', {
   value(this: unknown[], ...locations: unknown[]): number {
     const length = Array.prototype.push.apply(this, locations)

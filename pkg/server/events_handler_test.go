@@ -24,8 +24,6 @@ import (
 func TestHandleEvents_ReplaysTransitionsAndNotices(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 
-	// events.jsonl уже содержит одну transition из setupTestServerWithWS — плюс добавим ask_user, чтобы
-	// проверить, что она реплеится как отдельный тип.
 	if err := writableStore(srv).Apply(&state.Transition{
 		StageID: testStageID, From: state.StatusAwaitingApproval, To: state.StatusAwaitingUserInput,
 		Event: "ask_user",
@@ -33,7 +31,6 @@ func TestHandleEvents_ReplaysTransitionsAndNotices(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// notices.jsonl (Task 3 sidecar) — одна строка agent_completed.
 	noticesLine := `{"time":"2026-07-27T10:00:00Z","type":"agent_completed","stage_id":"s1","data":"planning"}` + "\n"
 	if err := os.WriteFile(filepath.Join(runDir, "notices.jsonl"), []byte(noticesLine), 0644); err != nil {
 		t.Fatal(err)
@@ -120,7 +117,6 @@ func TestHandleEvents_AcceptedStalemateVerifyResultReplays(t *testing.T) {
 	if found["command"] != "codex" {
 		t.Errorf("command did not survive reconstruction: %v", found["command"])
 	}
-	// JSON-числа декодируются как float64.
 	if step, ok := found["step"].(float64); !ok || step != 2 {
 		t.Errorf("step did not survive reconstruction: %v", found["step"])
 	}
@@ -138,8 +134,7 @@ func TestHandleEvents_TransitionsNeverExceedGlobalCap(t *testing.T) {
 			to = state.StatusDone
 		}
 		if err := writableStore(srv).Apply(&state.Transition{StageID: testStageID, From: from, To: to, Event: "noop"}); err != nil {
-			// CAS может не совпасть при таком синтетическом чередовании — тесту важно только итоговое количество
-			// записей в логе, не валидность каждого перехода, поэтому игнорируем ошибку CAS.
+			// Важно только число записей в логе, поэтому ошибку CAS игнорируем.
 			continue
 		}
 	}
@@ -161,12 +156,12 @@ func TestReconstructNotices_DedupsDialogQuestionAndAnswerByContent(t *testing.T)
 	runDir := t.TempDir()
 	lines := []string{
 		`{"time":"2026-09-16T10:00:00Z","type":"dialog_question","stage_id":"s1","data":{"phase":"planning","id":"q1","title":"Which approach?"}}`,
-		// A restart-duplicate: identical content, later timestamp.
+		// A restart duplicate.
 		`{"time":"2026-09-16T10:00:05Z","type":"dialog_question","stage_id":"s1","data":{"phase":"planning","id":"q1","title":"Which approach?"}}`,
-		// Two DIFFERENT script_output lines — must both survive (allowlist-gated dedup).
+		// Different lines must both survive: dedup is allowlist-gated.
 		`{"time":"2026-09-16T10:00:01Z","type":"script_output","stage_id":"s1","data":"line one"}`,
 		`{"time":"2026-09-16T10:00:02Z","type":"script_output","stage_id":"s1","data":"line one"}`,
-		// Same phase/id as the question above but a DIFFERENT type+title — must survive as its own row.
+		// A different type and title: its own row.
 		`{"time":"2026-09-16T10:00:06Z","type":"dialog_answer","stage_id":"s1","data":{"phase":"planning","id":"q1","title":"Option B"}}`,
 	}
 	data := ""
@@ -205,17 +200,15 @@ func TestReconstructNotices_DedupsDialogQuestionAndAnswerByContent(t *testing.T)
 func TestReconstructNotices_AutoAnsweredDedupOnlyWhenDialog(t *testing.T) {
 	runDir := t.TempDir()
 	lines := []string{
-		// Two identical navigable auto-answers (dialog:true) — collapse to ONE.
+		// Identical auto-answers collapse to one.
 		`{"time":"2026-09-29T10:00:00Z","type":"auto_answered","stage_id":"s1","data":{"phase":"planning","id":"q1","answer":"Option B","from_options":true,"question_title":"Which approach?","dialog":true}}`,
 		`{"time":"2026-09-29T10:00:05Z","type":"auto_answered","stage_id":"s1","data":{"phase":"planning","id":"q1","answer":"Option B","from_options":true,"question_title":"Which approach?","dialog":true}}`,
-		// Two DIFFERENT repair-progress notices (no dialog marker) — both survive.
+		// Without the dialog marker: both survive.
 		`{"time":"2026-09-29T10:00:01Z","type":"auto_answered","stage_id":"s1","data":{"phase":"planning","id":"q2","answer":"⚙️ repairing (attempt 1)","from_options":false}}`,
 		`{"time":"2026-09-29T10:00:02Z","type":"auto_answered","stage_id":"s1","data":{"phase":"planning","id":"q2","answer":"⚙️ repairing (attempt 2)","from_options":false}}`,
-		// A navigable auto-answer with a DIFFERENT answer, same phase/id — must NOT
-		// collapse into the first two (Task 1: answer is part of the dedup key).
+		// The answer is part of the dedup key.
 		`{"time":"2026-09-29T10:00:06Z","type":"auto_answered","stage_id":"s1","data":{"phase":"planning","id":"q1","answer":"Option C","from_options":true,"question_title":"Which approach?","dialog":true}}`,
-		// Two navigable auto-answers reusing id q3 with the SAME answer but for DIFFERENT questions — must NOT
-		// collapse: question_title is part of the dedup key.
+		// question_title is part of the dedup key.
 		`{"time":"2026-09-29T10:00:07Z","type":"auto_answered","stage_id":"s1","data":{"phase":"planning","id":"q3","answer":"Yes","from_options":true,"question_title":"Use Postgres?","dialog":true}}`,
 		`{"time":"2026-09-29T10:00:08Z","type":"auto_answered","stage_id":"s1","data":{"phase":"planning","id":"q3","answer":"Yes","from_options":true,"question_title":"Enable cache?","dialog":true}}`,
 	}
@@ -241,12 +234,9 @@ func TestReconstructNotices_AutoAnsweredDedupOnlyWhenDialog(t *testing.T) {
 			repair++
 		}
 	}
-	// Option B (deduped from 2 → 1) + Option C (distinct answer) + q3/"Use
-	// Postgres?" + q3/"Enable cache?" (distinct question_title) = 4 navigable.
 	if navigable != 4 {
 		t.Errorf("navigable auto_answered count = %d, want 4 (identical collapse; distinct answer AND distinct question_title survive)", navigable)
 	}
-	// Both repair-progress notices survive — never dialog-deduped.
 	if repair != 2 {
 		t.Errorf("repair-progress auto_answered count = %d, want 2 (non-dialog notices must never be deduped)", repair)
 	}
@@ -255,13 +245,12 @@ func TestReconstructNotices_AutoAnsweredDedupOnlyWhenDialog(t *testing.T) {
 func TestHandleEvents_EarlyStageQAndASurviveGlobalLimit(t *testing.T) {
 	runDir := t.TempDir()
 
-	// early: the question and its navigable auto-answer, written FIRST (oldest).
+	// Written first, so these are the oldest.
 	implstagefiles.AppendNotice(runDir, "early", string(bus.EventDialogQuestion),
 		mcp.DialogFeedNotice("planning", "q1", "Which approach?"))
 	implstagefiles.AppendNotice(runDir, "early", string(bus.EventAutoAnswered),
 		mcp.AutoAnsweredNotice("planning", "q1", "Option B", true, "Which approach?"))
 
-	// >10000 later notices spread across 35 OTHER stages (35*300 = 10500).
 	stageIDs := []string{"early"}
 	for i := 0; i < 35; i++ {
 		id := "noise" + strconv.Itoa(i)
@@ -369,8 +358,7 @@ func TestReconstructAgentActions_CoversAllPhasesIncludingAutonomous(t *testing.T
 	if err := os.WriteFile(filepath.Join(stageDir, "planning.jsonl"), []byte(planningLine), 0644); err != nil {
 		t.Fatal(err)
 	}
-	// autonomous — граничный случай: файл называется autonomous.jsonl,
-	// НЕ autonomous_execution.jsonl (flow.PhaseJSONL спецкейс).
+	// Файл называется autonomous.jsonl, не autonomous_execution.jsonl (flow.PhaseJSONL).
 	autonomousLine := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"plan.md"}}]}}` + "\n"
 	if err := os.WriteFile(filepath.Join(stageDir, "autonomous.jsonl"), []byte(autonomousLine), 0644); err != nil {
 		t.Fatal(err)
@@ -394,7 +382,6 @@ func TestReconstructAgentActions_CoversAllPhasesIncludingAutonomous(t *testing.T
 	}
 }
 
-// A verifier's own jsonl is diagnostic: the replay shows an author's actions and nothing from verify/.
 func TestReconstructAgentActions_IgnoresVerifyStepLogs(t *testing.T) {
 	stageDir := t.TempDir()
 	line := func(tool string) []byte {
@@ -417,7 +404,6 @@ func TestReconstructAgentActions_IgnoresVerifyStepLogs(t *testing.T) {
 	}
 }
 
-// mustDecode decodes rr's JSON body into v, failing the test on error.
 func mustDecode(t *testing.T, rr *httptest.ResponseRecorder, v any) {
 	t.Helper()
 	if err := json.Unmarshal(rr.Body.Bytes(), v); err != nil {
@@ -425,8 +411,6 @@ func mustDecode(t *testing.T, rr *httptest.ResponseRecorder, v any) {
 	}
 }
 
-// writeNotices appends n script_output notices for stageID into runDir's notices.jsonl via
-// stagefiles.AppendNotice — the exact call execScript makes for real script-stage output.
 func writeNotices(t *testing.T, runDir, stageID string, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {
@@ -435,7 +419,6 @@ func writeNotices(t *testing.T, runDir, stageID string, n int) {
 	}
 }
 
-// newTestServerForRunDir opens a Server around an already-prepared run dir for the given stage IDs.
 func newTestServerForRunDir(t *testing.T, runDir string, stageIDs []string) *Server {
 	t.Helper()
 	store, err := implstate.Open(runDir, stageIDs)
@@ -454,8 +437,6 @@ func newTestServerForRunDir(t *testing.T, runDir string, stageIDs []string) *Ser
 	return srv
 }
 
-// newTestServerWithStages builds a Server backed by a fresh temp run dir, seeding each stage in counts
-// with that many script_output notices — the shared fixture for the stage-filter/cap tests.
 func newTestServerWithStages(t *testing.T, counts map[string]int) *Server {
 	t.Helper()
 	runDir := t.TempDir()
@@ -463,7 +444,7 @@ func newTestServerWithStages(t *testing.T, counts map[string]int) *Server {
 	for id := range counts {
 		stageIDs = append(stageIDs, id)
 	}
-	slices.Sort(stageIDs) // deterministic write order across stages
+	slices.Sort(stageIDs)
 	for _, id := range stageIDs {
 		writeNotices(t, runDir, id, counts[id])
 	}
@@ -471,7 +452,6 @@ func newTestServerWithStages(t *testing.T, counts map[string]int) *Server {
 }
 
 func TestHandleEvents_StageFilterReturnsOnlyThatStage(t *testing.T) {
-	// Build a run with two stages; assert ?stage=early returns only 'early' events.
 	srv := newTestServerWithStages(t, map[string]int{"early": 3, "noise": 50})
 	req := httptest.NewRequest("GET", "/api/events?stage=early", nil)
 	rr := httptest.NewRecorder()
@@ -489,7 +469,6 @@ func TestHandleEvents_StageFilterReturnsOnlyThatStage(t *testing.T) {
 }
 
 func TestHandleEvents_StageFilterCapsAt2000(t *testing.T) {
-	// 'noise' has > 2000 reconstructable events; ?stage=noise must cap at 2000.
 	srv := newTestServerWithStages(t, map[string]int{"noise": 2100})
 	req := httptest.NewRequest("GET", "/api/events?stage=noise", nil)
 	rr := httptest.NewRecorder()
@@ -502,7 +481,6 @@ func TestHandleEvents_StageFilterCapsAt2000(t *testing.T) {
 }
 
 func TestHandleEvents_GlobalCapRaisedTo10000(t *testing.T) {
-	// > 10000 events flow-wide; global response caps at 10000 (was 1000).
 	srv := newTestServerWithStages(t, map[string]int{"noise": 11000})
 	req := httptest.NewRequest("GET", "/api/events", nil)
 	rr := httptest.NewRecorder()
@@ -521,8 +499,7 @@ func TestReconstructEventHistory_PerStageReaches2000NotBottleneckedByMaxLines(t 
 		t.Fatal(err)
 	}
 
-	// 2500 parseable assistant tool_use lines in one phase log — well above the per-stage cap AND above
-	// maxLinesPerLog, so the read window is exercised too.
+	// Above both the per-stage cap and maxLinesPerLog.
 	var buf []byte
 	for i := 0; i < 2500; i++ {
 		buf = append(buf, []byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"echo `+strconv.Itoa(i)+`"}}]}}`+"\n")...)
@@ -548,7 +525,6 @@ func TestReconstructEventHistory_QAOnCompletedStageVisibleWithinCap(t *testing.T
 		t.Fatal(err)
 	}
 
-	// Q&A written FIRST, then 1500 later same-stage filler notices (< 2000).
 	implstagefiles.AppendNotice(runDir, stageID, string(bus.EventDialogQuestion), map[string]any{
 		"phase": "planning", "id": "q1", "title": "Which approach?",
 	})
@@ -558,7 +534,6 @@ func TestReconstructEventHistory_QAOnCompletedStageVisibleWithinCap(t *testing.T
 	writeNotices(t, runDir, stageID, 1500)
 
 	srv := newTestServerForRunDir(t, runDir, []string{stageID})
-	// Mark the stage done — the scenario is Q&A on an already-completed stage.
 	if err := writableStore(srv).Apply(&state.Transition{
 		StageID: stageID, From: state.StatusPending, To: state.StatusDone, Event: "done",
 	}); err != nil {
@@ -589,9 +564,7 @@ func TestReconstructEventHistory_QAOnCompletedStageVisibleWithinCap(t *testing.T
 
 func TestHandleEvents_StageFilterSurvivesFlowWideNoticeNoise(t *testing.T) {
 	runDir := t.TempDir()
-	// early: 5 notices written FIRST.
 	writeNotices(t, runDir, "early", 5)
-	// noise: 2000 notices written AFTER (dominate any flow-wide tail window).
 	writeNotices(t, runDir, "noise", 2000)
 	srv := newTestServerForRunDir(t, runDir, []string{"early", "noise"})
 	req := httptest.NewRequest("GET", "/api/events?stage=early", nil)
@@ -604,8 +577,6 @@ func TestHandleEvents_StageFilterSurvivesFlowWideNoticeNoise(t *testing.T) {
 	}
 }
 
-// A reconnecting client rebuilds the usage-limit feed from notices.jsonl alone: quota_wait / quota_reset /
-// quota_warning of the stage and of its helper tasks (filed under the root stage) replay with their RFC3339 data.
 func TestHandleEvents_QuotaNoticesReplayFromNoticesLog(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	implstagefiles.AppendNotice(runDir, testStageID, "quota_warning", map[string]string{
@@ -638,7 +609,7 @@ func TestHandleEvents_QuotaNoticesReplayFromNoticesLog(t *testing.T) {
 				}
 			}
 		}
-		slices.Sort(types) // notices written within one clock tick may tie on the timestamp
+		slices.Sort(types)
 		want := []string{"quota_reset", "quota_wait", "quota_wait", "quota_warning"}
 		if !slices.Equal(types, want) {
 			t.Errorf("%s: replayed quota notices = %v, want %v", query, types, want)

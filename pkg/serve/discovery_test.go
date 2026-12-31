@@ -99,7 +99,7 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-// After a laptop wakes the lease is long expired, yet the endpoint answers: the second probe must win.
+// After a laptop wakes the lease is long expired: the second probe must win.
 func TestClassifyReprobesBeforeCallingARunStale(t *testing.T) {
 	w := &fakeWorld{unknown: true, now: now0.Add(time.Hour), runtimes: map[string]Runtime{}}
 	d := w.discovery(t.TempDir())
@@ -142,7 +142,6 @@ func TestReapRemovesOnlyProvenExit(t *testing.T) {
 	}
 }
 
-// The process may have been replaced between the scan and the removal: the record is re-read and re-judged.
 func TestReapKeepsARecordThatChangedMeanwhile(t *testing.T) {
 	dir := t.TempDir()
 	old := baseRecord()

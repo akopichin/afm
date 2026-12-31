@@ -8,13 +8,13 @@ func TestRankMatch(t *testing.T) {
 		wantScore          int
 		wantOK             bool
 	}{
-		{"workspace.go", "workspace.go", "pkg/workspace.go", 0, true}, // exact basename
-		{"work", "workspace.go", "pkg/workspace.go", 1, true},         // basename prefix
-		{"space", "workspace.go", "pkg/workspace.go", 2, true},        // basename substring
-		{"pkg", "workspace.go", "pkg/workspace.go", 3, true},          // path-only match
-		{"folder", "file.ts", "folder/file.ts", 3, true},              // folder name via path
-		{"nope", "file.ts", "folder/file.ts", 0, false},               // no match
-		{"WORK", "workspace.go", "pkg/workspace.go", 1, true},         // case-insensitive
+		{"workspace.go", "workspace.go", "pkg/workspace.go", 0, true},
+		{"work", "workspace.go", "pkg/workspace.go", 1, true},
+		{"space", "workspace.go", "pkg/workspace.go", 2, true},
+		{"pkg", "workspace.go", "pkg/workspace.go", 3, true},
+		{"folder", "file.ts", "folder/file.ts", 3, true},
+		{"nope", "file.ts", "folder/file.ts", 0, false},
+		{"WORK", "workspace.go", "pkg/workspace.go", 1, true},
 	}
 	for _, c := range cases {
 		got, ok := rankMatch(toLowerASCII(c.needle), c.name, c.path)
@@ -36,7 +36,6 @@ func TestSortScored(t *testing.T) {
 	for _, r := range rs {
 		order = append(order, r.entry.Path)
 	}
-	// score asc, then shorter path, then lexical
 	want := []string{"match.go", "a.go", "b.go", "z/long/path/match.go"}
 	for i := range want {
 		if order[i] != want[i] {

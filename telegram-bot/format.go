@@ -16,7 +16,6 @@ var (
 
 func isFence(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), "```") }
 
-// toHTML turns the Markdown of agents into the HTML subset Telegram accepts.
 // Unknown markup stays visible as text.
 func toHTML(markdown string) string {
 	var out, code []string

@@ -15,7 +15,7 @@ type GitCatalog struct {
 	Directories []string `json:"directories"`
 }
 
-// DiscoverGit lists regular package manifests at one revision. A package at the requested root takes precedence.
+// A package at the requested root takes precedence.
 func DiscoverGit(ctx context.Context, src Source, cacheRoot string) (GitCatalog, error) {
 	if err := checkGitSource(src, ""); err != nil {
 		return GitCatalog{}, err

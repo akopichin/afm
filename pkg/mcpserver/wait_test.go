@@ -14,10 +14,8 @@ type waitOutcome struct {
 	err error
 }
 
-// startWait runs a wait in the background and returns where its outcome arrives.
 func (h *harness) startWait(ctx context.Context, cursor string, seconds int) <-chan waitOutcome {
-	// The notifier takes its baseline before registering its ticker; starting the wait after that keeps a
-	// baseline broadcast from waking it spuriously.
+	// Waiting for the baseline first keeps its broadcast from waking the wait spuriously.
 	if err := h.svc.ensureNotifier(); err != nil {
 		h.t.Fatal(err)
 	}
@@ -30,7 +28,7 @@ func (h *harness) startWait(ctx context.Context, cursor string, seconds int) <-c
 	return out
 }
 
-// parked waits until the notifier ticker and the wait's own timer are both registered on the fake clock.
+// Waits for the notifier ticker and the wait's timer.
 func (h *harness) parked() { h.clk.BlockUntil(2) }
 
 func recv(t *testing.T, ch <-chan waitOutcome) waitOutcome {
@@ -141,7 +139,7 @@ func TestWaitWakesOnTickForFileChanges(t *testing.T) {
 	out := h.startWait(context.Background(), h.cursor(), 30)
 	h.parked()
 
-	// A question file is written by the agent: no bus event, only the periodic recompute can see it.
+	// A question file raises no bus event: only the periodic recompute sees it.
 	h.ask("a", "q1", "now?")
 	h.clk.Advance(pollInterval)
 
@@ -232,7 +230,6 @@ func TestWaitCapacityLimit(t *testing.T) {
 			t.Fatalf("outcome = %+v", got)
 		}
 	}
-	// The slots are free again.
 	if _, err := h.svc.wait(context.Background(), runWaitInput{RunID: "run-1", Cursor: "v1:run-1:stale"}); err != nil {
 		t.Fatalf("after release: %v", err)
 	}
@@ -263,7 +260,7 @@ func TestWaitWakesOnPlanRevisionChange(t *testing.T) {
 	out := h.startWait(context.Background(), cursor, 30)
 	h.parked()
 
-	// The plan is revised while the stage stays awaiting approval: no status change and no bus event.
+	// A revised plan changes no status and raises no bus event.
 	h.writeFile("plan/plan.md", "second plan")
 	h.approval.snaps["plan"] = controlSnapWithPlan("rev-2", "second plan")
 	h.clk.Advance(pollInterval)

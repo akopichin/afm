@@ -25,9 +25,9 @@ function readStore(){
 }
 const state = readStore();
 document.documentElement.dataset.theme=state.theme==='light'?'light':'dark';
-// Projects and library sources belong to the main process; only the demo keeps them in the page.
+// Projects and library sources belong to main; only the demo keeps them in the page.
 if(!isDemo){state.projects=[];state.sources=[];state.chat=[]}
-// The real assistant's providers and conversation belong to the main process; these stay until it answers.
+// Placeholders until main answers.
 if(!isDemo)state.models=[{id:'claude',name:'Claude Code'},{id:'codex',name:'Codex'}].map(m=>({...m,model:'CLI default',auth:'Checking…',permission:'ask',levels:[],permissions:['ask','read','edit','yolo'],modes:{}}));
 const projects = state.projects;
 function save(){try{localStorage.setItem(storeKey,JSON.stringify(isDemo?state:{...state,projects:[],sources:[],chat:[],models:[],profile:''}))}catch{}}
@@ -43,5 +43,4 @@ if(isDemo&&!state.attentionSeeded){
   if(checkout){checkout.liveNotice=true;checkout.noticeAt=now-60000}
   state.attentionSeeded=true;save();
 }
-// Notices the main process found in running stages; the demo derives its own from sample runs.
 let attentionItems=[];

@@ -17,7 +17,7 @@ const MaxStagePlanBytes = 256 << 10
 
 const (
 	stagePlanVersion = 1
-	// maxPlannedIDBytes keeps an id, which an agent makes up, within what file systems take as a directory name.
+	// An agent makes up ids, so keep them within what file systems take as a directory name.
 	maxPlannedIDBytes = 100
 )
 
@@ -26,13 +26,12 @@ var (
 	plannedStageKeys = []string{"id", "template", "name", "task", keyDependsOn}
 )
 
-// StagePlan is the file an insertion point reads: the stages a stage of the run decided to add there.
+// StagePlan is the file an insertion point reads: the stages to add there.
 type StagePlan struct {
 	Stages []PlannedStage `json:"stages"`
 }
 
-// PlannedStage is one stage to add. It picks a template and gives it a task; what runs and how it is checked is the
-// template's alone.
+// PlannedStage picks a template and gives it a task; what runs and how it is checked is the template's alone.
 type PlannedStage struct {
 	ID       string `json:"id"`
 	Template string `json:"template"`
@@ -42,8 +41,7 @@ type PlannedStage struct {
 	DependsOn []string `json:"depends_on,omitempty"`
 }
 
-// CheckStagePlan reads a stage plan file and validates it against the run (see Validate). The error names, one per
-// line, everything the file must change; a plan is returned only without one.
+// CheckStagePlan parses and validates a stage plan; the error lists all to fix, and a plan comes only without one.
 func CheckStagePlan(data []byte, templates map[string]Stage, taken []string, limit int) (StagePlan, error) {
 	plan, readErr := ParseStagePlan(data)
 	if err := errors.Join(readErr, plan.Validate(templates, taken, limit)); err != nil {
@@ -52,8 +50,7 @@ func CheckStagePlan(data []byte, templates map[string]Stage, taken []string, lim
 	return plan, nil
 }
 
-// ParseStagePlan reads the format of a stage plan file and names everything wrong with it. The plan holds what could
-// be read next to an error, so that Validate can go on from there.
+// ParseStagePlan names everything wrong with a plan file; next to an error it still returns what could be read.
 func ParseStagePlan(data []byte) (StagePlan, error) {
 	if len(data) > MaxStagePlanBytes {
 		return StagePlan{}, fmt.Errorf("the file is %d bytes, the limit is %d", len(data), MaxStagePlanBytes)
@@ -90,7 +87,7 @@ func ParseStagePlan(data []byte) (StagePlan, error) {
 	return plan, errors.Join(errs...)
 }
 
-// validUTF8Len returns how many bytes at the start of data are valid UTF-8.
+// validUTF8Len returns how many leading bytes of data are valid UTF-8.
 func validUTF8Len(data []byte) int {
 	n := 0
 	for n < len(data) {
@@ -129,8 +126,7 @@ func parsePlannedStage(index int, data []byte) (PlannedStage, []error) {
 	return s, errs
 }
 
-// Validate checks the plan against the run it is added to. templates are the flow's, taken holds the id of every stage
-// of the run, the insertion point included, and limit is StagePlanLimit of that point.
+// Validate checks the plan against the run; taken holds all its stage ids, limit is StagePlanLimit of the point.
 func (p StagePlan) Validate(templates map[string]Stage, taken []string, limit int) error {
 	var errs []error
 	if len(p.Stages) > limit {
@@ -180,7 +176,6 @@ func (p StagePlan) Validate(templates map[string]Stage, taken []string, limit in
 	return errors.Join(errs...)
 }
 
-// at names the stage in an error: its place in the plan and its id, when it has one.
 func (s PlannedStage) at(index int) string {
 	if s.ID == "" {
 		return fmt.Sprintf("stages[%d]", index)
@@ -199,7 +194,7 @@ func templateNames(templates map[string]Stage) string {
 	return strings.Join(names, ", ")
 }
 
-// quoted cuts long text of the file short: many errors may repeat it.
+// quoted cuts long text short: many errors may repeat it.
 func quoted(s string) string {
 	if len(s) > maxPlannedIDBytes {
 		s = s[:maxPlannedIDBytes] + "..."
@@ -207,8 +202,7 @@ func quoted(s string) string {
 	return strconv.Quote(s)
 }
 
-// jsonFields splits a JSON object into its fields and lists the repeated keys; ok is false for any other value.
-// Decoding into a struct would accept a key in any letter case and drop the first of two equal keys silently.
+// Decoding into a struct would accept a key in any letter case and silently drop the first of two equal keys.
 func jsonFields(data []byte) (fields map[string]json.RawMessage, repeated []string, ok bool) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
@@ -246,7 +240,6 @@ func checkFieldNames(at, what string, fields map[string]json.RawMessage, repeate
 	return errs
 }
 
-// decodeText reads an optional string field.
 func decodeText(fields map[string]json.RawMessage, key string, dst *string) error {
 	raw, ok := fields[key]
 	if !ok {
@@ -255,7 +248,7 @@ func decodeText(fields map[string]json.RawMessage, key string, dst *string) erro
 	return decodeString(raw, key, dst)
 }
 
-// decodeString refuses null: it says nothing an absent value does not.
+// null is refused: it says nothing an absent value does not.
 func decodeString(raw []byte, what string, dst *string) error {
 	var text *string
 	if json.Unmarshal(raw, &text) != nil || text == nil {
@@ -265,7 +258,7 @@ func decodeString(raw []byte, what string, dst *string) error {
 	return nil
 }
 
-// decodeDependsOn keeps every id it can read, so that a wrong one does not hide what is wrong with the others.
+// Keeps every readable id, so a wrong one does not hide the other errors.
 func decodeDependsOn(fields map[string]json.RawMessage, dst *[]string) []error {
 	raw, ok := fields[keyDependsOn]
 	if !ok {

@@ -15,10 +15,8 @@ class StubWebSocket {
   close() {}
 }
 
-// down — the server is gone: every request fails like a killed process.
 type StatusState = { analytics: { revision: string; mode: string; models?: number; agents?: number } | null; runId: string; down?: boolean }
 
-// serve answers /api/status from the mutable state and /api/usage/analytics from the golden fixtures.
 function serve(state: StatusState): void {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     if (state.down === true) throw new TypeError('Failed to fetch')
@@ -44,7 +42,7 @@ function serve(state: StatusState): void {
   })
 }
 
-// STATUS_POLL_MS — the /api/status poll interval of useStatus.
+// Poll interval of useStatus.
 const STATUS_POLL_MS = 3_000
 
 const analyticsCalls = (): string[] =>
@@ -194,7 +192,6 @@ describe('App — Models & agents', () => {
     expect(totals()).not.toBe(ticking)
     expect(screen.queryByText(/showing the last data/i)).toBeNull()
 
-    // The regular status poll notices the loss and the return; one poll interval is enough for each.
     state.down = true
     await advance(STATUS_POLL_MS)
     expect(screen.getByText(/showing the last data/i)).toBeInTheDocument()
@@ -208,7 +205,7 @@ describe('App — Models & agents', () => {
     await advance(STATUS_POLL_MS)
     expect(screen.queryByText(/showing the last data/i)).toBeNull()
     expect(screen.getByRole('table', { name: /usage by/i })).toBeInTheDocument()
-    // The revision did not change: neither the loss nor the return asks for analytics again.
+    // The revision did not change, so analytics is not asked again.
     expect(analyticsCalls()).toHaveLength(1)
   })
 })

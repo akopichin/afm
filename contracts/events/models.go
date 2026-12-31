@@ -1,4 +1,4 @@
-// Package bus defines the values exchanged with the execution engine.
+// Package events defines the values exchanged with the execution engine.
 package events
 
 type Event struct {

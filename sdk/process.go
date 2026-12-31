@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Variables rather than constants so unit tests can shorten them; they are not public settings.
+// Variables so that tests can shorten them.
 var (
 	// shutdownGrace exceeds afm's own drain (15s agents, 2s pipes, 5s Assistant) so SIGINT is not cut short.
 	shutdownGrace      = 30 * time.Second
@@ -21,7 +21,7 @@ var (
 	processWaitDelay = 5 * time.Second
 )
 
-// tailBuffer keeps only the last max bytes written, so a chatty afm cannot grow client memory.
+// A chatty afm must not grow client memory.
 type tailBuffer struct {
 	mu  sync.Mutex
 	max int
@@ -44,7 +44,7 @@ func (b *tailBuffer) String() string {
 	return strings.TrimSpace(string(b.buf))
 }
 
-// watchProcess is the only caller of cmd.Wait; it fixes the outcome and frees the slot before signalling exit.
+// The only caller of cmd.Wait; it fixes the outcome and frees the slot before signalling exit.
 func (r *Run) watchProcess(release func()) {
 	err := r.cmd.Wait()
 	// A child holding the pipes after a clean exit is not a failure of afm itself.
@@ -59,14 +59,13 @@ func (r *Run) watchProcess(release func()) {
 	close(r.exited)
 }
 
-// diedOfSIGKILL tells our Kill apart from any other signal death (SIGTERM, an external signal).
+// Tells our Kill apart from any other signal death.
 func diedOfSIGKILL(state *os.ProcessState) bool {
 	status, ok := state.Sys().(syscall.WaitStatus)
 	return ok && status.Signaled() && status.Signal() == syscall.SIGKILL
 }
 
-// kill records a Kill only when it reached a process that was not yet reaped, so killMu orders it before
-// watchProcess classifies the exit.
+// Records a Kill only for a process not yet reaped; killMu orders it before watchProcess classifies the exit.
 func (r *Run) kill() {
 	r.killMu.Lock()
 	defer r.killMu.Unlock()
@@ -75,7 +74,6 @@ func (r *Run) kill() {
 	}
 }
 
-// stop sends SIGINT once, then kills afm if it is still running when ctx ends, and waits for the process to be reaped.
 func (r *Run) stop(ctx context.Context) {
 	r.interruptOnce.Do(func() { _ = r.cmd.Process.Signal(os.Interrupt) })
 	select {
@@ -87,8 +85,7 @@ func (r *Run) stop(ctx context.Context) {
 	<-r.exited
 }
 
-// Shutdown stops the afm process started by this Client: SIGINT, then Kill once ctx ends (30s when ctx has
-// no deadline). Repeated and concurrent calls return the same result.
+// Shutdown sends SIGINT, then Kill once ctx ends (30s without a deadline). Repeated calls return the same result.
 func (r *Run) Shutdown(ctx context.Context) error {
 	if r.cmd == nil {
 		return fmt.Errorf("afmsdk: Shutdown: %w", ErrNotOwned)

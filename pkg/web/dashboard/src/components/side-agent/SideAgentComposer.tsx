@@ -14,28 +14,19 @@ const MAX_TEXTAREA_HEIGHT = 200
 export type SideAgentComposerProps = {
   draft: string
   onDraftChange: (value: string) => void
-  // Отправить текущий черновик. Вызывается только при непустом (trim) тексте и
-  // когда предыдущая отправка уже принята сервером (submitting).
+  // Только при непустом тексте; зовётся, пока предыдущая отправка принята.
   onSend: () => void
-  // Stop доступен только для хода из модального окна; Mesh-ход нельзя прервать отсюда.
   onStop?: () => void
   running: boolean
-  // submitting — идёт только HTTP-приём сообщения: Send заблокирован до ответа сервера, но не до ответа модели.
+  // Идёт только HTTP-приём: Send заблокирован до ответа сервера, а не модели.
   submitting?: boolean
-  // quote — приложенная цитата (openWith). Чип рендерится только когда не null; сама цитата не делает
-  // сообщение отправляемым — draft всё равно должен быть непустым.
   quote?: string | null
-  // onCancelQuote — снять приложенную цитату (✕ на чипе).
   onCancelQuote?: () => void
-  // assistantProfiles — роли, доступные для @mention (T4.2). Пустой список (в т.ч. когда collaboration
-  // capability выключена — вызывающий просто не грузит профили) делает меню недостижимым: filterMentionProfiles
-  // на пустом массиве всегда отдаёт [], так что AssistantMentionMenu никогда не рендерится — отдельного
-  // флага "выключено" не нужно (TestMention_HiddenWhenCapabilityOff).
+  // Пустой список (и при выключенной collaboration) делает меню недостижимым, отдельный флаг не нужен.
   assistantProfiles?: AssistantProfile[]
 }
 
-// SideAgentComposer — свой композер беседы. Поле и Send доступны и во время работы агента: сообщение
-// встаёт в серверную очередь (Send блокируется только на время HTTP-приёма).
+// Send доступен и во время работы агента: сообщение встаёт в серверную очередь.
 export function SideAgentComposer({
   draft,
   onDraftChange,
@@ -79,8 +70,7 @@ export function SideAgentComposer({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
-    // The first Escape only closes the suggestions (the hook stops it from bubbling), so it does not close
-    // the conversation modal too (TestMention_EscapeClosesSuggestionsThenModal); the second one bubbles.
+    // The first Escape only closes the suggestions, not the modal; the second one bubbles.
     if (mention.onKeyDown(e)) return
     handleTextareaSubmit(e, submit, canSend)
   }

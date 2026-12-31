@@ -17,23 +17,20 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// afmExitTestChildEnv selects a fixture and runs check in a child test process, exiting with runMain's
-// code.
+// Selects a fixture and runs check in a child test process.
 const afmExitTestChildEnv = "AFM_EXIT_TEST_CHILD"
 
-// afmRunTestChildArgsEnv carries a JSON array of runMain arguments: the child test process runs them and
-// exits with their code, so a test can send it a real SIGINT and observe the exit code.
+// JSON array of runMain arguments for the child, so a test can send it a real SIGINT.
 const afmRunTestChildArgsEnv = "AFM_RUN_TEST_CHILD_ARGS"
 
-// afmRunTestHostEnv делает дочерний afm хостом и в контейнере, где идут тесты: маркер контейнера выключил бы Docker-режим.
+// Маркер контейнера выключил бы Docker-режим у дочернего afm.
 const afmRunTestHostEnv = "AFM_RUN_TEST_HOST"
 
-// afmRunTestRequestedDrainEnv задаёт дочернему afm срок после Ctrl+C (см. TestMain): ход Assistant после SIGINT движок
-// добивает SIGKILL через 15 s, и «не кончается» он только при сроке короче этого.
+// SIGKILL движка приходит через 15s после SIGINT: ход «не кончается» только при сроке короче.
 const afmRunTestRequestedDrainEnv = "AFM_RUN_TEST_REQUESTED_DRAIN_PERIOD"
 
 func TestMain(m *testing.M) {
-	// Агенты запусков из тестов живут в группе-якоре; без него их потомки переживали бы тест.
+	// Агенты живут в группе-якоре; без него их потомки переживали бы тест.
 	if host.Bootstrap(os.Args) {
 		return
 	}
@@ -66,11 +63,9 @@ func TestMain(m *testing.M) {
 		os.Exit(runMain([]string{"check"})) //nolint:revive // deliberate custom exit code, see comment above
 		return
 	}
-	// Runs publish themselves under ~/.afm/active-runs; tests must never use the developer's registry.
+	// Runs publish themselves under ~/.afm/active-runs; tests must not use the developer's registry.
 	cleanup := testenv.Isolate()
 	defer cleanup()
-	// No explicit os.Exit(m.Run()) needed: the `go test` runner applies
-	// m.Run()'s exit code automatically once TestMain returns (Go 1.15+).
 	m.Run()
 }
 
@@ -93,14 +88,11 @@ func TestExitError_ProcessExitCode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(runDir, "events.jsonl"), data, 0644); err != nil {
 		t.Fatal(err)
 	}
-	// A complete (newline-terminated) line that isn't valid JSON: Load
-	// returns ErrCorruptUsage for this, never a torn-tail false positive.
+	// Newline-terminated invalid line: ErrCorruptUsage, not a torn tail.
 	if err := os.WriteFile(filepath.Join(runDir, "usage.jsonl"), []byte("not valid json\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	// os.Args[0] is the path to this very test binary (compiled by `go test`), not user/network input — the
-	// standard os/exec "helper process" re-exec pattern.
 	cmd := exec.Command(os.Args[0]) //nolint:gosec // G702: os.Args[0] here is the test binary itself
 	cmd.Env = append(os.Environ(), afmExitTestChildEnv+"="+dir)
 	runErr := cmd.Run()
@@ -148,8 +140,7 @@ func TestRunMain_ExitErrorSilentSuppressesPrinting(t *testing.T) {
 	}
 }
 
-// TestRunExitError_InterruptIsNotAUsageError: Ctrl+C ends the run with a silent exit 130 (main prints no usage);
-// any other run error stays an ordinary error.
+// Exit 130 is silent: main prints no usage.
 func TestRunExitError_InterruptIsNotAUsageError(t *testing.T) {
 	interrupted, cancel := context.WithCancel(context.Background())
 	cancel()

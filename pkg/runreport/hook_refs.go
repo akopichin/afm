@@ -12,16 +12,13 @@ import (
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 )
 
-// hookRefsFile is where a run keeps the secret references of its hooks, never their values. A plain flow file is
-// the only declaration of its hooks and is not stored with the run, so the references are what lets a report mask
-// a title the way the live run did.
+// Secret references of hooks, never values: a plain flow file is not stored with the run, so a report needs them.
 const hookRefsFile = "hook-secret-refs.json"
 
 type hookRefs struct {
 	Refs []lifecyclehooks.SecretRef `json:"refs"`
 }
 
-// WriteHookRefs records the secret references of hooks in runDir.
 func WriteHookRefs(runDir string, hooks []lifecyclehooks.RegisteredHook) error {
 	var refs []lifecyclehooks.SecretRef
 	for _, h := range hooks {
@@ -37,7 +34,7 @@ func WriteHookRefs(runDir string, hooks []lifecyclehooks.RegisteredHook) error {
 	return fsutil.AtomicWriteFile(filepath.Join(runDir, hookRefsFile), data, 0o600)
 }
 
-// readHookRefs returns the references a run recorded; none for a run from before the record or an unreadable one.
+// None for an old or unreadable record.
 func readHookRefs(runDir string) []lifecyclehooks.SecretRef {
 	data, err := os.ReadFile(filepath.Join(runDir, hookRefsFile)) //nolint:gosec // a fixed name inside the run directory
 	if err != nil {

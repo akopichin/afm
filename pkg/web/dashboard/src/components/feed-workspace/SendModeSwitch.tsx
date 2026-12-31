@@ -3,13 +3,12 @@ import type { ComposerMode } from './composer-draft'
 
 type SendModeSwitchProps = {
   mode: ComposerMode
-  // restartShown — Restart with note is offered while the stage takes it, and stays while it is the chosen mode.
+  // Stays while it is the chosen mode.
   restartShown: boolean
   onSelect: (mode: ComposerMode) => void
 }
 
-// SendModeSwitch — "Send as": how Send delivers the one input. Choosing a mode sends nothing and leaves the
-// keyboard focus on the button; there are no panels, so it is a pressed-button group, not tabs.
+// No panels, so a pressed-button group, not tabs.
 export function SendModeSwitch({ mode, restartShown, onSelect }: SendModeSwitchProps): ReactElement {
   return (
     <div className="feed-composer-modes" role="group" aria-label="Send as">

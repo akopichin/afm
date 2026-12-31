@@ -7,21 +7,15 @@ import (
 	"strings"
 )
 
-// Flow-state strings, hoisted to constants (goconst: min-occurrences 2 counts test-file uses too).
 const (
 	reviewStateNone   = "none"
 	reviewStatePaused = "paused"
 )
 
-// pathFlowNotes is the exact (no trailing id) notes-collection path — used
-// by both the GET/POST cases in routeFlowNotes below.
 const pathFlowNotes = "/api/flow/notes"
 
-// maxNoteBodyBytes bounds a single notes add/update request body.
 const maxNoteBodyBytes = 128 << 10
 
-// routeFlow dispatches POST /api/flow/pause, /api/flow/notes/inject, /api/flow/notes/cancel, and the notes
-// CRUD routes under /api/flow/notes to their handlers.
 func (s *Server) routeFlow(w http.ResponseWriter, r *http.Request) {
 	if s.flowActions == nil {
 		http.NotFound(w, r)
@@ -41,8 +35,6 @@ func (s *Server) routeFlow(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// routeFlowNotes dispatches the notes CRUD routes: GET/POST on /api/flow/notes (list/add), PUT/DELETE on
-// /api/flow/notes/{id} (update/delete a single note).
 func (s *Server) routeFlowNotes(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == pathFlowNotes && r.Method == http.MethodGet:
@@ -58,8 +50,7 @@ func (s *Server) routeFlowNotes(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleNotesList returns every currently collected review note plus the notes-list revision. Safe to call
-// regardless of pause state — ListNotes has no pause gate.
+// No pause gate.
 func (s *Server) handleNotesList(w http.ResponseWriter, r *http.Request) {
 	notes, err := s.flowActions.ListNotes()
 	if err != nil {
@@ -70,7 +61,6 @@ func (s *Server) handleNotesList(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"rev": notes.Rev, "notes": notes.Notes})
 }
 
-// handleNotesAdd adds a review note.
 func (s *Server) handleNotesAdd(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Root        string `json:"root"`
@@ -93,7 +83,6 @@ func (s *Server) handleNotesAdd(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"note": note, "rev": rev})
 }
 
-// handleNotesUpdate edits the text of an existing note ({id} from the path).
 func (s *Server) handleNotesUpdate(w http.ResponseWriter, r *http.Request) {
 	id := extractStageID(r.URL.Path, "/api/flow/notes/", "")
 	var req struct {
@@ -117,8 +106,7 @@ func (s *Server) handleNotesUpdate(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"rev": rev})
 }
 
-// handleNotesDelete removes an existing note ({id} from the path,
-// expected_rev from the query string — DELETE has no conventional body).
+// expected_rev comes from the query: DELETE has no conventional body.
 func (s *Server) handleNotesDelete(w http.ResponseWriter, r *http.Request) {
 	id := extractStageID(r.URL.Path, "/api/flow/notes/", "")
 	if id == "" {
@@ -139,8 +127,6 @@ func (s *Server) handleNotesDelete(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"rev": rev})
 }
 
-// handleFlowPause holds every active stage for review and returns the ids
-// it actually paused.
 func (s *Server) handleFlowPause(w http.ResponseWriter, r *http.Request) {
 	ids, err := s.flowActions.PauseFlow(r.Context())
 	if err != nil {
@@ -151,8 +137,6 @@ func (s *Server) handleFlowPause(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"paused_stages": ids})
 }
 
-// handleFlowInject closes the review-pause round by injecting the collected
-// notes into the target stage and resuming the flow.
 func (s *Server) handleFlowInject(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		StageID string `json:"stage_id"`
@@ -169,8 +153,6 @@ func (s *Server) handleFlowInject(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "resuming"})
 }
 
-// handleFlowCancel closes the review-pause round by discarding the
-// collected notes and resuming the flow.
 func (s *Server) handleFlowCancel(w http.ResponseWriter, r *http.Request) {
 	if err := s.flowActions.CancelNotesAndResume(r.Context()); err != nil {
 		s.writeError(w, err)

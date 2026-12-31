@@ -10,7 +10,7 @@ function renderTable(data: UsageAnalytics, since = 0) {
   return analytics
 }
 
-// The golden breakdown groups by agent; model rows come from the comparison rows of the charts fixture.
+// The golden breakdown groups by agent; model rows come from the charts fixture.
 function byModel(name: string): UsageAnalytics {
   const charts = fixture(name)
   return { ...charts, view: 'breakdown', query: { ...charts.query, view: 'breakdown' }, breakdown: { group: 'model', rows: charts.charts?.comparison ?? [] }, charts: null }
@@ -96,7 +96,6 @@ describe('BreakdownTable by model', () => {
 })
 
 describe('BreakdownTable model meta', () => {
-  // withAgents sets the per-row agents count and channel of the first model row, as the server sends them.
   function withFirstRow(agents: number | null, channel: string): UsageAnalytics {
     const data = byModel('full-charts')
     const rows = (data.breakdown?.rows ?? []).map((row, i) =>

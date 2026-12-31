@@ -5,7 +5,7 @@ import (
 	"github.com/akopichin/afm/contracts/skills"
 )
 
-// Execution contains only resolved execution settings; transports and product flags stay with the caller.
+// Execution holds resolved execution settings; transports and product flags stay with the caller.
 type Execution struct {
 	Client        ClientConfig
 	Executor      ExecutorConfig
@@ -22,7 +22,7 @@ type Execution struct {
 	AddStage      AddStageConfig
 }
 
-// Execution resolves the product configuration into library inputs without UI or server settings.
+// Execution resolves the config without UI or server settings.
 func (c Config) Execution() Execution {
 	return Execution{
 		Client:        c.Client,

@@ -59,7 +59,6 @@ func TestMergeRunBinding(t *testing.T) {
 	}
 }
 
-// managedAt saves a receipt for requestID whose process was last seen serving runID.
 func managedAt(t *testing.T, h *Host, requestID, runID string) string {
 	t.Helper()
 	if _, _, err := h.CreateReceipt(requestID, baseParams, LaunchIdentity{}, now0); err != nil {
@@ -78,8 +77,7 @@ func startupApp(h *Host, inv *Inventory) *App {
 	return &App{host: h, inventory: inv, opts: Options{Log: io.Discard}}
 }
 
-// The host may start only after the process went through cycles it never saw and exited: what its record knows is
-// saved before the record is removed, so the reports of every cycle still resolve.
+// Cycles the host never saw must be saved before the record is removed.
 func TestStartupReapSavesTheExitedRecordsRunsFirst(t *testing.T) {
 	w := &fakeWorld{} // the process is gone and its endpoint silent
 	inv, h, regDir := newInventory(t, w)
@@ -142,8 +140,7 @@ func TestStartupReapSavesTheRunsOfAnAttachedProcess(t *testing.T) {
 	}
 }
 
-// An attached process that has a registry record follows its cycles in attached.json too, so they resolve after
-// the process and its record are gone.
+// Its cycles go to attached.json, so they resolve after the process and record are gone.
 func TestRegisteredAttachmentKeepsItsRunsAfterExit(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{100: "m1"}}
 	inv, _, regDir := newInventory(t, w)
@@ -230,7 +227,7 @@ func TestAttachingAgainKeepsWhatTheHostKnew(t *testing.T) {
 	})
 }
 
-// A record that names a launch but not the instance the host gave it is another process: nothing is merged.
+// Same launch, another instance: another process.
 func TestRecordOfAnotherInstanceIsNotMergedIntoTheLaunch(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{100: "m1"}}
 	inv, h, regDir := newInventory(t, w)
@@ -256,8 +253,7 @@ func TestRecordOfAnotherInstanceIsNotMergedIntoTheLaunch(t *testing.T) {
 	}
 }
 
-// probeScript answers every probe with the current runtime; a held probe waits for its release and then answers
-// what it was told, so a test can order a slow observation after a faster one.
+// A held probe answers what it was told, so a test can order a slow observation after a faster one.
 type probeScript struct {
 	instance string
 	mu       sync.Mutex
@@ -276,7 +272,6 @@ func (p *probeScript) answer(runID string) Runtime {
 
 func (p *probeScript) set(runID string) { p.mu.Lock(); p.runID = runID; p.mu.Unlock() }
 
-// hold makes the next probe wait for release and answer runID.
 func (p *probeScript) hold(runID string) *heldProbe {
 	h := &heldProbe{answer: p.answer(runID), entered: make(chan struct{}), release: make(chan struct{})}
 	p.mu.Lock()
@@ -298,8 +293,6 @@ func (p *probeScript) probe(context.Context, string) (Runtime, error) {
 	return h.answer, nil
 }
 
-// raceObservations runs slow until its probe is held, lets fast observe fresh and commit, then releases slow and
-// joins it.
 func raceObservations(t *testing.T, probes *probeScript, slowRun, fastRun string, slow, fast func() error) {
 	t.Helper()
 	held := probes.hold(slowRun)
@@ -333,8 +326,7 @@ func raceObservations(t *testing.T, probes *probeScript, slowRun, fastRun string
 	}
 }
 
-// A reattach whose probe answered before another attach committed a newer run must not move the binding back,
-// and the run it saw is still a run of the process.
+// A delayed probe must not move the binding back, and its run is still a run of the process.
 func TestADelayedReattachCannotMoveTheRunBack(t *testing.T) {
 	const endpoint = "http://127.0.0.1:9007"
 	inv, h, _ := newInventory(t, &fakeWorld{})
@@ -359,14 +351,12 @@ func TestADelayedReattachCannotMoveTheRunBack(t *testing.T) {
 	}
 }
 
-// Every producer of an observation reads the binding and the registry before it probes: a slower observation then
-// never moves the run back, even once the record names the newer run, and the run it saw stays findable.
+// Binding and registry are read before probing, so a slower observation never moves the run back.
 func TestARacingObservationKeepsTheNewerRunAndItsOwn(t *testing.T) {
 	type producer struct {
-		// instance is who the process answers as; setup leaves it bound to run-1 and returns how to read the binding
-		// and how to observe once.
+		// setup leaves the process bound to run-1.
 		instance string
-		// record marks the process's registry record; nil means the process has none.
+		// nil: the process has no record.
 		record func(*runregistry.Record)
 		setup  func(t *testing.T, inv *Inventory, h *Host, regDir string) (read func() runBinding, observe func() error)
 	}
@@ -428,7 +418,7 @@ func TestARacingObservationKeepsTheNewerRunAndItsOwn(t *testing.T) {
 			read, observe := p.setup(t, inv, h, regDir)
 			fast := observe
 			if p.record != nil {
-				// While the slower observation waits for its answer, the process moves on and its record says so.
+				// The process moves on while the slower observation waits.
 				fast = func() error {
 					publish(t, regDir, func(r *runregistry.Record) {
 						p.record(r)
@@ -449,8 +439,7 @@ func TestARacingObservationKeepsTheNewerRunAndItsOwn(t *testing.T) {
 	}
 }
 
-// A raced observation can be the newer one: it is kept as an earlier run, and the next answer of the process
-// makes it current again instead of leaving the binding behind for good.
+// A raced observation may be newer: it is kept as earlier, and the next answer makes it current again.
 func TestTheNextAnswerRepairsARunFiledAsEarlier(t *testing.T) {
 	inv, h, regDir := newInventory(t, &fakeWorld{markers: map[int]string{100: "m1"}})
 	probes := &probeScript{instance: launchInstance("req"), runID: "run-1"}
@@ -474,8 +463,7 @@ func TestTheNextAnswerRepairsARunFiledAsEarlier(t *testing.T) {
 	}
 }
 
-// The process exits while the watcher waits for its answer: the run it answered still belongs to the launch, and
-// the launch stays over.
+// The answered run still belongs to the launch, and the launch stays over.
 func TestAnObservationOvertakenByTheExitKeepsItsRun(t *testing.T) {
 	inv, h, regDir := newInventory(t, &fakeWorld{markers: map[int]string{100: "m1"}})
 	instance := launchInstance("req")
@@ -516,8 +504,7 @@ func TestAnObservationOvertakenByTheExitKeepsItsRun(t *testing.T) {
 	}
 }
 
-// Startup sees a live process serve a cycle the host did not know. The process may then exit and drop its record
-// before anything else looks, so the startup scan saves that cycle itself.
+// The process may exit before anything else looks, so the startup scan saves the cycle.
 func TestStartupScanSavesALiveObservation(t *testing.T) {
 	for name, attached := range map[string]bool{"managed": false, "attached": true} {
 		t.Run(name, func(t *testing.T) {
@@ -553,8 +540,7 @@ func TestStartupScanSavesALiveObservation(t *testing.T) {
 	}
 }
 
-// Startup read a record of a cycle the host did not know, then the process unlinked it and exited before the
-// process check: the recheck finds no record, so the scan's own observation is what keeps that cycle.
+// The record vanishes before the process check: only the scan's observation keeps that cycle.
 func TestStartupSavesAnExitedObservationWhoseRecordVanished(t *testing.T) {
 	for name, attached := range map[string]bool{"managed": false, "attached": true} {
 		t.Run(name, func(t *testing.T) {
@@ -600,8 +586,7 @@ func TestStartupSavesAnExitedObservationWhoseRecordVanished(t *testing.T) {
 	}
 }
 
-// Startup judged a container's record exited, but the recheck before removing it finds the container answering:
-// that answer is an observation too and is saved before it is dropped.
+// A container answering at the recheck is an observation too and is saved.
 func TestStartupRecheckSavesWhatTheRunAnswered(t *testing.T) {
 	w := &fakeWorld{}
 	inv, h, regDir := newInventory(t, w)
@@ -629,8 +614,7 @@ func TestStartupRecheckSavesWhatTheRunAnswered(t *testing.T) {
 	}
 }
 
-// The reaper's last look at a Docker run whose container still answers is an observation too: the cycle it saw
-// resolves after the container is gone.
+// The reaper's last look at an orphaned container is an observation too.
 func TestReaperSavesTheCycleAnOrphanedContainerServes(t *testing.T) {
 	w := &fakeWorld{} // the host-side process is gone
 	inv, h, regDir := newInventory(t, w)
@@ -655,8 +639,7 @@ func TestReaperSavesTheCycleAnOrphanedContainerServes(t *testing.T) {
 	}
 }
 
-// An uncertain launch's deadline passes while a listing finds its process. The expiry decided on the older receipt
-// must not mark lost a launch whose process is known by now: admission would stop counting a live process.
+// An expiry decided on an older receipt must not mark lost a live process: admission would stop counting it.
 func TestUncertainExpiryKeepsAProcessFoundMeanwhile(t *testing.T) {
 	w := &fakeWorld{markers: map[int]string{100: "m1"}}
 	inv, h, regDir := newInventory(t, w)
@@ -673,7 +656,7 @@ func TestUncertainExpiryKeepsAProcessFoundMeanwhile(t *testing.T) {
 	var hold atomic.Bool
 	hold.Store(true)
 	l := NewLauncher(LauncherConfig{Host: h, Discovery: inv.Discovery, Now: func() time.Time {
-		// The first reading of the clock is the expiry's decision: hold it there.
+		// The first clock reading is the expiry's decision.
 		if hold.CompareAndSwap(true, false) {
 			close(entered)
 			<-release

@@ -24,20 +24,18 @@ const (
 	bakeHookSecret = "bake-hook-secret"
 )
 
-// configureDocker writes the project configuration of the harness with extra lines added to the recipes.
 func (h *dockerHarness) configureDocker(recipes string) {
 	h.t.Helper()
 	h.write(filepath.Join(".afm", "config.yaml"), harnessAgents+recipes+"  autoShim: true\n  image: "+harnessImage+"\n")
 }
 
-// The stage plans of bakeFlow, in plan.json. noPlanYet fails the stage that writes the plan, which leaves a run to continue.
+// noPlanYet fails the planning stage, which leaves a run to continue.
 const (
 	bakePlan  = `{"version": 1, "stages": [{"id": "added", "template": "bake"}]}`
 	noPlanYet = "{}"
 )
 
-// bakeFlow is a flow that adds the stage added from the template bake once plan.json is bakePlan. stage is what the
-// template runs; its hook logs the stage and the secret in the variable token, which nothing else in the flow names.
+// The stage comes from template bake once plan.json is bakePlan; its hook logs the token nothing else names.
 func (pf *pipelineFixture) bakeFlow(stage, token string) string {
 	pf.t.Helper()
 	pf.openGate()
@@ -48,8 +46,7 @@ func (pf *pipelineFixture) bakeFlow(stage, token string) string {
 	return strings.Replace(pf.libraryFlowText(""), "templates_from:\n  - \n", template, 1)
 }
 
-// The host prepares the container for what only a template needs, and the stage added from it gets it: the command and
-// its secret, the skill library and the hook with a secret of its own.
+// Command, secret, skill library and a hook with its own secret.
 func TestDockerRunPreparesWhatOnlyATemplateNeeds(t *testing.T) {
 	h := newDockerHarness(t)
 	t.Setenv(bakeHookVar, bakeHookSecret)
@@ -82,8 +79,7 @@ func TestDockerRunPreparesWhatOnlyATemplateNeeds(t *testing.T) {
 	}
 }
 
-// A continued run is prepared for the templates it started with: an edit of the flow changes neither the hooks and the
-// commands its stages will have nor what the start checks.
+// An edit of the flow changes neither its hooks and commands nor what the start checks.
 func TestAContinuedRunIsPreparedForItsOwnTemplates(t *testing.T) {
 	// Its client cannot be a verify command.
 	const noVerifier = `    oracle: {type: cursor, model: composer, auth: {from: "env:FAKE_RECIPE_TOKEN", to: "env:CURSOR_API_KEY"}}` + "\n"
@@ -121,7 +117,7 @@ func TestAContinuedRunIsPreparedForItsOwnTemplates(t *testing.T) {
 			if code, stdout, stderr := pf.runAfm(flowPath); code != 0 || len(pf.logLines()) != 0 {
 				t.Fatalf("first start: code=%d, log %q\n%s%s%s", code, pf.logLines(), stdout, stderr, container())
 			}
-			// A new run of this flow would be refused for its verify command and for its secret.
+			// A new run of this flow would be refused for its verify command and secret.
 			pf.write("flow.yaml", pf.bakeFlow("agents: [auto]\n    verify: [{command: oracle}]", "NOT_SET_ANYWHERE"))
 			pf.write("plan.json", bakePlan)
 			t.Setenv(config.SecretEnvVar(harnessCommand), "") // the first start in Docker left it in this process
@@ -138,7 +134,6 @@ func TestAContinuedRunIsPreparedForItsOwnTemplates(t *testing.T) {
 	}
 }
 
-// The templates of a run and their hooks stay with it when the flow has none any more.
 func TestAContinuedRunKeepsTheTemplatesTheFlowLost(t *testing.T) {
 	pf := newPipelineFixture(t)
 	flowPath, _ := pf.runWithBake("script: 'true'", "script: 'true'")
@@ -152,7 +147,7 @@ func TestAContinuedRunKeepsTheTemplatesTheFlowLost(t *testing.T) {
 	}
 }
 
-// A run another afm holds is not continued, readable or not: the new run beside it has the templates the flow has now.
+// Readable or not, the held run is not continued.
 func TestARunBesideAHeldOneHasTheHooksOfTheFlow(t *testing.T) {
 	for _, isReadable := range []bool{true, false} {
 		t.Run(fmt.Sprintf("readable=%t", isReadable), func(t *testing.T) {
@@ -186,7 +181,7 @@ func TestARunBesideAHeldOneHasTheHooksOfTheFlow(t *testing.T) {
 	}
 }
 
-// A run this afm cannot read stops a start with templates too: a new run would leave its work behind in silence.
+// A new run would leave its work behind in silence.
 func TestARunOfANewerVersionIsNotReplacedByANewOne(t *testing.T) {
 	pf := newPipelineFixture(t)
 	flowPath, _ := pf.runWithBake("script: 'true'", "script: 'true'")
@@ -204,8 +199,7 @@ func TestARunOfANewerVersionIsNotReplacedByANewOne(t *testing.T) {
 	}
 }
 
-// runWithBake leaves a run to continue that began with stage as the template bake, then edits the template to edited, whose
-// hook logs "edited" instead of the secret. hold holds the run as another afm does.
+// The edited template's hook logs "edited" instead of the secret. hold holds the run as another afm does.
 func (pf *pipelineFixture) runWithBake(stage, edited string) (flowPath string, hold func() (release func())) {
 	pf.t.Helper()
 	pf.t.Setenv(bakeHookVar, bakeHookSecret)
@@ -227,7 +221,7 @@ func (pf *pipelineFixture) runWithBake(stage, edited string) (flowPath string, h
 	}
 }
 
-// beforeFirstOpen runs others once a start is prepared and its run is not open yet; the starts others makes pass by.
+// The starts others make pass by the hook.
 func beforeFirstOpen(t *testing.T, others func()) {
 	t.Helper()
 	executeCycle = func(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []lifecyclehooks.RegisteredHook, opts runOptions) (cycleResult, error) {
@@ -239,8 +233,7 @@ func beforeFirstOpen(t *testing.T, others func()) {
 	t.Cleanup(func() { executeCycle = executeFlow })
 }
 
-// Two starts continue one run, and the other one takes it once this one is prepared: this one is prepared again and starts
-// a run of its own, with the templates and the hooks the flow has now.
+// The loser is prepared again and starts its own run with the flow's current templates and hooks.
 func TestTheStartThatLosesTheRunIsPreparedAgain(t *testing.T) {
 	const script = "script: 'true'"
 	for name, tc := range map[string]struct {
@@ -285,7 +278,6 @@ func TestTheStartThatLosesTheRunIsPreparedAgain(t *testing.T) {
 	}
 }
 
-// The cycle after a continued run is a new run of the flow as it is now.
 func TestRepeatAfterAContinuedRunTakesTheTemplatesOfTheFlow(t *testing.T) {
 	const script = "script: 'true'"
 	pf := newPipelineFixture(t)
@@ -300,8 +292,7 @@ func TestRepeatAfterAContinuedRunTakesTheTemplatesOfTheFlow(t *testing.T) {
 	}
 }
 
-// Beside a held run the container is prepared for a new run of the flow as it is now, and starts one even when the held
-// run is free again by then: the container has nothing that run needs.
+// Even if the held run is free by then: the container has nothing it needs.
 func TestDockerRunBesideAHeldOneIsPreparedForTheFlow(t *testing.T) {
 	for name, isReleased := range map[string]bool{"still held": false, "released meanwhile": true} {
 		t.Run(name, func(t *testing.T) {
@@ -332,7 +323,7 @@ func TestDockerRunBesideAHeldOneIsPreparedForTheFlow(t *testing.T) {
 	}
 }
 
-// A container prepared for a run another afm has taken since starts nothing: its commands and secrets are of that run.
+// Its commands and secrets are of that run.
 func TestDockerRunRefusesToStartWithoutTheRunItIsPreparedFor(t *testing.T) {
 	h := newDockerHarness(t)
 	h.configureDocker("")
@@ -350,7 +341,7 @@ func TestDockerRunRefusesToStartWithoutTheRunItIsPreparedFor(t *testing.T) {
 	}
 }
 
-// Templates the flow got after the host prepared the container start nothing: it lacks their commands and secrets.
+// The container lacks their commands and secrets.
 func TestDockerRunRefusesTemplatesTheHostHasNotSeen(t *testing.T) {
 	h := newScriptDockerHarness(t)
 	flowPath := h.write("flow.yaml", "name: library\nstages:\n  - {id: only, script: 'true'}\n")
@@ -365,8 +356,7 @@ func TestDockerRunRefusesTemplatesTheHostHasNotSeen(t *testing.T) {
 	}
 }
 
-// No host has prepared a container somebody started by hand (docker run -e AFM_IN_DOCKER=1): afm chooses the run there
-// itself, and prepares again when another afm takes it.
+// No host prepared a hand-started container (AFM_IN_DOCKER=1): it chooses the run itself.
 func TestAContainerStartedByHandChoosesTheRunItself(t *testing.T) {
 	const emptyPlan = `{"version": 1, "stages": []}`
 	packFlow := func(pf *pipelineFixture) string {
@@ -415,8 +405,7 @@ func TestAContainerStartedByHandChoosesTheRunItself(t *testing.T) {
 	}
 }
 
-// The next cycle of a continued run takes the flow as it is now, but the container was started for the templates of the
-// run: a cycle that needs another command asks for a restart instead of failing at its stage.
+// The container was started for the run's templates: a cycle needing another command asks for a restart.
 func TestDockerRepeatAfterAContinuedRunNeedsARestartForAnEditedTemplate(t *testing.T) {
 	h := newDockerHarness(t)
 	h.configureDocker(`    other-writer: {type: claude, model: claude-haiku-5-5, auth: {from: "env:FAKE_RECIPE_TOKEN", to: "env:CLAUDE_CODE_OAUTH_TOKEN"}}
@@ -448,8 +437,7 @@ func TestDockerRepeatAfterAContinuedRunNeedsARestartForAnEditedTemplate(t *testi
 	}
 }
 
-// bakePackage writes a pipeline of bakeFlow with stage as its template and last appended to its stages. The agent of
-// harnessCommand completes its stage at once.
+// The harnessCommand agent completes its stage at once.
 func (pf *pipelineFixture) bakePackage(stage, last string) string {
 	pf.t.Helper()
 	bin := pf.t.TempDir()
@@ -465,7 +453,7 @@ func (pf *pipelineFixture) bakePackage(stage, last string) string {
 	})
 }
 
-// A run whose insertion point is done adds no stage any more, so a continued start does not ask what its templates need.
+// Its insertion point is done, so no more stages are added.
 func TestPipelineContinuesARunThatNeedsItsTemplatesNoMore(t *testing.T) {
 	pf := newPipelineFixture(t)
 	pf.write("plan.json", `{"version": 1, "stages": []}`)
@@ -483,12 +471,11 @@ func TestPipelineContinuesARunThatNeedsItsTemplatesNoMore(t *testing.T) {
 	}
 }
 
-// A client changed under an interactive stage that a plan added is told like one under a stage of the flow.
 func TestPipelineTellsAClientChangeUnderAnAddedInteractiveStage(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.bakePackage("agents: [auto]\n    interactive: true\n    verify: {max_failures: 0, steps: [{run: 'false'}]}\n    command: "+harnessCommand, "")
 	pf.write("plan.json", bakePlan)
-	// A stage is interactive only with a dashboard; --exit-on-fail ends both starts at the failed stage.
+	// Interactive only with a dashboard; --exit-on-fail ends both starts at the failed stage.
 	writeTestFile(t, filepath.Join(pf.root, ".afm", "config.yaml"), "server: {open_browser: false}\n")
 	args := []string{"--pipeline", dir, fmt.Sprintf("--port=%d", freeLoopbackPort(t)), "--exit-on-fail"}
 	if code, stdout, stderr := pf.runAfm(args...); code != 1 || strings.Contains(stdout, "changed client") {

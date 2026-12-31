@@ -18,7 +18,6 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// startRun resolves the flow the way a new run does and records it in a run directory, as afm run does.
 func (p project) startRun(path string) (string, Resolved) {
 	p.t.Helper()
 	_, r := p.load(path)
@@ -29,7 +28,6 @@ func (p project) startRun(path string) (string, Resolved) {
 	return runDir, r
 }
 
-// continueRun expands the flow for a start that continues the run in runDir, and parses it.
 func (p project) continueRun(path, runDir string) (*flow.Flow, Resolved, error) {
 	p.t.Helper()
 	r, err := Resolve(context.Background(), path, Options{CacheRoot: p.cache, Continue: func(string, []string) string { return runDir }})
@@ -44,7 +42,6 @@ func (p project) changes(r Resolved) []Change {
 	return Changes(context.Background(), r, p.cache, "")
 }
 
-// wantChanges requires exactly one change per listed stage, each mentioning its text.
 func wantChanges(t *testing.T, got []Change, want map[string]string) {
 	t.Helper()
 	if len(got) != len(want) {
@@ -64,7 +61,7 @@ const reviewV2Params = `params:
   extra: {}
 `
 
-// writeReviewV2 turns the review pack at dir into version 2.0.0, which declares a required parameter extra.
+// Version 2.0.0 declares a required parameter extra.
 func writeReviewV2(t *testing.T, dir string) {
 	t.Helper()
 	manifest := strings.Replace(fmt.Sprintf(reviewManifest, "2.0.0"), "params:\n  reviewer_command: {default: review-astra}\n  max_failures: {type: int, default: 3}\n", reviewV2Params, 1)
@@ -77,8 +74,7 @@ func gateRun(t *testing.T, f *flow.Flow) string {
 	return stageByID(t, f, "review").Verify.Steps[0].Run
 }
 
-// A continued run takes its pack stage from the run's record: the recorded snapshot, the recorded with and the
-// recorded overrides. A with naming a parameter only the new version has is not applied to the old snapshot.
+// A with naming a parameter only the new version has is not applied to the old snapshot.
 func TestContinueTakesThePackStageFromTheRecord(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -100,7 +96,6 @@ func TestContinueTakesThePackStageFromTheRecord(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"review": "its use in the flow file changed"})
 }
 
-// The same with a Git pack whose new ref brings a version with a parameter the recorded one lacks.
 func TestContinueKeepsTheRecordedRefOfAGitPack(t *testing.T) {
 	g := newGitPacks(t)
 	v2 := g.tagV2(t)
@@ -124,8 +119,7 @@ func TestContinueKeepsTheRecordedRefOfAGitPack(t *testing.T) {
 	}
 }
 
-// A ref YAML reads as the same number as the recorded one is still another tag: the use changed, even when both tags
-// name one commit, so that the source alone looks the same.
+// A ref YAML reads as the same number is still another tag, even on the same commit.
 func TestContinueReportsARefThatReadsAsTheRecordedNumber(t *testing.T) {
 	g := newGitPacks(t)
 	g.tag(t, "1.1", g.first)
@@ -143,15 +137,12 @@ func TestContinueReportsARefThatReadsAsTheRecordedNumber(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"review": "its use in the flow file changed"})
 }
 
-// tag tags commit in the pack repository.
 func (g *gitPacks) tag(t *testing.T, name, commit string) {
 	t.Helper()
 	testenv.Git(t, g.work, "tag", "-a", "-m", name, name, commit)
 	testenv.Git(t, g.work, "push", "--quiet", g.bare, "refs/tags/"+name)
 }
 
-// tagV2 commits version 2.0.0 of the review pack, which declares a required parameter extra, tags it v2 and returns
-// the commit.
 func (g *gitPacks) tagV2(t *testing.T) string {
 	t.Helper()
 	writeFile(t, filepath.Join(g.work, "packs", "review"), ManifestFile,
@@ -162,7 +153,6 @@ func (g *gitPacks) tagV2(t *testing.T) string {
 	return testenv.Git(t, g.work, "rev-parse", "HEAD")
 }
 
-// A pack folder edited after the run started does not reach it; the edit is reported once.
 func TestContinueAfterThePackFolderChanged(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -179,7 +169,6 @@ func TestContinueAfterThePackFolderChanged(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"review": "now has other content"})
 }
 
-// A tag moved after the run started: the run keeps the recorded commit, and the move is reported once.
 func TestContinueAfterTheTagMoved(t *testing.T) {
 	g := newGitPacks(t)
 	p := newProject(t)
@@ -198,7 +187,7 @@ func TestContinueAfterTheTagMoved(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"review": g.second[:12]})
 }
 
-// removeSnapshot deletes a published, read-only snapshot.
+// Snapshots are read-only.
 func removeSnapshot(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.Chmod(dir, 0o755); err != nil {
@@ -220,7 +209,6 @@ func removeSnapshot(t *testing.T, dir string) {
 	}
 }
 
-// A missing snapshot of a Git pack is rebuilt from the recorded commit in the cache, without the network.
 func TestContinueRestoresAGitSnapshotOffline(t *testing.T) {
 	g := newGitPacks(t)
 	p := newProject(t)
@@ -246,8 +234,7 @@ func TestContinueRestoresAGitSnapshotOffline(t *testing.T) {
 	}
 }
 
-// A commit the cache lacks is fetched by the commit itself, not by the moved ref; without the repository the error
-// names what to do.
+// Fetched by the commit itself, not the moved ref.
 func TestContinueRestoresAGitSnapshotByItsCommit(t *testing.T) {
 	g := newGitPacks(t)
 	p := newProject(t)
@@ -276,8 +263,6 @@ func TestContinueRestoresAGitSnapshotByItsCommit(t *testing.T) {
 	}
 }
 
-// A missing snapshot of a local pack is rebuilt from the folder when it still has the recorded content; otherwise
-// the error says how to get it back.
 func TestContinueRestoresALocalSnapshotOnlyFromTheSameContent(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -293,8 +278,7 @@ func TestContinueRestoresALocalSnapshotOnlyFromTheSameContent(t *testing.T) {
 	wantErr(t, err, "stage pack review 1.0.0", "is missing", "the pack folder now has other content", "--worktree-clear")
 }
 
-// Links to other stages and the budget are the flow's: the engine reads them from the flow file when a run continues.
-// Placeholders in the budget take the recorded parameters, and none of this counts as a change of the pack stage.
+// The engine reads links and budget from the flow file; that is not a change of the pack stage.
 func TestContinueTakesLinksAndBudgetFromTheFlow(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -316,8 +300,7 @@ func TestContinueTakesLinksAndBudgetFromTheFlow(t *testing.T) {
 	}
 }
 
-// A pack stage removed from the flow stays in the run, which still needs its pack's recipes; a new stage on a
-// recorded pack is expanded on the recorded snapshot. Both are reported.
+// The run still needs the removed stage's recipes.
 func TestContinueReportsRemovedAndAddedStages(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -341,7 +324,6 @@ func TestContinueReportsRemovedAndAddedStages(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"review": "no longer in the flow file"})
 }
 
-// A source the continued run did not use is refused with what to do instead.
 func TestContinueRefusesANewPack(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -353,7 +335,6 @@ func TestContinueRefusesANewPack(t *testing.T) {
 	wantErr(t, err, `stage "second"`, "did not use this pack", "--worktree-clear")
 }
 
-// A run that recorded no packs continues the way a new run resolves.
 func TestContinueOfARunWithoutPacksResolvesAsNew(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -364,8 +345,6 @@ func TestContinueOfARunWithoutPacksResolvesAsNew(t *testing.T) {
 	}
 }
 
-// A continued run keeps what it recorded: Record writes nothing into it and refuses any other run, and a fresh
-// expansion is not recorded over a run that holds a record.
 func TestRecordKeepsTheProvenanceOfAContinuedRun(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -391,8 +370,6 @@ func TestRecordKeepsTheProvenanceOfAContinuedRun(t *testing.T) {
 	wantErr(t, Record(runDir, fresh, nil), "run "+filepath.Base(runDir), "recorded its stage packs")
 }
 
-// The record holds what a continued run needs: the packs with their sources and snapshots, and every pack stage as
-// the flow wrote it.
 func TestRecordWritesTheProvenance(t *testing.T) {
 	p := newProject(t)
 	runDir, start := p.startRun(p.flow("alpha.yaml", alphaFlow))
@@ -412,7 +389,7 @@ func TestRecordWritesTheProvenance(t *testing.T) {
 	}
 }
 
-// An unknown record version, or a record whose stage names a pack it lacks, is refused rather than read wrongly.
+// Refused rather than read wrongly.
 func TestContinueRefusesAnUnknownRecordVersion(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -426,7 +403,6 @@ func TestContinueRefusesAnUnknownRecordVersion(t *testing.T) {
 	wantErr(t, err, ProvenanceFile, `stage "review" names a pack the record does not hold`)
 }
 
-// Expanding the flow again within a continued run, as the budget export does, takes the recorded stages too.
 func TestResolveAgainContinuesLikeTheStart(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -452,8 +428,7 @@ func TestResolveAgainContinuesLikeTheStart(t *testing.T) {
 	}
 }
 
-// Each change becomes one notice of its stage after the notices the run already has, in the form the dashboard replays,
-// and only in the run afm continues: a start that the engine gave another run writes nothing anywhere.
+// Only the run afm continues gets notices: a run the engine gave another gets nothing.
 func TestRecordWritesTheChangesIntoTheContinuedRunOnly(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -491,8 +466,7 @@ func TestRecordWritesTheChangesIntoTheContinuedRunOnly(t *testing.T) {
 	}
 }
 
-// Stages of one id template are told apart by their expanded ids, a parameter left out taking the pack's default, not
-// another stage's value: moved around, each keeps its recorded definition and budget, and nothing is reported.
+// A parameter left out takes the pack's default, not another stage's value.
 func TestContinueMatchesStagesOfOneIDTemplateByTheirIDs(t *testing.T) {
 	p := newProject(t)
 	site := func(with string, tokens int) string {
@@ -518,8 +492,7 @@ func TestContinueMatchesStagesOfOneIDTemplateByTheirIDs(t *testing.T) {
 	}
 }
 
-// A stage is matched by the id it expands to only on the pack its use named: a stage of another pack whose id template
-// gives the same id on the recorded pack's defaults does not take that stage's record.
+// Another pack's template giving the same id on the recorded defaults must not take the record.
 func TestContinueMatchesByIDOnlyOnThePackTheStageUses(t *testing.T) {
 	p := newProject(t)
 	for _, name := range []string{"lint", "test"} {
@@ -550,8 +523,6 @@ func TestContinueMatchesByIDOnlyOnThePackTheStageUses(t *testing.T) {
 	}
 }
 
-// Parameters given through aliases build the id as in the first expansion: stages of one id template keep their
-// records and budgets when they swap places.
 func TestContinueMatchesStagesWhoseParametersAreAliases(t *testing.T) {
 	p := newProject(t)
 	site := func(alias string, tokens int) string {
@@ -577,7 +548,6 @@ func TestContinueMatchesStagesWhoseParametersAreAliases(t *testing.T) {
 	}
 }
 
-// A flow that names a pack stage's id through an anchor continues unchanged: the anchors the flow writes stay.
 func TestContinueKeepsTheAnchorsOfTheFlow(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("anchored.yaml", "name: anchored\nstages:\n  - use: ../packs/review\n    id: &review review\n"+
@@ -596,8 +566,7 @@ func TestContinueKeepsTheAnchorsOfTheFlow(t *testing.T) {
 	}
 }
 
-// The flow file started from another directory continues on the recorded pack, not the one its relative use names
-// from where the file is now; the check for changes looks at that one, the pack a new run would take.
+// The check for changes looks at the pack a new run would take, unlike the continuation.
 func TestContinueFindsTheRecordedPackOfAMovedFlow(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -621,8 +590,6 @@ func TestContinueFindsTheRecordedPackOfAMovedFlow(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"review": "its source now has other content: version 2.0.0"})
 }
 
-// A continued run keeps the snapshot directory its stages were frozen with under another cache; when it is gone and
-// the snapshot is rebuilt elsewhere, the run is refused before a stage starts, naming the directory to restore.
 func TestContinueKeepsTheRecordedSnapshotDirectory(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -652,7 +619,7 @@ func TestContinueKeepsTheRecordedSnapshotDirectory(t *testing.T) {
 	}
 }
 
-// A source that turned into something that no longer loads is a change; a source that cannot be reached is not.
+// A source that cannot be reached is not a change.
 func TestChangesReportsASourceThatNoLongerLoads(t *testing.T) {
 	t.Run("moved tag", func(t *testing.T) {
 		g := newGitPacks(t)
@@ -701,7 +668,6 @@ func TestChangesReportsASourceThatNoLongerLoads(t *testing.T) {
 	})
 }
 
-// A Git pack pinned by an earlier run of the same pipeline commit takes the recorded commit, not the ref's new one.
 func TestResolveTakesThePinnedCommitOfAGitPack(t *testing.T) {
 	g := newGitPacks(t)
 	p := newProject(t)
@@ -722,8 +688,6 @@ func TestResolveTakesThePinnedCommitOfAGitPack(t *testing.T) {
 	}
 }
 
-// A pipeline run stopped before it recorded its stage packs continues on those its binding pinned: a moved tag is a
-// change, and Record writes the record into that run only.
 func TestContinueOnTheBindingOfARunWithoutARecord(t *testing.T) {
 	g := newGitPacks(t)
 	p := newProject(t)
@@ -755,8 +719,7 @@ func TestContinueOnTheBindingOfARunWithoutARecord(t *testing.T) {
 	}
 }
 
-// A pipeline's run reads its local packs from the pipeline's snapshot, which never changes; the check for changes
-// looks at the pipeline's source instead, where the user edits the flow and the packs.
+// The pipeline snapshot never changes; the user edits the pipeline's source.
 func TestChangesOfAPipelineLookAtItsSource(t *testing.T) {
 	p := newProject(t)
 	source, snapshot := filepath.Join(p.root, "pipe"), filepath.Join(p.root, "snapshot")
@@ -790,7 +753,6 @@ func TestChangesOfAPipelineLookAtItsSource(t *testing.T) {
 	}
 }
 
-// Stages that come through a merge key are not compared with the record: nothing is said about the recorded one.
 func TestChangesSayNothingAboutMergedStages(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)

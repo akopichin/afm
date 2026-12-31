@@ -34,7 +34,6 @@ function stage(id: string, status: StageStatus, awaitingAssistantsBlocked?: bool
 
 const item = (stageId: string, kind: AttentionItem['kind'], episode = ''): AttentionItem => ({ stageId, kind, episode })
 
-// sync — короткий помощник: применить снимок очереди (по умолчанию не suppressed).
 function sync(
   state: WorkspaceState,
   items: AttentionItem[],
@@ -56,10 +55,7 @@ describe('attentionKindForStatus', () => {
     expect(attentionKindForStatus(stage('a', 'pending'))).toBeNull()
   })
 
-  // T7.9/TestNeedsChanges_AppearsAsActionableAttention: awaiting_assistants itself is ordinary background
-  // progress (a required helper still working) — it only becomes attention when the stage's own
-  // awaitingAssistantsBlocked flag says the blocker needs a human decision (failed/cancelled/paused helper,
-  // or a non-pass verdict like needs_changes/inconclusive).
+  // awaiting_assistants is attention only when awaitingAssistantsBlocked says a human decision is needed.
   it('TestNeedsChanges_AppearsAsActionableAttention', () => {
     expect(attentionKindForStatus(stage('a', 'awaiting_assistants', true))).toBe('assistants')
     expect(attentionKindForStatus(stage('a', 'awaiting_assistants', false))).toBeNull()
@@ -114,7 +110,6 @@ describe('workspaceReducer — auto-open (rule 9)', () => {
   })
 
   it('does NOT steal focus when suppressed (typing / reviewing a file) — only glows', () => {
-    // Только половина контракта: под suppression фокус не крадётся, остаёмся в feed.
     const s = sync(initialWorkspaceState, [item('b', 'approval')], true)
     expect(s.view).toBe('feed')
   })
@@ -124,7 +119,6 @@ describe('workspaceReducer — auto-open (rule 9)', () => {
     expect(opened.view).toBe('attention')
     const backToFeed = workspaceReducer(opened, { type: 'openFeed' })
     expect(backToFeed.view).toBe('feed')
-    // тот же элемент всё ещё в очереди — повторный poll НЕ переоткрывает
     const polled = sync(backToFeed, [item('b', 'approval')])
     expect(polled.view).toBe('feed')
   })
@@ -132,7 +126,6 @@ describe('workspaceReducer — auto-open (rule 9)', () => {
   it('a genuinely new arrival after a resolved one re-opens', () => {
     const first = sync(initialWorkspaceState, [item('b', 'approval')])
     const backToFeed = workspaceReducer(first, { type: 'openFeed' })
-    // b решён, приходит d — новое прибытие → авто-открытие
     const second = sync(backToFeed, [item('d', 'question')])
     expect(second.view).toBe('attention')
     expect(second.activeStageId).toBe('d')
@@ -141,9 +134,9 @@ describe('workspaceReducer — auto-open (rule 9)', () => {
   it('re-arrival of the same stage+kind after it left the queue counts as new (forgets consumed sig)', () => {
     const first = sync(initialWorkspaceState, [item('b', 'approval')])
     const backToFeed = workspaceReducer(first, { type: 'openFeed' })
-    const gone = sync(backToFeed, []) // b решён, очередь пуста
+    const gone = sync(backToFeed, [])
     expect(gone.view).toBe('feed')
-    const again = sync(gone, [item('b', 'approval')]) // b снова awaiting_approval
+    const again = sync(gone, [item('b', 'approval')])
     expect(again.view).toBe('attention')
     expect(again.activeStageId).toBe('b')
   })
@@ -172,7 +165,7 @@ describe('workspaceReducer — deferred attention (suppression defers, release o
     const openedB = workspaceReducer(deferred, { type: 'openAttention', stageId: 'b' })
     expect(openedB.activeStageId).toBe('b')
     const feed = workspaceReducer(openedB, { type: 'openFeed' })
-    // A ещё не handled — release должен авто-открыть именно его.
+    // A ещё не handled: release должен открыть именно его.
     const released = sync(feed, [item('a', 'approval'), item('b', 'question')], false)
     expect(released.view).toBe('attention')
     expect(released.activeStageId).toBe('a')
@@ -195,12 +188,11 @@ describe('workspaceReducer — deferred attention (suppression defers, release o
     const feed = workspaceReducer(released, { type: 'openFeed' })
     const polled = sync(feed, [item('a', 'approval'), item('b', 'question')], false)
     expect(polled.view).toBe('feed')
-    // B помечен handled на release, но остаётся в очереди (доступен через advance).
     expect(polled.items.some((it) => it.stageId === 'b')).toBe(true)
   })
 
   it('a new episode of the same stage under suppression is deferred, then opens on release', () => {
-    let s = sync(initialWorkspaceState, [item('a', 'question', 't1')]) // t1 авто-открылся, handled
+    let s = sync(initialWorkspaceState, [item('a', 'question', 't1')])
     expect(s.view).toBe('attention')
     s = workspaceReducer(s, { type: 'openFeed' }) // важно: между t1 и t2 — возврат в Feed
     expect(s.view).toBe('feed')
@@ -212,15 +204,15 @@ describe('workspaceReducer — deferred attention (suppression defers, release o
   })
 
   it('releasing suppression while already in attention marks the deferred item handled without stealing the active one', () => {
-    let s = sync(initialWorkspaceState, [item('a', 'approval')]) // A авто-открылся
+    let s = sync(initialWorkspaceState, [item('a', 'approval')])
     expect(s.activeStageId).toBe('a')
-    s = sync(s, [item('a', 'approval'), item('b', 'question')], true) // B прибыл под suppression
+    s = sync(s, [item('a', 'approval'), item('b', 'question')], true)
     expect(s.activeStageId).toBe('a')
     const released = sync(s, [item('a', 'approval'), item('b', 'question')], false)
     expect(released.view).toBe('attention')
-    expect(released.activeStageId).toBe('a') // активный A не сбит на B
+    expect(released.activeStageId).toBe('a')
     expect(released.items.some((it) => it.stageId === 'b')).toBe(true)
-    // возврат в Feed + ещё poll — B (уже handled) не крадёт фокус.
+    // B уже handled: ещё poll не крадёт фокус.
     const feed = workspaceReducer(released, { type: 'openFeed' })
     const polled = sync(feed, [item('a', 'approval'), item('b', 'question')], false)
     expect(polled.view).toBe('feed')
@@ -229,12 +221,12 @@ describe('workspaceReducer — deferred attention (suppression defers, release o
   it('intra-attention advance runs under suppression and marks the newly active item handled', () => {
     let s = sync(initialWorkspaceState, [item('a', 'approval')])
     expect(s.activeStageId).toBe('a')
-    s = sync(s, [item('a', 'approval'), item('b', 'question')], true) // B отложен
+    s = sync(s, [item('a', 'approval'), item('b', 'question')], true)
     expect(s.activeStageId).toBe('a')
     s = sync(s, [item('b', 'question')], true) // A разрешился — advance на B даже под suppression
     expect(s.view).toBe('attention')
     expect(s.activeStageId).toBe('b')
-    // B был показан как активный → handled: openFeed + release не переоткрывают его.
+    // B был показан как активный, значит handled.
     const feed = workspaceReducer(s, { type: 'openFeed' })
     const released = sync(feed, [item('b', 'question')], false)
     expect(released.view).toBe('feed')
@@ -243,13 +235,12 @@ describe('workspaceReducer — deferred attention (suppression defers, release o
   it('in-place episode rollover under suppression is handled by the active item, not re-opened on release', () => {
     let s = sync(initialWorkspaceState, [item('a', 'question', 't1')])
     expect(s.activeStageId).toBe('a')
-    // та же стадия A, новый эпизод t2, под suppression; activeStageId остаётся A.
     s = sync(s, [item('a', 'question', 't2')], true)
     expect(s.view).toBe('attention')
     expect(s.activeStageId).toBe('a')
     const feed = workspaceReducer(s, { type: 'openFeed' })
     const released = sync(feed, [item('a', 'question', 't2')], false)
-    expect(released.view).toBe('feed') // t2 был показан как активный → handled
+    expect(released.view).toBe('feed')
   })
 
   it('delayed returnView — records cost when the deferred arrival is released from cost', () => {
@@ -267,13 +258,12 @@ describe('workspaceReducer — deferred attention (suppression defers, release o
     const cost = workspaceReducer(initialWorkspaceState, { type: 'openCost' })
     const deferred = sync(cost, [item('b', 'approval')], true)
     expect(deferred.view).toBe('cost')
-    // openHistory НЕ пишет returnView — если бы returnView брался в момент arrival,
-    // он остался бы cost и тест был бы ложно-зелёным.
+    // openHistory не пишет returnView: возьмись он при arrival, остался бы cost и тест был бы ложно-зелёным.
     const history = workspaceReducer(deferred, { type: 'openHistory', view: 'plan-history' })
     expect(history.view).toBe('plan-history')
     const released = sync(history, [item('b', 'approval')], false)
     expect(released.view).toBe('attention')
-    expect(released.returnView).toBe('feed') // globalReturnView(plan-history) = feed
+    expect(released.returnView).toBe('feed')
     const resolved = sync(released, [])
     expect(resolved.view).toBe('feed')
   })
@@ -302,13 +292,11 @@ describe('workspaceReducer — deferred attention (suppression defers, release o
 
   it('a self-owned paused episode is consumed on arrival and never auto-opens — even after ownership drops before status refresh', () => {
     const paused = item('a', 'paused', 't1')
-    // Владение активно: A/paused приходит под suppression, помечается handled сразу
-    // (не откладывается), остаётся в очереди (beacon), но не открывается.
+    // Владение активно: A помечается handled сразу, остаётся в очереди, но не открывается.
     const held = sync(initialWorkspaceState, [paused], true, [sig(paused)])
     expect(held.view).toBe('feed')
     expect(held.items.some((it) => it.stageId === 'a')).toBe(true)
-    // Владение снято (clearOp после Send) ДО refresh /api/status: A ещё paused в снимке, ownedHandledSigs
-    // уже пуст, suppression отпущен. A НЕ должен всплыть ложной панелью — он уже handled.
+    // Владение снято до refresh /api/status: A ещё paused в снимке, но уже handled.
     const afterDrop = sync(held, [paused], false, [])
     expect(afterDrop.view).toBe('feed')
     expect(afterDrop.activeStageId).toBeNull()
@@ -317,11 +305,9 @@ describe('workspaceReducer — deferred attention (suppression defers, release o
   it('a self-owned paused stage does not block a real question on another stage from opening after release', () => {
     const paused = item('a', 'paused', 't1')
     const question = item('b', 'question', 't1')
-    // Владение на A; приходит A/paused (consumed) и вопрос B (отложен под suppression).
     const held = sync(initialWorkspaceState, [paused, question], true, [sig(paused)])
     expect(held.view).toBe('feed')
-    // Send завершён: владение снято, suppression отпущен, A всё ещё paused в снимке.
-    // A не крадёт фокус (handled), а B авто-открывается.
+    // A не крадёт фокус (handled), а B открывается.
     const released = sync(held, [paused, question], false, [])
     expect(released.view).toBe('attention')
     expect(released.activeStageId).toBe('b')
@@ -332,7 +318,6 @@ describe('workspaceReducer — resolution & advance (rule 10)', () => {
   it('advances to the next remaining item when the active one resolves', () => {
     const s = sync(initialWorkspaceState, [item('b', 'approval'), item('d', 'question')])
     expect(s.activeStageId).toBe('b')
-    // b решён, остаётся d
     const advanced = sync(s, [item('d', 'question')])
     expect(advanced.view).toBe('attention')
     expect(advanced.activeStageId).toBe('d')
@@ -398,18 +383,15 @@ describe('selectors', () => {
   it('sig encodes stage, kind and episode', () => {
     expect(sig(item('a', 'approval'))).toBe('a:approval:')
     expect(sig(item('a', 'approval', 't2'))).toBe('a:approval:t2')
-    // Разный эпизод той же стадии/вида = разная подпись (повторный вопрос).
     expect(sig(item('a', 'question', 't1'))).not.toBe(sig(item('a', 'question', 't2')))
   })
 
   it('a repeat attention episode (same stage/kind, new updatedAt) is a fresh arrival that auto-opens', () => {
-    // q1: awaiting_user_input, updatedAt=t1 → авто-открытие attention на 'a'.
     let s = sync(initialWorkspaceState, [item('a', 'question', 't1')])
     expect(s.view).toBe('attention')
-    // Пользователь вернулся в Feed.
     s = workspaceReducer(s, { type: 'openFeed' })
     expect(s.view).toBe('feed')
-    // q2: та же стадия/вид, но новый updatedAt=t2 — новое прибытие → авто-открытие.
+    // Новый updatedAt это новое прибытие.
     s = sync(s, [item('a', 'question', 't2')])
     expect(s.view).toBe('attention')
     expect(s.activeStageId).toBe('a')
@@ -459,11 +441,9 @@ describe('workspaceReducer — cost view + returnView contract', () => {
     const attn = sync(initialWorkspaceState, [item('b', 'approval')])
     expect(attn.view).toBe('attention')
     expect(attn.returnView).toBe('feed')
-    // Пользователь вручную переключился на Cost, не дожидаясь резолюции.
     const midway = workspaceReducer(attn, { type: 'openCost' })
     expect(midway.view).toBe('cost')
     expect(midway.returnView).toBe('cost')
-    // Если пользователь снова откроет attention и оно разрешится — приземлится на cost.
     const reopened = workspaceReducer(midway, { type: 'openAttention' })
     const resolved = sync(reopened, [])
     expect(resolved.view).toBe('cost')
@@ -487,7 +467,7 @@ describe('workspaceReducer — cost view + returnView contract', () => {
     const attn = sync(cost, [item('b', 'approval')])
     expect(attn.view).toBe('attention')
     expect(attn.returnView).toBe('cost')
-    // Второе прибытие, пока уже в attention — returnView не должен измениться.
+    // Второе прибытие не меняет returnView.
     const second = sync(attn, [item('b', 'approval'), item('d', 'question')])
     expect(second.view).toBe('attention')
     expect(second.returnView).toBe('cost')
@@ -503,19 +483,14 @@ describe('workspaceReducer — cost view + returnView contract', () => {
 
   it('attention opened over feed returns to feed when the queue drains', () => {
     let s = workspaceReducer(initialWorkspaceState, { type: 'openFeed' })
-    s = sync(s, [item('s1', 'question')]) // auto-open attention
+    s = sync(s, [item('s1', 'question')])
     expect(s.view).toBe('attention')
-    s = sync(s, []) // drains
+    s = sync(s, [])
     expect(s.view).toBe('feed')
   })
 })
 
-// 'assistant' — Этап 3/T3.10's helper-task feed. A manual, read-only view exactly like plan-history/
-// dialog-history: never part of the attention auto-open queue (a helper task completing/appearing must
-// never steal focus — see use-selected-stage's own tests for the companion selection-side guarantee), but
-// still correctly superseded by (and returned to from) a genuine attention arrival.
-// 'team' (Agent Mesh, T7.3) — the Team view: same manual, non-attention posture as 'assistant' above, but
-// run-wide rather than tied to a selected stage.
+// Manual read-only views ('assistant', 'team'): never auto-opened, still superseded by an attention arrival.
 describe("workspaceReducer — 'team' view (Agent Mesh, T7.3)", () => {
   it('is reachable via openTeam and does not alter returnView', () => {
     const cost = workspaceReducer(initialWorkspaceState, { type: 'openCost' })
@@ -525,7 +500,6 @@ describe("workspaceReducer — 'team' view (Agent Mesh, T7.3)", () => {
   })
 })
 
-// 'board' — the run-wide Board tab next to Team: same manual, non-attention, stage-independent posture.
 describe("workspaceReducer — 'board' view", () => {
   it('is reachable via openBoard and does not alter returnView', () => {
     const cost = workspaceReducer(initialWorkspaceState, { type: 'openCost' })
@@ -575,8 +549,7 @@ describe("workspaceReducer — 'assistant' view (T3.10)", () => {
   it('does not disturb an in-progress attention episode when dispatched mid-queue (existing transitions unaffected)', () => {
     let s = sync(initialWorkspaceState, [item('a', 'approval')])
     expect(s.view).toBe('attention')
-    // Switching tabs away from attention to the assistant view and back behaves like any other manual
-    // openX/openHistory round-trip — the queue and its handled-bookkeeping are untouched.
+    // The queue and handled bookkeeping are untouched.
     s = workspaceReducer(s, { type: 'openAssistant' })
     expect(s.view).toBe('assistant')
     const reopened = workspaceReducer(s, { type: 'openAttention' })

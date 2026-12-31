@@ -21,8 +21,7 @@ var (
 	heldByRun       = &budget.Hold{Reason: budget.HoldParentLimitReached, Scope: budget.RunScope()}
 )
 
-// runLimitViews are the engine's views of one run limit reached in a flow of three stages: the running stage
-// got its own hold caused by the run, the others only inherit it.
+// The running stage holds its own, caused by the run; the others only inherit.
 func runLimitViews() []budget.View {
 	return []budget.View{
 		{Scope: budget.RunScope(), Revision: 3, Hold: runLimitHold, Actions: updateAndResume},
@@ -117,7 +116,6 @@ func TestStatusQuestionOfAPausedStageStaysAnswerable(t *testing.T) {
 	}
 }
 
-// closedEngine is the engine's answer once a draining run stopped admitting commands.
 var closedEngine = &engine.Error{Kind: engine.KindClosed, Message: "run is shutting down"}
 
 func TestStatusReportsTheClosingRunInsteadOfDroppingAttention(t *testing.T) {

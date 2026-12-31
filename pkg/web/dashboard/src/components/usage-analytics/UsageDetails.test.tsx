@@ -12,7 +12,6 @@ function renderDetails(data: UsageAnalytics | null, overrides: Partial<UsageAnal
   return { analytics, onBack, ...view }
 }
 
-// renderLive renders the details with a fresh status; loseStatus re-renders the same data without it.
 function renderLive(data: UsageAnalytics) {
   const analytics = controllerFor(data)
   const view = render(<UsageDetails analytics={analytics} onBack={() => {}} live />)

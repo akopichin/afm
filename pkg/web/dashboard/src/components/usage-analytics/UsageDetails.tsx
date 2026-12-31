@@ -12,7 +12,7 @@ import { UsageToolbar } from './UsageToolbar'
 type UsageDetailsProps = {
   analytics: UsageAnalyticsController
   onBack: () => void
-  // live — /api/status свеж: только тогда длительности running-jobs тикают.
+  // Длительности running-jobs тикают только при свежем /api/status.
   live?: boolean
 }
 
@@ -23,8 +23,7 @@ function subtitle(hasTokens: boolean, hasMoney: boolean): string {
   return hasTokens ? 'Time and tokens' : 'Agent time'
 }
 
-// hasNoContent — в выбранном виде нечего показать. Итог jobs не годится: у legacy-рана и у одного Assistant он 0,
-// а строки сравнения есть.
+// Итог jobs не годится: у legacy-рана и одного Assistant он 0, а строки есть.
 function hasNoContent(data: UsageAnalytics, view: UsageView): boolean {
   if (view === 'breakdown') return (data.breakdown?.rows.length ?? 0) === 0
   if (view === 'jobs') return (data.jobs?.items.length ?? 0) === 0
@@ -34,16 +33,13 @@ function hasNoContent(data: UsageAnalytics, view: UsageView): boolean {
   return charts.comparison.length === 0 && timeline.intervals.length === 0 && timeline.unplaced === 0 && (data.outsideRunTotal?.jobs ?? 0) === 0
 }
 
-// UsageDetails — подвид Cost «Models & agents»: Breakdown, Agent jobs и Charts над одним состоянием controller.
 export function UsageDetails({ analytics, onBack, live = false }: UsageDetailsProps): ReactElement {
   const { data, query } = analytics
-  // Панель фильтров и итоги остаются на месте, пока грузится новый ответ: иначе фокус теряется вместе с элементом.
-  // Ответ другого рана сюда не попадает: controller сбрасывает его при смене рана.
+  // Фильтры и итоги не размонтируются при загрузке, иначе теряется фокус. Чужой ран controller сбрасывает.
   const shown = analytics.lastData
-  // Таблица того же вида остаётся на экране, пока грузится новый ответ: иначе нажатая кнопка заголовка или
-  // пейджера размонтируется и фокус уходит в body. Чужой вид не показываем — он выглядел бы пустым.
+  // Таблица того же вида остаётся при загрузке ради фокуса; чужой вид выглядел бы пустым.
   const content = data ?? (analytics.state === 'loading' && shown?.query.view === query.view ? shown : null)
-  // Assistant вне итога рана, но его running-job тоже должен тикать.
+  // Assistant вне итога рана, но его job тоже тикает.
   const activeJobs = (shown?.totals.activeJobs ?? 0) + (shown?.outsideRunTotal?.activeJobs ?? 0)
   const sinceAsOfMs = useSinceAsOf(shown?.asOf, live && activeJobs > 0)
   const hasTokens = shown !== null && analytics.metrics.includes('tokens') && shown.metrics.includes('tokens')
@@ -51,7 +47,7 @@ export function UsageDetails({ analytics, onBack, live = false }: UsageDetailsPr
 
   const rootRef = useRef<HTMLElement>(null)
   const viewRef = useRef(query.view)
-  // Строка или полоса, открывшая другой вид, исчезает вместе с фокусом: он переходит на кнопку нового вида.
+  // Открывший вид элемент исчезает вместе с фокусом: переносим на кнопку нового вида.
   useEffect(() => {
     if (viewRef.current === query.view) return
     viewRef.current = query.view
@@ -92,7 +88,7 @@ export function UsageDetails({ analytics, onBack, live = false }: UsageDetailsPr
           )}
           {shown !== null && (
             <>
-              {/* При ошибке сохранённые итоги относятся к прежнему фильтру и выглядели бы итогами нового. */}
+              {/* При ошибке сохранённые итоги выглядели бы итогами нового фильтра. */}
               {analytics.state !== 'error' && <UsageSummary data={shown} hasTokens={hasTokens} hasMoney={hasMoney} sinceAsOfMs={sinceAsOfMs} />}
               <UsageToolbar analytics={analytics} data={shown} />
             </>

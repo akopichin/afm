@@ -29,22 +29,19 @@ const (
 	gitRepoDir   = "repo.git"
 	gitLockPoll  = 50 * time.Millisecond
 	gitFetchWait = 5 * time.Minute
-	// Only these transports may run: git's ext:: and other helpers execute commands.
+	// git's ext:: and other helpers execute commands.
 	gitAllowedProtocols = "file:https:http:ssh"
 	maxGitStderr        = 4 << 10
 )
 
 var fullCommitPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// Resolved is a Git package pinned to one commit and published as a snapshot.
 type Resolved struct {
 	Commit   string   `json:"commit"`
 	Snapshot Snapshot `json:"snapshot"`
 }
 
-// ResolveGit pins src to a full commit in a bare cache outside the project and publishes it as a snapshot.
-// A non-empty offlineCommit (a recorded commit) and a full-SHA ref present in the cache never touch the network;
-// a branch or tag always fetches so a stale resolution is never reused.
+// A recorded offlineCommit or a cached full SHA needs no network; a branch or tag always fetches.
 func ResolveGit(ctx context.Context, src Source, cacheRoot, offlineCommit string) (Resolved, error) {
 	return ResolveGitOf(ctx, src, cacheRoot, offlineCommit, func(dir string) (Contents, error) {
 		m, err := LoadManifest(dir)
@@ -52,7 +49,7 @@ func ResolveGit(ctx context.Context, src Source, cacheRoot, offlineCommit string
 	})
 }
 
-// ResolveGitOf is ResolveGit for a package of any kind: contents reads the kind's manifest in the extracted tree.
+// For a package of any kind: contents reads its manifest.
 func ResolveGitOf(ctx context.Context, src Source, cacheRoot, offlineCommit string, contents func(dir string) (Contents, error)) (Resolved, error) {
 	if err := checkGitSource(src, offlineCommit); err != nil {
 		return Resolved{}, err
@@ -85,8 +82,7 @@ func ResolveGitOf(ctx context.Context, src Source, cacheRoot, offlineCommit stri
 	return Resolved{Commit: commit, Snapshot: snap}, nil
 }
 
-// ResolveCommit pins src's ref to a full commit in the cache, as ResolveGit does, without extracting the package: the
-// commit is known even when the package there no longer loads.
+// No extraction: the commit is known even when the package there no longer loads.
 func ResolveCommit(ctx context.Context, src Source, cacheRoot string) (string, error) {
 	if err := checkGitSource(src, ""); err != nil {
 		return "", err
@@ -103,16 +99,14 @@ func ResolveCommit(ctx context.Context, src Source, cacheRoot string) (string, e
 	return initAndPin(ctx, src, filepath.Join(repoRoot, gitRepoDir), "")
 }
 
-// gitRepoRoot holds the cached clone of src's repository and its lock.
 func gitRepoRoot(src Source, cacheRoot string) string {
 	return filepath.Join(cacheRoot, gitCacheDir, sha256Hex(src.Location))
 }
 
-// maxListedPaths bounds the paths of one git command, whose command line Windows limits to 32 KiB.
+// Windows limits a command line to 32 KiB.
 const maxListedPaths = 100
 
-// ListGitPackages lists the folders right under src's subdirectory that hold the file manifest at commit, which
-// ResolveCommit pinned in the cache. Nothing else inside those folders is read.
+// Nothing else inside those folders is read.
 func ListGitPackages(ctx context.Context, src Source, cacheRoot, commit, manifest string) ([]string, error) {
 	gitDir, tree := filepath.Join(gitRepoRoot(src, cacheRoot), gitRepoDir), commit+":"+src.Subdir
 	list := func(args ...string) ([]string, error) {
@@ -144,7 +138,7 @@ func checkGitSource(src Source, offlineCommit string) error {
 	if src.Kind != SourceGit {
 		return fmt.Errorf("pipeline source %q is not a Git source", src.Location)
 	}
-	// Re-validating guards against a hand-built Source carrying credentials or an odd scheme.
+	// Guards against a hand-built Source with credentials or an odd scheme.
 	if _, err := normalizeRepo(src.Location); err != nil {
 		return err
 	}
@@ -163,8 +157,7 @@ func checkGitSource(src Source, offlineCommit string) error {
 	return nil
 }
 
-// rejectLocationUserinfo keeps credentials out of git's argv and error text whatever the caller validated: a
-// password, or any userinfo on a file URL, is refused. A bare ssh username such as git@ stays allowed.
+// Keeps credentials out of argv and errors: refuses passwords and userinfo on file URLs; git@ is allowed.
 func rejectLocationUserinfo(location string) error {
 	u, err := url.Parse(location)
 	if err != nil || u.User == nil {
@@ -176,9 +169,7 @@ func rejectLocationUserinfo(location string) error {
 	return nil
 }
 
-// checkRefSyntax refuses anything git itself would not accept as a ref name. The ref is passed to fetch as a
-// refspec, so ':' (destination), '+' (force), globs and negation could write refs such as refs/replace/* into the
-// shared cache.
+// The ref is fetched as a refspec: ':', '+', globs and negation could write refs/replace/* into the shared cache.
 func checkRefSyntax(ref string) error {
 	bad := strings.HasPrefix(ref, "+") || strings.Contains(ref, "..") || strings.Contains(ref, "@{") ||
 		strings.ContainsFunc(ref, func(r rune) bool { return r < ' ' || r == 0x7f || strings.ContainsRune(`:^~?*[\ `, r) })
@@ -188,8 +179,7 @@ func checkRefSyntax(ref string) error {
 	return nil
 }
 
-// rejectSkippedResources fails when an archive entry that was not extracted (a symlink or special file) lies inside,
-// or on the path to, a declared package file; the local loader rejects the same package.
+// Fails when a skipped entry is inside, or on the path to, a declared file, as the local loader would.
 func rejectSkippedResources(c Contents, skipped []string) error {
 	declared := append(slices.Clone(c.Files), c.Resources...)
 	for _, name := range skipped {
@@ -203,9 +193,7 @@ func rejectSkippedResources(c Contents, skipped []string) error {
 	return nil
 }
 
-// stageCommit resolves the commit and extracts the package tree into staging while holding the repo lock, so
-// concurrent fetches into one cache neither race nor read a half-written repository. skipped lists archive
-// entries that were not extracted (symlinks, special files).
+// Holds the repo lock, so concurrent fetches neither race nor read a half-written repository.
 func stageCommit(ctx context.Context, src Source, repoRoot, offlineCommit, staging string) (commit string, skipped []string, err error) {
 	unlock, err := lockGitCache(ctx, filepath.Join(repoRoot, "lock"))
 	if err != nil {
@@ -255,8 +243,7 @@ func lockGitCache(ctx context.Context, lockPath string) (func(), error) {
 	}
 }
 
-// pinCommit returns the full commit to use and keeps it reachable from a ref so git gc cannot drop it before an
-// offline resume.
+// Keeps the commit reachable from a ref, so git gc cannot drop it before an offline resume.
 func pinCommit(ctx context.Context, src Source, gitDir, offlineCommit string) (string, error) {
 	if offlineCommit != "" {
 		if !hasCommit(ctx, gitDir, offlineCommit) {
@@ -290,7 +277,6 @@ func pinCommit(ctx context.Context, src Source, gitDir, offlineCommit string) (s
 	return commit, nil
 }
 
-// redactLocation hides a password in a repository URL for diagnostics.
 func redactLocation(location string) string {
 	if u, err := url.Parse(location); err == nil {
 		return u.Redacted()
@@ -328,7 +314,7 @@ func extractArchive(ctx context.Context, gitDir, commit, subdir, dst string) ([]
 	return skipped, extractErr
 }
 
-// noteSkipped explains a later "file not found" when the missing file was a symlink the archive reader dropped.
+// The missing file may be a symlink the archive reader dropped.
 func noteSkipped(err error, skipped []string) error {
 	if len(skipped) == 0 {
 		return err
@@ -336,8 +322,7 @@ func noteSkipped(err error, skipped []string) error {
 	return fmt.Errorf("%w (%d symlink or special entries were not extracted, first: %s)", err, len(skipped), skipped[0])
 }
 
-// extractTar writes regular files and directories into dst. Symlinks, hard links and devices are never created, so
-// no later entry can be written through them; their names are returned for diagnostics.
+// Never creates links or devices, so no later entry can be written through them.
 func extractTar(r io.Reader, dst string) (skipped []string, err error) {
 	tr := tar.NewReader(r)
 	entries, budget := 0, int64(maxSnapshotBytes)
@@ -383,7 +368,7 @@ func extractTar(r io.Reader, dst string) (skipped []string, err error) {
 	}
 }
 
-// archiveEntryPath returns the cleaned relative path of a tar entry, or "" for the archive root.
+// "" for the archive root.
 func archiveEntryPath(name string) (string, error) {
 	clean := path.Clean(strings.ReplaceAll(name, `\`, "/"))
 	if clean == "." {
@@ -414,14 +399,13 @@ func writeArchiveFile(r io.Reader, target string, executable bool) error {
 	return f.Close()
 }
 
-// newGitCmd builds a git command with an environment that cannot be redirected or made interactive.
-// gitDir "" runs outside any repository.
+// The environment cannot redirect git or make it interactive; gitDir "" runs outside any repository.
 func newGitCmd(ctx context.Context, gitDir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-pager"}, args...)...) //nolint:gosec // G702: argv is built by this package, never from a shell string
 	env := append(childenv.StripTransport(gitcmd.SanitizeEnv(os.Environ())),
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_ALLOW_PROTOCOL="+gitAllowedProtocols,
-		// The cache is shared across runs: a refs/replace/* ref must never change what a pinned commit contains.
+		// The cache is shared across runs: refs/replace/* must never change what a pinned commit contains.
 		"GIT_NO_REPLACE_OBJECTS=1",
 	)
 	if gitDir != "" {
@@ -431,7 +415,6 @@ func newGitCmd(ctx context.Context, gitDir string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// runGit runs git and returns stdout; a failure carries git's trimmed stderr.
 func runGit(ctx context.Context, gitDir string, args ...string) (string, error) {
 	cmd := newGitCmd(ctx, gitDir, args...)
 	var stdout bytes.Buffer
@@ -447,7 +430,7 @@ func runGit(ctx context.Context, gitDir string, args ...string) (string, error) 
 	return stdout.String(), nil
 }
 
-// limitedBuffer keeps the head of git's diagnostics and drops the rest.
+// Keeps the head of the diagnostics.
 type limitedBuffer struct{ buf bytes.Buffer }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {

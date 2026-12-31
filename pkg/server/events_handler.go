@@ -22,15 +22,12 @@ import (
 	"github.com/akopichin/afm/internal/runfile"
 )
 
-// maxReplayEvents bounds the GLOBAL /api/events history. Raised to 10000 so the whole-flow feed is deep
-// enough on long runs.
+// Global /api/events history; deep enough for the whole-flow feed on long runs.
 const maxReplayEvents = 10000
 
-// maxStageReplayEvents bounds the PER-STAGE /api/events?stage=<id> history.
 const maxStageReplayEvents = 2000
 
-// Названия FSM-событий (Transition.Event) и производных feed-типов, которые из них выводятся, текстуально
-// совпадают — общие константы вместо повторяющихся строковых литералов (goconst).
+// Названия FSM-событий и производных feed-типов совпадают.
 const (
 	eventAskUser       = "ask_user"
 	eventUserAnswered  = "user_answered"
@@ -40,8 +37,7 @@ const (
 	typeRetryExhausted = "retry_exhausted"
 )
 
-// feedEvent — одна запись реплея истории ленты событий. Для остальных типов (agent_action/notices) Seq
-// остаётся нулевым.
+// Seq нулевой для agent_action и notices.
 type feedEvent struct {
 	Type      string    `json:"type"`
 	StageID   string    `json:"stage_id"`
@@ -61,7 +57,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(events)
 }
 
-// reconstructEventHistory reconstructs the feed.
 func (s *Server) reconstructEventHistory(stageID string) ([]feedEvent, error) {
 	var out []feedEvent
 
@@ -76,12 +71,12 @@ func (s *Server) reconstructEventHistory(stageID string) ([]feedEvent, error) {
 	snap := s.store.Snapshot()
 	for id := range snap.Stages {
 		if stageID != "" && id != stageID {
-			continue // per-stage: skip other stages' agent-action reconstruction
+			continue
 		}
 		out = append(out, reconstructAgentActions(s.runDir, id)...)
 	}
 
-	out = append(out, reconstructNotices(s.runDir, stageID, s.commandName)...) // stage-aware (Step 3b)
+	out = append(out, reconstructNotices(s.runDir, stageID, s.commandName)...)
 
 	limit := maxReplayEvents
 	if stageID != "" {
@@ -89,7 +84,7 @@ func (s *Server) reconstructEventHistory(stageID string) ([]feedEvent, error) {
 		limit = maxStageReplayEvents
 	}
 
-	// Stable: one transition emits several events with one timestamp, and the journal order among them is the story.
+	// Stable: events of one transition share a timestamp, and journal order among them matters.
 	slices.SortStableFunc(out, func(a, b feedEvent) int { return a.Timestamp.Compare(b.Timestamp) })
 	if len(out) > limit {
 		out = out[len(out)-limit:]
@@ -97,8 +92,7 @@ func (s *Server) reconstructEventHistory(stageID string) ([]feedEvent, error) {
 	return out, nil
 }
 
-// transitionToFeedEvents восстанавливает stage_status_changed и дополнительные ask/answer/retry-события,
-// совпадающие с live-публикацией.
+// Должно совпадать с live-публикацией.
 func transitionToFeedEvents(t state.Transition) []feedEvent {
 	out := []feedEvent{{
 		Type: "stage_status_changed", StageID: t.StageID, Data: string(t.To),
@@ -114,14 +108,12 @@ func transitionToFeedEvents(t state.Transition) []feedEvent {
 	case t.Event == eventFail && t.Reason == implorchestrator.ReasonRetriesExhausted:
 		out = append(out, feedEvent{Type: typeRetryExhausted, StageID: t.StageID, Timestamp: t.Time, Seq: t.Seq})
 	default:
-		// Остальные Event (approved/revised/manual_retry и т.п.) сегодня в проде отдельным live-типом не
-		// публикуются — для них достаточно уже добавленного stage_status_changed.
+		// Остальные события отдельным live-типом не публикуются.
 	}
 	return out
 }
 
-// reconstructAgentActions парсит <phase>.jsonl каждой фазы стадии тем же парсером, что и живой лог, и
-// распределяет найденные действия равномерно во времени между началом и концом фазы.
+// Действия распределяются по времени равномерно между началом и концом фазы.
 func reconstructAgentActions(runDir, stageID string) []feedEvent {
 	root, err := os.OpenRoot(runDir)
 	if err != nil {
@@ -134,8 +126,7 @@ func reconstructAgentActions(runDir, stageID string) []feedEvent {
 		if !ok || len(lines) == 0 {
 			continue
 		}
-		// Окно интерполяции: [mtime - len(lines)*shortStep, mtime]. Абсолютная точность не нужна — важно, чтобы
-		// записи одной фазы шли по порядку и попадали в примерно правильный участок общей ленты.
+		// Точность не нужна, важен порядок внутри фазы и примерное место в ленте.
 		end := mtime
 		step := time.Second
 		start := end.Add(-time.Duration(len(lines)) * step)
@@ -155,15 +146,13 @@ func reconstructAgentActions(runDir, stageID string) []feedEvent {
 	return out
 }
 
-// maxLinesPerLog bounds how many trailing lines readLogTail keeps per file. 2400 gives comfortable headroom
-// above the 2000 per-stage cap while bounding worst case regardless of total log size.
+// 2400 gives headroom above the 2000 per-stage cap.
 const maxLinesPerLog = 2400
 
-// maxLogTailBytes bounds how much of a phase log the replay reads: only its last lines are replayed anyway.
+// Only the last lines are replayed anyway.
 const maxLogTailBytes = 64 << 20
 
-// readLogTail returns the last maxLinesPerLog lines within the last maxLogTailBytes of the log rel names and its
-// mtime. The agent writes the log, so it is read through runfile: never a symlink, a FIFO or past its size.
+// The agent writes the log, so it is read through runfile: no symlink, FIFO or oversize file.
 func readLogTail(root *os.Root, rel string) ([]string, time.Time, bool) {
 	f, info, err := runfile.Open(root, rel)
 	if err != nil {
@@ -176,7 +165,7 @@ func readLogTail(root *os.Root, rel string) ([]string, time.Time, bool) {
 	lines := make([]string, 0, maxLinesPerLog)
 	for skipPartial := offset > 0; sc.Scan(); skipPartial = false {
 		if skipPartial {
-			continue // the tail starts inside a line
+			continue
 		}
 		lines = append(lines, sc.Text())
 		if len(lines) > maxLinesPerLog {
@@ -186,14 +175,11 @@ func readLogTail(root *os.Root, rel string) ([]string, time.Time, bool) {
 	return lines, info.ModTime(), true
 }
 
-// dialogDedupTypes — allowlist of notice types deduped by content in reconstructNotices.
 var dialogDedupTypes = map[string]bool{
 	string(bus.EventDialogQuestion): true,
 	string(bus.EventDialogAnswer):   true,
 }
 
-// isDialogDedupable reports whether a notice takes part in the dialog content dedup.
-// dialog_question/dialog_answer always qualify.
 func isDialogDedupable(typ string, data any) bool {
 	if dialogDedupTypes[typ] {
 		return true
@@ -206,8 +192,6 @@ func isDialogDedupable(typ string, data any) bool {
 	return false
 }
 
-// reconstructNotices reads the shared notices.jsonl. O(file) time, O(cap) memory; only invoked on an
-// /api/events request, not a hot path. Verify notices are presented like the live stream (presentVerifyData).
 func reconstructNotices(runDir, stageID string, commandName func(string) string) []feedEvent {
 	f, err := os.Open(filepath.Join(runDir, "notices.jsonl"))
 	if err != nil {
@@ -220,7 +204,7 @@ func reconstructNotices(runDir, stageID string, commandName func(string) string)
 		ringCap = maxStageReplayEvents
 	}
 	ring := make([]feedEvent, 0, ringCap)
-	seen := map[string]bool{} // dialog_question/dialog_answer content dedup (unchanged intent)
+	seen := map[string]bool{}
 
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
@@ -238,7 +222,7 @@ func reconstructNotices(runDir, stageID string, commandName func(string) string)
 			continue
 		}
 		if stageID != "" && e.StageID != stageID {
-			continue // per-stage: only this stage's notices enter the ring
+			continue
 		}
 		if isDialogDedupable(e.Type, e.Data) {
 			key := dialogNoticeDedupKey(e.Type, e.StageID, e.Data)
@@ -256,8 +240,6 @@ func reconstructNotices(runDir, stageID string, commandName func(string) string)
 	return ring
 }
 
-// dialogNoticeDedupKey builds the content dedup key for a dialog notice: type + stage_id + phase + id +
-// title + question_title + answer.
 func dialogNoticeDedupKey(typ, stageID string, data any) string {
 	m, _ := data.(map[string]any)
 	phase, _ := m["phase"].(string)

@@ -10,8 +10,7 @@ import (
 	"strings"
 )
 
-// scanObject parses data as exactly one JSON object and passes every member to visit in order, repeats
-// included: encoding/json would silently keep only the last one.
+// visits every member, repeats included: encoding/json would keep only the last
 func scanObject(data []byte, visit func(key string, raw json.RawMessage) error) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
@@ -22,7 +21,7 @@ func scanObject(data []byte, visit func(key string, raw json.RawMessage) error) 
 		if err != nil {
 			return err
 		}
-		key, _ := tok.(string) // Token reports a non-string object key as a syntax error
+		key, _ := tok.(string) // a non-string key is a syntax error from Token
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
 			return err
@@ -40,8 +39,7 @@ func scanObject(data []byte, visit func(key string, raw json.RawMessage) error) 
 	return nil
 }
 
-// decodeObject returns the members of a budget DTO. Keys must be spelled exactly as allowed and appear once,
-// without null: encoding/json would fold another spelling onto an already checked field.
+// Exact keys, once, no null: encoding/json would fold another spelling onto a checked field.
 func decodeObject(data []byte, allowed ...string) (map[string]json.RawMessage, error) {
 	obj := map[string]json.RawMessage{}
 	err := scanObject(data, func(key string, raw json.RawMessage) error {
@@ -63,8 +61,7 @@ func decodeObject(data []byte, allowed ...string) (map[string]json.RawMessage, e
 	return obj, nil
 }
 
-// RejectNullField checks the budget member of a container that encoding/json decodes, matching key in any
-// letter case as it does: the member may appear once and not as null, which a *Spec reads as no budget.
+// RejectNullField: the budget member may appear once and not as null, which *Spec reads as no budget.
 func RejectNullField(data []byte, key string) error {
 	if isJSONNull(data) {
 		return nil // encoding/json leaves a container untouched by null
@@ -87,7 +84,7 @@ func RejectNullField(data []byte, key string) error {
 
 func isJSONNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }
 
-// strictUnmarshal is json.Unmarshal that rejects unknown fields and trailing data.
+// strictUnmarshal rejects unknown fields and trailing data.
 func strictUnmarshal(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()

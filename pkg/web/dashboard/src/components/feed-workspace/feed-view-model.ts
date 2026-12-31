@@ -5,8 +5,7 @@ import { presentVerifyStep } from '../../lib/verify-step'
 import { NO_SCOPE_NAMES, noticeText, type BudgetScopeNames } from '../../lib/budget-format'
 import { parseBudgetNotice } from '../../types/budget'
 
-// Семантическая презентация ленты: каждое РЕАЛЬНОЕ событие из events.jsonl превращается в FeedItem с
-// ролью, тоном и текстом.
+// Каждое реальное событие из events.jsonl превращается в FeedItem.
 
 export type FeedActor = 'agent' | 'user' | 'system'
 export type FeedTone = 'neutral' | 'success' | 'warning' | 'danger' | 'accent'
@@ -17,38 +16,33 @@ export type FeedItem = {
   stageId: string
   actor: FeedActor
   authorLabel?: string
-  side: 'left' | 'right' // user → right, agent/system → left
+  side: 'left' | 'right'
   tone: FeedTone
   kind: FeedItemKind
   text: string
-  gap: string // статичная длительность: разница с предыдущим событием ленты
-  ts: number // время события (ms; NaN — нет валидного timestamp), для слияния с беседами стадии
-  firstEvent?: boolean // только первая отображаемая запись ленты; 0s бывает и у последующих событий
-  mono: boolean // tool/script/auto-answer — компактная mono-строка dialog_question/dialog_answer: координаты вопроса
-  // диалога для последующего перехода к нему.
+  gap: string // разница с предыдущим событием ленты
+  ts: number // ms; NaN — нет валидного timestamp
+  firstEvent?: boolean // только первая отображаемая запись; 0s бывает и у следующих
+  mono: boolean // tool/script/auto-answer
+  // Координаты вопроса диалога для перехода.
   phase?: string
   id?: string
   navigable?: boolean
-  // markdown — рендерить text как markdown, а не как сырую строку. Выставляется ТОЛЬКО для нарратива
-  // агента (agent_action tool="text"): источник события знает его семантику.
+  // Только для нарратива агента (agent_action tool="text").
   markdown?: boolean
-  // reportVerificationId — id verify-прохода, только у verify_result-строк, для которых событие несло
-  // непустой report_path.
+  // Только у verify_result с непустым report_path.
   reportVerificationId?: string
-  // meshMessageId — a discussion_message row's message id: the row is dropped where the same post is shown as
-  // its mirrored conversation bubble (buildFeedTimeline), so the post is not shown twice.
+  // The row is dropped where the same post shows as a conversation bubble.
   meshMessageId?: string
-  // title — the row's technical details (a Verify step's number and raw command). executor — a named AI step's
-  // executor, shown as a badge beside the text.
+  // title: step number and raw command. executor: badge of a named AI step.
   title?: string
   executor?: ExecutorLabel
-  // budgetScope — область budget_*-notice; budgetEditable — у notice есть кнопка «Edit budget» (предупреждение и лимит).
+  // budgetEditable: у notice есть кнопка «Edit budget».
   budgetScope?: string
   budgetEditable?: boolean
 }
 
-// FeedGroup — последовательные items одной стороны и стадии, слитые визуально в
-// один «пузырь» с общей шапкой (стадия + актор). Группировка чисто визуальная.
+// Группировка чисто визуальная.
 export type FeedGroup = {
   key: string
   side: 'left' | 'right'
@@ -95,15 +89,14 @@ function extractStatusString(data: unknown): string {
   return ''
 }
 
-// codeFence uses max(3, longestBacktickRun + 1) so untrusted stderr cannot close its Markdown block.
+// A longer fence, so untrusted stderr cannot close its Markdown block.
 function codeFence(content: string): string {
   const runs = content.match(/`+/g)
   const longest = runs === null ? 0 : Math.max(...runs.map((r) => r.length))
   return '`'.repeat(Math.max(3, longest + 1))
 }
 
-// neutralizeMarkers inserts a zero-width space after '[AFM' so untrusted stderr cannot trigger image/file
-// fetches.
+// Zero-width space after '[AFM', so untrusted stderr cannot trigger image/file fetches.
 function neutralizeMarkers(s: string): string {
   return s.replaceAll('[AFM image:', '[AFM​ image:').replaceAll('[AFM file:', '[AFM​ file:')
 }
@@ -119,19 +112,18 @@ type Mapped = {
   navigable?: boolean
   markdown?: boolean
   reportVerificationId?: string
-  // dedupeId — переопределяет стандартный ключ дедупликации там, где событие несёт свой собственный
-  // стабильный идентификатор надёжнее timestamp.
+  // Собственный стабильный идентификатор события надёжнее timestamp.
   dedupeId?: string
   meshMessageId?: string
   title?: string
   executor?: ExecutorLabel
   budgetScope?: string
   budgetEditable?: boolean
-  // once — событие-эпизод: повтор того же dedupeId (история и WS отдали одну копию) не получает второй строки.
+  // Событие-эпизод: копии из истории и WS дают одну строку.
   once?: boolean
 }
 
-// preCompletionDecisionRow — the tone and text of a round's decision; an unknown decision stays readable.
+// An unknown decision stays readable.
 function preCompletionDecisionRow(decision: string, obj: Record<string, unknown>): Pick<Mapped, 'tone' | 'text'> {
   const reason = str(obj.reason)
   switch (decision) {
@@ -148,8 +140,7 @@ function preCompletionDecisionRow(decision: string, obj: Record<string, unknown>
   }
 }
 
-// mapEvent — единственная точка соответствия «тип события → презентация».
-// null — событие сознательно не рендерится в ленте (см. ask_user/user_answered ниже).
+// null — событие намеренно не рендерится.
 function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetNames: BudgetScopeNames): Mapped | null {
   const data = event.payload
   const obj = isRecord(data) ? data : {}
@@ -164,16 +155,14 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
     case 'agent_action': {
       const tool = str(obj.tool)
       const detail = str(obj.detail)
-      // Нарратив агента — чистая проза без "text:"-префикса и без mono: это сообщение агента, а не вызов
-      // инструмента.
+      // Это сообщение агента, а не вызов инструмента.
       if (tool === 'text') {
         return { actor: 'agent', tone: 'neutral', kind: 'message', text: detail, mono: false, markdown: true }
       }
       return { actor: 'agent', tone: 'neutral', kind: 'tool', text: `${tool}${detail !== '' ? `: ${detail}` : ''}`, mono: true }
     }
     case 'script_output': {
-      // stream различает stdout/stderr: stderr — тревожная mono-строка, как и обычный tool-вызов, но с
-      // явной пометкой ":stderr", чтобы отличить от stdout в общей ленте script-стадии.
+      // stderr помечается ":stderr".
       const stream = str(obj.stream)
       if (stream === 'stderr') {
         return { actor: 'agent', tone: 'warning', kind: 'script', text: `[${str(obj.hook)}:stderr] ${str(obj.line)}`, mono: true }
@@ -181,7 +170,6 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       return { actor: 'agent', tone: 'neutral', kind: 'script', text: `[${str(obj.hook)}] ${str(obj.line)}`, mono: true }
     }
     case 'script_failed': {
-      // Итоговый сбой script-стадии: error — короткая причина, stderr_tail — хвост stderr для диагностики.
       const error = neutralizeMarkers(str(obj.error))
       const tail = neutralizeMarkers(str(obj.stderr_tail))
       const fence = codeFence(tail)
@@ -195,8 +183,7 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       }
     }
     case 'hook_failed': {
-      // stderr_tail: фенс-код-блок только когда хвост реально есть; без хвоста — прежняя plain-строка БЕЗ
-      // markdown-рендера.
+      // Без stderr_tail — plain-строка без markdown.
       const error = neutralizeMarkers(str(obj.error))
       const tail = neutralizeMarkers(str(obj.stderr_tail))
       const base = `${str(obj.hook)}-hook failed: ${error}`
@@ -216,8 +203,7 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
     case 'hook_resolved':
       return { actor: 'system', tone: 'success', kind: 'status', text: `${str(obj.hook)}-hook ${str(obj.resolution)}`, mono: false }
     case 'lifecycle_hook_failed':
-      // Финальный сбой lifecycle хука — чисто информационное предупреждение: FSM/стадию/ран оно не
-      // трогает, поэтому tone 'warning', а не 'danger', как у блокирующего hook_failed выше.
+      // Lifecycle-хук не трогает стадию и ран, поэтому warning, а не danger.
       return { actor: 'system', tone: 'warning', kind: 'status', text: `lifecycle hook ${str(obj.hook_id)} failed: ${str(obj.error)}`, mono: false }
     case 'quota_wait':
     case 'quota_reset':
@@ -229,17 +215,16 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
     case 'budget_resumed':
       return mapBudgetNotice(event.type, data, budgetNames)
     case 'team_warning':
-      // The flow's team: declaration could not be applied as written for one member (a durable run-level notice,
-      // pkg/orchestrator/team.go) — the run goes on, so a warning, not an error.
+      // The run goes on, so a warning.
       return { actor: 'system', tone: 'warning', kind: 'status', text: `team member ${str(obj.member_id)}: ${str(obj.message)}`, mono: false }
     case 'stage_pack_changed':
-      // afm continued the run on a pack stage that changed since it started; the whole sentence comes from afm.
+      // The whole sentence comes from afm.
       return { actor: 'system', tone: 'warning', kind: 'status', text: str(obj.message), mono: false }
     case 'verify_started':
     case 'verify_result':
     case 'verify_retry':
     case 'verify_tree_modified':
-      // Verify-события наблюдательные: рендерятся строкой в ленте (mapVerifyEvent), но не меняют FSM-статус стадии.
+      // Verify-события не меняют статус стадии.
       return mapVerifyEvent(event.type, obj, unknownPrefix)
     case 'approved':
       return { actor: 'user', tone: 'success', kind: 'message', text: 'approved', mono: false }
@@ -253,8 +238,7 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       return { actor: 'system', tone: 'warning', kind: 'status', text: 'manual retry', mono: false }
     case 'ask_user':
     case 'user_answered':
-      // Вытеснены dialog_question/dialog_answer (несут реальный текст вопроса/ ответа) — эти события
-      // больше не рендерим, чтобы не дублировать их пустой заглушкой в ленте.
+      // dialog_question/dialog_answer несут реальный текст: пустые дубли не рендерим.
       return null
     case 'dialog_question': {
       const title = str(obj.title)
@@ -283,12 +267,10 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       }
     }
     case 'agent_note':
-      // Заметка агенту — справа своим текстом, как ответ на вопрос, но НЕ кликабельна: это доставленный
-      // юзером текст, а не переход к диалогу.
+      // Не кликабельна: это доставленный текст, а не переход к диалогу.
       return { actor: 'user', tone: 'neutral', kind: 'message', text: str(obj.text), mono: false }
     case 'auto_answered': {
-      // Реальный авто-ответ на вопрос диалога несёт dialog:true. Текст несёт сам ответ, чтобы строку можно
-      // было отличить от вопроса.
+      // Реальный авто-ответ несёт dialog:true.
       if (obj.dialog === true) {
         const answer = str(obj.answer)
         const title = str(obj.question_title)
@@ -304,13 +286,11 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
           id: str(obj.id),
         }
       }
-      // Legacy/repair авто-ответ (без dialog-флага, напр. "⚙️ …"-прогресс
-      // ремонта битого question.json) — прежняя не навигируемая mono-строка.
+      // Авто-ответ без dialog-флага (например, прогресс ремонта question.json) не навигируем.
       return { actor: 'system', tone: 'neutral', kind: 'dialog', text: `auto-answered ${str(obj.id)}: ${str(obj.answer)}`, mono: true }
     }
     case 'helper_result_repaired': {
-      // A helper answer needed mechanical repair (markdown fence/surrounding prose) before it could be
-      // strictly decoded — observational only, the task's own verdict is unaffected.
+      // Observational only: the task's verdict is unaffected.
       const taskId = str(obj.task_id)
       return {
         actor: 'system',
@@ -333,19 +313,16 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       return { ...preCompletionDecisionRow(decision, obj), actor: 'system', kind: 'status', mono: false, dedupeId: `pre-completion:${round}:${decision}`, once: true }
     }
     case 'helper_tree_modified': {
-      // The working tree changed while a helper's turn ran — observational only. Anybody may have changed it
-      // (the stage agent works in the same tree), so the line says when, not who.
+      // Anybody may have changed the shared tree, so the line says when, not who.
       const agent = str(obj.agent) !== '' ? str(obj.agent) : str(obj.task_id)
       return { actor: 'system', tone: 'warning', kind: 'status', text: `The working tree changed during ${agent}'s turn`, mono: false }
     }
     case 'context_warning':
       return { actor: 'system', tone: 'warning', kind: 'status', text: `context warning: ${str(data)}`, mono: false }
     case 'mesh_participant':
-      // Agent Mesh (T7.2): a participant (stage/helper/user/side-agent) became a member of the mesh roster —
-      // observational only, fires every time a thread opens naming them, not just on first add.
+      // Fires every time a thread opens naming them, not only on first add.
       return { actor: 'system', tone: 'neutral', kind: 'status', text: `${str(obj.participant_id)} joined the mesh`, mono: false }
     case 'mesh_thread': {
-      // Legacy opening notices have a title (possibly empty) and no action marker.
       if (str(obj.status) === 'closed') {
         return { actor: 'system', tone: 'neutral', kind: 'status', text: `thread ${str(obj.thread_id)} closed`, mono: false }
       }
@@ -359,8 +336,7 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       return { actor: 'system', tone: 'neutral', kind: 'status', text, mono: false }
     }
     case 'mesh_message': {
-      // sender_id is the fixed human participant id ("user") for a human-authored message — everything else
-      // (a stage, a helper, a side agent) renders on the agent side, same convention as agent_action/agent_note.
+      // "user" is the fixed human participant id; everything else renders on the agent side.
       const senderId = str(obj.sender_id)
       const actor: FeedActor = senderId === 'user' ? 'user' : 'agent'
       return {
@@ -373,8 +349,7 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       }
     }
     case 'mesh_receipt': {
-      // Delivery and terminal undeliverable notices share this event type. A receipt can re-fire for the
-      // same (message, recipient) pair on retry, hence the composite dedupeId instead of timestamp.
+      // A receipt can re-fire for the same (message, recipient) pair, hence the composite dedupeId.
       const status = str(obj.status)
       const text =
         status === 'acknowledged'
@@ -392,8 +367,7 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       }
     }
     case 'mesh_wait': {
-      // Registration carries waiter_id (no status yet); resolution/cancellation carries status (agentcomm
-      // WaitReady "ready" or WaitCancelled "cancelled") and no waiter_id.
+      // Registration has waiter_id; resolution or cancellation has status ("ready"/"cancelled") and no waiter_id.
       if (obj.waiter_id !== undefined) {
         return { actor: 'system', tone: 'neutral', kind: 'status', text: `${str(obj.waiter_id)} is waiting`, mono: false }
       }
@@ -403,9 +377,7 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       return { actor: 'system', tone, kind: 'status', text: `wait ${str(obj.wait_id)} ${outcome}`, mono: false }
     }
     case 'discussion_message': {
-      // A post in the stage's conversation with its agent. The stage feed shows it as a conversation bubble (its
-      // mesh mirror, or the post itself from the stage's log) and drops this row then (buildFeedTimeline); the
-      // row stays in read-only activity views and before the stage's log was read.
+      // The stage feed drops this row once it shows the post as a conversation bubble.
       const author = str(obj.author_kind) === 'human' ? 'You' : str(obj.author_id)
       const messageId = str(obj.message_id)
       return {
@@ -419,7 +391,7 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
       }
     }
     case 'mesh_board':
-      // Publish() payload: key, author_id, status — a free-form board status string (e.g. "ready").
+      // status is a free-form board status string.
       return {
         actor: 'system',
         tone: 'neutral',
@@ -432,15 +404,13 @@ function mapEvent(event: AfmEvent, unknownPrefix: string | undefined, budgetName
   }
 }
 
-// formatUtcMinute — «2026-10-23 17:02 UTC»: лента не знает зону хоста, поэтому время в notice подписано явной
-// зоной, а не серверным «HH:MM». Невалидное значение — пустая строка (времени нет).
+// Лента не знает зону хоста, поэтому время подписано явной зоной. Невалидное — пустая строка.
 function formatUtcMinute(iso: string): string {
   const date = new Date(iso)
   return iso !== '' && Number.isFinite(date.getTime()) ? `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''
 }
 
-// quotaWaitFallback — текст quota_wait, когда сервер не прислал message. Неожидаемый лимит (pause_reason) —
-// это пауза, а не ожидание: до reset_at афм сам не продолжит.
+// Неожидаемый лимит (pause_reason) — пауза: сам afm до reset_at не продолжит.
 function quotaWaitFallback(obj: Record<string, unknown>): string {
   switch (str(obj.pause_reason)) {
     case 'exceeds_max_wait': {
@@ -457,10 +427,7 @@ function quotaWaitFallback(obj: Record<string, unknown>): string {
   return str(obj.source) === 'probe' ? `next check at ${until}` : `waiting until ${until}`
 }
 
-// mapQuotaNotice — notices ожидания лимита подписки (quota_wait/quota_reset/quota_warning). Текст целиком
-// строит сервер (data.message, время в явном UTC; тот же текст у lifecycle-хуков и `afm check`) — здесь он
-// показывается как есть, без второго префикса; fallback нужен только когда message нет. У helper-notice вместо
-// stage_id — task_id, поэтому задача называется явно.
+// Текст строит сервер (тот же у lifecycle-хуков и `afm check`). У helper-notice вместо stage_id — task_id.
 function mapQuotaNotice(type: 'quota_wait' | 'quota_reset' | 'quota_warning', obj: Record<string, unknown>): Mapped {
   const scope = [str(obj.provider), str(obj.window)].filter((part) => part !== '').join(', ')
   const subject = scope !== '' ? ` (${scope})` : ''
@@ -477,8 +444,7 @@ function mapQuotaNotice(type: 'quota_wait' | 'quota_reset' | 'quota_warning', ob
   return { actor: 'system', tone, kind: 'status', text: lead(message !== '' ? message : fallback), mono: false }
 }
 
-// mapBudgetNotice — notices бюджета: предупреждение и лимит несут кнопку редактирования, изменение и продолжение — нет.
-// Один notice на порог, метрику и ревизию: ключ строки переживает reload-replay.
+// Один notice на порог, метрику и ревизию: ключ переживает reload-replay.
 function mapBudgetNotice(type: string, data: unknown, names: BudgetScopeNames): Mapped | null {
   const notice = parseBudgetNotice(type, data)
   if (notice === null) return null
@@ -497,8 +463,6 @@ function mapBudgetNotice(type: string, data: unknown, names: BudgetScopeNames): 
   }
 }
 
-// mapVerifyEvent — презентация AI-verify наблюдательных событий. Именованный шаг показывается своим именем
-// (у AI-шага исполнитель — отдельным бейджем), безымянный — как раньше: с номером и командой/исполнителем.
 function mapVerifyEvent(
   type: 'verify_started' | 'verify_result' | 'verify_retry' | 'verify_tree_modified',
   obj: Record<string, unknown>,
@@ -511,7 +475,6 @@ function mapVerifyEvent(
     { step, command: str(obj.command), kind: str(obj.kind), name: str(obj.name), commandName: str(obj.command_name) },
     unknownPrefix,
   )
-  // The number moves into the tooltip for a named step; an unnamed one keeps it in the text.
   const stepTag = named ? '' : ` (step ${step})`
   const row = (tone: FeedTone, kind: FeedItemKind, text: string, extra: Partial<Mapped> = {}): Mapped => ({
     actor: 'system',
@@ -530,9 +493,7 @@ function mapVerifyEvent(
   }
 
   if (type === 'verify_retry') {
-    // Транзиентный инфра-сбой verify-процесса, повторяемый после backoff: attempt нумерует повторную
-    // попытку запуска; dedupeId несёт attempt, чтобы разные попытки были отдельными строками, а повтор
-    // одной — не дублировался при reload-replay.
+    // dedupeId несёт attempt: попытки — разные строки, reload-replay не дублирует.
     const attempt = typeof obj.attempt === 'number' ? obj.attempt : Number(str(obj.attempt))
     return row('warning', 'status', `Verify retry ${attempt}${stepTag} · ${subject}: ${str(obj.reason)}`, {
       dedupeId: `verify:${verificationId}:${step}:retry:${attempt}`,
@@ -540,9 +501,7 @@ function mapVerifyEvent(
   }
 
   if (type === 'verify_tree_modified') {
-    // Ридонли-верифаер изменил рабочее дерево — это сбой изоляции самого верификатора, не вердикт по коду
-    // автора; в отличие от retry здесь нет поля вроде attempt, различающего повторы, поэтому suffix —
-    // фиксированный короткий `tree-modified` вместо `type`, просто для читаемости ключа.
+    // Сбой изоляции верификатора, а не вердикт по коду.
     return row('warning', 'status', `${named ? 'Verify' : `Verify step ${step}`} · ${subject} modified the working tree (verifier must be read-only)`, {
       dedupeId: `verify:${verificationId}:${step}:tree-modified`,
     })
@@ -558,8 +517,7 @@ function mapVerifyEvent(
     return row('success', 'success', outcome('Verify passed'), { reportVerificationId })
   }
   if (verdict === 'accepted_stalemate') {
-    // Синтезированный afm вердикт: стадия принята, потому что автор перестал менять дерево в ответ на
-    // повторные отклонения.
+    // Принято: автор перестал менять дерево в ответ на отклонения.
     return row('success', 'success', outcome('Verify accepted'))
   }
   if (verdict === 'needs_changes') {
@@ -571,13 +529,11 @@ function mapVerifyEvent(
   if (execError === 'interrupted') {
     return row('danger', 'status', outcome('Verify interrupted'))
   }
-  // "exec_failure" или неизвестное значение — тоже ошибка ИСПОЛНЕНИЯ, не
-  // рейтинг кода: тот же тон, тот же текстовый регистр.
+  // Неизвестное значение — тоже ошибка исполнения, а не оценка кода.
   return row('danger', 'status', outcome('Verify execution error'))
 }
 
-// Статичная длительность строки: разница между этим событием и предыдущим в ленте по порядку отображения.
-// Нет предыдущего — 0s; невалидный timestamp текущего события — em dash.
+// Нет предыдущего — 0s; невалидный timestamp — em dash.
 export function formatEventGap(tsMs: number, prevTsMs: number): string {
   if (!Number.isFinite(tsMs)) return '—'
   if (!Number.isFinite(prevTsMs)) return '0s'
@@ -588,8 +544,7 @@ export function formatEventGap(tsMs: number, prevTsMs: number): string {
   return `${Math.floor(diffSec / 86400)}d`
 }
 
-// itemKeyBase — ключ события без суффикса повтора: у live-события без seq это номер приёма, а не позиция, которая
-// сдвигается при вытеснении головы ленты.
+// У live-события без seq это номер приёма, а не позиция, сдвигающаяся при вытеснении.
 function itemKeyBase(event: AfmEvent, dedupeId: string | undefined): string {
   if (event.seq !== undefined) return `seq:${event.seq}`
   if (dedupeId !== undefined) return dedupeId
@@ -597,7 +552,6 @@ function itemKeyBase(event: AfmEvent, dedupeId: string | undefined): string {
   return `${event.timestamp}|${event.type}|${event.stageId}`
 }
 
-// toFeedItems — события → FeedItem[] с уникальными стабильными ключами.
 export function toFeedItems(events: AfmEvent[], unknownPrefix?: string, budgetNames: BudgetScopeNames = NO_SCOPE_NAMES): FeedItem[] {
   const counts = new Map<string, number>()
   const seenOnce = new Set<string>()
@@ -605,7 +559,7 @@ export function toFeedItems(events: AfmEvent[], unknownPrefix?: string, budgetNa
 
   events.forEach((event) => {
     const m = mapEvent(event, unknownPrefix, budgetNames)
-    if (m === null) return // ask_user/user_answered — не рендерим (см. mapEvent)
+    if (m === null) return // не рендерим
 
     const base = itemKeyBase(event, m.dedupeId)
     if (m.once === true) {
@@ -646,13 +600,11 @@ export function toFeedItems(events: AfmEvent[], unknownPrefix?: string, budgetNa
   return items
 }
 
-// isAgentMessage — нарратив агента (markdown-сообщение): у каждого своя строка автора.
 function isAgentMessage(item: FeedItem): boolean {
   return item.actor === 'agent' && item.kind === 'message' && item.markdown === true
 }
 
-// groupFeedItems сливает подряд идущие items одной стороны и стадии в один FeedGroup. Разрыв (новый
-// пузырь) — при смене стороны/стадии/актора и перед каждым новым сообщением агента.
+// Разрыв при смене стороны, стадии, актора и перед каждым новым сообщением агента.
 export function groupFeedItems(items: FeedItem[]): FeedGroup[] {
   const groups: FeedGroup[] = []
   for (const item of items) {
@@ -666,11 +618,9 @@ export function groupFeedItems(items: FeedItem[]): FeedGroup[] {
   return groups
 }
 
-// FeedRow — строка пузыря: обычный item или подряд идущие вызовы инструментов, свёрнутые в одну полосу.
 export type FeedRow = { kind: 'item'; item: FeedItem } | { kind: 'tools'; key: string; items: FeedItem[] }
 
-// groupToolRuns сворачивает подряд идущие tool-items пузыря в один ряд. Любой другой item разрывает серию;
-// ключ серии — ключ её первого вызова, поэтому дозапись нового вызова не пересоздаёт уже показанный ряд.
+// Ключ серии — ключ первого вызова: дозапись не пересоздаёт ряд.
 export function groupToolRuns(items: FeedItem[]): FeedRow[] {
   const rows: FeedRow[] = []
   for (const item of items) {
@@ -686,7 +636,6 @@ export function groupToolRuns(items: FeedItem[]): FeedRow[] {
   return rows
 }
 
-// toolCall разбирает text tool-item «name: detail» (его строят и лента стадии, и лента side-agent).
 export function toolCall(item: FeedItem): { name: string; detail: string } {
   const split = item.text.indexOf(': ')
   return split < 0 ? { name: item.text, detail: '' } : { name: item.text.slice(0, split), detail: item.text.slice(split + 2) }
@@ -694,8 +643,7 @@ export function toolCall(item: FeedItem): { name: string; detail: string } {
 
 const MAX_SUMMARY_TOOL_NAMES = 4
 
-// toolRunSummary — подпись свёрнутой серии: число вызовов, его слово («tool calls») и перечень различных имён
-// инструментов. Число отдельно, чтобы его можно было анимировать.
+// Число отдельно, чтобы его анимировать.
 export function toolRunSummary(items: FeedItem[]): { count: number; label: string; names: string } {
   const distinct = [...new Set(items.map((item) => toolCall(item).name.toLowerCase()).filter((name) => name !== ''))]
   const shown = distinct.slice(0, MAX_SUMMARY_TOOL_NAMES).join(', ')
@@ -706,22 +654,18 @@ export function toolRunSummary(items: FeedItem[]): { count: number; label: strin
   }
 }
 
-// FeedFilter — фильтр ленты стадии: всё, только беседы, только работа автора (события стадии).
 export type FeedFilter = 'all' | 'conversations' | 'author'
 
-// FeedTimelineEntry — строка ленты стадии: пузырь событий автора или подряд идущие сообщения бесед.
 export type FeedTimelineEntry =
   | { kind: 'group'; key: string; group: FeedGroup }
   | { kind: 'conversation'; key: string; messages: MeshMessage[] }
 
-// isForYou — сообщение адресовано человеку: оно видно при любом фильтре.
+// Видно при любом фильтре.
 export function isForYou(m: MeshMessage): boolean {
   return m.recipient_ids.includes('user')
 }
 
-// buildFeedTimeline сливает события стадии и сообщения её бесед по времени (при равенстве событие раньше) и
-// применяет фильтр. Подряд идущие события группируются как обычно, подряд идущие сообщения — в один блок.
-// Строка discussion_message, чей пост показан пузырём беседы, опускается: один пост — одна строка.
+// При равном времени событие раньше. discussion_message с пузырём беседы опускается.
 export function buildFeedTimeline(items: FeedItem[], messages: MeshMessage[], filter: FeedFilter): FeedTimelineEntry[] {
   const shownMessages = filter === 'author' ? messages.filter(isForYou) : messages
   const mirrored = new Set(shownMessages.map((m) => m.id))
@@ -749,8 +693,7 @@ export function buildFeedTimeline(items: FeedItem[], messages: MeshMessage[], fi
   return entries
 }
 
-// feedFilterCounts — how many rows each filter shows: counted from the timeline that filter builds, so a chip
-// never promises more (or fewer) rows than the feed then shows.
+// Counted from the same timeline the filter builds, so chip and feed agree.
 export function feedFilterCounts(items: FeedItem[], messages: MeshMessage[]): Record<FeedFilter, number> {
   const count = (filter: FeedFilter) =>
     buildFeedTimeline(items, messages, filter).reduce((n, e) => n + (e.kind === 'group' ? e.group.items.length : e.messages.length), 0)

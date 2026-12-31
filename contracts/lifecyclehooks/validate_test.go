@@ -25,7 +25,7 @@ func TestValidateLayer(t *testing.T) {
 		{"events all ok in flow layer", []Hook{{ID: "x", Events: EventSelector{All: true}, Command: "true"}}, false, ""},
 		{"negative retries", []Hook{{ID: "x", Events: EventSelector{All: true}, Command: "true", Retries: -1}}, false, "retries"},
 		{"negative timeout", []Hook{{ID: "x", Events: EventSelector{All: true}, Command: "true", Timeout: -1}}, false, "timeout"},
-		// id становится именем файла лога — path traversal запрещён (codex CRIT#1):
+		// id становится именем файла лога.
 		{"id traversal", []Hook{{ID: "../events.jsonl", Events: EventSelector{All: true}, Command: "true"}}, false, "id"},
 		{"id with slash", []Hook{{ID: "a/b", Events: EventSelector{All: true}, Command: "true"}}, false, "id"},
 		{"id dot", []Hook{{ID: ".", Events: EventSelector{All: true}, Command: "true"}}, false, "id"},
@@ -61,7 +61,7 @@ func TestValidateLayer_HookEnv(t *testing.T) {
 		{"unprefixed source", map[string]SecretRef{"TOK": "plain-secret"}, true},
 		{"empty source tail", map[string]SecretRef{"TOK": "env:"}, true},
 		{"AFM_ reserved", map[string]SecretRef{"AFM_X": "env:Y"}, true},
-		{"AFM_ reserved lowercase", map[string]SecretRef{"afm_x": "env:Y"}, true}, // codex #7: case-insensitive
+		{"AFM_ reserved lowercase", map[string]SecretRef{"afm_x": "env:Y"}, true}, // case-insensitive
 		{"bad var name", map[string]SecretRef{"1BAD": "env:Y"}, true},
 		{"bad var name dash", map[string]SecretRef{"A-B": "env:Y"}, true},
 	}
@@ -76,7 +76,7 @@ func TestValidateLayer_HookEnv(t *testing.T) {
 }
 
 func TestValidateLayer_HookEnvCaseCollision(t *testing.T) {
-	// codex #7: TOKEN и token коллизируют на Windows (case-insensitive env)
+	// TOKEN и token коллизируют на Windows.
 	h := []Hook{{ID: "h", Events: EventSelector{All: true}, Command: "true",
 		Env: map[string]SecretRef{"TOKEN": "env:A", "token": "env:B"}}}
 	if ValidateLayer(h, false) == nil {
@@ -127,7 +127,6 @@ func TestRegisteredHookScope(t *testing.T) {
 	}
 }
 
-// A hook of a template belongs to every stage made from that template, and to no other one.
 func TestRegisteredHookScope_Template(t *testing.T) {
 	scoped := RegisteredHook{Hook: Hook{Events: EventSelector{All: true}}, StageID: "templates/bake"}
 	for name, tc := range map[string]struct {

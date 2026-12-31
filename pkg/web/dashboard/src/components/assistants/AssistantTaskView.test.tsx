@@ -33,7 +33,7 @@ const mockContinue = continueAssistantTask as unknown as ReturnType<typeof vi.fn
 const mockCancel = cancelAssistantTask as unknown as ReturnType<typeof vi.fn>
 const mockWaive = waiveAssistantTask as unknown as ReturnType<typeof vi.fn>
 
-// Lets the activity request, which every mounted view starts, publish its state inside act().
+// Every mounted view starts an activity request; publish its state inside act().
 const flushLoads = () => act(async () => { await Promise.resolve() })
 
 function makeTask(overrides: Partial<AssistantTask> = {}): AssistantTask {
@@ -50,8 +50,7 @@ function eventsResponse(events: Array<{ seq: number; type: string; data?: unknow
 }
 
 describe('AssistantTaskView', () => {
-  // afterEach(restoreAllMocks) resets the factory vi.fns' implementations; re-establish them each test so the
-  // mutation mocks return a resolved promise (not undefined) regardless of test order.
+  // restoreAllMocks resets the vi.fn implementations, so re-establish them.
   beforeEach(() => {
     vi.useRealTimers() // some sibling tests opt into fake timers; make sure waitFor here uses real ones.
     mockPause.mockImplementation(() => Promise.resolve())
@@ -137,7 +136,6 @@ describe('AssistantTaskView', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
     fireEvent.click(screen.getByText(/show the helper's raw answer/i))
     await waitFor(() => expect(mockGetRaw).toHaveBeenCalledTimes(1))
-    // No crash, and the plain error text is still there.
     expect(screen.getByRole('alert')).toHaveTextContent('protocol_error: invalid JSON')
   })
 
@@ -229,8 +227,7 @@ describe('AssistantTaskView', () => {
       eventsResponse([
         {
           seq: 1,
-          // The real wire shape (pkg/server/assistants.go's AssistantEventView.Type) is literally the
-          // string "task_result"; latestResult only reads events of that type.
+          // Wire type of pkg/server/assistants.go AssistantEventView.
           type: 'task_result',
           data: {
             verdict: 'needs_changes',
@@ -243,17 +240,14 @@ describe('AssistantTaskView', () => {
     const { container } = render(<AssistantTaskView task={makeTask({ status: 'completed' })} />)
 
     await waitFor(() => expect(container.querySelector('.md')).not.toBeNull())
-    // Rendered via markdown-it (real heading/bold tags), not raw-escaped text.
     expect(container.querySelector('.md h1')).toHaveTextContent('Found an issue')
     expect(container.querySelector('.md strong')).toHaveTextContent('retry loop')
-    // Exactly one dangerouslySetInnerHTML surface in the whole view — the shared MarkdownRenderer's.
+    // Exactly one dangerouslySetInnerHTML surface: the shared MarkdownRenderer.
     expect(container.querySelectorAll('.md')).toHaveLength(1)
 
-    // Verdict is distinguishable by text/icon, not color alone.
     expect(screen.getByText('Needs changes')).toBeInTheDocument()
     expect(container.querySelector('[data-verdict="needs_changes"]')).not.toBeNull()
 
-    // Finding renders too.
     expect(screen.getByText('missing backoff')).toBeInTheDocument()
     expect(screen.getByText('pkg/foo.go:42')).toBeInTheDocument()
   })
@@ -264,8 +258,6 @@ describe('AssistantTaskView', () => {
     expect(screen.getByText('Required')).toBeInTheDocument()
   })
 
-  // T5.6: a checkpoints/on_completion watcher task surfaces trigger kind + pass count + last processed
-  // checkpoint — a plain one_shot task (the default makeTask()) shows none of this.
   test('watcher task shows trigger kind, pass count, and last processed checkpoint', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(eventsResponse([]))
     render(
@@ -292,11 +284,7 @@ describe('AssistantTaskView', () => {
     expect(screen.queryByText(/^Watches:/)).not.toBeInTheDocument()
   })
 
-  // TestHistory_LargeHistoryNotFullyLoadedOnEveryPoll (T11.2, §19.4): a long-lived watcher task accumulates a
-  // large event history over a run. Before this fix, useTaskResult always re-read from cursor=0 on every 3s
-  // poll tick ("Этап 3 scope" comment, now removed) — cost grew with the task's full history size on EVERY
-  // tick, not just once. This pins that a later poll continues from the cursor it already consumed, never
-  // re-requesting the already-seen page.
+  // A later poll continues from the consumed cursor: cost must not grow with task age.
   test('TestHistory_LargeHistoryNotFullyLoadedOnEveryPoll', async () => {
     vi.useFakeTimers()
     mockGetEvents.mockClear()
@@ -305,7 +293,6 @@ describe('AssistantTaskView', () => {
       if (cursor === 0) {
         return Promise.resolve({ events: largePage, nextCursor: largePage.length, hasMore: false })
       }
-      // Any later poll must be asking for what's NEW since its own last cursor, never cursor 0 again.
       return Promise.resolve({ events: [], nextCursor: cursor, hasMore: false })
     })
 
@@ -318,8 +305,6 @@ describe('AssistantTaskView', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(3000) }) // next poll tick
 
     expect(mockGetEvents).toHaveBeenCalledTimes(2)
-    // The large 150-event page must never be re-requested from scratch — the second call continues from the
-    // cursor the first call already advanced past.
     expect(mockGetEvents).toHaveBeenNthCalledWith(2, 't-watcher', largePage.length)
   })
 
@@ -336,12 +321,11 @@ describe('AssistantTaskView', () => {
 
   test('actions: a required needs_changes task can be waived with a reason', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(eventsResponse([]))
-    // Required + completed (needs_changes is a terminal 'completed' status with an open gate) + not passed.
+    // needs_changes is terminal 'completed' with an open gate.
     render(<AssistantTaskView task={makeTask({ mode: 'required', status: 'completed', blocksRootCompletion: true })} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Waive…' }))
     const confirm = screen.getByRole('button', { name: 'Confirm waive' })
-    // Reason is required: the confirm button is disabled until one is typed.
     expect((confirm as HTMLButtonElement).disabled).toBe(true)
     fireEvent.change(screen.getByPlaceholderText(/why are you accepting/i), { target: { value: 'known risk, shipping anyway' } })
     expect((confirm as HTMLButtonElement).disabled).toBe(false)
@@ -354,12 +338,10 @@ describe('AssistantTaskView', () => {
     render(<AssistantTaskView task={makeTask({ mode: 'required', status: 'completed', waived: true })} />)
     await flushLoads()
     expect(screen.queryByRole('button', { name: 'Waive…' })).toBeNull()
-    // Terminal + waived + advisory-less → the action bar renders nothing at all.
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
   })
 
-  // Helper, припаркованный на неожидаемом лимите: статус queued + ручной hold на сервере, until пуст. Сам он не
-  // проснётся — счётчика нет, а человеку нужен Continue (Pause бессмысленен).
+  // Helper на неожидаемом лимите: queued под ручным hold, сам не проснётся, нужен Continue.
   describe('helper parked by an unwaitable usage limit', () => {
     const heldQuota = parseStageQuota({ provider: 'claude', window: 'five_hour', source: 'structured', reset_at: '2026-10-24T22:00:00Z', pause_reason: 'exceeds_max_wait' })
     const heldTask = () => makeTask({ status: 'queued', quota: heldQuota })

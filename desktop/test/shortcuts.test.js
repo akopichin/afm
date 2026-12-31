@@ -160,7 +160,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-// The page-embedded copy of the shortcuts, run inside a frame the way Electron injects it.
+// Run inside a frame the way Electron injects it.
 async function loadFrame(t, platform) {
   const top = new JSDOM('<body><iframe></iframe></body>', { url: 'http://desktop.test/', runScripts: 'outside-only' });
   t.after(() => top.window.close());
@@ -170,7 +170,7 @@ async function loadFrame(t, platform) {
   frame.eval(await readFile(new URL('../src/dashboard-keys.cjs', import.meta.url), 'utf8'));
   frame.dispatchEvent(new frame.Event('DOMContentLoaded'));
   const posted = [];
-  // Messages cross a jsdom window boundary; compare them as plain data.
+  // Messages cross a jsdom window boundary; compare as plain data.
   top.window.addEventListener('message', event => posted.push(JSON.parse(JSON.stringify(event.data))));
   const press = (code, key, mods = {}) => {
     const event = new frame.KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true, ...mods });

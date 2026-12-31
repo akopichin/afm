@@ -6,7 +6,7 @@ type Layer struct {
 	Hooks   []Hook
 }
 
-// Combine складывает слои в итоговый список. Новые id дописываются в порядке появления.
+// Combine складывает слои; новые id дописываются в порядке появления.
 func Combine(layers ...Layer) []RegisteredHook {
 	var out []RegisteredHook
 	idx := map[string]int{}

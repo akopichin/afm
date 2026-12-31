@@ -10,15 +10,13 @@ import (
 	"github.com/akopichin/afm/contracts/agentapi"
 )
 
-// Error codes several routes share; errCodeInternal is every unexpected server-side failure.
 const (
 	errCodeInternal        = "internal"
 	codeInvalidRequestBody = "invalid_request_body"
 	codeBodyTooLarge       = "body_too_large"
 )
 
-// EngineErrorInfo is the transport-neutral form of a failed engine command, shared by REST and MCP so both
-// report the same status, kind and code for the same failure.
+// Shared by REST and MCP so both report the same failure alike.
 type EngineErrorInfo struct {
 	Status  int
 	Kind    string
@@ -26,8 +24,7 @@ type EngineErrorInfo struct {
 	Message string
 }
 
-// ClassifyEngineError maps a command error to its HTTP status, kind, stable code and message. An error that
-// is not an *engine.Error is internal.
+// An error that is not an *engine.Error is internal.
 func ClassifyEngineError(err error) EngineErrorInfo {
 	var ce *engine.Error
 	if !errors.As(err, &ce) {
@@ -51,8 +48,7 @@ func commandErrorStatus(kind engine.Kind) int {
 	}
 }
 
-// writeError renders any failure as the API's one error body: an engine error by its kind, an admission
-// rejection with the statuses the agent API shares, anything else as a 500 whose text goes only to the log.
+// The text of an unexpected error goes only to the log.
 func (s *Server) writeError(w http.ResponseWriter, err error) {
 	var ce *engine.Error
 	if !errors.As(err, &ce) {
@@ -70,7 +66,7 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 	writeErrorMessage(w, commandErrorStatus(ce.Kind), code, ce.Message)
 }
 
-// writeErrorMessage writes {"error": code, "message": message}; message is omitted when empty.
+// message is omitted when empty.
 func writeErrorMessage(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

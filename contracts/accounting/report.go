@@ -6,31 +6,26 @@ import (
 	"strings"
 )
 
-// StageInfo supplies stage status/duration without making accounting depend on state.
+// StageInfo keeps accounting independent of state.
 type StageInfo struct {
 	Status string
-	// Duration is pre-formatted by the caller (e.g. "12m34s"); "" when unknown (a stage that never started,
-	// or whose duration the caller chose not to compute).
+	// Pre-formatted by the caller (e.g. "12m34s"); "" when unknown.
 	Duration string
 }
 
-// RenderState embeds missing-usage reasons in Markdown so redirected reports remain self-contained.
+// Missing-usage reasons go into the Markdown so a redirected report stays self-contained.
 type RenderState int
 
 const (
-	// RenderNormal is the default: render the full report from led, or (if led is nil/empty — a run genuinely
-	// never recorded any usage) fall back to a "No usage data" note, same as always.
+	// RenderNormal is the full report; a nil or empty ledger gives "No usage data".
 	RenderNormal RenderState = iota
-	// RenderCorrupt means the ledger's usage.jsonl exists but a complete line in it failed to parse — led is
-	// always nil for this state; nothing about the file is rendered.
+	// RenderCorrupt: a complete line failed to parse; led is nil.
 	RenderCorrupt
-	// RenderUnreadable means usage.jsonl could not even be read — distinct from RenderCorrupt so the note
-	// never claims "corrupt" for a cause that isn't a parse failure.
+	// RenderUnreadable: usage.jsonl could not be read; must not be called corrupt.
 	RenderUnreadable
 )
 
-// RenderMarkdown renders a deterministic markdown cost/usage report for one run: a per-stage token/cost
-// table, a run-overhead summary, a grand total, and a coverage/pricing appendix.
+// RenderMarkdown renders the cost/usage report of one run.
 func RenderMarkdown(runName string, stages map[string]StageInfo, led *Ledger, state RenderState, showMoney bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Cost report: %s\n\n", runName)
@@ -61,7 +56,6 @@ func RenderMarkdown(runName string, stages map[string]StageInfo, led *Ledger, st
 	return b.String()
 }
 
-// renderStageStatusOnly renders status/duration when the usage ledger is missing, corrupt, or unreadable.
 func renderStageStatusOnly(b *strings.Builder, stages map[string]StageInfo) {
 	b.WriteString("## Stages\n\n")
 	if len(stages) == 0 {
@@ -83,7 +77,6 @@ func renderStageStatusOnly(b *strings.Builder, stages map[string]StageInfo) {
 	b.WriteString("\n")
 }
 
-// renderStagesTable renders stage usage, cost, status, and duration.
 func renderStagesTable(b *strings.Builder, recs []UsageRecord, byStage map[string]Summary, stages map[string]StageInfo, showMoney bool) {
 	b.WriteString("## Stages\n\n")
 	if len(byStage) == 0 {
@@ -123,8 +116,6 @@ func renderStagesTable(b *strings.Builder, recs []UsageRecord, byStage map[strin
 	b.WriteString("\n")
 }
 
-// statusAndDuration renders "status (duration)", falling back to "—" for an
-// unknown status and dropping the parens entirely when duration is unknown.
 func statusAndDuration(info StageInfo) string {
 	status := info.Status
 	if status == "" {
@@ -136,8 +127,6 @@ func statusAndDuration(info StageInfo) string {
 	return fmt.Sprintf("%s (%s)", status, info.Duration)
 }
 
-// phaseCounts renders the invocation count per phase for the records in recs matching stageID, e.g.
-// "implementation×2, review×1", sorted by phase name for determinism.
 func phaseCounts(recs []UsageRecord, stageID string) string {
 	counts := map[string]int{}
 	for _, r := range recs {
@@ -161,8 +150,6 @@ func phaseCounts(recs []UsageRecord, stageID string) string {
 	return strings.Join(parts, ", ")
 }
 
-// joinModels renders a summary's distinct models sorted and comma-joined;
-// "—" when none were recorded (e.g. a group of entirely unmetered records).
 func joinModels(models []string) string {
 	if len(models) == 0 {
 		return dashUnknown
@@ -172,8 +159,6 @@ func joinModels(models []string) string {
 	return strings.Join(sorted, ", ")
 }
 
-// renderOverhead summarizes every ScopeRunOverhead record as its own section, separate from the per-stage
-// table — it has no stage to attribute to.
 func renderOverhead(b *strings.Builder, recs []UsageRecord, showMoney bool) {
 	b.WriteString("## Run overhead\n\n")
 
@@ -201,8 +186,6 @@ func renderOverhead(b *strings.Builder, recs []UsageRecord, showMoney bool) {
 	}
 }
 
-// renderTotal reports the whole-run total (stages + overhead combined) —
-// exactly Ledger.RunSummary(), never recomputed here.
 func renderTotal(b *strings.Builder, run Summary, showMoney bool) {
 	b.WriteString("## Total\n\n")
 	if showMoney {
@@ -212,8 +195,6 @@ func renderTotal(b *strings.Builder, run Summary, showMoney bool) {
 	}
 }
 
-// renderCoverage renders metering gaps, pricing provenance, and cost mismatches from existing
-// UsageRecords.
 func renderCoverage(b *strings.Builder, recs []UsageRecord, showMoney bool) {
 	b.WriteString("## Coverage and pricing\n\n")
 
@@ -228,8 +209,7 @@ func renderCoverage(b *strings.Builder, recs []UsageRecord, showMoney bool) {
 		}
 	}
 
-	// Gaps go through the same grouping the dashboard's cost tab uses, so `afm report`'s appendix and the API
-	// total pricing gaps identically — see CoverageIssue's count semantics.
+	// Same grouping as the dashboard cost tab, so report and API total gaps alike.
 	var unmetered, unpriced []CoverageIssue
 	for _, issue := range aggregateIssues(recs) {
 		switch issue.Kind {
@@ -238,7 +218,6 @@ func renderCoverage(b *strings.Builder, recs []UsageRecord, showMoney bool) {
 		case IssueKindUnpriced:
 			unpriced = append(unpriced, issue)
 		default:
-			// aggregateIssues only ever produces these two kinds.
 		}
 	}
 
@@ -310,7 +289,6 @@ func renderCoverage(b *strings.Builder, recs []UsageRecord, showMoney bool) {
 	}
 }
 
-// recordHasWarning reports whether rec carries the given warning string.
 func recordHasWarning(rec UsageRecord, target string) bool {
 	for _, w := range rec.Warnings {
 		if w == target {
@@ -320,8 +298,6 @@ func recordHasWarning(rec UsageRecord, target string) bool {
 	return false
 }
 
-// recordLabel renders a record's attribution for the coverage appendix: its stage id, or "run_overhead"
-// for a run-scoped record, or "—" if somehow neither is set.
 func recordLabel(r UsageRecord) string {
 	if r.Scope == ScopeRunOverhead {
 		return "run_overhead"
@@ -332,8 +308,6 @@ func recordLabel(r UsageRecord) string {
 	return r.StageID
 }
 
-// sortedByStagePhase returns a stage/phase-sorted copy for deterministic
-// appendix listings, without mutating the caller's slice.
 func sortedByStagePhase(recs []UsageRecord) []UsageRecord {
 	out := append([]UsageRecord(nil), recs...)
 	slices.SortStableFunc(out, func(a, b UsageRecord) int {

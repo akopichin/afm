@@ -1,12 +1,10 @@
 import type { MeshMessage } from '../../api/mesh-client'
 import { groupToolRuns, type FeedActor, type FeedGroup, type FeedItem, type FeedTimelineEntry } from './feed-view-model'
 
-// Плоская модель ленты для виртуализатора: одна строка списка вместо группы. Группа события режется по одной
-// строке на item, чтобы одна запись с тысячами строк не была одним неделимым блоком.
+// Группа режется по строке на item, чтобы запись с тысячами строк не была неделимым блоком.
 
-// RowDeco — оформление строки, которое раньше давала обёртка группы: отступы и шапка задаются по этим полям.
+// Заменяет обёртку группы.
 export type RowDeco = {
-  // groupKey — запись ленты, из которой вырезана строка; start/end — первая и последняя строка записи.
   groupKey: string
   start: boolean
   end: boolean
@@ -19,12 +17,11 @@ export type RowDeco = {
 export type VirtualFeedRow = RowDeco &
   (
     | { kind: 'event'; key: string; item: FeedItem }
-    // Рамочная (user) группа — одна строка: пузырь с общей шапкой нельзя резать.
+    // Пузырь с общей шапкой нельзя резать.
     | { kind: 'framed'; key: string; group: FeedGroup }
     | { kind: 'conversation'; key: string; message: MeshMessage; previousCreatedAt?: string }
-    // Подпись серии tool-вызовов; open — раскрыта ли она, items — все её вызовы.
     | { kind: 'tool-summary'; key: string; items: FeedItem[]; open: boolean }
-    // last — последний вызов серии: у него закрывается фон серии.
+    // У последнего вызова закрывается фон серии.
     | { kind: 'tool-call'; key: string; item: FeedItem; seriesKey: string; last: boolean }
   )
 
@@ -34,8 +31,7 @@ export type VirtualFeedModel = {
   rowKeyByMessageId: Map<string, string>
 }
 
-// buildVirtualFeedRows раскладывает timeline в строки. Серия открыта, если открыт любой её вызов: ключ серии
-// зависит от первого вызова, а вытеснение лентой снимает именно его.
+// Серия открыта, если открыт любой вызов: вытеснение снимает первый, от которого зависит ключ.
 export function buildVirtualFeedRows(timeline: FeedTimelineEntry[], openTools: ReadonlySet<string>): VirtualFeedModel {
   const rows: VirtualFeedRow[] = []
   const rowKeyByMessageId = new Map<string, string>()
@@ -74,8 +70,7 @@ export function buildVirtualFeedRows(timeline: FeedTimelineEntry[], openTools: R
   return { rows, indexByKey, rowKeyByMessageId }
 }
 
-// openSeriesTails — последний вызов каждой раскрытой серии. Считается по неотфильтрованной ленте: фильтр может
-// скрыть продолжение серии, и она не должна терять открытое состояние.
+// По неотфильтрованной ленте: фильтр не должен сбрасывать открытое состояние.
 export function openSeriesTails(timeline: FeedTimelineEntry[], openTools: ReadonlySet<string>): string[] {
   const tails: string[] = []
   for (const entry of timeline) {
@@ -92,8 +87,7 @@ function groupDeco(entry: Extract<FeedTimelineEntry, { kind: 'group' }>): Omit<R
   return { groupKey: entry.key, side, actor, stageId, authorLabel }
 }
 
-// headShift — сколько строк снято с головы списка, если следующий набор — тот же хвост плюс дописанные строки;
-// иначе null (слияние, фильтр, перенумерация): такую смену состава держит якорь, а не firstItemIndex.
+// null (слияние, фильтр, перенумерация): такую смену держит якорь, а не firstItemIndex.
 export function headShift(prevKeys: readonly string[], nextKeys: readonly string[]): number | null {
   if (prevKeys.length === 0 || nextKeys.length === 0) return null
   const shift = prevKeys.indexOf(nextKeys[0] as string)
@@ -104,8 +98,7 @@ export function headShift(prevKeys: readonly string[], nextKeys: readonly string
   return shift
 }
 
-// rowSignature — короткая подпись содержимого строки: меняется, когда строка выросла (дописан текст, вызов в
-// серии), и по ней лента, идущая за хвостом, понимает, что нужно снова встать к низу.
+// Меняется, когда строка выросла: лента у хвоста снова встаёт к низу.
 export function rowSignature(row: VirtualFeedRow): string {
   switch (row.kind) {
     case 'event':

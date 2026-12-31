@@ -18,8 +18,7 @@ var updateUsageAnalyticsGolden = flag.Bool("update-usage-analytics", false, "rew
 
 const usageAnalyticsGoldenDir = "testdata/usage-analytics"
 
-// One shared run: five agents, three models, one running job, one interrupted job and one Assistant job.
-// Numbers are small and hand-checked; TestUsageAnalyticsFixturesReconcile keeps rows and totals consistent.
+// Numbers are hand-checked; TestUsageAnalyticsFixturesReconcile keeps rows and totals consistent.
 
 var usageAsOf = time.Date(2026, 10, 31, 11, 12, 0, 0, time.UTC)
 
@@ -51,7 +50,7 @@ func fixtureTokens(c UsageTokenCounts, metered, unmetered, pending int) *UsageTo
 	return &UsageTokens{Counts: &c, MeteredJobs: metered, UnmeteredJobs: unmetered, PendingJobs: pending}
 }
 
-// unknownTokens is a group whose jobs reported no usage: the counts are unknown, not zero.
+// Counts are unknown, not zero.
 func unknownTokens(unmetered, pending int) *UsageTokens {
 	return &UsageTokens{UnmeteredJobs: unmetered, PendingJobs: pending}
 }
@@ -90,19 +89,19 @@ func fixtureJobs() map[string]UsageJob {
 				Money:  &UsageMoney{EstimatedCostUSD: new(0.15), PricedJobs: 1},
 			},
 		},
-		// Running: duration is the elapsed time at as_of, usage is still pending.
+		// Duration is the elapsed time at as_of, usage is still pending.
 		"j5": {
 			ID: "job-5", Title: "Review · implementation", Agent: agentReview, StageID: "review", Model: &modelGLM, ModelSource: UsageSourceHint,
 			Status: UsageJobRunning, StartedAt: time.Date(2026, 10, 31, 11, 8, 0, 0, time.UTC), RunOffsetMS: new(int64(480000)), DurationMS: new(int64(240000)),
 			Spend: UsageSpend{Tokens: unknownTokens(0, 1), Money: &UsageMoney{}},
 		},
-		// Assistant jobs are outside the run total and get no place on the run timeline.
+		// Outside the run total, no place on the run timeline.
 		"j6": {
 			ID: "job-6", Title: "Assistant · job 1", Agent: agentAssistant, Status: UsageJobOK,
 			StartedAt: time.Date(2026, 10, 31, 11, 9, 0, 0, time.UTC), DurationMS: new(int64(15000)),
 			Spend: UsageSpend{Tokens: unknownTokens(1, 0), Money: &UsageMoney{}},
 		},
-		// Interrupted by a crash: the end is unknown, so no duration and no place on the timeline.
+		// Interrupted by a crash: the end is unknown, so no duration.
 		"j7": {
 			ID: "job-7", Title: "Build · implementation", Agent: agentBuild, StageID: "build", Model: &modelOpus, ModelSource: UsageSourceObserved,
 			Status: UsageJobInterrupted, StartedAt: time.Date(2026, 10, 31, 11, 10, 0, 0, time.UTC),
@@ -118,7 +117,6 @@ func timeMetric(durationMS int64, measured, unknown int) UsageTime {
 }
 
 var (
-	// metrics of the jobs run for every agent / model, matching fixtureJobs above.
 	metricsBuild = UsageMetrics{
 		Jobs: 3, AgentTime: timeMetric(420000, 2, 1),
 		Spend: UsageSpend{
@@ -148,7 +146,6 @@ var (
 		Jobs: 1, AgentTime: timeMetric(15000, 1, 0),
 		Spend: UsageSpend{Tokens: unknownTokens(1, 0), Money: &UsageMoney{}},
 	}
-	// opus is the build agent alone; gpt is reviewer + verify.
 	metricsGPT = UsageMetrics{
 		Jobs: 2, AgentTime: timeMetric(150000, 2, 0),
 		Spend: UsageSpend{
@@ -173,7 +170,7 @@ func agentRow(a UsageAgent, ref UsageModelRef, source string, m UsageMetrics) Us
 	return UsageRow{Key: a.ID, Label: a.Title, Agent: &a, Model: &ref, ModelState: UsageModelSingle, ModelSource: source, Metrics: m}
 }
 
-// Rows are sorted by agent time, high to low; the Assistant row stays last.
+// The Assistant row stays last.
 func fixtureModelRows() []UsageRow {
 	return []UsageRow{
 		modelRow(modelOpus, UsageSourceObserved, 1, metricsBuild),
@@ -203,16 +200,15 @@ func fullCompleteness() UsageCompleteness {
 
 func fixtureBase(view UsageView) UsageAnalytics {
 	return UsageAnalytics{
-		View:         view,
-		AsOf:         usageAsOf,
-		Revision:     "u7.j12.m3",
-		Mode:         UsageModeFull,
-		Metrics:      UsageModeFull.Metrics(),
-		Health:       UsageHealth{Usage: UsageStoreOK, Jobs: UsageStoreOK},
-		Completeness: fullCompleteness(),
-		Query:        UsageQuery{View: view, Group: UsageGroupModel, Scope: UsageScopeAll, Sort: UsageSortTime, Dir: UsageDirDesc},
-		Totals:       metricsRunTotal,
-		// Assistant jobs are summed apart from the totals so that the totals equal the run total.
+		View:            view,
+		AsOf:            usageAsOf,
+		Revision:        "u7.j12.m3",
+		Mode:            UsageModeFull,
+		Metrics:         UsageModeFull.Metrics(),
+		Health:          UsageHealth{Usage: UsageStoreOK, Jobs: UsageStoreOK},
+		Completeness:    fullCompleteness(),
+		Query:           UsageQuery{View: view, Group: UsageGroupModel, Scope: UsageScopeAll, Sort: UsageSortTime, Dir: UsageDirDesc},
+		Totals:          metricsRunTotal,
 		OutsideRunTotal: &metricsAssistant,
 		Catalog:         fixtureCatalog(),
 	}
@@ -261,7 +257,6 @@ func fixtureFullCharts() UsageAnalytics {
 	return r
 }
 
-// The three jobs of the build stage, sorted by start time, newest first.
 func buildStageJobsResponse() UsageAnalytics {
 	r := fixtureBase(UsageViewJobs)
 	r.Query.Scope = UsageScopeStage
@@ -295,8 +290,7 @@ func fixtureFocusFilteredOut() UsageAnalytics {
 	return r
 }
 
-// A run recorded before agent-jobs.jsonl existed: tokens and prices are known from usage.jsonl,
-// agent time is unknown (not zero) and legacy usage has no job.
+// Before agent-jobs.jsonl: tokens and prices are known from usage.jsonl, agent time is unknown, not zero.
 func fixtureLegacyBreakdown() UsageAnalytics {
 	build := UsageMetrics{
 		AgentTime: UsageTime{},
@@ -345,8 +339,7 @@ func fixtureLegacyBreakdown() UsageAnalytics {
 	return r
 }
 
-// goldenFiles maps each golden file to its value. Modes are derived from the full response, so the
-// no-money and time-only files prove that ForMode removes exactly the money and token data.
+// Modes are derived from the full response, proving ForMode removes exactly the money and token data.
 func goldenFiles() map[string]any {
 	files := map[string]any{
 		"full-breakdown":       fixtureFullBreakdown(),
@@ -405,7 +398,7 @@ func TestUsageAnalyticsGolden(t *testing.T) {
 		})
 	}
 
-	// A golden file nobody checks would silently rot, and the dashboard client parses every one of them.
+	// A golden file nobody checks would rot, and the dashboard parses every one.
 	onDisk, err := filepath.Glob(filepath.Join(usageAnalyticsGoldenDir, "*.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -418,8 +411,7 @@ func TestUsageAnalyticsGolden(t *testing.T) {
 	}
 }
 
-// Every golden file must decode into the DTO without unknown fields and re-encode to the same bytes:
-// proves the files and the types describe the same contract.
+// Proves the files and the types describe the same contract.
 func TestUsageAnalyticsGoldenRoundTrip(t *testing.T) {
 	for name, value := range goldenFiles() {
 		t.Run(name, func(t *testing.T) {
@@ -453,7 +445,6 @@ var (
 	tokenWords = []string{"token", "cache", "uncached", "output", "reasoning", "metered", "pending"}
 )
 
-// leakedWords returns a path for every JSON key or string value, on any depth, that contains one of words.
 func leakedWords(node any, path string, words []string) []string {
 	var found []string
 	hit := func(text string) bool {
@@ -477,7 +468,6 @@ func leakedWords(node any, path string, words []string) []string {
 			found = append(found, path+"="+v)
 		}
 	default:
-		// numbers, booleans and null carry no words
 	}
 	return found
 }
@@ -496,7 +486,7 @@ func decodeGeneric(t *testing.T, name string) map[string]any {
 }
 
 func TestUsageAnalyticsModesRemoveData(t *testing.T) {
-	// The mode value names itself ("no_money"), so it is checked first and left out of the word search.
+	// The mode value names itself ("no_money"), so it is left out of the word search.
 	takeMode := func(doc map[string]any) any {
 		mode := doc["mode"]
 		delete(doc, "mode")
@@ -524,7 +514,6 @@ func TestUsageAnalyticsModesRemoveData(t *testing.T) {
 	}
 }
 
-// The status carries the counts of the Cost overview so that the overview needs no analytics request.
 func TestUsageAnalyticsStatusKeepsRevisionModeAndCounts(t *testing.T) {
 	for _, name := range []string{"status-analytics", "status-analytics-off"} {
 		doc := decodeGeneric(t, name)
@@ -534,7 +523,7 @@ func TestUsageAnalyticsStatusKeepsRevisionModeAndCounts(t *testing.T) {
 	}
 }
 
-// The agent count of a model row is not money or tokens: every mode keeps it.
+// The agent count is not money or tokens.
 func TestUsageAnalyticsModelRowKeepsItsAgentCountInEveryMode(t *testing.T) {
 	want := []float64{1, 1, 2}
 	for _, name := range []string{"full-charts", "no-money-charts", "time-only-charts"} {
@@ -593,7 +582,6 @@ func TestUsageModeMetricsAndSorts(t *testing.T) {
 	}
 }
 
-// Unknown is null, a measured zero is 0: the client tells them apart by the key value.
 func TestUsageAnalyticsNullIsNotZero(t *testing.T) {
 	zero, err := json.Marshal(UsageTime{DurationMS: new(int64(0)), MeasuredJobs: 1})
 	if err != nil {
@@ -673,7 +661,6 @@ func sumMetrics(rows []UsageRow) UsageMetrics {
 	return total
 }
 
-// The breakdown rows of every full fixture add up to the totals, with the Assistant counted apart.
 func TestUsageAnalyticsFixturesReconcile(t *testing.T) {
 	cases := map[string][]UsageRow{
 		"by agent": fixtureFullBreakdown().Breakdown.Rows,

@@ -12,8 +12,6 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// --- T1.1: tri-state enabled + merge ---------------------------------------------------------------------
-
 func TestCollaboration_DefaultEnabled(t *testing.T) {
 	if !(config.CollaborationConfig{}).IsEnabled() {
 		t.Fatal("empty config should default to enabled")
@@ -83,7 +81,7 @@ func TestMergeFile_ProjectNilKeepsGlobal(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeYAML(t, g, "config.yaml", "collaboration:\n  enabled: false\n")
-	writeYAML(t, p, "config.yaml", "theme: graphite\n") // project layer silent on collaboration
+	writeYAML(t, p, "config.yaml", "theme: graphite\n")
 	cfg, err := config.LoadFrom(g, p)
 	if err != nil {
 		t.Fatal(err)
@@ -92,8 +90,6 @@ func TestMergeFile_ProjectNilKeepsGlobal(t *testing.T) {
 		t.Error("project config absent of collaboration must not erase global enabled:false")
 	}
 }
-
-// --- T1.2: collaboration.max_depth in global/project config -----------------------------------------------
 
 func TestMaxDepth_UnsetIsNil(t *testing.T) {
 	dir := t.TempDir()
@@ -189,9 +185,7 @@ func TestDefault_DoesNotSetMaxDepth(t *testing.T) {
 	}
 }
 
-// --- collaboration.mode: layered, validated per layer ----------------------------------------------------
-
-// loadModeLayers пишет по config.yaml в global и project (пустая строка = файла нет) и грузит конфиг.
+// пустая строка значит файла нет
 func loadModeLayers(t *testing.T, global, project string) (config.Config, error) {
 	t.Helper()
 	dir := t.TempDir()
@@ -272,7 +266,6 @@ func TestDefault_DoesNotSetCollaborationMode(t *testing.T) {
 	}
 }
 
-// invalidModeValues — значения collaboration.mode, которые обязаны быть отвергнуты в любом слое.
 var invalidModeValues = []struct{ name, line string }{
 	{"empty string", `mode: ""`},
 	{"explicit null", "mode: null"},
@@ -298,8 +291,7 @@ func TestCollaborationMode_InvalidRejectedAtLoad(t *testing.T) {
 	}
 }
 
-// TestCollaborationMode_InvalidLowerLayerRejectedEvenWhenOverridden: слой с мусором отвергается, даже если
-// вышестоящий слой задаёт корректное значение.
+// мусор в нижнем слое отвергается, даже если верхний корректен
 func TestCollaborationMode_InvalidLowerLayerRejectedEvenWhenOverridden(t *testing.T) {
 	valid := "collaboration:\n  mode: assistants\n"
 	for _, v := range invalidModeValues {
@@ -319,17 +311,12 @@ func assertModeErr(t *testing.T, err error, layer string) {
 	if !strings.Contains(err.Error(), "collaboration.mode") {
 		t.Errorf("error = %q, want it to name collaboration.mode", err)
 	}
-	// "parse <layer> config" can only come from mergeFile: the bare layer word
-	// also appears in the t.TempDir() path derived from the subtest name.
+	// the bare layer word also appears in the t.TempDir() path
 	if want := "parse " + layer + " config"; !strings.Contains(err.Error(), want) {
 		t.Errorf("error = %q, want it to contain %q", err, want)
 	}
 }
 
-// --- collaboration.mode через YAML merge key (<<) и алиасы -----------------------------------------------
-
-// mergedMode оборачивает строки mode-значения в collaboration с merge key: `<<: *d`, где якорь &d объявлен
-// отдельным верхнеуровневым ключом (форма «общий блок настроек»).
 func mergedMode(line string) string {
 	return "defaults: &d\n  " + line + "\ncollaboration:\n  <<: *d\n"
 }
@@ -402,13 +389,9 @@ func TestCollaborationMode_AliasToValidString(t *testing.T) {
 	}
 }
 
-// --- collaboration.mode: алиас в позиции КЛЮЧА и самоссылающийся merge key ---------------------------------
-
-// TestCollaborationMode_KeyAliasInvalidRejected: ключ `*k`, указывающий на скаляр "mode", — это тот же ключ
-// mode, поэтому его значение валидируется как обычное.
+// алиас ключа на "mode" это тот же ключ
 func TestCollaborationMode_KeyAliasInvalidRejected(t *testing.T) {
 	for _, v := range invalidModeValues {
-		// v.line имеет вид "mode: <значение>": подменяем ключ алиасом.
 		line := strings.Replace(v.line, "mode:", "*k:", 1)
 		bad := "key: &k mode\ncollaboration:\n  " + line + "\n"
 		t.Run("global/"+v.name, func(t *testing.T) {
@@ -432,9 +415,7 @@ func TestCollaborationMode_KeyAliasValid(t *testing.T) {
 	}
 }
 
-// selfReferentialMergeEnv включает режим «краш-хелпера»: тест-бинарник, перезапущенный как подпроцесс,
-// вызывает LoadFrom на конфиге с самоссылающимся merge key. Переполнение стека в Go фатально и не
-// перехватывается recover, поэтому проверять его можно только в отдельном процессе.
+// Переполнение стека в Go не ловится recover, поэтому проверка идёт в подпроцессе.
 const selfReferentialMergeEnv = "CONFIG_TEST_SELF_REFERENTIAL_MERGE"
 
 func TestSelfReferentialMergeKeyHelper(t *testing.T) {
@@ -463,8 +444,6 @@ func TestCollaborationMode_SelfReferentialMergeKeyDoesNotCrash(t *testing.T) {
 		t.Fatalf("subprocess failed (stack overflow / hang?): %v\n%s", err, tail)
 	}
 }
-
-// --- hide_attach_helpers: tri-state visibility switch for the manual attach buttons ------------------------
 
 func TestHideAttachHelpers_Default(t *testing.T) {
 	t.Setenv("AFM_HIDE_ATTACH_HELPERS", "")
@@ -550,7 +529,6 @@ func TestHideAttachHelpers_EnvPrecedence(t *testing.T) {
 				t.Setenv("AFM_HIDE_ATTACH_HELPERS", tt.env)
 			} else {
 				t.Setenv("AFM_HIDE_ATTACH_HELPERS", "")
-				// t.Setenv above restores the original value on cleanup.
 				if err := os.Unsetenv("AFM_HIDE_ATTACH_HELPERS"); err != nil {
 					t.Fatal(err)
 				}

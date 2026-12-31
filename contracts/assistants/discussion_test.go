@@ -22,7 +22,6 @@ func TestRound_LimitEnforced(t *testing.T) {
 	if err := usage.Allow(RoundDiscussion); !errors.Is(err, ErrRoundLimitExceeded) {
 		t.Fatalf("a second discussion round must be rejected, got %v", err)
 	}
-	// No third discussion-shaped round exists at all — anything beyond independent+discussion is unknown.
 	if err := usage.Allow(4); err == nil {
 		t.Fatal("round 4 is not a recognized round number and must error")
 	}
@@ -65,7 +64,7 @@ func TestRound_SilentParticipantNotShownAsAgreeing(t *testing.T) {
 	messages := []DiscussionMessage{
 		{ID: "m-1", Round: RoundIndependent, Author: MessageAuthor{Kind: AuthorAssistant, ID: "qa"}, Result: &Result{Verdict: VerdictPass}},
 		{ID: "m-2", Round: RoundIndependent, Author: MessageAuthor{Kind: AuthorAssistant, ID: "sec"}, Result: &Result{Verdict: VerdictPass}},
-		// "perf" was invited but never replied in round 1 — must not appear as having agreed.
+		// "perf" was invited but never replied in round 1: must not appear as having agreed.
 	}
 	verdicts := CollectRoundVerdicts(messages, RoundIndependent)
 	if _, ok := verdicts["perf"]; ok {
@@ -78,9 +77,7 @@ func TestRound_SilentParticipantNotShownAsAgreeing(t *testing.T) {
 
 func TestRound_OrderRestoredFromIdsNotTimestamps(t *testing.T) {
 	now := time.Now()
-	// Second message committed AFTER the first (higher sequence / append position) but — simulating clock
-	// skew — carries an EARLIER wall-clock CreatedAt than the first. Order restoration must follow commit/id
-	// order, never re-sort by CreatedAt.
+	// m-2 is committed later but has an earlier CreatedAt (clock skew): commit order must win.
 	first := DiscussionMessage{ID: "m-1", CreatedAt: now}
 	second := DiscussionMessage{ID: "m-2", CreatedAt: now.Add(-time.Hour)}
 
@@ -102,7 +99,6 @@ func TestRound_SynthesisCountedInLimits(t *testing.T) {
 	if err := usage.Allow(RoundSynthesis); !errors.Is(err, ErrRoundLimitExceeded) {
 		t.Fatalf("synthesis is a separate billable invocation but is still bounded to exactly one: %v", err)
 	}
-	// Synthesis uses its own slot, independent from the two discussion rounds.
 	usage = RoundUsage{IndependentUsed: true, DiscussionUsed: true}
 	if err := usage.Allow(RoundSynthesis); err != nil {
 		t.Fatalf("synthesis must still be allowed after both discussion rounds are used: %v", err)
@@ -121,7 +117,6 @@ func TestDisagreement_IsAValidOutcome(t *testing.T) {
 }
 
 func TestDisagreement_MajorityIsNotProof(t *testing.T) {
-	// 3 say pass, 1 says needs_changes — a clear numeric majority.
 	verdicts := map[string]Verdict{"a": VerdictPass, "b": VerdictPass, "c": VerdictPass, "d": VerdictNeedsChanges}
 	out := Disagree(verdicts)
 	if out.Agreed {
@@ -136,7 +131,7 @@ func TestFindings_LinkedByStableIds(t *testing.T) {
 	messages := []DiscussionMessage{
 		{ID: "m-1", Evidence: []string{"f-1"}, Body: "the retry loop is broken"},
 		{ID: "m-2", Evidence: []string{"f-1"}, Body: "agreed, same root cause"},
-		{ID: "m-3", Evidence: []string{"f-2"}, Body: "the retry loop is broken"}, // same TEXT, different finding id
+		{ID: "m-3", Evidence: []string{"f-2"}, Body: "the retry loop is broken"},
 	}
 	groups := GroupByFindingID(messages)
 	if len(groups) != 2 {

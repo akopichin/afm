@@ -23,13 +23,13 @@ function activity(entries: AssistantActivityEntry[], over: Partial<AssistantActi
 
 const LONG = `line one\n${'x'.repeat(400)}\nline three`
 
-// jsdom has no layout: give the scroll region the metrics the stick-to-bottom hook reads.
+// jsdom has no layout.
 function setMetrics(el: HTMLElement, m: { scrollHeight: () => number; clientHeight: number }): void {
   Object.defineProperty(el, 'scrollHeight', { configurable: true, get: m.scrollHeight })
   Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => m.clientHeight })
 }
 
-// jsdom has no layout: a row sits 100px per preceding sibling, so rows added above push the ones below down.
+// jsdom has no layout: rows sit 100px per preceding sibling.
 function mockRowOffsets(): void {
   vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
     return this.parentElement === null ? 0 : Array.from(this.parentElement.children).indexOf(this) * 100
@@ -147,7 +147,7 @@ describe('AssistantActivityFeed rows', () => {
     fireEvent.click(toggle)
 
     expect(screen.getByRole('button', { name: /show less/i })).toHaveAttribute('aria-expanded', 'true')
-    // Releasing stick-to-bottom is what keeps the expanded text from being scrolled away.
+    // Releasing stick-to-bottom keeps the expanded text from being scrolled away.
     expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
   })
 
@@ -232,17 +232,16 @@ describe('AssistantActivityFeed layout', () => {
 describe('AssistantActivityFeed bounded window', () => {
   test('rows trimmed from the top while the reader is scrolled up do not move what they are looking at', () => {
     mockRowOffsets()
-    // The button above the rows keeps every row's index (and so its mocked offset) comparable across renders.
+    // The button above keeps row indices, and so mocked offsets, comparable across renders.
     const rows = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => entry(from + i))
     const { rerender } = render(<AssistantActivityFeed activity={activity(rows(1, 6), { hasOlder: true })} empty={null} />)
     const region = scrollRegion()
-    // With a layout the scroll up lets go of the end; without one the feed would still count as following it.
+    // Without a layout the feed would still count as following the end.
     setMetrics(region, { scrollHeight: () => region.children.length * 100, clientHeight: 100 })
     region.scrollTop = 250 // e3 is the first row still in view
     fireEvent.scroll(region)
 
     rerender(<AssistantActivityFeed activity={activity(rows(3, 8), { hasOlder: true })} empty={null} />)
-    // e3 was at 300 − 250 = 50 below the top of the view and must stay there.
     expect(region.scrollTop).toBe(50)
   })
 
@@ -348,7 +347,6 @@ describe('AssistantActivityFeed older history', () => {
     rows = 3
     rerender(<AssistantActivityFeed activity={activity([entry(5), entry(6), entry(7)], { hasOlder: true, loadingOlder: true })} empty={null} />)
     rows = 7
-    // The older page and one more live row land in the same commit.
     rerender(
       <AssistantActivityFeed activity={activity([entry(2), entry(3), entry(4), entry(5), entry(6), entry(7), entry(8)], { hasOlder: true })} empty={null} />,
     )
@@ -368,7 +366,7 @@ describe('AssistantActivityFeed older history', () => {
     rows = 4
     rerender(<AssistantActivityFeed activity={activity([entry(3), entry(4), entry(5), entry(6)], { hasOlder: true })} empty={null} />)
 
-    // Following the bottom is observed asynchronously: give it the chance to (wrongly) scroll.
+    // Following is observed asynchronously: give it the chance to wrongly scroll.
     await act(async () => { await Promise.resolve() })
     expect(region.scrollTop).toBe(200)
   })

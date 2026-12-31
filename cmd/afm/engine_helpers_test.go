@@ -121,7 +121,7 @@ func newSideMeshOrchAt(t *testing.T, runDir string) (*implorchestrator.Orchestra
 
 func waitSideMesh(t *testing.T, check func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second) // запас на полный прогон с -race: тесты с реальным подпроцессом
+	deadline := time.Now().Add(15 * time.Second) // запас на прогон с -race и реальным подпроцессом
 	for time.Now().Before(deadline) {
 		if check() {
 			return
@@ -141,8 +141,7 @@ func sideReplyCount(rs state.RunState, source agentcomm.MessageID) int {
 	return n
 }
 
-// seedSavedSideParticipant журналирует регистрацию бокового агента так, как её записывали раньше: display_name
-// — команда исполнителя.
+// Старый формат записи бокового агента: display_name, команда исполнителя.
 func seedSavedSideParticipant(t *testing.T, store *implstate.Store, runID, displayName string) {
 	t.Helper()
 	payload, err := json.Marshal(implstate.MeshParticipantAddedPayload{
@@ -160,14 +159,14 @@ func seedSavedSideParticipant(t *testing.T, store *implstate.Store, runID, displ
 	}
 }
 
-// newStartedSideManager builds a Manager with queue execution enabled, as startup does once the dashboard is up.
+// Queue execution is enabled, as startup does once the dashboard is up.
 func newStartedSideManager(cfg implsideagent.Config) *implsideagent.Manager {
 	m := implsideagent.New(cfg)
 	m.Start()
 	return m
 }
 
-// checkedAtReExec emulates the libraries the host verified and passed to the container at re-exec.
+// Emulates the libraries the host verified and passed to the container at re-exec.
 func checkedAtReExec(t *testing.T, dirs ...string) {
 	t.Helper()
 	t.Setenv(docker.SkillLibrariesEnvVar, strings.Join(dirs, string(os.PathListSeparator)))
@@ -200,7 +199,6 @@ func mkdirAll(t *testing.T, dir string) string {
 	return dir
 }
 
-// orchStages lists an orchestrator's runtime stages the way engine.Reader does.
 type orchStages struct {
 	orch *implorchestrator.Orchestrator
 }

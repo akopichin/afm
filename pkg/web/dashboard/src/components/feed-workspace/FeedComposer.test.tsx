@@ -76,7 +76,6 @@ describe('FeedComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: /restart with note/i }))
 
     await waitFor(() => expect(onSend).toHaveBeenCalled())
-    // Текст сохранён — пользователь может повторить.
     expect(textarea.value).toBe('note that failed')
   })
 
@@ -88,12 +87,12 @@ describe('FeedComposer', () => {
     const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
     fireEvent.change(textarea, { target: { value: 'first' } })
     fireEvent.click(screen.getByRole('button', { name: /restart with note/i }))
-    // Поле остаётся редактируемым — пользователь дописывает, пока идёт отправка.
+    // Пользователь дописывает, пока идёт отправка.
     fireEvent.change(textarea, { target: { value: 'first and more' } })
     resolveSend()
 
     await waitFor(() => expect(onSend).toHaveBeenCalledWith('first'))
-    // Свежий черновик НЕ затёрт очисткой после успешной отправки прежнего текста.
+    // Свежий черновик не затёрт после успешной отправки прежнего.
     expect(textarea.value).toBe('and more')
   })
 
@@ -104,7 +103,6 @@ describe('FeedComposer', () => {
     const sendBtn = screen.getByRole('button', { name: /restart with note/i })
     expect(sendBtn).toBeDisabled()
 
-    // Пробел не считается — по-прежнему disabled и no-op.
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '   ' } })
     expect(sendBtn).toBeDisabled()
     expect(onSend).not.toHaveBeenCalled()
@@ -121,10 +119,10 @@ describe('FeedComposer', () => {
     expect(onSend).toHaveBeenCalledWith('via keyboard')
   })
 
-  // --- Ответ на мысль агента: цитата — контекст общего поля, добавляется только при отправке ---
+  // --- Ответ на мысль агента: цитата добавляется только при отправке ---
 
   describe('reply chip', () => {
-    // withThought — a draft store whose s1 draft answers a thought (FeedWorkspace does this on ↩).
+    // FeedWorkspace does this on ↩.
     function withThought(text = 'мысль', key = 'k1', hasMesh = false): ComposerDraftStore {
       const store = createComposerDraftStore()
       store.update('s1', (d) => selectThought(d, { key, text }, hasMesh))
@@ -206,7 +204,7 @@ describe('FeedComposer', () => {
     })
   })
 
-  // --- Pause on focus (toggle + banner + focus/blur проброс) ---
+  // --- Pause on focus ---
   describe('pause on focus', () => {
     it('renders the toggle and calls onTogglePauseOnFocus on change', () => {
       const onToggle = vi.fn()
@@ -233,8 +231,7 @@ describe('FeedComposer', () => {
           onTogglePauseOnFocus={vi.fn()}
         />,
       )
-      // Один текст, и он — подпись самого тумблера (внутри <label>), поэтому
-      // связь с переключателем очевидна и глазу, и скринридеру.
+      // Подпись внутри <label> самого тумблера.
       expect(container.querySelector('.composer-opts-hint')).toBeNull()
       expect(screen.queryByText(/pause on focus/i)).toBeNull()
       expect(
@@ -294,7 +291,7 @@ describe('FeedComposer', () => {
     })
   })
 
-  // --- Message mode: recipients ("To" chips, @, the stage agent by default), one send to all, receipts ---
+  // --- Message mode: recipients ---
   describe('mesh mode', () => {
     afterEach(() => {
       vi.restoreAllMocks()
@@ -337,7 +334,6 @@ describe('FeedComposer', () => {
     const input = () => screen.getByRole('combobox', { name: /message the mesh/i }) as HTMLTextAreaElement
     const recipients = () => screen.getByRole('group', { name: 'Recipients' })
     const type = (value: string) => fireEvent.change(input(), { target: { value, selectionStart: value.length } })
-    // field — the one textarea in any mode; sendIn — the toolbar's Send, apart from the "Send as" buttons.
     const field = () => document.querySelector<HTMLTextAreaElement>('textarea.chat-composer-input')!
     const sendIn = (name: string | RegExp) => within(field().closest('.pasteable-textarea-wrap')!.querySelector<HTMLElement>('.pasteable-toolbar')!).getByRole('button', { name })
     const modeButton = (name: 'Chat' | 'Restart with note') => within(screen.getByRole('group', { name: 'Send as' })).getByRole('button', { name })
@@ -541,7 +537,7 @@ describe('FeedComposer', () => {
 
       rerender(<FeedComposer stageId="s1" onSend={vi.fn()} mesh={meshProps()} />)
       type('@qa only you')
-      expect(screen.queryByLabelText('Interrupt agent')).toBeNull() // the stage agent is not addressed
+      expect(screen.queryByLabelText('Interrupt agent')).toBeNull()
       type('how is it going?')
       const toggle = screen.getByLabelText('Interrupt agent') as HTMLInputElement
       expect(toggle.checked).toBe(false)
@@ -876,7 +872,7 @@ describe('FeedComposer', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Awaiting delivery')
       await act(async () => resolveSend({ messageId: 'm1' }))
       const delivery = screen.getByRole('status', { name: 'Delivery' })
-      // Accepted by the API is not delivered: nobody is "Delivered" before its own delivery receipt.
+      // Accepted by the API is not delivered until the delivery receipt.
       expect(delivery).toHaveTextContent('QA reviewer · Accepted · waiting for an inbox check')
       expect(delivery).toHaveTextContent('s1 · Accepted · waiting for an inbox check')
 
@@ -1289,7 +1285,7 @@ describe('FeedComposer', () => {
       const backendProfile: AssistantProfile = { id: 'backendDeveloper', title: 'Backend reviewer', command: 'claude', commandName: 'Claude Code', available: true, unavailableReason: '' }
       const ATTACHED: meshClient.MeshAttachAndSendResult = { task_id: 't1', participant_id: 'helper:t1', thread_id: 'mt-attach', message_id: 'm1' }
 
-      // cancelledAttach — "Attach and send" for the frontend helper is still in flight when its preview is cancelled.
+      // The attach is still in flight when its preview is cancelled.
       function cancelledAttach(store: ComposerDraftStore) {
         let finish: (v: meshClient.MeshAttachAndSendResult) => void = () => {}
         const attach = vi.spyOn(meshClient, 'attachAndSendMesh').mockReturnValue(new Promise((res) => { finish = res }))
@@ -1396,8 +1392,7 @@ describe('FeedComposer', () => {
         for (const b of within(examples).getAllByRole('button')) expect(b).toHaveAccessibleDescription(/\/loop <interval>/)
         expect(screen.queryByRole('group', { name: 'Recipients' })).toBeNull()
         expect(screen.queryByLabelText('Interrupt agent')).toBeNull()
-        // Send stays clickable even here: clicking it on incomplete syntax must still show why (mouse users
-        // get no other way to see the parser's error).
+        // Send stays clickable so mouse users can see why the syntax is rejected.
         expect(sendButton('Start loop')).toBeEnabled()
       })
 
@@ -1478,8 +1473,7 @@ describe('FeedComposer', () => {
       it('Send already reads Run for an in-progress /loop stop or /loop list, before the rest parses', () => {
         renderComposer(loopMesh())
         type('/loop stop')
-        // Still clickable (malformed syntax is rejected visibly on submit, like every other case), but its
-        // label must already say Run, not Start loop, once the subcommand itself is unambiguous.
+        // Label says Run once the subcommand is unambiguous, even with malformed syntax.
         expect(sendButton('Run')).toBeEnabled()
         type('/loop list x')
         expect(sendButton('Run')).toBeEnabled()
@@ -1752,7 +1746,7 @@ describe('FeedComposer', () => {
         run()
         await waitFor(() => expect(list).toHaveBeenCalledTimes(1))
         expectNothingSent(spies)
-        // The /loop ran without the reply and kept it for the next message.
+        // /loop ran without the reply and kept it for the next message.
         expect(store.get('s1').context).toMatchObject({ kind: 'conversation' })
         act(() => {
           store.update('s1', cancelContext)
@@ -1764,7 +1758,6 @@ describe('FeedComposer', () => {
         await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
         expect(screen.queryByRole('dialog', { name: /attach helper/i })).toBeNull()
         expectNothingSent(spies)
-        // Leaving loop mode brings the attach chip and its ordinary Send back.
         type('please look')
         expect(within(recipients()).getByText(/Attach helper/)).toBeInTheDocument()
       })

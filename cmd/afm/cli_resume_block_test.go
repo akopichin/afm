@@ -8,10 +8,7 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// TestCli_DisabledFeatureExplainsResumeBlock — T11.5: hitting `afm retry`/`afm revise`/`afm approve` against
-// a stage parked in awaiting_assistants (an incomplete required helper-task branch) must explain what to do
-// — name the blocking task and point at waiving it or re-enabling collaboration — instead of the bare,
-// generic "stage %q is %v, not failed/awaiting_approval" every other status mismatch gets.
+// A stage parked in awaiting_assistants must name the blocking task and how to unblock it.
 func TestCli_DisabledFeatureExplainsResumeBlock(t *testing.T) {
 	chdirTemp(t)
 	runDir := makeRunState(t, "flow-20260101-120000", "impl", state.StatusAwaitingAssistants)

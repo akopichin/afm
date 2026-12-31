@@ -14,10 +14,9 @@ import (
 	"github.com/akopichin/afm/internal/stagestatus"
 )
 
-// maxBudgetBodyBytes bounds a budget command body; a valid request is far smaller.
 const maxBudgetBodyBytes = 16 << 10
 
-// Error codes of the budget routes that the engine does not name.
+// Codes the engine does not name.
 const (
 	budgetCodeMethod   = "method_not_allowed"
 	budgetCodeTooLarge = "request_too_large"
@@ -25,8 +24,7 @@ const (
 	budgetCodeClosed   = "budget_closed"
 )
 
-// BudgetActions is the budget surface of the run; the implementation is engine.Budgets. nil = capability off:
-// the routes are not registered and answer 404.
+// nil means the capability is off: routes are not registered.
 type BudgetActions interface {
 	List(ctx context.Context) ([]budget.View, error)
 	View(ctx context.Context, scope budget.ScopeID) (budget.View, error)
@@ -34,25 +32,23 @@ type BudgetActions interface {
 	Resume(ctx context.Context, req budget.ResumeRequest) (budget.View, error)
 }
 
-// BudgetExportCheck tells, without side effects, whether a declaration can be saved to the flow file.
-// reason is empty when saving is available; declared is the budget the file holds now.
+// No side effects; an empty reason means saving is available, declared is what the file holds now.
 type BudgetExportCheck interface {
 	Check(ref budget.DeclarationRef) (file, reason string, declared *budget.Spec)
 }
 
-// budgetError is the JSON error body of the budget routes; clients branch on Code, not on the status.
+// Clients branch on Code, not on the status.
 type budgetError struct {
 	Code    string `json:"error"`
 	Message string `json:"message,omitempty"`
 }
 
-// budgetResumeError is a refused continue inside an update result, whose override was saved.
+// The override itself was saved.
 type budgetResumeError struct {
 	Code    string `json:"code"`
 	Message string `json:"message,omitempty"`
 }
 
-// budgetYAML is the save-to-YAML block of a scope view.
 type budgetYAML struct {
 	Available bool         `json:"available"`
 	Reason    string       `json:"reason,omitempty"`
@@ -60,7 +56,7 @@ type budgetYAML struct {
 	Declared  *budget.Spec `json:"declared"`
 }
 
-// budgetUpdateResponse is the update result; ResumeError is set when the limit was saved but continuing was refused.
+// ResumeError: the limit was saved but continuing was refused.
 type budgetUpdateResponse struct {
 	budget.UpdateResult
 	ResumeError *budgetResumeError `json:"resume_error,omitempty"`
@@ -120,7 +116,7 @@ func (s *Server) handleBudgetView(w http.ResponseWriter, r *http.Request) {
 	writeBudgetJSON(w, resp)
 }
 
-// budgetYAMLBlock is nil unless the engine offers save_to_yaml for the scope.
+// nil unless the engine offers save_to_yaml for the scope.
 func (s *Server) budgetYAMLBlock(view budget.View) *budgetYAML {
 	if s.budgetExport == nil || view.Declaration == nil || !slices.Contains(view.Actions, budget.ActionSaveToYAML) {
 		return nil
@@ -134,8 +130,7 @@ func (s *Server) handleBudgetUpdate(w http.ResponseWriter, r *http.Request) {
 	if !decodeBudgetRequest(w, r, &req) {
 		return
 	}
-	// The request is accepted once the override is committed: a dropped connection must not cancel the
-	// export or the resume, or the client would retry against a stale revision.
+	// A dropped connection must not cancel the export or resume, or the client retries on a stale revision.
 	result, err := s.budgets.Update(context.WithoutCancel(r.Context()), req)
 	if err != nil && result.View.Scope == "" {
 		s.writeBudgetFailure(w, err)
@@ -162,8 +157,7 @@ func (s *Server) handleBudgetResume(w http.ResponseWriter, r *http.Request) {
 	writeBudgetJSON(w, map[string]any{"view": view})
 }
 
-// decodeBudgetRequest enforces the POST contract (same origin, bounded and strictly decoded body) and writes
-// the refusal itself; false means the response is already written.
+// false means the response is already written.
 func decodeBudgetRequest(w http.ResponseWriter, r *http.Request, into any) bool {
 	if r.Method != http.MethodPost {
 		writeBudgetError(w, http.StatusMethodNotAllowed, budgetError{Code: budgetCodeMethod})
@@ -179,7 +173,7 @@ func decodeBudgetRequest(w http.ResponseWriter, r *http.Request, into any) bool 
 		writeBudgetError(w, http.StatusBadRequest, budgetError{Code: budgetCodeInvalid, Message: "cannot read the request body"})
 		return false
 	}
-	// The contracts' UnmarshalJSON is the strict decoder: exact keys, required fields, validated values.
+	// The contracts' UnmarshalJSON is the strict decoder.
 	if err := json.Unmarshal(body, into); err != nil {
 		writeBudgetError(w, http.StatusBadRequest, budgetError{Code: budgetCodeInvalid, Message: err.Error()})
 		return false
@@ -187,11 +181,10 @@ func decodeBudgetRequest(w http.ResponseWriter, r *http.Request, into any) bool 
 	return true
 }
 
-// budgetFailure is the error body of a failed engine budget command.
 func (s *Server) budgetFailure(err error) budgetError {
 	var ce *engine.Error
 	if !errors.As(err, &ce) {
-		// An unexpected error may carry absolute paths: the client is pointed at the log instead.
+		// An unexpected error may carry absolute paths: the client is pointed at the log.
 		log.Printf("ERROR: budgets request failed: %q", s.redact(err.Error())) //nolint:gosec // G706: secrets redacted, %q escapes newlines so a value cannot forge log lines
 		return budgetError{Code: errCodeInternal, Message: "internal error — see the afm log for details"}
 	}

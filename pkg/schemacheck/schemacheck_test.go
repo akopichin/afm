@@ -70,8 +70,7 @@ func jsonInstance(t *testing.T, yamlData []byte) any {
 	return instance
 }
 
-// stringKeys turns the map[any]any yaml.v3 builds for a mapping with a non-string key tag (a `!!binary` key) into
-// the string-keyed object JSON needs; such a key decodes to a string already.
+// JSON needs string keys; a `!!binary` key decodes to a string already.
 func stringKeys(v any) any {
 	switch v := v.(type) {
 	case map[string]any:
@@ -88,7 +87,7 @@ func stringKeys(v any) any {
 		for i, e := range v {
 			v[i] = stringKeys(e)
 		}
-	default: // a scalar
+	default:
 	}
 	return v
 }
@@ -98,7 +97,6 @@ func schemaAcceptsYAML(t *testing.T, sch *jsonschema.Schema, body string) bool {
 	return sch.Validate(jsonInstance(t, []byte(body))) == nil
 }
 
-// resolveLocalRef follows the local references used by these schemas.
 func resolveLocalRef(t *testing.T, doc schemaDocument, node map[string]any, at string) map[string]any {
 	t.Helper()
 	ref, _ := node["$ref"].(string)
@@ -163,28 +161,25 @@ func assertTypeCovered(t *testing.T, doc schemaDocument, node map[string]any, ty
 		typ = typ.Elem()
 	}
 
-	// Buttons has a deliberately different YAML shape from its Go slice: YAML is an ordered label:prompt
-	// mapping. Its field-level shape is covered by the behavioral tests below.
+	// Buttons differs from its Go slice: YAML is an ordered label:prompt mapping, covered by behavioral tests.
 	if typ == buttonsType {
 		schemaForType(t, doc, node, "object", at)
 		return
 	}
 
-	// EventSelector accepts scalar 'all' or an event list; ensure its schema includes the array alternative.
+	// EventSelector accepts 'all' or a list; the schema must include the array.
 	if typ == eventSelectorType {
 		schemaForType(t, doc, node, "array", at)
 		return
 	}
 
-	// VerifySpec is a deliberate union, not a plain object: the schema is oneOf[string, run-step object,
-	// command-step object, array of step objects].
+	// VerifySpec is a union: oneOf[string, run step, command step, array of steps].
 	if typ == verifySpecType {
 		schemaForType(t, doc, node, "object", at)
 		return
 	}
 
-	// RepeatConfig is a boolean-or-object union with custom YAML parsing and no yaml tags on its fields,
-	// so the generic struct walk cannot see its keys: check them explicitly.
+	// RepeatConfig has custom parsing and no yaml tags, so its keys are checked explicitly.
 	if typ == repeatConfigType {
 		schemaForType(t, doc, node, "boolean", at)
 		obj := schemaForType(t, doc, node, "object", at)
@@ -235,8 +230,6 @@ func assertTypeCovered(t *testing.T, doc schemaDocument, node map[string]any, ty
 		}
 		assertTypeCovered(t, doc, additional, typ.Elem(), at+".*")
 	default:
-		// Scalar fields need no deeper structural walk: their presence in the
-		// containing object's properties map was already checked by the caller.
 	}
 }
 
@@ -477,7 +470,6 @@ func TestFlowSchemaMatchesParserEdgeCases(t *testing.T) {
 	}
 }
 
-// budgetValues are the shapes of a budget: value, shared by every place that can declare one.
 var budgetValues = []struct {
 	name  string
 	value string
@@ -514,7 +506,7 @@ var budgetValues = []struct {
 	{"money null", "{money: null}", false},
 }
 
-// budgetPlaces put a budget value where the flow can declare one; %s is the value.
+// %s is the budget value.
 var budgetPlaces = []struct{ name, flow string }{
 	{"run", "name: f\nbudget: %s\nstages:\n  - id: s\n    agents: [auto]\n"},
 	{"stage", "name: f\nstages:\n  - id: s\n    agents: [auto]\n    budget: %s\n"},
@@ -543,7 +535,7 @@ func TestFlowSchemaMatchesParserBudget(t *testing.T) {
 	}
 }
 
-// A profile's budget is the default for the helpers it creates; it takes the same value shapes.
+// A profile's budget is the default for the helpers it creates.
 func TestConfigSchemaMatchesProfileBudget(t *testing.T) {
 	sch := compileSchema(t, configSchemaPath)
 	for _, v := range budgetValues {
@@ -884,7 +876,7 @@ func TestConfigSchemaMatchesProfileStageContext(t *testing.T) {
 	}
 }
 
-// The schema and the use-site rules of pkg/stagepack agree; the pack's own parameters are known only to afm validate.
+// The pack's own parameters are known only to afm validate.
 func TestFlowSchemaMatchesStagePackUse(t *testing.T) {
 	sch := compileSchema(t, flowSchemaPath)
 	dir := t.TempDir()
@@ -936,7 +928,7 @@ func TestFlowSchemaMatchesStagePackUse(t *testing.T) {
 	}
 }
 
-// templates_from takes the same sources as use; what is in the folder is known only to the resolver.
+// What is in the folder is known only to the resolver.
 func TestFlowSchemaMatchesTemplateLibraries(t *testing.T) {
 	sch := compileSchema(t, flowSchemaPath)
 	dir := t.TempDir()

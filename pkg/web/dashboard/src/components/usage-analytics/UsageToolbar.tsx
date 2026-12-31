@@ -6,11 +6,10 @@ import { METRIC_NAMES } from './UsageCharts'
 
 type UsageToolbarProps = {
   analytics: UsageAnalyticsController
-  // Ответ с каталогом фильтров; во время загрузки нового ответа это последний полученный.
+  // Каталог фильтров; при загрузке это последний полученный ответ.
   data: UsageAnalytics
 }
 
-// Порядок пунктов меню сортировки — как в прототипе: деньги, токены, время, затем ключи вида.
 const SORT_ORDER: UsageSort[] = ['cost', 'tokens', 'time', 'jobs', 'model', 'started', 'name']
 
 function sortLabel(key: UsageSort, dir: UsageDir, view: string, group: UsageGroup): string {
@@ -60,7 +59,7 @@ export function UsageToolbar({ analytics, data }: UsageToolbarProps): ReactEleme
   const stageValue = query.scope === 'stage' ? `stage:${query.stageId}` : query.scope
 
   const sortKeys = SORT_ORDER.filter((key) => allowedSorts(query.view).includes(key) && modeAllowsSort(analytics.mode, key))
-  // Естественное направление ключа идёт первым: у имён A–Z, у чисел «больше — раньше».
+  // Естественное направление первым: имена A–Z, числа по убыванию.
   const sortOptions = sortKeys.flatMap((key): [string, string][] => {
     const natural = defaultSortDir(key)
     return [natural, natural === 'asc' ? 'desc' : 'asc'].map((dir) => [`${key}:${dir}`, sortLabel(key, dir as UsageDir, query.view, query.group)])

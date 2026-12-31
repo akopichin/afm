@@ -1,6 +1,5 @@
 'use strict';
-// The Costs screen: current cost, usage and time of the runs the main process observes. The main process owns
-// the figures and the price rules; this page only formats them and keeps selection and focus steady.
+// Main owns the figures and price rules; this page only formats them and keeps selection and focus steady.
 const costsUi = Object.assign({ project: 'all', metric: 'cost', group: 'model', sort: 'cost', dir: -1, range: 'all', status: 'active' }, state.costs);
 if (!['24', '168', 'all'].includes(costsUi.range)) costsUi.range = 'all';
 if (costsUi.status !== 'finished') costsUi.status = 'active';
@@ -9,13 +8,13 @@ const COSTS_METRICS = ['cost', 'tokens', 'time'];
 let costsView = { hidePrices: false, runs: [] };
 let costsWatching = false;
 let costsDetail = null;
-// Growth inside the chosen period comes from the history the main process keeps; it is requested per range and never ticks.
+// Period growth comes from main's history; requested per range, never ticks.
 const COSTS_BUCKETS = { 24: 24, 168: 48 };
 const COSTS_RANGES = [['24', '24h'], ['168', '7d'], ['all', 'Since start']];
 let costsPeriod = null;
 let costsPeriodRequest = 0;
 let costsPeriodAt = 0;
-// As of: how many hours back the screen looks (0 = now) and the fixed instant that is; the history is local, so moving it asks once on release.
+// As of: hours back (0 = now) and that fixed instant; history is local, so moving asks once on release.
 const COSTS_REWIND_HOURS = 168;
 let costsRewind = 0;
 let costsRewindAt = null;
@@ -29,7 +28,7 @@ const costsPeriodData = () => (costsPeriod?.range === costsUi.range && costsPeri
 const COSTS_NO_STAGES = 'Stage and overhead rows are not stored for a past moment: Back to now shows them.';
 const costsZoned = ms => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 
-// Elapsed, Idle and Stage work arrive as a stored value plus the moments their clocks started; a stale run stops where it was last read.
+// Timed figures arrive as a stored value plus clock start moments; a stale run stops where it was last read.
 function costsMs(figure, entry, now = Date.now()) {
   if (!figure) return null;
   const at = entry.stale && entry.staleSince ? entry.staleSince : now;
@@ -50,7 +49,6 @@ function costsTokens(value) {
 }
 const costsMoney = value => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
 
-// How a figure should read: a real zero, no data, a price somebody chose to hide, or a partial estimate.
 function costsPrice(entry, hidden) {
   if (hidden || entry.price === 'desktop-hidden') return { text: 'Hidden', note: 'Hidden in Desktop', kind: 'hidden' };
   if (entry.price === 'afm-hidden') return { text: 'Hidden', note: 'Prices are hidden by AFM for this run', kind: 'hidden' };
@@ -58,7 +56,7 @@ function costsPrice(entry, hidden) {
   const money = entry.money, partial = money.coverage !== 'full' || money.unpriced > 0 || money.unmetered > 0 || entry.coverageIssues > 0;
   return { text: costsMoney(money.usd), note: partial ? 'Partial estimate' : '', kind: partial ? 'partial' : 'ok', usd: money.usd };
 }
-// A period figure is the growth recorded inside the period; no readings at all is "no data", never zero.
+// No readings in the period is "no data", never zero.
 function costsPeriodFigures(entry, hidden) {
   const run = costsPeriodData()?.runs?.[entry.key];
   const base = costsFinished() && !hidden ? { usd: 0 } : costsPrice(entry, hidden);
@@ -67,14 +65,14 @@ function costsPeriodFigures(entry, hidden) {
   const value = field => whole ? (whole[field] ?? null) : run?.[field]?.observed === false ? null : run?.[field]?.value ?? null;
   const flags = Object.values(run ?? {}).filter(item => item && typeof item.value === 'number');
   const usd = (growth ? value('usd') : run?.asOf?.usd) ?? undefined;
-  // History keeps amounts, not how complete the estimate was, so a recorded estimate is never presented as comparable.
+  // History keeps no completeness flag, so a recorded estimate is never comparable.
   const price = base.usd === undefined ? base : usd !== undefined ? { ...base, usd, text: costsMoney(usd), kind: 'partial', note: 'Coverage not recorded' } : { text: '—', note: 'No history yet', kind: 'none' };
   const at = run?.asOf;
   const history = { loaded: Boolean(run), partial: growth && flags.some(f => f.partial), gaps: growth ? flags.some(f => f.gaps > 0) : Boolean(at?.gap), observedAt: at?.observedAt ?? null };
   if (growth) return { elapsed: value('elapsed'), idle: value('idle'), work: value('work'), tokens: entry.tokens === null && !costsFinished() ? null : value('tokens'), price, history };
   return { elapsed: at?.elapsed ?? null, idle: at?.idle ?? null, work: at?.work ?? null, tokens: at?.tokens ?? null, price, history };
 }
-// Figures since the run started, whatever period the Costs screen shows; Home always reads these.
+// Since run start whatever the screen's period; Home reads these.
 function costsLiveFigures(entry, hidden, now) {
   return { elapsed: costsMs(entry.elapsed, entry, now), idle: costsMs(entry.idle, entry, now), work: costsMs(entry.stageWork, entry, now),
     tokens: entry.tokens, price: costsPrice(entry, hidden), history: { loaded: true, partial: false, gaps: false } };
@@ -97,7 +95,6 @@ function costsRunLabel(entry) {
   const run = projects.flatMap(p => p.runs).find(item => item.key === entry.key);
   return run ? label(run) : String(entry.runStatus ?? (entry.finished ? 'finished' : 'running')).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 }
-// A run Desktop followed then but no longer observes has no live entry; its row is built from what the history stored.
 function costsPastEntry(key, meta) {
   return { key, name: meta.name, projectId: meta.projectId, stale: false, staleSince: null, runStatus: meta.status ?? 'finished', finished: true, recorded: true, startedAt: meta.startedAt, price: 'visible',
     money: { usd: 0, coverage: 'full', unpriced: 0, unmetered: 0 }, coverageIssues: 0, tokens: 0, elapsed: null, idle: null, stageWork: null, stages: [], overhead: null, models: null };
@@ -119,7 +116,6 @@ function costsSortValue(row) {
   return costsUi.sort === 'tokens' ? f.tokens : costsUi.sort === 'time' ? f.elapsed : f.price.usd;
 }
 function costsSorted(rows) {
-  // A run without the figure always goes last, whatever the direction.
   return [...rows].sort((a, b) => {
     const x = costsSortValue(a), y = costsSortValue(b);
     if ((x ?? null) === null || (y ?? null) === null) return (x ?? null) === null ? ((y ?? null) === null ? 0 : 1) : -1;
@@ -131,7 +127,6 @@ function costsTotals(rows) {
   for (const { entry, figures } of rows) {
     if (figures.price.usd !== undefined) { total.usd += figures.price.usd; total.priced++; if (figures.price.kind === 'partial') total.partial++; } else total.unpriced++;
     if (figures.tokens !== null) { total.tokens += figures.tokens; total.withTokens++; }
-    // A run without the figure adds nothing and is not counted as zero.
     if (figures.elapsed !== null) { total.elapsed += figures.elapsed; total.elapsedKnown++; }
     if (figures.idle !== null) { total.idle += figures.idle; total.idleKnown++; }
     if (entry.stale) total.stale++;
@@ -140,7 +135,6 @@ function costsTotals(rows) {
   }
   return total;
 }
-// Bars for the selected metric: models and projects from the collected rows, or one bar per run.
 function costsBars(rows) {
   const metric = costsUi.metric, bars = new Map();
   const group = costsUi.group === 'model' && metric === 'time' ? 'run' : costsPeriodMode() && costsUi.group === 'model' ? 'project' : costsUi.group;
@@ -171,7 +165,7 @@ function costsDemoView(now = Date.now()) {
   ] };
 }
 
-// Each demo run grew evenly since it started, so its slices add up to the value it ends with, as recorded history would.
+// Demo runs grow evenly, so slices add up to the final value like recorded history.
 function costsDemoPeriod(from, to, buckets, { finished = false } = {}) {
   const step = (to - from) / buckets;
   const entries = costsDemoView(finished ? to - 2 * 3600000 : to).runs;
@@ -179,7 +173,6 @@ function costsDemoPeriod(from, to, buckets, { finished = false } = {}) {
   const runs = Object.fromEntries(entries.map(entry => {
     const end = finished ? to - 2 * 3600000 : to;
     const priced = entry.price === 'visible', usd = priced ? entry.money.usd : null, work = entry.stageWork.ms;
-    // Nothing was recorded before the run started.
     const grew = (total, a, b) => (total === null || b <= entry.startedAt ? null
       : { value: total * Math.max(0, Math.min(b, end) - Math.max(a, entry.startedAt)) / (end - entry.startedAt), partial: false, gaps: 0 });
     const slices = total => Array.from({ length: buckets }, (_, i) => grew(total, from + i * step, from + (i + 1) * step));
@@ -221,8 +214,7 @@ function costsExactPoint(metric, value) {
 function costsStamp(ms, long) {
   return new Date(ms).toLocaleString('en-GB', long ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
 }
-// The usage line over the chosen period, one point per slice; a slice with no readings breaks the line instead of drawing zero.
-// The chart sums the slices of exactly the runs the screen shows, and takes money only from runs whose price is visible right now.
+// A slice with no readings breaks the line, not zero; money only from runs whose price is visible now.
 function costsSeries(rows, metric, count) {
   const data = costsPeriodData(), key = metric === 'cost' ? 'cost' : metric;
   return Array.from({ length: count }, (_, i) => {
@@ -382,7 +374,7 @@ function renderCosts() {
   paintCostsDetail();
   paintCostsCompare();
 }
-// While the slider is held, a repaint would recreate it and drop the pointer; the screen catches up on release.
+// A repaint while the slider is held would recreate it and drop the pointer.
 let costsSliding = false;
 function paintCosts(fresh = false) {
   if (location.hash !== '#costs') return;
@@ -392,11 +384,10 @@ function paintCosts(fresh = false) {
   renderCosts();
   restoreFocus(saved);
 }
-// The history behind a chosen period; a newer request or a changed range drops an older answer.
+// A newer request or a changed range drops an older answer.
 function refreshCostsPeriod(force = false) {
-  // Every path (clock, costs:update, controls) ends here, so a hidden window never reads history; showing it resumes.
   if (document.hidden || (!costsPeriodMode() && !costsFinished()) || location.hash !== '#costs') return;
-  // A past moment does not change while it is looked at, so a live update does not ask again.
+  // A past moment does not change, so a live update does not ask again.
   if (!force && costsRewindAt && costsPeriodData()) return;
   if (!force && costsFinished() && costsPeriodData() && Date.now() - costsPeriodAt < 15000) return;
   const { range, status } = costsUi, rewindAt = costsRewindAt, id = ++costsPeriodRequest;
@@ -410,11 +401,10 @@ function refreshCostsPeriod(force = false) {
     paintCosts();
   }).catch(showNativeError);
 }
-// Open clocks advance in place, so a second never rebuilds the table or moves focus.
+// Advance in place: a tick must not rebuild the table or move focus.
 function tickCosts() {
-  // A hidden window asks for nothing; showing it again refreshes at once (see visibilitychange below).
   if (document.hidden) return;
-  // Unchanged status keeps costs:update quiet while the history keeps growing, so live periods ask again on their own, at most every 15 s.
+  // Unchanged status keeps costs:update quiet while history grows, so live periods ask again themselves.
   if (costsOnHome()) { refreshCostsHome(); paintHomeCosts(); return; }
   if (location.hash !== '#costs') return;
   if ((costsPeriodMode() || costsFinished()) && !costsRewindAt && !costsSliding && Date.now() - costsPeriodAt >= 15000) refreshCostsPeriod(true);
@@ -450,8 +440,7 @@ function paintCostsDetail() {
     <div class="actions"><button type="button" class="action" data-cost-open="${esc(entry.key)}">Open run</button></div>`;
   if (!dialog.open) dialog.showModal();
 }
-// The run itself opens in its project; its own Cost tab is inside the run's page. A run beyond the project's tab limit
-// is pinned so the project route can show it.
+// A run beyond the project's tab limit is pinned so the project route can show it.
 function openCostRun(key) {
   const find = () => { for (const p of projects) { const run = p.runs.find(item => item.key === key); if (run) return { p, run }; } return null; };
   let found = find();
@@ -469,7 +458,7 @@ let costsHomeRequest = 0;
 let costsHomeAt = 0;
 let costsRoute = '';
 const costsOnHome = () => location.hash === '' || location.hash === '#';
-// One 24-hour history read feeds every tile; it is not repeated per tile and at most every 15 seconds.
+// One history read feeds every tile, at most every 15 seconds.
 function refreshCostsHome(force = false) {
   if (document.hidden || !costsOnHome()) return;
   const now = Date.now();
@@ -479,8 +468,7 @@ function refreshCostsHome(force = false) {
   const load = isDemo ? Promise.resolve(costsDemoPeriod(from, now, COSTS_HOME_BUCKETS)) : nativeAFM.costsPeriod(from, now, COSTS_HOME_BUCKETS);
   load.then(data => { if (id === costsHomeRequest) { costsHome = data; paintHomeCosts(); } }).catch(showNativeError);
 }
-// Value since the start at each of the 25 points of the last day: the run's last recorded value minus what grew after that
-// point, both from one history read. Where growth is unknown, or history starts later, the earlier points stay empty.
+// Last recorded value minus later growth, per point; unknown growth or missing history leaves it empty.
 function costsCumulative(end, growth) {
   const points = new Array(growth.length + 1).fill(null);
   if (end === null || end === undefined) return points;
@@ -496,7 +484,7 @@ function costsCumulative(end, growth) {
 }
 function costsTileModel(p) {
   const hidden = costsView.hidePrices, now = Date.now();
-  // Every run Costs observes for the project, not the tab list (which is limited), so Home and Costs add up the same runs.
+  // Not the tab list, which is limited, so Home and Costs add up the same runs.
   const items = costsView.runs.filter(entry => entry.projectId === p.id).map(entry => ({ entry, figures: costsLiveFigures(entry, hidden, now) }));
   if (!items.length) return null;
   const money = !hidden && items.some(({ figures }) => figures.price.usd !== undefined);
@@ -531,7 +519,7 @@ function costsTileHtml(model) {
     ${costsPlot(lines, model.money ? 'cost' : 'time', model.from, model.to, { compact: true })}
     <div class="project-cost-legend">${lines.map(line => `<span><i style="background:${line.color}"></i>${esc(line.name)}${line.label ? ` <b>${esc(line.label)}</b>` : ''}${line.partial ? ' <em>partial</em>' : ''}</span>`).join('')}</div>`;
 }
-// Only tiles and rows whose figures changed are touched, so focus and the scroll position of Home stay where they were.
+// Only changed tiles are touched, so Home keeps focus and scroll.
 function paintHomeCosts() {
   if (!costsOnHome()) return;
   for (const slot of document.querySelectorAll('[data-cost-project]')) {
@@ -540,7 +528,7 @@ function paintHomeCosts() {
     const model = p && costsTileModel(p);
     const html = model ? costsTileHtml(model) : '';
     if (slot.dataset.sig !== html) { slot.innerHTML = html; slot.dataset.sig = html; }
-    // Setting an attribute to the value it has still counts as a page change.
+    // Setting an attribute to its current value still counts as a page change.
     const set = (el, hidden) => { if (el && el.hidden !== hidden) el.hidden = hidden; };
     set(slot, !model);
     set(plain, Boolean(model));
@@ -556,7 +544,7 @@ function paintHomeCosts() {
 
 // ---- Compare runs: two runs side by side, on the same basis as the table behind the dialog ----
 const costsSigned = (diff, format) => (diff > 0 ? '+' : diff < 0 ? '−' : '') + format(Math.abs(diff));
-// A percentage only where it means something: a positive base and, for money, two comparable estimates.
+// A percentage needs a positive base and, for money, comparable estimates.
 function costsDeltaCell(a, b, format, comparable = true) {
   if (a === null || a === undefined || b === null || b === undefined) return '—';
   const percent = comparable && a > 0 ? ` (${costsSigned(b - a, value => Math.round(value / a * 100) + '%')})` : '';
@@ -620,7 +608,7 @@ function setCostsRewind(hours) {
 }
 function syncCostsWatch() {
   const route = location.hash === '#costs' ? 'costs' : costsOnHome() ? 'home' : 'other';
-  // Entering Home refreshes the history at once; the very first entry waits for the first figures, which list the runs to draw.
+  // The first entry waits for the first figures, which list the runs to draw.
   if (route !== costsRoute) { costsRoute = route; if (route === 'home' && costsWatching) refreshCostsHome(true); }
   const want = route !== 'other';
   if (want === costsWatching) return;
@@ -680,7 +668,7 @@ document.addEventListener('pointerout', event => {
   const plot = event.target.closest?.('[data-cost-plot]');
   if (plot && !(event.relatedTarget?.nodeType && plot.contains(event.relatedTarget))) plot.querySelector('.cost-tooltip').hidden = true;
 });
-// Dragging only moves the label; the history is asked once, when the slider is released or a key step ends.
+// History is asked once, on slider release or at the end of a key step.
 document.addEventListener('pointerdown', event => { if (event.target.id === 'cost-asof') costsSliding = true; });
 const costsReleased = () => { if (costsSliding) { costsSliding = false; refreshCostsPeriod(true); paintCosts(); } };
 document.addEventListener('pointerup', costsReleased);

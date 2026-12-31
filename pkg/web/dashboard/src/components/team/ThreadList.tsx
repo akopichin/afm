@@ -5,7 +5,7 @@ import { MeshAvatar, ThreadSymbol } from './MeshAvatar'
 
 export type ThreadListProps = {
   threads: MeshThread[]
-  // participants — чтобы назвать личный тред без названия по имени собеседника, а не по `mt-…` id.
+  // Личный тред без названия называется по собеседнику, а не по mt-… id.
   participants: MeshParticipant[]
   summaries?: MeshThreadSummaries
   unreadThreadIds?: ReadonlySet<string>
@@ -13,9 +13,6 @@ export type ThreadListProps = {
   onSelect: (thread: MeshThread) => void
 }
 
-// ThreadList renders the "Conversations" group of the Team roster (RunTeamList) — every thread the human
-// dashboard operator belongs to (GET /api/mesh/threads), as opposed to the participant rows above it, which
-// name people/agents rather than open conversations.
 function relativeTime(createdAt: string, now: number): string {
   const elapsed = Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / 1000))
   if (elapsed < 60) return 'now'

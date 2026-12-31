@@ -11,7 +11,7 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// Checking a run for a holder reads: it creates no lock file, and a holder is seen.
+// It creates no lock file.
 func TestEnsureRunUnlocked_IsARead(t *testing.T) {
 	runDir := t.TempDir()
 
@@ -33,8 +33,7 @@ func TestEnsureRunUnlocked_IsARead(t *testing.T) {
 	}
 }
 
-// addOlderBinding records a second, older run of the same name whose snapshot is gone. With keepRunDir the run has
-// a journal: one stage waiting for approval.
+// With keepRunDir the run has a journal with one stage awaiting approval.
 func (pf *pipelineFixture) addOlderBinding(runID string, keepRunDir bool) {
 	pf.t.Helper()
 	b := pf.bindings()[0]
@@ -56,8 +55,7 @@ func (pf *pipelineFixture) addOlderBinding(runID string, keepRunDir bool) {
 	}
 }
 
-// The engine reopens the newest run of a name. An older run of the name whose snapshot is gone is not that run, so
-// it does not stop the continuation of the newest one, whether its directory is still there or not.
+// The engine reopens only the newest run of a name.
 func TestPipelineResume_OlderRunWithoutSnapshotDoesNotBlockTheNewest(t *testing.T) {
 	for _, keepRunDir := range []bool{true, false} {
 		t.Run(map[bool]string{true: "run kept", false: "run gone"}[keepRunDir], func(t *testing.T) {
@@ -78,7 +76,6 @@ func TestPipelineResume_OlderRunWithoutSnapshotDoesNotBlockTheNewest(t *testing.
 	}
 }
 
-// A binding of a run that is gone and has no snapshot is no reason to stop a start.
 func TestPipelineResume_BindingOfAGoneRunIsIgnored(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", nil)
@@ -99,8 +96,7 @@ func TestPipelineResume_BindingOfAGoneRunIsIgnored(t *testing.T) {
 	}
 }
 
-// The engine reopens the newest run of a name. When that run's snapshot is gone, the start stops, even though an
-// older run of the name has a readable snapshot: starting on the current package would run it over that progress.
+// Starting on the current package would run it over that progress.
 func TestPipelineResume_LostSnapshotOfTheRunTheEngineReopensStopsTheStart(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", nil)
@@ -128,9 +124,7 @@ func TestPipelineResume_LostSnapshotOfTheRunTheEngineReopensStopsTheStart(t *tes
 	}
 }
 
-// An older unfinished run without a snapshot does not stop a start when the newest run of the name is finished and
-// has no binding: the engine reopens nothing, so there is nothing to continue. It makes no difference whether the
-// older run recorded a stage or was interrupted before its journal got one.
+// The engine reopens nothing, with or without a stage in the older run's journal.
 func TestPipelineResume_OlderRunWithoutSnapshotDoesNotBlockAfterAnUnboundFinishedRun(t *testing.T) {
 	for _, emptyJournal := range []bool{false, true} {
 		t.Run(map[bool]string{false: "journal with a stage", true: "empty journal"}[emptyJournal], func(t *testing.T) {
@@ -161,7 +155,6 @@ func TestPipelineResume_OlderRunWithoutSnapshotDoesNotBlockAfterAnUnboundFinishe
 	}
 }
 
-// loseSnapshot removes the snapshot of a binding.
 func loseSnapshot(t *testing.T, b pipeline.Binding) {
 	t.Helper()
 	unlockTree(b.SnapshotDir)
@@ -170,9 +163,7 @@ func loseSnapshot(t *testing.T, b pipeline.Binding) {
 	}
 }
 
-// A start interrupted right after the binding was written leaves a run with an empty journal and no stage registry.
-// The engine continues it with the stages of the package, which the lost snapshot cannot give: the start must stop
-// with the snapshot error, not start another run under the renamed flow.
+// The package's stages are lost, so stop rather than start another run under the renamed flow.
 func TestPipelineResume_InterruptedRunWithLostSnapshotStopsTheStart(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", nil)
@@ -181,7 +172,7 @@ func TestPipelineResume_InterruptedRunWithLostSnapshotStopsTheStart(t *testing.T
 	}
 	b := pf.bindings()[0]
 	runDir := filepath.Join(pf.root, ".afm", "runs", b.RunID)
-	// What OnRunCreated leaves: the journal file, nothing in it, no stage registry.
+	// What OnRunCreated leaves: an empty journal, no stage registry.
 	if err := os.RemoveAll(runDir); err != nil {
 		t.Fatal(err)
 	}
@@ -205,8 +196,7 @@ func TestPipelineResume_InterruptedRunWithLostSnapshotStopsTheStart(t *testing.T
 	}
 }
 
-// When the engine cannot read the newest run of the name, its error is the one printed, not the lost snapshot of an
-// older run that has a binding.
+// The engine's error is printed, not the older binding's lost snapshot.
 func TestPipelineResume_UnreadableNewestRunIsNotBlamedOnAnOlderSnapshot(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", nil)

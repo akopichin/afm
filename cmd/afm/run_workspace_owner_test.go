@@ -11,8 +11,7 @@ import (
 	"github.com/akopichin/afm/pkg/server/workspace"
 )
 
-// observedWorkspace records each Close together with what onClose saw at that moment; the run reaches no other
-// method in these tests.
+// The run calls no other method in these tests.
 type observedWorkspace struct {
 	workspace.FS
 	onClose func() string
@@ -24,8 +23,7 @@ func (w *observedWorkspace) Close() error {
 	return nil
 }
 
-// executeFlow — единственный владелец workspace: он закрывает его ровно один раз и только после того, как ран закрыт,
-// потому что ран читает файлы через него до своего Close.
+// Только после закрытия рана: ран читает файлы через workspace до своего Close.
 func TestExecuteFlow_ClosesTheWorkspaceOnceAfterTheRunClosed(t *testing.T) {
 	fx := newExitOnFailFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))

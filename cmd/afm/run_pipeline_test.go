@@ -16,8 +16,7 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// pipelineFixture is an isolated afm root plus a HOME whose cache holds the package snapshots. Packages use script
-// stages only, so a run needs no agent.
+// Script stages only, so a run needs no agent; HOME holds the snapshot cache.
 type pipelineFixture struct {
 	*cycleFixture
 	home string
@@ -29,7 +28,7 @@ func newPipelineFixture(t *testing.T) *pipelineFixture {
 	t.Helper()
 	fx := newCycleFixture(t)
 	home := t.TempDir()
-	// Registered after the TempDir so it runs first: snapshots are read-only and TempDir's RemoveAll cannot enter them.
+	// Registered after TempDir so it runs first: RemoveAll cannot enter read-only snapshots.
 	t.Cleanup(func() { unlockTree(home) })
 	t.Setenv("HOME", home)
 	useTestTempDir(t)
@@ -54,7 +53,6 @@ func unlockTree(root string) {
 	})
 }
 
-// packageFlow is two script stages: the first records AFM_PIPELINE_DIR, the second fails until the gate file exists.
 func (pf *pipelineFixture) packageFlow(flowName string) string {
 	return fmt.Sprintf(`name: %s
 stages:
@@ -71,7 +69,7 @@ stages:
 `, flowName, pf.log, pf.log, pf.gate)
 }
 
-// writePackage creates a v2 package directory (outside the afm root) and returns it.
+// Outside the afm root.
 func (pf *pipelineFixture) writePackage(name, flowName string, files map[string]string) string {
 	pf.t.Helper()
 	dir := filepath.Join(pf.t.TempDir(), name)
@@ -95,11 +93,10 @@ func (pf *pipelineFixture) writePackage(name, flowName string, files map[string]
 	return dir
 }
 
-// runAfm runs `afm run` in process against the fixture root and returns exit code and captured output.
 func (pf *pipelineFixture) runAfm(args ...string) (code int, stdout, stderr string) {
 	pf.t.Helper()
 	full := append([]string{"run", "--dir", pf.root, "--port=0"}, args...)
-	// A Docker re-exec forwards os.Args[1:] to the container, so they must look like the real command line.
+	// A Docker re-exec forwards os.Args[1:], so they must look like the real command line.
 	savedArgs := os.Args
 	os.Args = append([]string{"afm"}, full...)
 	defer func() { os.Args = savedArgs }()
@@ -226,7 +223,7 @@ func TestPipelineResumeContinuesSameRunOnRecordedSnapshot(t *testing.T) {
 	}
 	first := pf.bindings()[0]
 
-	// The source changes after the run started; the continuation must stay on the recorded snapshot.
+	// The source changes: the continuation must stay on the recorded snapshot.
 	if err := os.WriteFile(filepath.Join(dir, "flow.yaml"), []byte(strings.Replace(pf.packageFlow("pkgflow"), "name: First", "name: Edited", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -322,8 +319,7 @@ func TestPipelineClearFlagStartsFreshRun(t *testing.T) {
 	if code, _, stderr := pf.runAfm("--pipeline", dir); code != 0 {
 		t.Fatalf("first start: code=%d %s", code, stderr)
 	}
-	// Without worktrees enabled the clear flag is refused before anything is created, so this checks the order:
-	// the refusal comes from worktree resolution, not from the unfinished-run guard.
+	// Checks the order: the refusal comes from worktree resolution, not the unfinished-run guard.
 	code, _, stderr := pf.runAfm("--pipeline", dir, "--worktree-clear")
 	if code == 0 || strings.Contains(stderr, "unfinished run") {
 		t.Fatalf("clear flag must bypass the unfinished-run guard: code=%d stderr=%q", code, stderr)
@@ -405,7 +401,6 @@ func TestRunNameChoiceFollowsFlowNameWithoutWorktree(t *testing.T) {
 	pf.initProjectRepo()
 	dir := pf.writePackage("tpkg", "pkgflow", nil)
 
-	// An unfinished named run and an unfinished default run of the same source.
 	if code, _, stderr := pf.runAfm("--pipeline", dir, "--worktree", "feature"); code != 0 {
 		t.Fatalf("named start: code=%d %s", code, stderr)
 	}
@@ -413,15 +408,13 @@ func TestRunNameChoiceFollowsFlowNameWithoutWorktree(t *testing.T) {
 	if len(named) != 1 || !strings.HasPrefix(named[0], "feature-") {
 		t.Fatalf("run dirs = %v", named)
 	}
-	// Only the named run is unfinished: a start without --worktree is a NEW run named after the flow, and the
-	// named run and its binding are left alone.
+	// A start without --worktree is a new run and leaves the named one alone.
 	_, stdout, _ := pf.runAfm("--pipeline", dir)
 	if !strings.Contains(stdout, "(new run)") || strings.Contains(stdout, "continuing run feature-") {
 		t.Fatalf("a start without --worktree must not continue the named run:\n%s", stdout)
 	}
 	pf.assertBindingUntouched(named[0], "feature")
 
-	// Both are now unfinished; each command continues exactly its own run.
 	pf.openGate()
 	_, stdout, _ = pf.runAfm("--pipeline", dir)
 	if !strings.Contains(stdout, "continuing run pkgflow-") {
@@ -433,7 +426,6 @@ func TestRunNameChoiceFollowsFlowNameWithoutWorktree(t *testing.T) {
 	}
 }
 
-// runFingerprint is the bytes of a run's binding and event journal: a run another command must not touch.
 func (pf *pipelineFixture) runFingerprint(runID string) string {
 	pf.t.Helper()
 	binding, err := os.ReadFile(filepath.Join(pipeline.BindingsDir(pf.root), runID+".json"))
@@ -494,7 +486,7 @@ func mustParseFlow(t *testing.T, yamlText string) *flow.Flow {
 	return f
 }
 
-// gitPackageRepo is a bare repository (reachable as file://) holding the package under pipelines/tpkg.
+// Reachable as file://; the package is under pipelines/tpkg.
 type gitPackageRepo struct {
 	t    *testing.T
 	work string
@@ -522,7 +514,6 @@ func (r *gitPackageRepo) git(dir string, args ...string) string {
 	return testenv.Git(r.t, dir, append([]string{"-c", "protocol.file.allow=always"}, args...)...)
 }
 
-// commitPackage writes the package files into pipelines/<name> of the work tree and commits them.
 func (r *gitPackageRepo) commitPackage(pf *pipelineFixture, name, flowName string) {
 	r.t.Helper()
 	dir := filepath.Join(r.work, "pipelines", name)
@@ -545,7 +536,6 @@ func (r *gitPackageRepo) source(ref string) string {
 	return r.url() + "//pipelines/tpkg@" + ref
 }
 
-// makeUnavailable moves the repository away so any fetch fails.
 func (r *gitPackageRepo) makeUnavailable() {
 	r.t.Helper()
 	if err := os.Rename(r.bare, r.bare+".moved"); err != nil {
@@ -573,7 +563,7 @@ func TestPipelineResumeSelectsRunName(t *testing.T) {
 	if strings.HasPrefix(defaultRun, "feature-") {
 		defaultRun, namedRun = namedRun, defaultRun
 	}
-	repo.makeUnavailable() // continuing must not need the repository at all
+	repo.makeUnavailable() // continuing must not need the repository
 	pf.openGate()
 
 	namedBefore := pf.runFingerprint(namedRun)
@@ -681,7 +671,7 @@ func TestPipelineResumeRenamedFlowPicksLatestBinding(t *testing.T) {
 	if code, _, stderr := pf.runAfm("--pipeline", source); code != 0 {
 		t.Fatalf("first start: code=%d %s", code, stderr)
 	}
-	// The package renames its flow; a clear flag starts a new run under the new name.
+	// After the rename a clear flag starts a new run under the new name.
 	repo.commitPackage(pf, "tpkg", "newname")
 	repo.git(repo.work, "push", "-q", repo.bare, "main")
 	if code, _, stderr := pf.runAfm("--pipeline", source, "--worktree-clear"); code != 0 {

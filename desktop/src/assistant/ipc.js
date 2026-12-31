@@ -3,7 +3,7 @@ function conversationId(value = 'main') {
   throw new Error('Invalid conversation ID.');
 }
 
-// Renderer-facing assistant calls. Every argument is picked field by field, so the page cannot pass anything else through.
+// Arguments are picked field by field, so the page cannot pass anything else through.
 export function registerAssistantIpc(handle, assistant, publish) {
   handle('assistant:state', () => assistant.state());
   handle('assistant:scan', () => assistant.scan(provider => publish({ type: 'provider-detected', provider })));
@@ -43,6 +43,5 @@ export function registerAssistantIpc(handle, assistant, publish) {
   }, completed === true));
   handle('assistant:conversations', () => assistant.conversations());
   handle('assistant:new-conversation', () => assistant.createConversation());
-  // Replies Desktop writes for itself (watch reports) have their own conversations and stay out of the chat.
   return assistant.onEvent(event => { if (event.conversationId === 'main' || /^[a-f0-9-]{36}$/.test(event.conversationId)) publish(event); });
 }

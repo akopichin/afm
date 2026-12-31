@@ -22,8 +22,7 @@ import (
 
 func TestReportRendersCostForRunWithUsage(t *testing.T) {
 	chdirTemp(t)
-	// Деньги показываются только при show_money (дефолт — скрыто); эта проверка
-	// именно про денежный вывод, поэтому явно включаем флаг.
+	// Деньги скрыты по умолчанию, а проверяется именно денежный вывод.
 	t.Setenv("AFM_ACCOUNTING_SHOW_MONEY", "1")
 
 	runDir := makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusDone)
@@ -130,7 +129,6 @@ func TestReport_AccountingDisabledStillErrorsOnBadRun(t *testing.T) {
 	chdirTemp(t)
 	t.Setenv("AFM_ACCOUNTING", "0")
 
-	// A runs dir exists but is empty, and we ask for a specific missing id.
 	if err := os.MkdirAll(filepath.Join(".afm", "runs"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -144,14 +142,11 @@ func TestReport_AccountingDisabledStillErrorsOnBadRun(t *testing.T) {
 	}
 }
 
-// TestReportExplicitRunID verifies the positional [run] argument accepts a
-// bare run id (a directory name under .afm/runs), not just "latest".
 func TestReportExplicitRunID(t *testing.T) {
 	chdirTemp(t)
 
 	makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusDone)
-	// A second, newer run must NOT be picked when an explicit id names the first one — otherwise "explicit
-	// id" would be indistinguishable from "latest" in this test.
+	// A newer run exists, so an explicit id is distinguishable from "latest".
 	makeRunState(t, "flow-20260202-120000", cmdInit, state.StatusRunning)
 
 	out := captureStdout(t, func() {
@@ -169,8 +164,6 @@ func TestReportExplicitRunID(t *testing.T) {
 	}
 }
 
-// TestReportExplicitPath verifies the positional [run] argument also accepts
-// a filesystem path to the run directory, not only a bare id.
 func TestReportExplicitPath(t *testing.T) {
 	dir := chdirTemp(t)
 
@@ -191,8 +184,6 @@ func TestReportExplicitPath(t *testing.T) {
 	}
 }
 
-// TestReportNoRuns verifies the error path when no run directories exist —
-// mirroring TestCheckNoRuns.
 func TestReportNoRuns(t *testing.T) {
 	dir := chdirTemp(t)
 	_ = dir
@@ -351,8 +342,6 @@ func TestReport_LoadErrorMatrix(t *testing.T) {
 	})
 }
 
-// TestReportCmd_Registered verifies `afm report` is wired into the root
-// command (main.go's root.AddCommand block).
 func TestReportCmd_Registered(t *testing.T) {
 	root := newRootCmd()
 	for _, c := range root.Commands() {
@@ -363,7 +352,6 @@ func TestReportCmd_Registered(t *testing.T) {
 	t.Fatal("expected \"report\" to be registered as a root subcommand")
 }
 
-// A run without budgets adds no Budgets section, with accounting displayed or not.
 func TestReport_NoBudgetsNoSection(t *testing.T) {
 	chdirTemp(t)
 	t.Setenv("AFM_ACCOUNTING", "0")
@@ -381,16 +369,13 @@ func TestReport_NoBudgetsNoSection(t *testing.T) {
 	}
 }
 
-// --- fixture run with fixed times: CLI matrix, goldens and the read-only guarantee ---
-
 var updateReportGolden = flag.Bool("update-report-golden", false, "rewrite cmd/afm/testdata/report/*.golden")
 
 const reportFixtureRun = "flow-20261101-100000"
 
 var reportT0 = time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 
-// reportFixture is an afm root with one finished run: two stages, a stage with two attempts (priced and
-// unpriced), a reported/estimated mismatch, and an agent-jobs journal. The mode is set by the caller.
+// The mode is set by the caller.
 type reportFixture struct {
 	root   string
 	runDir string
@@ -492,7 +477,6 @@ func exitCodeOf(t *testing.T, err error) int {
 
 type idOnly struct{ ID string }
 
-// stageReportDoc is the part of a stage report the flags test reads.
 type stageReportDoc struct {
 	SchemaVersion int `json:"schema_version"`
 	Scope         scopeDoc
@@ -555,7 +539,7 @@ func TestReportSelectsRunByPathIDLatestDirAndEnv(t *testing.T) {
 	if err := os.Rename(fx.runDir, older); err != nil {
 		t.Fatal(err)
 	}
-	// The newest run (lexicographically last) is the empty fixture copy.
+	// the newest run is lexicographically last
 	newest := filepath.Join(fx.root, ".afm", "runs", "flow-20270101-000000")
 	writeEventsLog(t, newest, []state.Transition{{Seq: 1, Time: reportT0, StageID: "only", From: state.StatusPending, To: state.StatusDone, Event: "x"}})
 
@@ -593,7 +577,7 @@ func TestReportSelectsRunByPathIDLatestDirAndEnv(t *testing.T) {
 	if got := runID("flow-20260101-000000"); got != "flow-20260101-000000" {
 		t.Errorf("run through AFM_DIR = %q", got)
 	}
-	// --dir wins over AFM_DIR: an empty root has no run to report.
+	// --dir wins over AFM_DIR.
 	cmd := newRootCmd()
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
 	cmd.SetArgs([]string{"--dir", t.TempDir(), "report"})
@@ -693,8 +677,7 @@ func TestReportExitCodeMatrix(t *testing.T) {
 	}
 }
 
-// The report only reads: every file of the run and of the Assistant keeps its name, size, mtime and content,
-// also when the logs end in a half-written line.
+// Also when the logs end in a half-written line.
 func TestReportDoesNotWriteAnything(t *testing.T) {
 	fx := newReportFixture(t)
 	fx.mode(t, "full")

@@ -29,7 +29,6 @@ func TestEmbed_ServesReactDashboardAtRootPaths(t *testing.T) {
 		}
 	}
 
-	// Бандл React-сборки обязан присутствовать и быть непустым.
 	entries, err := fs.ReadDir(web.FS, "assets")
 	if err != nil {
 		t.Fatalf("web.FS should expose the built assets/ directory, got %v", err)
@@ -45,7 +44,6 @@ func TestEmbed_ServesReactDashboardAtRootPaths(t *testing.T) {
 		t.Errorf("web.FS: assets/ must contain the built JS bundle, got %d entries", len(entries))
 	}
 
-	// Префикс dashboard/ не должен утекать в web.FS — fs.Sub должен был ре-рутить.
 	if _, err := fs.Stat(web.FS, "dashboard/index.html"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("web.FS should not expose the dashboard/ prefix after re-rooting, got %v", err)
 	}

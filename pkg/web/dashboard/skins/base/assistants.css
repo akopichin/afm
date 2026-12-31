@@ -1,11 +1,6 @@
-/* pkg/web/dashboard/skins/base/assistants.css — helper-task child rows (rail, T3.9) and the task feed
-   (workspace 'assistant' view, T3.10). Structural stylesheet: must render sanely under a skin_dir override
-   that has never heard of this feature (§15.3) — it is wired independently of the active skin and uses ONLY
-   the semantic tokens every skin already provides (surface, text, accent-primary, attention,
-   success, danger and focus-ring tokens). No new --c-* status-color mapping lives here — see status-colors.test.ts
-   and skins-contract.test.ts for the DRY contract this file must not violate. */
+/* Wired independently of the skin, so it must work under any skin_dir: semantic tokens only, no new --c-* mappings. */
 
-/* === Rail: branch toggle on the parent stage row === */
+/* Rail: branch toggle */
 .assistant-branch-toggle-wrap {
   display: inline-flex;
 }
@@ -31,9 +26,7 @@
   outline-offset: 1px;
 }
 
-/* Collapsed-branch aggregate: count + attention flag. Attention is carried by a dot BEFORE the number (never
-   color alone — see .assistant-branch-aggregate[data-attention]'s ::before) plus the title attribute (set in
-   JSX) spelling it out for assistive tech. */
+/* Attention is a dot before the number (never color alone) plus the title attribute. */
 .assistant-branch-aggregate {
   display: inline-flex;
   align-items: center;
@@ -47,7 +40,7 @@
   font-size: 8px;
 }
 
-/* === Rail: one helper-task child row === */
+/* Rail: helper-task row */
 .assistant-task-item {
   display: flex;
   align-items: stretch;
@@ -55,8 +48,7 @@
   position: relative;
   font-family: var(--font-ui);
   color: var(--text-secondary);
-  /* --assistant-depth (set inline per row) scales the indent; capped in AssistantTaskRow.tsx — the
-     underlying tree depth itself is not limited, only how far this renders visually. */
+  /* --assistant-depth is capped in AssistantTaskRow.tsx; only the visual indent is limited. */
   padding-left: calc(28px * var(--assistant-depth, 1));
   transition: background 0.15s ease;
 }
@@ -113,7 +105,7 @@
 .assistant-task-status-dot[data-status="completed"] { background: var(--success); }
 .assistant-task-status-dot[data-status="failed"],
 .assistant-task-status-dot[data-status="cancelled"] { background: var(--danger); }
-/* queued, но припаркован до сброса лимита подписки: amber, как paused, чтобы не читался как обычная очередь. */
+/* queued, но ждёт сброса лимита подписки: amber, чтобы не читался как обычная очередь. */
 .assistant-task-status-dot[data-quota="true"] { background: var(--attention); }
 
 .assistant-task-label {
@@ -130,8 +122,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Required/advisory — text, never color alone (T3.10 accessibility requirement). A small pill keeps it
-   scannable without relying on a second hue. */
+/* Text, never color alone. */
 .assistant-task-mode {
   flex-shrink: 0;
   font-size: 9.5px;
@@ -147,9 +138,6 @@
   color: var(--text-primary);
   border-color: var(--accent-primary);
 }
-/* assistantBlockingExplanation (T7.9/§4.3) — "Blocks stage completion" / "Blocks <parent task>", shown only
-   next to a required (non-waived) task's mode pill. Quiet muted text, truncated like the title — the full
-   text is always also in the title attribute for a hover tooltip. */
 .assistant-task-blocks {
   flex-shrink: 1;
   min-width: 0;
@@ -171,9 +159,7 @@
   border: 0;
 }
 
-/* === Workspace: delegation breadcrumb (AssistantBreadcrumb, T4a.8) — a delegated task's ancestry.
-   flex-wrap (not nowrap/overflow-x-scroll) is the horizontal-overflow fix: an arbitrarily deep chain wraps to
-   a second line instead of forcing the workspace panel to scroll sideways. */
+/* Delegation breadcrumb: wraps, so a deep chain never scrolls the workspace sideways. */
 .assistant-breadcrumb {
   display: flex;
   align-items: baseline;
@@ -217,16 +203,16 @@
   white-space: nowrap;
 }
 
-/* === Workspace: one task's feed (AssistantTaskView, T3.10) === */
+/* Task feed */
 .assistant-task-view {
   display: flex;
   flex-direction: column;
   gap: 14px;
   padding: 16px;
-  /* Fills .workspace-body (overflow:hidden): header and controls stay put, only the activity region scrolls. */
+  /* Header and controls stay put, only the activity region scrolls. */
   flex: 1 1 auto;
   min-height: 0;
-  /* On a short screen the pinned parts plus the feed's minimum height outgrow the workspace: scroll the view. */
+  /* On a short screen the pinned parts outgrow the workspace: scroll the view. */
   overflow-y: auto;
 }
 .assistant-task-view-header {
@@ -260,8 +246,7 @@
   font-family: var(--font-mono);
 }
 
-/* === Watcher status (T5.6): trigger kind + pass count + last processed checkpoint, checkpoints/on_completion
-   tasks only === */
+/* Watcher status */
 .assistant-task-view-watch {
   display: flex;
   align-items: center;
@@ -272,7 +257,7 @@
   font-family: var(--font-mono);
 }
 
-/* === Helper activity (live feed of the selected helper): pinned status line + one bounded scroll region === */
+/* Helper activity */
 .assistant-activity-status {
   display: flex;
   align-items: baseline;
@@ -284,7 +269,7 @@
 }
 .assistant-activity-last { font-variant-numeric: tabular-nums; }
 .assistant-activity-quiet { color: var(--text-secondary); }
-/* Network state is text, not color alone; the left bar only adds emphasis. */
+/* Network state is text, not color alone. */
 .assistant-activity-notice {
   flex-basis: 100%;
   padding: 4px 10px;
@@ -298,7 +283,6 @@
 .assistant-activity-scroll {
   position: relative;
   flex: 1 1 auto;
-  /* Keeps a usable window when the header, controls and a waive form take most of a short screen. */
   min-height: 160px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -306,7 +290,7 @@
   flex-direction: column;
   gap: 6px;
   padding: 4px 8px 24px 2px;
-  /* Older rows are prepended with an explicit scroll correction; the browser's own anchoring would add to it. */
+  /* Prepended rows get an explicit scroll correction; browser anchoring would add to it. */
   overflow-anchor: none;
 }
 .assistant-activity-scroll:focus-visible {
@@ -378,7 +362,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A message is the helper's voice: brighter than the mechanical tool lines, with the same accent bar the stage feed uses. */
 .assistant-activity-message {
   border-left: 2px solid var(--accent-primary);
   padding-left: 10px;
@@ -460,7 +443,7 @@
   flex-direction: column;
   gap: 10px;
 }
-/* Verdict — icon + text, never color alone. */
+/* Verdict: icon and text, never color alone. */
 .assistant-task-verdict {
   display: inline-flex;
   align-self: flex-start;
@@ -477,8 +460,7 @@
 .assistant-task-verdict[data-verdict="needs_changes"] { border-color: var(--attention); }
 .assistant-task-verdict[data-verdict="inconclusive"] { border-color: var(--text-muted); }
 
-/* repaired badge (mirrors .assistant-task-view-mode's pill shape) — afm fixed the answer's syntax; the
-   verdict next to it is still the assistant's own. */
+/* afm fixed the answer's syntax; the verdict is still the assistant's own. */
 .assistant-task-repaired {
   font-size: 10px;
   font-weight: 600;
@@ -490,7 +472,6 @@
   border: 1px solid var(--separator-subtle);
 }
 
-/* Raw-answer expander on a protocol_error failure — lazily fetched on open. */
 .assistant-task-raw-answer {
   margin-top: 6px;
 }
@@ -543,9 +524,7 @@
   color: var(--text-primary);
 }
 
-/* === Add-stage dialog + graph operation preview (Этап 9, T9.6): building a dynamic "agents: [auto]" stage
-   and showing the user the actual dependency diff before they commit it. Theme-agnostic — semantic tokens
-   only, same contract as the rest of this file. === */
+/* Add-stage dialog and graph operation preview */
 .add-stage-dialog {
   display: flex;
   flex-direction: column;
@@ -696,10 +675,9 @@
   color: var(--attention-text);
 }
 
-/* === `@`-mention menu (T4.2) — side-agent composer's profile suggestion popup; lifted into a shared
-   primitive (MentionMenu) by T7.4, also used by the feed composer's grouped mesh mention menu === */
+/* `@`-mention menu */
 .assistant-mention-menu {
-  /* Positioning (above the composer row) lives in public/chat-composer.css — it must survive a skin_dir. */
+  /* Positioning lives in chat-composer.css: it must survive a skin_dir. */
   list-style: none;
   margin: 0;
   padding: 10px;
@@ -770,8 +748,7 @@
   font-size: 12px;
   color: var(--text-muted);
 }
-/* .assistant-mention-group-label — section heading row (T7.4's "This run"/"This stage"/"Attach to stage").
-   The side agent's own single ungrouped list never renders one of these (empty group label). */
+/* Section heading; an ungrouped list renders none. */
 .assistant-mention-group-label {
   padding: 4px 8px 2px;
   font-size: 11px;
@@ -781,7 +758,7 @@
   color: var(--text-muted);
 }
 
-/* === Action card (T4.6) — read-only confirmation summary before a helper task is actually created === */
+/* Action card */
 .action-card {
   display: flex;
   flex-direction: column;
@@ -811,7 +788,7 @@
   font-weight: 600;
 }
 
-/* === AttachAssistantDialog's own error line (mirrors .assistant-task-view-error's shape) === */
+/* AttachAssistantDialog error */
 .attach-assistant-error {
   display: flex;
   align-items: flex-start;
@@ -823,7 +800,7 @@
   color: var(--text-primary);
 }
 
-/* === AssistantTaskView action bar (pause/continue/cancel/waive, Этап 7) === */
+/* Task action bar */
 .assistant-task-actions {
   display: flex;
   flex-direction: column;
@@ -879,7 +856,7 @@
   color: var(--danger-text);
 }
 
-/* === AttachHelperDialog — the operator-driven "attach a helper to this stage" modal === */
+/* AttachHelperDialog */
 .attach-helper-dialog {
   display: flex;
   flex-direction: column;

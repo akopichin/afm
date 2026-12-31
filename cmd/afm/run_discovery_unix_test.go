@@ -17,8 +17,7 @@ import (
 	"github.com/akopichin/afm/pkg/runregistry"
 )
 
-// --listen-any-port serves the API on the socket opened up front; the record carries that very port and the run
-// keeps its human control (MCP and the API stay mounted).
+// The record carries the real port and MCP and the API stay mounted.
 func TestRunRegistry_ListenAnyPort(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "auto.yaml", "")
 	dir := fx.useHome()
@@ -37,8 +36,7 @@ func TestRunRegistry_ListenAnyPort(t *testing.T) {
 	}
 }
 
-// Docker: the host-side afm registers the published endpoint, the container gets the pinned port and the
-// instance id, and the container itself does not register.
+// The host registers the published endpoint; the container gets the port and instance id and does not register.
 func TestRunRegistry_DockerHostRegistersPublishedEndpoint(t *testing.T) {
 	fx := &coreFixture{cycleFixture: newExitOnFailFixture(t)}
 	t.Setenv("AFM_IN_DOCKER", "")
@@ -97,7 +95,6 @@ func TestRunRegistry_DockerHostRegistersPublishedEndpoint(t *testing.T) {
 	}
 }
 
-// Inside the container nothing registers: the host publishes the container's endpoint.
 func TestRunRegistry_ContainerDoesNotRegister(t *testing.T) {
 	fx := &coreFixture{cycleFixture: newCycleFixture(t)}
 	home := t.TempDir()
@@ -112,7 +109,7 @@ func TestRunRegistry_ContainerDoesNotRegister(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The dashboard hold after a finished run would wait for a tab that never comes.
+	// The hold after a finished run would wait for a tab that never comes.
 	prevDrain := drainDashboard
 	drainDashboard = func(context.Context, func() int) {}
 	t.Cleanup(func() { drainDashboard = prevDrain })
@@ -129,7 +126,7 @@ func TestRunRegistry_ContainerDoesNotRegister(t *testing.T) {
 	}
 }
 
-// useHome gives the child a HOME the test can read and returns its run registry directory.
+// A HOME the test can read.
 func (fx *modeFixture) useHome() string {
 	fx.t.Helper()
 	home := fx.t.TempDir()
@@ -170,7 +167,6 @@ func TestRunRegistry_NativeRunPublishesAndRemovesItsRecord(t *testing.T) {
 	}
 }
 
-// A repeating process keeps one record and lists the earlier runs of its cycles.
 func TestRunRegistry_RepeatKeepsHistory(t *testing.T) {
 	fx := newModeFixture(t, modeCore, "repeat.yaml", "")
 	dir := fx.useHome()

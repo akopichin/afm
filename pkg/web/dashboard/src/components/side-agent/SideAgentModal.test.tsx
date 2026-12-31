@@ -73,7 +73,7 @@ describe('SideAgentModal', () => {
 
   it('is hidden and inert when closed', () => {
     const { container } = renderModal({ isOpen: false })
-    // getByRole excludes hidden subtrees → dialog is not accessible when closed
+    // getByRole excludes hidden subtrees.
     expect(screen.queryByRole('dialog')).toBeNull()
     const overlay = document.querySelector('.side-agent-overlay') as HTMLElement
     expect(overlay).toHaveAttribute('hidden')
@@ -141,8 +141,8 @@ describe('SideAgentModal', () => {
     renderModal({ isOpen: true, close })
     const overlay = document.querySelector('.side-agent-overlay') as HTMLElement
     const dialog = screen.getByRole('dialog')
-    fireEvent.mouseDown(dialog) // selection starts inside
-    fireEvent.mouseUp(overlay) // released on scrim
+    fireEvent.mouseDown(dialog)
+    fireEvent.mouseUp(overlay)
     expect(close).not.toHaveBeenCalled()
   })
 
@@ -175,7 +175,7 @@ describe('SideAgentModal', () => {
     expect(document.activeElement).not.toBe(opener)
     act(() => { rerender(<SideAgentModal api={{ ...api, isOpen: false }} />) })
     expect(document.activeElement).toBe(opener)
-    act(() => { vi.advanceTimersByTime(300) }) // close animation window elapses
+    act(() => { vi.advanceTimersByTime(300) })
     expect(document.activeElement).toBe(opener)
     opener.remove()
   })
@@ -230,9 +230,9 @@ describe('SideAgentModal', () => {
     const api = fakeApi({ isOpen: true })
     const { rerender } = render(<SideAgentModal api={api} />)
     act(() => {})
-    act(() => { rerender(<SideAgentModal api={{ ...api, isOpen: false }} />) }) // start closing
-    act(() => { rerender(<SideAgentModal api={{ ...api, isOpen: true }} />) }) // reopen before timer
-    act(() => { vi.advanceTimersByTime(300) }) // stale close timer must not hide it
+    act(() => { rerender(<SideAgentModal api={{ ...api, isOpen: false }} />) })
+    act(() => { rerender(<SideAgentModal api={{ ...api, isOpen: true }} />) })
+    act(() => { vi.advanceTimersByTime(300) })
     const overlay = document.querySelector('.side-agent-overlay') as HTMLElement
     expect(overlay).toHaveClass('side-agent-open')
     expect(overlay).not.toHaveAttribute('hidden')
@@ -292,8 +292,7 @@ describe('SideAgentModal', () => {
     void utils
     const btn = screen.getByRole('button', { name: /question waiting/i })
     fireEvent.click(btn)
-    // close() вызывается ДО onActivate() — работа агента сохраняется, воркспейс
-    // переключается на ожидающую стадию.
+    // close() раньше onActivate(): работа агента сохраняется.
     expect(close).toHaveBeenCalledTimes(1)
     expect(onActivate).toHaveBeenCalledTimes(1)
     const closeOrder = close.mock.invocationCallOrder[0] ?? Infinity
@@ -368,7 +367,6 @@ describe('SideAgentModal', () => {
     expect(clearQuote).toHaveBeenCalledTimes(1)
   })
 
-  // --- T4.3: "Context: …" row ---
 
   it('shows no context row when there is no contextStageId and no known stages', () => {
     renderModal({ isOpen: true, contextStageId: '' })
@@ -379,7 +377,7 @@ describe('SideAgentModal', () => {
     renderModal({ isOpen: true, contextStageId: 'frontend' })
     expect(screen.getByText('Context:')).toBeInTheDocument()
     expect(screen.getByText('frontend')).toBeInTheDocument()
-    expect(document.querySelector('select')).toBeNull() // no stage picker (the composer is a combobox too)
+    expect(document.querySelector('select')).toBeNull()
   })
 
   it('offers a selector to change the context before sending when stages are known', () => {
@@ -410,7 +408,6 @@ describe('SideAgentModal', () => {
       )
     })
     const options = utils.getAllByRole('option').map((o) => o.textContent)
-    // No stage + two stages, and the nameless one shows its id rather than an empty row.
     expect(options).toEqual(['No stage', 'implement', 'Ship it'])
   })
 })

@@ -176,8 +176,7 @@ func TestReleaseMakeTargets(t *testing.T) {
 						target += "-" + channel
 						want += " " + channel
 					}
-					// Assert the recipe only, even when make test enables recursive
-					// directory messages through MAKELEVEL or inherited MAKEFLAGS.
+					// make test may enable directory messages through MAKELEVEL or MAKEFLAGS.
 					cmd := releaseCommand(dir, "make", "--no-print-directory", "-n", target)
 					cmd.Env = append(cmd.Env, tt.env...)
 					out, err := cmd.CombinedOutput()
@@ -352,8 +351,8 @@ func TestReleaseDockerTags(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A shell function, not a fake executable in PATH: a just-written file can briefly fail to exec (ETXTBSY
-	// while a parallel test forks), and sh then silently falls through to the real docker later in PATH.
+	// A shell function, not a fake executable: a just-written file can fail to exec with ETXTBSY,
+	// and sh then falls through to the real docker later in PATH.
 	fakeDocker := "docker() { printf '%s\\n' \"$@\"; }\n"
 	for _, tag := range []string{"v1.2.18", "v1.3.0", "v2.0.5", "v1.3.0-alpha.1", "v2.0.0-alpha.1", "v2.0.0-beta.1", "v3.5.1", "v3.6.0-alpha.1", "v4.0.0", "v4.0.0-alpha.1", "v4.0.0-beta.1", "v2.2.7"} {
 		cmd := releaseCommand(t.TempDir(), "sh", "-eu", "-c", fakeDocker+script, scriptPath, tag, binaries, "--push")

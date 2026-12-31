@@ -51,7 +51,6 @@ func TestList_OrderHidingSymlinkPagination(t *testing.T) {
 	if strings.Contains(got, ".git") || strings.Contains(got, ".afm") {
 		t.Fatalf(".git/.afm not hidden: %s", got)
 	}
-	// dirs first (zeta), then files case-insensitive (Alpha.go, beta.txt, link).
 	want := "zeta,Alpha.go,beta.txt,link"
 	if got != want {
 		t.Fatalf("order = %q, want %q", got, want)
@@ -74,13 +73,10 @@ func TestList_OrderHidingSymlinkPagination(t *testing.T) {
 		t.Errorf("beta.txt entry wrong: %+v", e)
 	}
 
-	// A cursor from a different relPath under the same root is rejected.
 	if _, err := fs.List(context.Background(), "project", "zeta", "project\x00.\x00zeta"); err == nil {
 		t.Error("List with cursor bound to a different relPath must fail")
 	}
 
-	// A well-formed cursor bound to this listing resumes correctly: asking to
-	// resume after "zeta" must not repeat it.
 	p2, err := fs.List(context.Background(), "project", ".", "project\x00.\x00zeta")
 	if err != nil {
 		t.Fatalf("List with valid cursor: %v", err)

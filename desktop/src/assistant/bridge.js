@@ -21,9 +21,7 @@ const pauseTool = { name: PAUSE, description: 'Wait between status checks of a b
   annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { seconds: { type: 'integer', minimum: 1, maximum: 60 } }, required: ['seconds'] } };
 const clip = (text, limit = 300) => (text.length > limit ? text.slice(0, limit) + '…' : text);
 
-// The AFM tools the provider sees: the host's own tools, filtered by the user's permission mode and the
-// selected scope, with approval asked for what the mode does not allow outright. `host` and `approve` are injected.
-// `local` answers the Desktop-side watch tools; without it (or with `policy.watch` off) those tools are not offered.
+// Without `local` (or with `policy.watch` off) the watch tools are not offered.
 export function createBridge({ host, policy, approve, local = null }) {
   const watching = Boolean(policy.watch && local);
   const scheduling = Boolean(watching && policy.schedule);
@@ -38,7 +36,7 @@ export function createBridge({ host, policy, approve, local = null }) {
     local({ op: 'park', turnId: policy.turnId }, 65_000, offer.signal).then(async ({ queued }) => {
       if (!queued || offer.signal.aborted || busy || !waits.size) return;
       handingOff = true;
-      // Block subsequent calls before claiming the handoff. A call already in flight got to finish first.
+      // Block later calls before claiming the handoff; calls already in flight finish first.
       const { accepted } = await local({ op: 'yield', turnId: policy.turnId });
       if (accepted) for (const wait of waits) wait.abort();
       else { handingOff = false; retry = true; }
@@ -138,12 +136,10 @@ function scopedList(result, scope) {
   return { ...result, structuredContent: { runs }, content: [{ type: 'text', text: JSON.stringify({ runs }) }] };
 }
 
-// Entry point of the stdio server the provider starts. It reads its policy from the file named on its command line.
 async function main() {
   const policy = JSON.parse(await readFile(process.argv[process.argv.indexOf('--policy') + 1], 'utf8'));
   let client;
   let host = { listTools: async () => [], callTool: async () => refusal('AFM host is unavailable.') };
-  // Without a host endpoint only the Desktop-side watch tools are served.
   if (policy.endpoint) {
     client = new Client({ name: 'afm-desktop-assistant', version: '0.0.1' });
     await client.connect(new StreamableHTTPClientTransport(localURL(policy.endpoint), { requestInit: { redirect: 'error' } }));
@@ -154,7 +150,7 @@ async function main() {
   }
   const bridge = createBridge({ host, policy, approve: request => askApproval(policy.approvalSocket, request),
     local: (request, timeout, signal) => askLocal(policy.approvalSocket, request, timeout, signal) });
-  // The provider may yield without signalling its children. EOF ends this turn's bridge.
+  // The provider may yield without signalling children; EOF ends this turn's bridge.
   process.stdin.once('end', () => {
     bridge.close().catch(() => {});
     client?.close().catch(() => {});

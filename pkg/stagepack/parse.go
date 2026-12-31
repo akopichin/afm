@@ -20,12 +20,10 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// Parse validates the resolved flow with the flow parser, from the bytes the packs were looked for in: a pipe such as
-// /dev/stdin has none left for a second read. An error in an expanded flow names the pack each failing stage came from
-// and the fields the flow set.
+// Parses the bytes the packs were looked for in: a pipe such as /dev/stdin cannot be read twice.
 func Parse(r Resolved) (*flow.Flow, error) {
 	if r.data == nil {
-		return flow.ParseFile(r.FlowPath) // tells why the file cannot be read
+		return flow.ParseFile(r.FlowPath)
 	}
 	f, err := flow.Parse(r.data, r.FlowPath)
 	if err != nil && r.expanded {
@@ -34,8 +32,7 @@ func Parse(r Resolved) (*flow.Flow, error) {
 	return f, err
 }
 
-// ParseWithoutPacks is flow.ParseFile for a place that cannot expand stage packs: a flow that uses one is refused,
-// since the parser would skip use and templates_from and run the flow without its packs.
+// The parser would skip use and templates_from and run the flow without its packs.
 func ParseWithoutPacks(path string) (*flow.Flow, error) {
 	if data, err := os.ReadFile(path); err == nil {
 		if doc, ok := parseDoc(data); ok {
@@ -47,7 +44,7 @@ func ParseWithoutPacks(path string) (*flow.Flow, error) {
 	return flow.ParseFile(path)
 }
 
-// usedPack names the first thing in the flow that takes a stage pack, "" when nothing does.
+// "" when nothing takes a stage pack.
 func usedPack(doc *yaml.Node) string {
 	f, _ := decodeFlow(doc)
 	for i, stage := range f.Stages {
@@ -70,8 +67,7 @@ func usedPack(doc *yaml.Node) string {
 	return ""
 }
 
-// Record writes flow.resolved.yaml and stage-packs.json, each replaced whole, into dir, the run afm opened. A continued
-// run keeps its record and gets changes in its feed; a run other than the one r was expanded for gets nothing.
+// Each file replaced whole. A run other than the one r was expanded for gets nothing.
 func Record(dir string, r Resolved, changes []Change) error {
 	if c := r.continued; c != nil {
 		return c.record(dir, r, changes)
@@ -82,8 +78,7 @@ func Record(dir string, r Resolved, changes []Change) error {
 	return recordRun(dir, r)
 }
 
-// recordRun writes the expanded flow and the stage packs of r into the run directory dir, each replaced whole; nothing
-// for a run without stage packs.
+// Nothing for a run without stage packs.
 func recordRun(dir string, r Resolved) error {
 	if len(r.Packs) == 0 {
 		return nil
@@ -97,8 +92,6 @@ func recordRun(dir string, r Resolved) error {
 	return nil
 }
 
-// Show prints the flow as afm parses it, after a comment per stage that uses a pack: the pack version, the
-// parameters the stage gave it and which fields the pack and the flow set.
 func Show(w io.Writer, r Resolved) {
 	if !r.expanded {
 		comment(w, r.FlowPath+" uses no stage packs; afm parses it as written.")
@@ -118,22 +111,20 @@ func Show(w io.Writer, r Resolved) {
 		}
 		comment(w, "  from the pack: "+fieldList(s.FromPack)+"\n  from the flow: "+fieldList(s.FromFlow))
 	}
-	// The flow ends as written: a line break added after a block scalar would become part of its value.
+	// A line break added after a block scalar would become part of its value.
 	_, _ = w.Write(r.data)
 }
 
-// yamlLineBreak is every line break of YAML: a value with one cannot end a comment line early.
+// A value with any YAML line break cannot end a comment line early.
 var yamlLineBreak = regexp.MustCompile(`\r\n|\r|\n`)
 
-// comment writes text as YAML comment lines, one per line of text.
 func comment(w io.Writer, text string) {
 	for _, line := range yamlLineBreak.Split(text, -1) {
 		_, _ = fmt.Fprintf(w, "# %s\n", line)
 	}
 }
 
-// MergeConfig adds the packs' recipes and helper profiles where cfg has none of that name (the flow's side wins), and
-// their snapshots to docker.extra_mounts as a pipeline's: a container reads ${pack.dir} at the host's path.
+// The flow's side wins. Snapshots are mounted so a container reads ${pack.dir} at the host's path.
 func MergeConfig(cfg config.Config, r Resolved) config.Config {
 	cfg.Docker.Agents = addMissing(cfg.Docker.Agents, r.layer.Agents)
 	cfg.Collaboration.Profiles = addMissing(cfg.Collaboration.Profiles, r.layer.Profiles)
@@ -143,7 +134,7 @@ func MergeConfig(cfg config.Config, r Resolved) config.Config {
 	return cfg
 }
 
-// addMissing returns base with the entries of add it lacks; base itself is never written.
+// base is never written.
 func addMissing[V any](base, add map[string]V) map[string]V {
 	if len(add) == 0 {
 		return base
@@ -167,8 +158,7 @@ func (r Resolved) packOf(s StageRecord) PackRecord {
 
 var errLinePattern = regexp.MustCompile(`line (\d+)`)
 
-// attribute adds to a parser error the origin of every stage from a pack that it names: by id, by a line of the
-// expanded flow, or, for an error with neither, as the stage that fails the same way alone.
+// Matches by id, by line of the expanded flow, else by the stage that fails the same way alone.
 func (r Resolved) attribute(err error) error {
 	msg := err.Error()
 	var lines []int
@@ -191,7 +181,6 @@ func (r Resolved) attribute(err error) error {
 		case node != nil && slices.ContainsFunc(lines, func(n int) bool { return n >= node.Line && n <= lastLine(node) }):
 			named, byLine = append(named, s), true
 		default:
-			// The error is about another stage or the flow itself.
 		}
 	}
 	if len(named) == 0 && len(lines) == 0 {
@@ -213,8 +202,7 @@ func (r Resolved) attribute(err error) error {
 	return fmt.Errorf("%w\n%s", err, strings.Join(notes, "\n"))
 }
 
-// rejectedAlone finds the stage behind an error with no line or id. The parser reports the first stage that fails,
-// so it is the first stage that fails the same way parsed alone; only one from a pack is returned.
+// The parser reports the first failing stage, so the first that fails alone is it; only a pack stage is returned.
 func (r Resolved) rejectedAlone(msg string, items []stageItem) (StageRecord, bool) {
 	for _, item := range items {
 		if parseAlone(item) != msg {
@@ -229,10 +217,9 @@ func (r Resolved) rejectedAlone(msg string, items []stageItem) (StageRecord, boo
 	return StageRecord{}, false
 }
 
-// parseAlone is the parser's error for a flow of this stage alone, its links to other stages left out; "" when that
-// flow parses or the stage is too large to copy.
+// "" when it parses or the stage is too large to copy.
 func parseAlone(item stageItem) string {
-	// Aliases are expanded: their anchors may stand in other stages, which the flow of one stage lacks.
+	// Their anchors may stand in other stages, which this flow lacks.
 	m := withAliasesExpanded(item.node)
 	if m == nil {
 		return ""
@@ -244,7 +231,7 @@ func parseAlone(item stageItem) string {
 		}
 	}
 	if item.template {
-		// Without an id it would fail the way a stage that forgot its id does.
+		// Without an id it would fail like a stage that forgot its id.
 		setKey(alone, keyID, textNode(keyTemplates))
 	}
 	data, err := yaml.Marshal(map[string][]*yaml.Node{"stages": {alone}})
@@ -257,10 +244,10 @@ func parseAlone(item stageItem) string {
 	return ""
 }
 
-// maxExpandedNodes bounds the copy withAliasesExpanded makes, so a few aliases nested in each other cannot blow it up.
+// A few nested aliases cannot blow the copy up.
 const maxExpandedNodes = 1 << 16
 
-// withAliasesExpanded copies n with every alias replaced by a copy of its anchored node; nil past maxExpandedNodes.
+// nil past maxExpandedNodes.
 func withAliasesExpanded(n *yaml.Node) *yaml.Node {
 	left := maxExpandedNodes
 	var copyNode func(n *yaml.Node) *yaml.Node
@@ -282,14 +269,13 @@ func withAliasesExpanded(n *yaml.Node) *yaml.Node {
 	return copyNode(n)
 }
 
-// stageItem is a stage or a template of the expanded flow by the id its record has.
 type stageItem struct {
 	id       string
 	node     *yaml.Node
 	template bool
 }
 
-// stageItems are the stages and templates of the expanded flow in the order the parser reads them.
+// In the order the parser reads them.
 func (r Resolved) stageItems() []stageItem {
 	doc, ok := parseDoc(r.data)
 	if !ok {
@@ -311,7 +297,6 @@ func (r Resolved) stageItems() []stageItem {
 	return items
 }
 
-// stageID is the id a stage node declares, "" without one.
 func stageID(item *yaml.Node) string {
 	m := resolveAlias(item)
 	for j := 0; j+1 < len(m.Content); j += 2 {
@@ -322,7 +307,7 @@ func stageID(item *yaml.Node) string {
 	return ""
 }
 
-// lastLine is the last line a node starts anything on; aliases are not followed.
+// Aliases are not followed.
 func lastLine(n *yaml.Node) int {
 	last := n.Line
 	for _, c := range n.Content {

@@ -1,23 +1,21 @@
 package workspace
 
-// fsImpl is the concrete FS backend. It keeps one open directory handle per root (byID) and preserves the
-// declared order (order) for stable Roots() output.
+// order keeps Roots() output stable.
 type fsImpl struct {
 	byID  map[string]*rootHandle
 	order []string
 }
 
-// New opens a secure filesystem backend over the given roots. On Linux with openat2 (kernel ≥ 5.6) it
-// opens a directory fd per root and records it.
+// Needs openat2 (kernel 5.6+).
 func New(roots []Root) (FS, error) {
 	fs := &fsImpl{byID: map[string]*rootHandle{}}
 	for _, r := range roots {
 		dirf, err := openRootDir(r.Path)
 		if err != nil {
-			continue // missing mount / unsupported OS → skip this root
+			continue // missing mount or unsupported OS: skip this root
 		}
 		if err := probeOpenat2Supported(dirf); err != nil {
-			// ENOSYS (kernel < 5.6) or unsupported OS → capability off entirely.
+			// ENOSYS or unsupported OS: capability off entirely.
 			_ = closeFD(dirf)
 			return &fsImpl{byID: map[string]*rootHandle{}}, nil
 		}
@@ -27,8 +25,7 @@ func New(roots []Root) (FS, error) {
 	return fs, nil
 }
 
-// resolve is the single lookup+validation gate every read path shares. Tasks 7-9 build on this and must
-// not re-implement lookup or validation.
+// The single lookup and validation gate for every read path.
 func (fs *fsImpl) resolve(rootID, relPath string) (*rootHandle, string, error) {
 	h, ok := fs.byID[rootID]
 	if !ok {
@@ -41,8 +38,7 @@ func (fs *fsImpl) resolve(rootID, relPath string) (*rootHandle, string, error) {
 	return h, clean, nil
 }
 
-// Roots returns the wire view of every open root, in declaration order. The
-// absolute Path is deliberately never exposed.
+// The absolute Path is never exposed.
 func (fs *fsImpl) Roots() []RootView {
 	views := make([]RootView, 0, len(fs.order))
 	for _, id := range fs.order {
@@ -57,7 +53,6 @@ func (fs *fsImpl) Roots() []RootView {
 	return views
 }
 
-// Close releases every open root directory fd.
 func (fs *fsImpl) Close() error {
 	var firstErr error
 	for _, h := range fs.byID {
@@ -67,6 +62,3 @@ func (fs *fsImpl) Close() error {
 	}
 	return firstErr
 }
-
-// List is implemented in list.go. Read and Reference are implemented in
-// content.go. Diff is implemented in diff.go.

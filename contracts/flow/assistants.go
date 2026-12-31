@@ -21,47 +21,39 @@ const (
 	keyLoopPrompt = "prompt"
 )
 
-// StageAssistant declares one helper profile a stage auto-attaches at the start of its execution phase, the
-// same way a manual dashboard Attach click would (pkg/orchestrator's attachDeclaredAssistants, wired into
-// spawnKind). Title/Instruction/Mode/Trigger mirror Attach's own fields one-to-one; empty Mode/Trigger are
-// left as-is (not defaulted here) so Attach's own defaults (advisory/one_shot) apply.
+// StageAssistant is a helper auto-attached at execution start; empty Mode/Trigger get Attach's defaults.
 type StageAssistant struct {
 	Profile     string             `yaml:"profile"`
 	Title       string             `yaml:"title,omitempty"`
 	Instruction string             `yaml:"instruction,omitempty"`
 	Mode        assistants.Mode    `yaml:"mode,omitempty"`
 	Trigger     assistants.Trigger `yaml:"trigger,omitempty"`
-	// Skills are the skills the helper must load before work; SkillsDir overrides the flow's library.
-	// The helper does not inherit its stage's skills.
+	// Skills are loaded by the helper; SkillsDir overrides the flow's library. The stage's skills are not inherited.
 	Skills    skills.Names `yaml:"skills,omitempty"`
 	SkillsDir skills.Dir   `yaml:"skills_dir,omitempty"`
-	// Loop makes the helper wake itself on a fixed interval; nil means no loop. Needs trigger on_message.
+	// nil means no loop; needs trigger on_message
 	Loop *StageAssistantLoop `yaml:"loop,omitempty"`
-	// Budget limits this helper's spend; nil means no own limit.
+	// nil means no own limit
 	Budget *budget.Spec `yaml:"budget,omitempty" json:",omitempty"`
-	// decodeErr is the first malformed field of the object form. Flow.validate reports it with the stage and
-	// profile, which decoding does not know yet: the profile may follow the bad field in the YAML.
+	// First malformed field, reported by validate: decoding may not know the profile yet.
 	decodeErr error
 }
 
-// StageAssistantLoop is a helper's recurring prompt. Every stays a string so the flow file round-trips
-// with the author's own spelling; Interval parses it.
+// Every stays a string so the file round-trips with the author's spelling.
 type StageAssistantLoop struct {
 	Every  string `yaml:"every"`
 	Prompt string `yaml:"prompt"`
 }
 
-// Interval parses Every with time.ParseDuration, the one parser validation and the engine share.
+// Interval is the one parser shared by validation and engine.
 func (l StageAssistantLoop) Interval() (time.Duration, error) {
 	return time.ParseDuration(l.Every)
 }
 
-// StageAssistants is a stage's assistants: field — one or more StageAssistant, parsed from a profile name
-// scalar, a single object, or a list mixing both forms. See UnmarshalYAML.
+// StageAssistants is parsed from a profile name, an object, or a mixed list.
 type StageAssistants []StageAssistant
 
-// UnmarshalYAML accepts a profile name scalar, a single object, or a list of either (mixed), mirroring the
-// scalar-or-list precedent of lifecyclehooks.EventSelector.UnmarshalYAML.
+// UnmarshalYAML accepts a name, an object, or a list of either.
 func (a *StageAssistants) UnmarshalYAML(value *yaml.Node) error {
 	parsed, err := parseStageAssistantsNode(value)
 	if err != nil {
@@ -109,8 +101,7 @@ func parseStageAssistantsNode(value *yaml.Node) (StageAssistants, error) {
 	}
 }
 
-// resolveAlias returns the node an alias refers to, so aliased values pass the same shape checks as literal
-// ones. YAML cannot anchor an alias, so one step is enough.
+// so aliased values pass the same checks; one step is enough
 func resolveAlias(node *yaml.Node) *yaml.Node {
 	if node.Kind == yaml.AliasNode {
 		return node.Alias
@@ -118,8 +109,7 @@ func resolveAlias(node *yaml.Node) *yaml.Node {
 	return node
 }
 
-// decodeProfileName requires the scalar's tag to be an explicit string — a bare YAML scalar like `42` or
-// `true` resolves to !!int/!!bool, not !!str, so this rejects those rather than silently stringifying them.
+// explicit string tag only, so `42` or `true` is rejected, not stringified
 func decodeProfileName(value *yaml.Node) (string, error) {
 	if value.Tag != yamlStringTag {
 		return "", errors.New("assistants: profile name must be a string")
@@ -127,9 +117,7 @@ func decodeProfileName(value *yaml.Node) (string, error) {
 	return value.Value, nil
 }
 
-// unmarshalMapping decodes the object form via an explicit key switch — mirrors FlowCollaboration's own
-// UnmarshalYAML/verifyStepFromMapping's pattern rather than a lenient `type plain` Decode, so a typo'd key
-// (e.g. "triger") fails loudly. Decoding goes on past a bad field so a profile after it names the helper.
+// Explicit key switch so a typo fails loudly; decoding continues so a later profile can name the helper.
 func (a *StageAssistant) unmarshalMapping(value *yaml.Node) {
 	seen := make(map[string]bool, len(value.Content)/2)
 	for i := 0; i+1 < len(value.Content); i += 2 {
@@ -209,8 +197,7 @@ func (a *StageAssistant) decodeField(key string, val *yaml.Node) error {
 	return nil
 }
 
-// parseStageAssistantLoop is strict like unmarshalMapping: only an object, only string every/prompt. Missing
-// values are left to validateLoop.
+// only an object with string every/prompt; missing values are left to validateLoop
 func parseStageAssistantLoop(value *yaml.Node) (StageAssistantLoop, error) {
 	var loop StageAssistantLoop
 	if value.Kind != yaml.MappingNode {
@@ -241,8 +228,7 @@ func parseStageAssistantLoop(value *yaml.Node) (StageAssistantLoop, error) {
 	return loop, nil
 }
 
-// stageAssistantError is the one format of every helper configuration error, whether decoding or validation
-// found it: the stage, the index and, once known, the profile.
+// the one error format of helper configuration: stage, index, profile
 func stageAssistantError(stageID string, index int, profile string, err error) error {
 	if profile == "" {
 		return fmt.Errorf("stage %q: assistants[%d]: %w", stageID, index, err)
@@ -250,7 +236,6 @@ func stageAssistantError(stageID string, index int, profile string, err error) e
 	return fmt.Errorf("stage %q: assistants[%d] (profile %q): %w", stageID, index, profile, err)
 }
 
-// validate checks one helper; the caller names it with stageAssistantError.
 func (a StageAssistant) validate() error {
 	if a.decodeErr != nil {
 		return a.decodeErr
@@ -267,8 +252,7 @@ func (a StageAssistant) validate() error {
 	return a.validateLoop()
 }
 
-// rejected shows a rejected value in an error. A looping helper hides it: a YAML alias can make any of its
-// values the loop prompt.
+// A looping helper hides the value: a YAML alias can make any of them the loop prompt.
 func (a StageAssistant) rejected(value string) string {
 	if a.Loop != nil {
 		return ""
@@ -276,8 +260,7 @@ func (a StageAssistant) rejected(value string) string {
 	return fmt.Sprintf(", got %q", value)
 }
 
-// validateLoop checks a declared helper loop. No value is echoed: the prompt may hold user text, and a YAML
-// alias can make every the prompt.
+// echoes no value: the prompt may hold user text, and an alias can make every the prompt
 func (a StageAssistant) validateLoop() error {
 	if a.Loop == nil {
 		return nil

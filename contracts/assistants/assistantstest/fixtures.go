@@ -1,11 +1,8 @@
 package assistantstest
 
-// Общие JSON-фикстуры ответа помощника (envelope §9.3) для тестов пакетов
-// assistants/orchestrator/server — без обращения к платной модели. Формат
-// соответствует schema/assistant-result.schema.json; держи фикстуры и схему
-// в синхроне при правках.
+// Фикстуры ответа помощника; формат держи в синхроне с schema/assistant-result.schema.json.
 const (
-	// FixtureValidResult — минимальный валидный kind:"result" без находок.
+	// FixtureValidResult: минимальный kind:"result" без находок.
 	FixtureValidResult = `{
 		"schema_version": 1,
 		"kind": "result",
@@ -14,8 +11,7 @@ const (
 		"context_version": "ctx-1"
 	}`
 
-	// FixtureResultWithFindings — pass с ненулевыми, но не блокирующими
-	// находками (severity ниже blocker не мешает verdict:"pass").
+	// FixtureResultWithFindings: pass, находки ниже blocker не мешают.
 	FixtureResultWithFindings = `{
 		"schema_version": 1,
 		"kind": "result",
@@ -28,7 +24,7 @@ const (
 		"context_version": "ctx-1"
 	}`
 
-	// FixtureNeedsChangesResult — needs_changes с блокирующей находкой.
+	// FixtureNeedsChangesResult: needs_changes с blocker.
 	FixtureNeedsChangesResult = `{
 		"schema_version": 1,
 		"kind": "result",
@@ -42,20 +38,16 @@ const (
 		"context_version": "ctx-1"
 	}`
 
-	// FixtureInvalidJSON — синтаксически битый JSON (незакрытая структура).
 	FixtureInvalidJSON = `{
 		"schema_version": 1,
 		"kind": "result",
 		"verdict": "pass"
 	`
 
-	// FixtureMarkdownFenced — валидный envelope, но обёрнутый в markdown
-	// code-fence, как иногда отвечает модель вопреки инструкции. Декодеру
-	// это нужно либо отвергнуть, либо явно распаковать — T0.3 фиксирует его
-	// как «не декодируется напрямую».
+	// FixtureMarkdownFenced: envelope в code-fence, напрямую не декодируется.
 	FixtureMarkdownFenced = "```json\n" + FixtureValidResult + "\n```"
 
-	// FixtureResultWithSecret — валидный envelope с похожим на секрет текстом
+	// FixtureResultWithSecret: валидный envelope с похожим на секрет текстом
 	// внутри summary; значение заведомо фиктивное, нужно только форме
 	// редакции (другие этапы). Не настоящий ключ.
 	//nolint:gosec // фиктивный "похожий на секрет" текст — фикстура для теста редакции, не настоящий ключ.
@@ -70,9 +62,7 @@ const (
 		"context_version": "ctx-1"
 	}`
 
-	// FixtureDelegateResponse — kind:"delegate": вместо verdict/findings несёт
-	// children[]/continuation. Полная семантика — этап 4a; здесь фикстура
-	// нужна только чтобы декодер уже умел различать два kind по дискриминатору.
+	// FixtureDelegateResponse: kind:"delegate", children[] и continuation вместо verdict.
 	FixtureDelegateResponse = `{
 		"schema_version": 1,
 		"kind": "delegate",

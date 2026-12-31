@@ -1,25 +1,17 @@
-// stage-discussion-feed — the stage's conversation log with its agent (GET /api/stages/{id}/discussion) folded
-// into the conversation messages its feed shows. A post written since the mesh existed is mirrored into the mesh
-// under the SAME id, so it is already there and shows once; a post that exists only in the log (older journals,
-// a helper's result, afm's own bookkeeping) becomes a read-only bubble of its own, in journal order. The log also
-// carries the server's "Not answered" marks.
+// A post mirrored into the mesh keeps the SAME id and shows once; log-only posts (older journals, helper results,
+// afm bookkeeping) become read-only bubbles. The log also carries the "Not answered" marks.
 
 import type { MeshMessage } from '../../api/mesh-client'
 import type { DiscussionMessage } from '../../hooks/use-stage-discussion'
 
-// LegacyPostMeta — what a log-only post shows beside its text: the author's role and the evidence it cited.
 export type LegacyPostMeta = { role?: string; evidence?: string[] }
 
 export type StageFeedConversation = {
-  // messages — the conversation messages and the log-only posts, in journal order, each once.
   messages: MeshMessage[]
-  // unanswered — ids of the human posts the stage finished without answering.
   unanswered: ReadonlySet<string>
-  // legacy — the log-only posts' role and evidence, by message id.
   legacy: ReadonlyMap<string, LegacyPostMeta>
 }
 
-// logSender — the participant a log-only post is shown from.
 function logSender(m: DiscussionMessage, stageId: string): string {
   if (m.authorId !== undefined && m.authorId !== '') return m.authorId
   switch (m.authorKind) {
@@ -32,9 +24,8 @@ function logSender(m: DiscussionMessage, stageId: string): string {
   }
 }
 
-// fromLog — a log-only post as a conversation message. Its thread is no mesh thread (so it offers no Reply). A
-// human post went to the stage agent and the agents it named; an answer to a human post went to the human (so
-// "Author's work", which keeps what is addressed to you, still shows it); anything else had no addressee.
+// Its thread is no mesh thread (no Reply). An answer to a human post is addressed to the human,
+// so "Author's work" still shows it.
 function fromLog(m: DiscussionMessage, stageId: string, humanPosts: ReadonlySet<string>): MeshMessage {
   const parent = m.parentMessageId !== undefined && m.parentMessageId !== '' ? m.parentMessageId : undefined
   const recipients = m.authorKind === 'human' ? [`stage:${stageId}`, ...(m.mentions ?? [])] : parent !== undefined && humanPosts.has(parent) ? ['user'] : []
@@ -52,13 +43,13 @@ function fromLog(m: DiscussionMessage, stageId: string, humanPosts: ReadonlySet<
   }
 }
 
-// before — a goes before b: by journal seq when both carry one (the run's durable order), else by time.
+// Journal seq is the run's durable order; time is only a fallback.
 function before(a: MeshMessage, b: MeshMessage): boolean {
   if (a.seq > 0 && b.seq > 0) return a.seq < b.seq
   return Date.parse(a.created_at) < Date.parse(b.created_at)
 }
 
-// mergeInOrder — a stable merge of two lists each already in journal order; on a tie the mesh one first.
+// Stable; on a tie the mesh one goes first.
 function mergeInOrder(meshMessages: MeshMessage[], logOnly: MeshMessage[]): MeshMessage[] {
   const out: MeshMessage[] = []
   let j = 0
@@ -76,7 +67,6 @@ export function withStageDiscussion(messages: MeshMessage[], log: DiscussionMess
   const legacyPosts = log.filter((m) => !inMesh.has(m.id))
   const logOnly = legacyPosts.map((m) => fromLog(m, stageId, humanPosts))
   const merged = logOnly.length === 0 ? messages : mergeInOrder(messages, logOnly)
-  // A reply from anyone but you answers a post, wherever it arrived.
   const answered = new Set(merged.filter((m) => m.sender_id !== 'user' && m.in_reply_to !== undefined).map((m) => m.in_reply_to))
   const unanswered = new Set(log.filter((m) => m.unanswered === true && !answered.has(m.id)).map((m) => m.id))
   const legacy = new Map<string, LegacyPostMeta>()

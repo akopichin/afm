@@ -11,9 +11,8 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// Engine pins this package's exported API; the assignments below fail to compile when it breaks.
+// Engine pins this package's exported API: the assignments below fail to compile when it breaks.
 func TestExportedStageAPICompiles(t *testing.T) {
-	// Conversions pin the exact signatures.
 	_ = (func(state.RunState, string, map[string]server.StageConfig, map[string]*accounting.CostView) []server.StageView)(server.BuildStageViews)
 	_ = (func(*state.QuotaWait) *server.QuotaView)(server.NewQuotaView)
 	_ = (func(context.Context, server.ApprovalActions, control.ApproveExpectedRequest) (control.ApprovalSnapshot, error))(server.ApprovalPreflight)

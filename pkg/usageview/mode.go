@@ -1,11 +1,8 @@
-// Package usageview is the wire form of the accounting read model shared by the HTTP API and the
-// offline report, so both show the same fields and apply the same display-mode hiding.
+// Package usageview is the wire form of the accounting read model shared by the HTTP API and the offline report.
 package usageview
 
-// Everywhere null means unknown and 0 means measured zero. Money and tokens are optional objects that
-// ForMode drops, so a mode that hides them has no such key at any depth.
+// Everywhere null means unknown and 0 means measured zero; a mode that hides money or tokens has no such key.
 
-// Mode is the display mode computed from accounting.enabled and show_money.
 type Mode string
 
 const (
@@ -14,8 +11,7 @@ const (
 	ModeTimeOnly Mode = "time_only"
 )
 
-// ModeFor maps the accounting display switches to the mode. Hiding accounting leaves the
-// agent time, which is measured regardless of accounting.
+// Agent time is measured even with accounting off.
 func ModeFor(accountingEnabled, showMoney bool) Mode {
 	switch {
 	case !accountingEnabled:
@@ -30,7 +26,6 @@ func ModeFor(accountingEnabled, showMoney bool) Mode {
 func (m Mode) HasMoney() bool  { return m == ModeFull }
 func (m Mode) HasTokens() bool { return m != ModeTimeOnly }
 
-// Metric is a quantity the client can compare and sort by.
 type Metric string
 
 const (
@@ -39,7 +34,7 @@ const (
 	MetricTokens    Metric = "tokens"
 )
 
-// Metrics lists the metrics available in the mode, in the order the client shows them.
+// In the order the client shows them.
 func (m Mode) Metrics() []Metric {
 	metrics := make([]Metric, 0, 3)
 	if m.HasMoney() {
@@ -52,7 +47,6 @@ func (m Mode) Metrics() []Metric {
 	return metrics
 }
 
-// Sort is a key rows or jobs are ordered by.
 type Sort string
 
 const (
@@ -65,8 +59,7 @@ const (
 	SortStarted Sort = "started"
 )
 
-// AllowsSort reports whether the mode has the data the sort key orders by; the endpoint answers
-// 400 for a sort the mode cannot serve.
+// The endpoint answers 400 for a sort the mode cannot serve.
 func (m Mode) AllowsSort(sort Sort) bool {
 	switch sort {
 	case SortCost:
@@ -78,7 +71,7 @@ func (m Mode) AllowsSort(sort Sort) bool {
 	}
 }
 
-// OrClosed keeps an unset or unknown mode from exposing more than the least permissive one.
+// An unset or unknown mode must not expose more than the least permissive one.
 func (m Mode) OrClosed() Mode {
 	switch m {
 	case ModeFull, ModeNoMoney, ModeTimeOnly:

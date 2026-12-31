@@ -70,7 +70,6 @@ func TestCloseReleasesLockAndRemovesHostJSON(t *testing.T) {
 	again.Close()
 }
 
-// A host that released the lock writes nothing more: the next host owns the state directory.
 func TestClosedHostWritesNothing(t *testing.T) {
 	h, dir := acquire(t)
 	r, _, err := h.CreateReceipt("req", LaunchParams{Project: "app", Mode: "core"}, LaunchIdentity{}, t0)
@@ -124,7 +123,7 @@ func TestAttachedRoundTrip(t *testing.T) {
 	}
 }
 
-// Concurrent attaches must all survive: each update reads and writes under one lock.
+// Each update reads and writes under one lock.
 func TestUpdateAttachedKeepsEveryConcurrentUpdate(t *testing.T) {
 	h, _ := acquire(t)
 	const n = 16
@@ -144,7 +143,7 @@ func TestUpdateAttachedKeepsEveryConcurrentUpdate(t *testing.T) {
 	}
 }
 
-// A crash can leave the temp of an atomic write in any state directory, not only in launches/.
+// Temp files can be left in any state directory, not only launches/.
 func TestAcquireRemovesTempLeftoversInEveryStateDirectory(t *testing.T) {
 	h, dir := acquire(t)
 	h.Close()
@@ -178,8 +177,7 @@ func TestAcquireRemovesTempLeftoversInEveryStateDirectory(t *testing.T) {
 	}
 }
 
-// The temp sweep reads the names in its own directories: a state directory whose path holds glob characters must
-// neither miss its own leftovers nor reach into a neighbour that another host may own.
+// Glob characters in the path must neither miss own leftovers nor reach into a neighbour's directory.
 func TestAcquireSweepsOnlyItsOwnDirectoryWhoseNameLooksLikeAPattern(t *testing.T) {
 	root := t.TempDir()
 	own, neighbour := filepath.Join(root, "serve[1]"), filepath.Join(root, "serve1")

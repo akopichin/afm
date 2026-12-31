@@ -13,15 +13,14 @@ type JobsSource interface {
 	Snapshot() agentjobs.Snapshot
 }
 
-// AnalyticsSources are the live inputs of one run. A nil Usage means accounting is off, a nil Jobs a run
-// without a journal; Meta supplies stage and participant metadata and may be nil.
+// AnalyticsSources are a run's live inputs. nil Usage: accounting off; nil Jobs: no journal; Meta may be nil.
 type AnalyticsSources struct {
 	Usage *Store
-	// UsageOpenFailed marks a nil Usage that is a failure, not a choice: usage.jsonl could not be opened.
+	// nil Usage is a failure (usage.jsonl could not be opened), not a choice.
 	UsageOpenFailed bool
 	Jobs            JobsSource
 	Meta            func() AnalyticsMeta
-	// Assistant is the side agent's own ledger and journal; its records join the facts as "outside the run total".
+	// The side agent's ledger and journal, joined as "outside the run total".
 	Assistant *AssistantSources
 }
 
@@ -31,8 +30,7 @@ type AssistantSources struct {
 	Jobs  JobsSource
 }
 
-// Analytics serves Facts for the live run. The facts are rebuilt only when usage, jobs or metadata changed,
-// so polling an idle run reads no file and aggregates nothing.
+// Analytics serves Facts for the live run, rebuilding only when usage, jobs or metadata changed.
 type Analytics struct {
 	src AnalyticsSources
 
@@ -40,8 +38,8 @@ type Analytics struct {
 	cached *Facts
 	key    factsKey
 
-	builds atomic.Int64 // test seam: how many times the facts were rebuilt
-	// beforeAggregate runs after the inputs are copied and before they are aggregated.
+	builds atomic.Int64 // test seam: rebuild count
+	// Test seam, runs between copying the inputs and aggregating them.
 	beforeAggregate func()
 }
 
@@ -50,15 +48,14 @@ type factsKey struct {
 	usage    UsageState
 	jobsRev  uint64
 	metaRev  uint64
-	// The Assistant revisions only grow, like the run's, so equal values mean unchanged inputs.
+	// Revisions only grow, so equal values mean unchanged inputs.
 	sideUsageRev uint64
 	sideJobsRev  uint64
 }
 
 func NewAnalytics(src AnalyticsSources) *Analytics { return &Analytics{src: src} }
 
-// Facts returns the facts of the current revisions. Concurrent callers wait for one build instead of
-// repeating it; writers never wait, because the build works on copies taken under a brief lock.
+// Facts of the current revisions. Concurrent callers share one build; writers never wait, it works on copies.
 func (a *Analytics) Facts() *Facts {
 	jobs := absentJobs()
 	if a.src.Jobs != nil {
@@ -122,21 +119,21 @@ func (a *Analytics) assistantUsageIdentity() (uint64, UsageState) {
 	return a.src.Assistant.Usage.usageIdentity()
 }
 
-// usageIdentity is the cheap cache check: the revision and state, without copying the ledger.
+// Cheap cache check without copying the ledger.
 func (s *Store) usageIdentity() (uint64, UsageState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.revision, s.usageState()
 }
 
-// usageRecords copies the ledger under the lock; the caller aggregates the copy outside it.
+// Copies under the lock; the caller aggregates outside it.
 func (s *Store) usageRecords() ([]UsageRecord, uint64, UsageState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]UsageRecord(nil), s.ledger.recs...), s.revision, s.usageState()
 }
 
-// usageState must be called with mu held.
+// Call with mu held.
 func (s *Store) usageState() UsageState {
 	if s.unavailable {
 		return UsageStateUnavailable

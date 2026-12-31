@@ -19,45 +19,24 @@ type AssistantTaskView struct {
 	Trigger      string `json:"trigger"`
 	Status       string `json:"status"`
 	StatusReason string `json:"status_reason,omitempty"`
-	// Depth (T4a.8) — 1 for a top-level task, parent.Depth+1 for each delegated level below it
-	// (assistants.ComputeDepth). The dashboard's breadcrumb uses this plus the run's max_depth (already
-	// surfaced separately by GET /api/assistant-profiles) to show "depth N of max_depth".
+	// Depth is 1 for a top-level task, parent+1 for each delegation level.
 	Depth int `json:"depth"`
-	// ReadonlyEnforcement — which read-only guarantee (assistants.ReadonlyEnforcement: "os"/"none") was
-	// backing this task's profile at the moment it was admitted (frozen into ProfileSnapshot by
-	// orchestrator.Attach, see pkg/assistants/types.go's Profile.ReadonlyEnforcement) — not the profile's
-	// CURRENT availability, which may have since changed.
+	// Guarantee ("os"/"none") frozen at admission, not the profile's current one.
 	ReadonlyEnforcement string `json:"readonly_enforcement,omitempty"`
-	// WatchPasses/WatchLastCheckpointSeq (T5.6) — only set for a checkpoints/on_completion watcher task
-	// (Trigger). nil for a plain one_shot task: it was never bound as a watcher, so there is nothing to show.
-	// WatchPasses is how many turns the watcher's collector has fired so far (0 before its first checkpoint).
-	// WatchLastCheckpointSeq is the durable cursor's "processed up to" position (pkg/watch.CheckpointStore) —
-	// absent until the FIRST checkpoint is actually committed, never a fabricated value.
+	// Watcher tasks only. LastCheckpointSeq is absent until the first checkpoint is committed.
 	WatchPasses            *int `json:"watch_passes,omitempty"`
 	WatchLastCheckpointSeq *int `json:"watch_last_checkpoint_seq,omitempty"`
-	// BlocksRootCompletion (Этап 7, T7.5) — whether an UNRESOLVED instance of this task would block the ROOT
-	// STAGE's own completion (assistants.BlocksRootCompletion: true only if every edge from this task up to the
-	// stage is "required" — one advisory link anywhere in the chain breaks it for everything below). A task
-	// with Mode=="required" and BlocksRootCompletion==false blocks only its immediate parent helper
-	// (ParentTaskID), never the stage directly — the dashboard renders "blocks stage" vs "blocks helper <X>"
-	// from this plus Mode/ParentTaskID (§4.3). Purely structural (mode-chain only) — does not account for a
-	// stale/old task-tree generation, which the durable barrier (RequiredBlocker) already excludes on its own.
+	// True only if every edge up to the stage is "required"; a required task with false blocks only its parent helper.
+	// Ignores stale task-tree generations, which the durable barrier already excludes.
 	BlocksRootCompletion bool `json:"blocks_root_completion"`
-	// Waived/WaiverReason (Этап 7, T7.6) — true once a human has explicitly accepted the risk of this task
-	// never closing its own gate (POST /api/assistants/{id}/waive). A waived required task's gate reads as
-	// CLOSED to the durable barrier regardless of Status/verdict — the dashboard must not keep showing it as
-	// "blocks stage"/"blocks helper X" once Waived is true, or render it as outstanding work.
+	// A waived gate reads as closed regardless of status or verdict.
 	Waived       bool   `json:"waived,omitempty"`
 	WaiverReason string `json:"waiver_reason,omitempty"`
-	// Quota — the usage-limit park of a queued helper task, the same small view as StageView.quota: until when it
-	// waits (RFC3339 until/reset_at), the provider/window/source, and pause_reason when the limit cannot be waited
-	// out (the task is then held until a human continues it). Absent for a task that is not parked.
+	// Usage-limit park of a queued helper task; absent when not parked.
 	Quota *QuotaView `json:"quota,omitempty"`
-	// PausedByUser — a human paused this queued task: neither the end of its wait nor a limit reset continues it.
+	// A user-paused task is not continued by the end of its wait or a limit reset.
 	PausedByUser bool `json:"paused_by_user,omitempty"`
-	// ActiveRequestID..Turn — an on_message helper's request queue (state.TaskState): the request its turns work on,
-	// how many requests wait behind it, how the latest finished one ended, and the number of the latest turn. All
-	// absent for a helper that has none, so other triggers' payloads stay as they were.
+	// Request queue of an on_message helper; all absent for other triggers.
 	ActiveRequestID string `json:"active_request_id,omitempty"`
 	PendingRequests int    `json:"pending_requests,omitempty"`
 	LastRequestID   string `json:"last_request_id,omitempty"`
@@ -65,24 +44,18 @@ type AssistantTaskView struct {
 	Turn            uint64 `json:"turn,omitempty"`
 }
 
-// AssistantEventView is one entry of a task's event history page — GET /api/assistants/{id}/events.
 type AssistantEventView struct {
 	Seq  uint64 `json:"seq"`
 	Type string `json:"type"`
 	Data any    `json:"data,omitempty"`
 }
 
-// AssistantsReader is the read-side service for collaboration data: a stage's task tree, and one task's
-// event history page. nil = capability off (same convention as AssistantActions/assistantProfiles): GET on
-// these routes 404s, exactly like POST does when AssistantActions is nil.
+// AssistantsReader: nil means the capability is off and GET answers 404.
 type AssistantsReader interface {
-	// TaskTree returns every task rooted at stageID, normalized (each task id appears exactly once, nested
-	// under its parent — never duplicated as a second top-level entry), in a stable deterministic order.
+	// Each task appears once, nested under its parent, in a deterministic order.
 	TaskTree(stageID string) ([]AssistantTaskView, error)
-	// TaskEvents returns a bounded page of events for taskID strictly AFTER cursor, in stable (seq) order,
-	// plus the cursor to pass for the next page and whether more are available.
+	// Events strictly after cursor, in seq order.
 	TaskEvents(taskID string, cursor uint64, limit int) (events []AssistantEventView, nextCursor uint64, hasMore bool, err error)
-	// TaskActivity returns a page of the task's saved helper activity (tail, before or after a byte cursor).
 	// An unknown task is a not_found rejection; a cursor off a line boundary is stagefiles.ErrInvalidCursor.
 	TaskActivity(taskID string, q stagefiles.ActivityQuery) (stagefiles.ActivityPage, error)
 }
@@ -90,13 +63,9 @@ type AssistantsReader interface {
 const defaultAssistantEventsLimit = 100
 const maxAssistantEventsLimit = 500
 
-// maxAttachBodyBytes bounds the Attach request body — same discipline as the side-agent/flow-notes free-text
-// endpoints (pkg/server/side_agent.go's maxSideAgentBodyBytes, pkg/server/flow_handlers.go's
-// maxNoteBodyBytes): title/instruction are free text, so an unbounded body would let a client force an
-// arbitrarily large read/allocation before validation ever runs.
+// Title and instruction are free text: bound the read before validating.
 const maxAttachBodyBytes = 64 << 10
 
-// routeStageAssistants handles GET|POST /api/stages/{id}/assistants, dispatched from routeStages.
 func (s *Server) routeStageAssistants(w http.ResponseWriter, r *http.Request, stageID string) {
 	switch r.Method {
 	case http.MethodGet:
@@ -136,9 +105,7 @@ func (s *Server) handleAttachAssistant(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 
-	// Decode into a struct that carries ONLY the fields the client is trusted to supply. Any extra JSON
-	// field the client sends (command/args/env/cwd/depth/root_stage_id/...) is simply never read — there is
-	// no field here for it to land in, so it cannot influence anything downstream.
+	// Only client-trusted fields: command/args/env/cwd/depth have nowhere to land.
 	var body struct {
 		RequestID   string `json:"request_id"`
 		ProfileID   string `json:"profile_id"`
@@ -173,18 +140,14 @@ func (s *Server) handleAttachAssistant(w http.ResponseWriter, r *http.Request, s
 	_ = json.NewEncoder(w).Encode(map[string]string{"task_id": taskID})
 }
 
-// Task action names — shared between routeAssistants' routing switch and handleAssistantTaskAction's
-// dispatch switch, so the two can never silently drift apart.
 const (
 	taskActionPause    = "pause"
 	taskActionContinue = "continue"
 	taskActionCancel   = "cancel"
-	// taskActionWaive (Этап 7, T7.6) is the ONE task action with a JSON body ({"reason":"..."}) — routed
-	// separately below since the other three take no body at all.
+	// Waive is the one task action with a JSON body ({"reason":"..."}).
 	taskActionWaive = "waive"
 )
 
-// routeAssistants handles /api/assistants/{id}/{pause|continue|cancel|waive|events|raw|activity}.
 func (s *Server) routeAssistants(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/assistants/")
 	segs := strings.Split(path, "/")
@@ -193,7 +156,7 @@ func (s *Server) routeAssistants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	taskID, action := segs[0], segs[1]
-	if !isValidStageID(taskID) { // same safe-path-component charset as a stage id
+	if !isValidStageID(taskID) {
 		writeErrorCode(w, http.StatusBadRequest, "invalid_task_id")
 		return
 	}
@@ -210,21 +173,14 @@ func (s *Server) routeAssistants(w http.ResponseWriter, r *http.Request) {
 	case action == taskActionPause && r.Method == http.MethodPost,
 		action == taskActionContinue && r.Method == http.MethodPost,
 		action == taskActionCancel && r.Method == http.MethodPost:
-		// Dispatch by NAME, not by forming a method value on s.assistantActions here: in Go, forming a
-		// method value on a nil interface (e.g. `s.assistantActions.PauseTask` when assistantActions is
-		// nil) panics IMMEDIATELY at the point of formation, before handleAssistantTaskAction ever gets a
-		// chance to run its own nil check. AssistantsReader-wired-but-AssistantActions-nil (read-only
-		// collaboration) is an explicitly valid, tested configuration (TestPauseTask_404WhenActionsOffButReaderOn)
-		// — it must 404, not crash the handler.
+		// Dispatch by name: a method value on a nil interface panics before the nil check, and reader without actions is valid.
 		s.handleAssistantTaskAction(w, r, taskID, action)
 	default:
 		http.NotFound(w, r)
 	}
 }
 
-// handleWaiveTask (Этап 7, T7.6) is routed separately from pause/continue/cancel because it is the one task
-// action that takes a JSON body ({"reason":"..."}) — the actor is NEVER read from that body (only the
-// authenticated dashboard operator can waive, stamped by the adapter; see collaborationActions.WaiveTask).
+// The actor is never read from the body.
 func (s *Server) handleWaiveTask(w http.ResponseWriter, r *http.Request, taskID string) {
 	if s.assistantActions == nil {
 		http.NotFound(w, r)
@@ -268,9 +224,7 @@ func (s *Server) handleAssistantTaskAction(w http.ResponseWriter, r *http.Reques
 	case taskActionCancel:
 		err = s.assistantActions.CancelTask(r.Context(), taskID)
 	default:
-		// Unreachable in production: routeAssistants only calls this with one of the three names above,
-		// already validated against r.Method there. Fail closed rather than silently report "ok" with a
-		// nil err for some future action name a routing change might introduce without updating this switch.
+		// Unreachable today; fail closed for an action added without updating this switch.
 		http.NotFound(w, r)
 		return
 	}

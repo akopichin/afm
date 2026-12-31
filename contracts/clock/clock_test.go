@@ -109,7 +109,6 @@ func TestFake_TimerResetMovesDeadlineAndReportsActive(t *testing.T) {
 	timer := c.NewTimer(time.Second)
 	c.BlockUntil(1)
 
-	// Reset before expiry: must report active (true) and move the deadline.
 	if active := timer.Reset(5 * time.Second); !active {
 		t.Fatal("Reset on a pending timer must report active=true")
 	}
@@ -128,19 +127,12 @@ func TestFake_TimerResetMovesDeadlineAndReportsActive(t *testing.T) {
 		t.Fatal("timer did not fire at the new 5s deadline")
 	}
 
-	// Reset on an already-fired timer must report inactive (false).
 	if active := timer.Reset(time.Second); active {
 		t.Fatal("Reset on an already-fired timer must report active=false")
 	}
 }
 
-// TestFake_TimerResetAfterExpiryDiscardsStaleTick guards the exact bug codex
-// caught in review: Advance pushes an expired tick into the buffered channel,
-// and if Reset re-arms the entry without draining it, a receive right after
-// Reset wrongly observes that stale tick — violating stdlib's guarantee that a
-// receive after Reset cannot see a value from the previous setting (used by
-// the executor's idle timer: Reset on every stdout line must not let an old
-// tick cause a false idle timeout).
+// Reset must drain the expired tick, else the executor idle timer times out falsely.
 func TestFake_TimerResetAfterExpiryDiscardsStaleTick(t *testing.T) {
 	c := NewFake(time.Unix(0, 0))
 	timer := c.NewTimer(time.Second)
@@ -191,9 +183,7 @@ func TestFake_TickerCoalescesMissedTicks(t *testing.T) {
 	ticker := c.NewTicker(time.Second)
 	c.BlockUntil(1)
 
-	// time.Ticker drops ticks the receiver hasn't consumed yet — a single
-	// Advance spanning several intervals must deliver exactly one buffered
-	// tick, not one per interval crossed.
+	// like time.Ticker, missed ticks are dropped: one buffered tick
 	c.Advance(3 * time.Second)
 
 	select {
@@ -207,7 +197,6 @@ func TestFake_TickerCoalescesMissedTicks(t *testing.T) {
 	default:
 	}
 
-	// The ticker must still be running on its regular cadence afterwards.
 	c.Advance(time.Second)
 	select {
 	case <-ticker.C():

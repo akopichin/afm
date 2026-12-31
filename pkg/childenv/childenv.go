@@ -1,4 +1,3 @@
-// Package childenv filters the environment afm hands to child processes it starts.
 package childenv
 
 import (
@@ -8,7 +7,7 @@ import (
 	"github.com/akopichin/afm/contracts/transportenv"
 )
 
-// runScopedNames are set by afm for one agent or hook invocation; a new afm process must not inherit them.
+// Set for one agent or hook invocation; a new afm process must not inherit them.
 var runScopedNames = []string{
 	"AFM_IN_DOCKER", // a leaked flag makes the child believe it runs in a container
 	"AFM_STAGE_DIR", "AFM_STAGE_ID", "AFM_STAGE_NAME", "AFM_STAGE_FROM", "AFM_STAGE_TO",
@@ -16,17 +15,13 @@ var runScopedNames = []string{
 	"AFM_RUN_DIR", "AFM_ROOT_DIR", "AFM_FLOW_CYCLE", "AFM_PIPELINE_DIR",
 }
 
-// runScopedPrefixes cover families of per-invocation descriptors and event fields.
 var runScopedPrefixes = []string{"AFM_MESH_", "AFM_STOP_HOOK_", "AFM_HOOK_"}
 
-// StripTransport drops afm's internal secret transport variables, which child tools and their credential or
-// ssh helpers must not inherit.
+// Child tools and their credential or ssh helpers must not inherit transport secrets.
 func StripTransport(env []string) []string {
 	return transportenv.Strip(env)
 }
 
-// ForAFMChild prepares the environment of a new afm process: no transport secrets and nothing that belongs to
-// a run or agent invocation of the parent.
 func ForAFMChild(env []string) []string {
 	return filter(env, func(kv string) bool { return transportenv.Is(kv) || isRunScoped(kv) })
 }

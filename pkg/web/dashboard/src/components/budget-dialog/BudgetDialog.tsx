@@ -28,18 +28,17 @@ import { draftFromView, isDraftClean, resolveDraft, sameSpec, type BudgetDraft, 
 
 export type BudgetDialogProps = {
   scope: string
-  // opener — элемент, открывший окно: на закрытии он получает фокус, пока он в документе.
+  // Получает фокус при закрытии, если ещё в документе.
   opener: HTMLElement | null
   onClose: () => void
-  // onView — свежий view из любого ответа: списки и индикаторы обновляются без ожидания следующего опроса.
+  // Вызывается на свежий view из любого ответа, не дожидаясь опроса.
   onView: (view: BudgetView) => void
-  // onChanged — что-то изменилось на сервере (сохранение, продолжение): App перечитывает статус.
+  // Что-то изменилось на сервере: App перечитывает статус.
   onChanged: () => void
 }
 
 type Load = { phase: 'loading' } | { phase: 'error'; message: string } | { phase: 'ready'; response: BudgetViewResponse }
 
-// Итог последней операции: что показать над кнопками.
 type Outcome =
   | { kind: 'conflict' }
   | { kind: 'still_limited'; message: string }
@@ -51,8 +50,7 @@ type Outcome =
 
 const POLICIES: BudgetPolicy[] = ['hard', 'medium', 'info']
 
-// BudgetDialog — одно окно бюджета: сводка области, выбор лимита, Save / Save and continue. Показывает решения engine
-// и ничего не пересчитывает: «ещё ограничено» приходит ответом, а не вычисляется здесь.
+// Показывает решения engine и ничего не пересчитывает.
 export function BudgetDialog({ scope, opener, onClose, onView, onChanged }: BudgetDialogProps): ReactElement {
   const ui = useBudgetUi()
   const modalRef = useRef<HTMLDivElement | null>(null)
@@ -65,7 +63,7 @@ export function BudgetDialog({ scope, opener, onClose, onView, onChanged }: Budg
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [saved, setSaved] = useState(false)
   const outcomeRef = useRef<HTMLParagraphElement>(null)
-  // alive — диалог ещё на экране: ответ запроса, пришедший после закрытия, не должен закрывать уже другое окно.
+  // Ответ после закрытия не должен закрывать уже другое окно.
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -80,7 +78,7 @@ export function BudgetDialog({ scope, opener, onClose, onView, onChanged }: Budg
   const yaml = load.phase === 'ready' ? load.response.yaml : null
   const label = scopeLabel(scope, ui.names, view?.kind ?? ui.views.get(scope)?.kind)
 
-  // Окно открывается по актуальному view области, а не по значениям notice, из которого его открыли.
+  // Открывается по актуальному view области, а не по значениям notice.
   useEffect(() => {
     let live = true
     fetchBudgetView(scope).then(
@@ -97,21 +95,21 @@ export function BudgetDialog({ scope, opener, onClose, onView, onChanged }: Budg
     return () => {
       live = false
     }
-    // Только scope: повторная загрузка при смене onView стёрла бы черновик.
+    // Только scope: перезагрузка при смене onView стёрла бы черновик.
   }, [scope])
 
-  // Когда view пришёл, фокус переходит с кнопки Cancel на выбранную радиокнопку: с неё начинается правка.
+  // Фокус уходит с Cancel на выбранную радиокнопку.
   const loadedOnce = load.phase === 'ready'
   useEffect(() => {
     if (loadedOnce) firstRadioRef.current?.focus()
   }, [loadedOnce])
 
-  // Кнопка, на которой стоял фокус, исчезает после ответа: итог операции принимает фокус, чтобы Tab остался в окне.
+  // Кнопка под фокусом исчезает после ответа: фокус берёт итог, чтобы Tab остался в окне.
   useEffect(() => {
     if (outcome !== null) outcomeRef.current?.focus()
   }, [outcome])
 
-  // adopt принимает свежий view из ответа: ревизия, от которой считаются следующие запросы, берётся только отсюда.
+  // Ревизия для следующих запросов берётся только отсюда.
   const adopt = useCallback(
     (next: BudgetView, nextYaml: BudgetViewResponse['yaml'] = yaml) => {
       setLoad({ phase: 'ready', response: { view: next, yaml: nextYaml } })
@@ -150,7 +148,7 @@ export function BudgetDialog({ scope, opener, onClose, onView, onChanged }: Budg
   const exportable = yamlReason === null
   const invalid = override === null
   const idle = !busy && !closed
-  // Экспорт не зависит от правки: существующий runtime-лимит можно записать в файл без нового Save.
+  // Существующий runtime-лимит можно записать в файл без нового Save.
   const exportExisting = clean && exportable && saveToYaml
 
   function yamlDisabledReason(): string | null {
@@ -171,7 +169,7 @@ export function BudgetDialog({ scope, opener, onClose, onView, onChanged }: Budg
   function failure(err: unknown): void {
     if (err instanceof BudgetApiError) {
       if (err.code === 'budget_revision_conflict') {
-        // Конфликт: показываем текущие значения, черновик остаётся — нужен повторный Save.
+        // Конфликт: черновик остаётся, нужен повторный Save.
         setOutcome({ kind: 'conflict' })
         fetchBudgetView(scope).then(
           (response) => adopt(response.view, response.yaml),
@@ -197,7 +195,7 @@ export function BudgetDialog({ scope, opener, onClose, onView, onChanged }: Budg
     if (alive.current) onClose()
   }
 
-  // refreshYaml перечитывает доступность экспорта после неудачной записи: файл мог измениться.
+  // Файл мог измениться.
   function refreshYaml(): void {
     fetchBudgetView(scope).then(
       (response) => adopt(response.view, response.yaml),
@@ -205,7 +203,6 @@ export function BudgetDialog({ scope, opener, onClose, onView, onChanged }: Budg
     )
   }
 
-  // save — одно сохранение override. continueWork и exportToYaml задают, что ещё попросить у сервера в том же запросе.
   function save(next: BudgetOverride, options: { continueWork: boolean; exportToYaml: boolean }): void {
     setBusy(true)
     setOutcome(null)

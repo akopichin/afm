@@ -13,7 +13,6 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-// plannedStages are an author of a stage plan and the insertion point that reads it.
 const plannedStages = `stages:
   - id: choose
     agents: [auto]
@@ -39,8 +38,7 @@ func templateNames(f *flow.Flow) []string {
 	return names
 }
 
-// A template takes a pack the way a stage does: parameters, ${pack.dir}, the pinned skill library, the recipes and the
-// mounted snapshot. Its record carries the id a template has among the definitions of the flow.
+// The record carries the id a template has among the definitions of the flow.
 func TestATemplateUsesAPackLikeAStage(t *testing.T) {
 	p := newProject(t)
 	f, r := p.load(p.flow("planned.yaml", templateFlow))
@@ -65,7 +63,7 @@ func TestATemplateUsesAPackLikeAStage(t *testing.T) {
 	}
 }
 
-// The stage that writes the plan chooses a template by its description: a pack that describes only itself still has one.
+// The planning stage chooses a template by its description.
 func TestATemplateIsDescribedByItsPack(t *testing.T) {
 	p := newProject(t)
 	manifest := func(name, stage string) {
@@ -95,7 +93,6 @@ stages:
 	}
 }
 
-// Every error about a template's pack names the template, the pack and its source.
 func TestTemplateErrorsNameThePack(t *testing.T) {
 	p := newProject(t)
 	writeStagePack(t, filepath.Join(p.root, "packs", "planner"), "planner", "", "  agents: [planning]\n  plan: plan.md\n")
@@ -135,7 +132,7 @@ func TestTemplateErrorsNameThePack(t *testing.T) {
 	wantErr(t, err, "templates", "directly")
 }
 
-// An error of the flow's own stage or template is not blamed on the pack of a template that would fail the same way.
+// Even when the template's pack would fail the same way.
 func TestTemplatePacksAreNotBlamedForTheFlowsOwnErrors(t *testing.T) {
 	p := newProject(t)
 	for name, c := range map[string]struct{ flow, want string }{
@@ -152,7 +149,7 @@ func TestTemplatePacksAreNotBlamedForTheFlowsOwnErrors(t *testing.T) {
 	}
 }
 
-// A stage and a template on two versions of one pack would share its command names: refused like two such stages.
+// Two versions of one pack would share command names.
 func TestATemplateAndAStageShareOneVersionOfAPack(t *testing.T) {
 	p := newProject(t)
 	writeReviewPack(t, filepath.Join(p.root, "vendor", "review"), "1.1.0")
@@ -160,7 +157,6 @@ func TestATemplateAndAStageShareOneVersionOfAPack(t *testing.T) {
 	wantErr(t, err, `stage "templates/other": use: stage pack review is used in two versions`, `stage "first" has 1.0.0`)
 }
 
-// A reader that cannot expand packs refuses them in templates too.
 func TestParseWithoutPacksRefusesPacksOfTemplates(t *testing.T) {
 	p := newProject(t)
 	_, err := ParseWithoutPacks(p.flow("planned.yaml", templateFlow))
@@ -172,7 +168,7 @@ func TestParseWithoutPacksRefusesPacksOfTemplates(t *testing.T) {
 	}
 }
 
-// A continued run keeps its pack templates: neither the pack's folder nor the flow changes what is still to be added.
+// Neither the pack's folder nor the flow changes what is still to be added.
 func TestContinueTakesThePackTemplatesFromTheRecord(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("planned.yaml", templateFlow)
@@ -219,7 +215,6 @@ func TestContinueTakesThePackTemplatesFromTheRecord(t *testing.T) {
 	}
 }
 
-// A continued run whose recorded pack stage left the flow does not take a new pack template either.
 func TestContinueWithoutAnyRecordedUseLeavesOutANewPackTemplate(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -249,7 +244,7 @@ func TestContinueWithoutAnyRecordedUseLeavesOutANewPackTemplate(t *testing.T) {
 	}
 }
 
-// A template keeps its record whatever id the flow writes into it, also that of a pack stage it no longer has.
+// Whatever id the flow writes into it, also that of a pack stage it no longer has.
 func TestContinueDoesNotTakeATemplateForAStage(t *testing.T) {
 	p := newProject(t)
 	const template = "templates:\n  check: {use: ../packs/review, with: {max_failures: 7}%s}\n"
@@ -267,7 +262,7 @@ func TestContinueDoesNotTakeATemplateForAStage(t *testing.T) {
 	wantChanges(t, p.changes(r), map[string]string{"review": "no longer in the flow file"})
 }
 
-// A flow that cannot be parsed is refused as the user wrote it, not as a continued run would rewrite it.
+// Refused as the user wrote it, not as a continued run would rewrite it.
 func TestContinueOnAFlowThatDoesNotParse(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("planned.yaml", templateFlow)
@@ -279,7 +274,6 @@ func TestContinueOnAFlowThatDoesNotParse(t *testing.T) {
 	}
 }
 
-// A flow file emptied after the start reads like any flow without stages.
 func TestContinueOnAnEmptyFlowFile(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("planned.yaml", templateFlow)
@@ -298,7 +292,6 @@ func mustParse(t *testing.T, r Resolved) *flow.Flow {
 	return f
 }
 
-// The container of a Docker run takes the host's templates, the pack folder gone.
 func TestAHandedOverFlowKeepsItsTemplates(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("planned.yaml", templateFlow)
@@ -319,15 +312,13 @@ func TestAHandedOverFlowKeepsItsTemplates(t *testing.T) {
 	}
 }
 
-// A run started without stage packs has fixed its templates as well: whatever packs its flow takes templates from now,
-// it goes on without them and says so. A stage that uses a pack is still expanded as in a new run.
+// Such a run has fixed its templates too: it goes on without pack ones and says so.
 func TestContinueOfARunWithoutPacksTakesNoPackTemplate(t *testing.T) {
 	const plain = "  plain: {agents: [auto], prompt: Do it.}\n"
 	const templates = "templates:\n" + plain
 	for name, c := range map[string]struct {
-		flow    string
-		changes map[string]string
-		// stages and packs are how many the continued flow has.
+		flow          string
+		changes       map[string]string
 		stages, packs int
 	}{
 		"library out of reach": {flow: templates + "templates_from: [{use: ../nowhere}]\n" + plannedStages, stages: 2, changes: map[string]string{"": "nowhere"}},
@@ -390,8 +381,7 @@ func TestContinueOfARunWithoutPacksTakesNoPackTemplate(t *testing.T) {
 	}
 }
 
-// The start asks for a run without a record, by the stages of the flow, only when the flow takes templates from packs:
-// any other flow needs none.
+// The record is asked for only when the flow takes templates from packs.
 func TestOnlyPackTemplatesNeedARunWithoutARecord(t *testing.T) {
 	p := newProject(t)
 	planned := []string{"choose", "chosen"}
@@ -420,7 +410,6 @@ func TestOnlyPackTemplatesNeedARunWithoutARecord(t *testing.T) {
 	}
 }
 
-// The recorded templates of a run stay when the flow now brings its templates in through a merge key.
 func TestContinueKeepsTemplatesOfAFlowThatMergesThemNow(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("planned.yaml", templateFlow)

@@ -315,7 +315,7 @@ describe('FileCommentSendDialog sending', () => {
 
 describe('FileCommentSendDialog in flight and defaults', () => {
   describe('source refresh in flight', () => {
-    // Ответ getContent удерживается, пока тест меняет форму; release отпускает все отложенные запросы содержимого.
+    // release отпускает все удержанные запросы содержимого.
     function holdContent(files: FilesApiMock): () => void {
       const original = files.fetchMock?.getMockImplementation()
       if (original === undefined) throw new Error('files mock is not installed')

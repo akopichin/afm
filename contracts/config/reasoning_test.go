@@ -2,8 +2,6 @@ package config
 
 import "testing"
 
-// clampCases enumerates every canonical × mechanism cell from the plan's clamp
-// table. Each entry is the exact value afm must forward to that mechanism.
 func TestResolveReasoningClampTable(t *testing.T) {
 	cases := []struct {
 		canonical string

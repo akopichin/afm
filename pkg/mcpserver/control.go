@@ -19,8 +19,7 @@ const (
 	codeQuestionNotPending = "question_not_pending"
 )
 
-// postState is where the run stands after a control call, whether it applied or not: the client decides its
-// next step from it without another read.
+// postState is where the run stands after a control call, applied or not, so the client needn't read again.
 type postState struct {
 	StageID     string `json:"stage_id,omitempty"`
 	StageStatus string `json:"stage_status,omitempty"`
@@ -35,22 +34,19 @@ func (s *Service) postState(ctx context.Context, stageID string) *postState {
 		StageStatus: string(rs.Stages[stageID].Status),
 		RunStatus:   string(rs.RunStatus),
 	}
-	// A run shutting down has no cursor: a wait from an empty one returns at once and reports the closing.
+	// A shutting down run has no cursor: a wait from an empty one returns at once and reports the closing.
 	if model, err := s.buildAttention(ctx, rs, s.stageConfigs()); err == nil {
 		post.Cursor = s.cursorOf(model)
 	}
 	return post
 }
 
-// controlResult is the success body of every control tool.
 type controlResult struct {
-	Applied string     `json:"applied"`
-	State   *postState `json:"state"`
-	// ApprovedRevision and TransitionSeq are set by an applied approve.
-	ApprovedRevision string `json:"approved_revision,omitempty"`
-	TransitionSeq    uint64 `json:"transition_seq,omitempty"`
-	// Budget is set by the budget tools: the scope's view after the change.
-	Budget any `json:"budget,omitempty"`
+	Applied          string     `json:"applied"`
+	State            *postState `json:"state"`
+	ApprovedRevision string     `json:"approved_revision,omitempty"`
+	TransitionSeq    uint64     `json:"transition_seq,omitempty"`
+	Budget           any        `json:"budget,omitempty"`
 }
 
 func notAllowed(message string) *ToolError {
@@ -61,16 +57,14 @@ func invalidArg(message string) *ToolError {
 	return &ToolError{Code: codeInvalid, Kind: codeInvalid, Message: message}
 }
 
-// runControl is the shared envelope of the control tools: the run and permission checks come first, so a rejected
-// call reaches the engine zero times. do runs on a context the request cannot cancel, because the work it starts
-// belongs to the run and not to this connection.
+// Checks run before the engine is reached; do's context is uncancellable: the started work belongs to the run.
 func (s *Service) runControl(ctx context.Context, runID, stageID string, group Group, do func(ctx context.Context) (controlResult, error)) *sdkmcp.CallToolResult {
 	release, err := s.enter()
 	if err != nil {
 		return errorResult(err)
 	}
 	defer release()
-	// Another run's state is meaningless here, so this rejection reads nothing from the collaborators.
+	// Another run's state is meaningless here, so nothing is read.
 	if err := s.checkRun(runID); err != nil {
 		return errorResult(err)
 	}
@@ -91,7 +85,6 @@ func (s *Service) controlError(ctx context.Context, stageID string, err error) *
 	return errorResult(&te)
 }
 
-// stageGuard rejects a stage id that could escape the run directory.
 func stageGuard(stageID string) error {
 	if !validStage(stageID) {
 		return invalidArg("invalid stage_id")
@@ -99,7 +92,6 @@ func stageGuard(stageID string) error {
 	return nil
 }
 
-// replyInput answers one question of one stage.
 type replyInput struct {
 	RunID       string `json:"run_id" jsonschema:"the run_id from afm_run_status"`
 	StageID     string `json:"stage_id"`
@@ -128,7 +120,6 @@ func (s *Service) reply(ctx context.Context, in replyInput) *sdkmcp.CallToolResu
 	})
 }
 
-// decideInput approves, revises or retries one stage.
 type decideInput struct {
 	RunID            string `json:"run_id" jsonschema:"the run_id from afm_run_status"`
 	StageID          string `json:"stage_id"`
@@ -137,7 +128,6 @@ type decideInput struct {
 	Feedback         string `json:"feedback,omitempty" jsonschema:"revise only: what to change in the plan"`
 }
 
-// decide routes the decision to its group: approve needs approve, revise and retry need stages.
 func (s *Service) decide(ctx context.Context, in decideInput) *sdkmcp.CallToolResult {
 	group := GroupStages
 	if in.Decision == decisionApprove {
@@ -162,8 +152,7 @@ func (s *Service) decide(ctx context.Context, in decideInput) *sdkmcp.CallToolRe
 	})
 }
 
-// approve applies only the revision the client read, and only while that is the plan afm_run_status would offer
-// for approval: a caller may skip allowed_actions. The legacy approve is never reachable from here.
+// Only the revision the client read, while afm_run_status would offer it: a caller may skip allowed_actions.
 func (s *Service) approve(ctx context.Context, in decideInput) (controlResult, error) {
 	if s.cfg.Approval == nil {
 		return controlResult{}, &ToolError{Code: control.CodeApprovalUnavailable, Kind: codeConflict, Message: "conditional approval is not available for this run"}
@@ -199,7 +188,6 @@ func (s *Service) revise(ctx context.Context, in decideInput) (controlResult, er
 	return controlResult{Applied: decisionRevise}, s.cfg.Commands.Revise(ctx, in.StageID, in.Feedback)
 }
 
-// stageInput names one stage.
 type stageInput struct {
 	RunID   string `json:"run_id" jsonschema:"the run_id from afm_run_status"`
 	StageID string `json:"stage_id"`

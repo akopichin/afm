@@ -7,20 +7,18 @@ import (
 
 const handoverVersion = 1
 
-// handover is a resolution as HandOver writes it for another afm process.
 type handover struct {
 	Version int           `json:"version"`
 	Flow    []byte        `json:"flow"`
 	Packs   []PackRecord  `json:"packs"`
 	Stages  []StageRecord `json:"stages,omitempty"`
-	// Expanded is Resolved.expanded: a continued run may have it without any stage that uses a pack.
+	// A continued run may be expanded without any stage that uses a pack.
 	Expanded  bool            `json:"expanded,omitempty"`
 	Libraries []LibraryRecord `json:"libraries,omitempty"`
-	// Continued is the run the flow was expanded to continue, nil for a new run.
+	// nil for a new run.
 	Continued *handedRun `json:"continued,omitempty"`
 }
 
-// handedRun is a continuation as HandOver writes it, with the changes the process that expanded the flow found.
 type handedRun struct {
 	RunDir   string        `json:"run_dir"`
 	Recorded []PackRecord  `json:"recorded"`
@@ -29,8 +27,7 @@ type handedRun struct {
 	Changes  []Change      `json:"changes,omitempty"`
 }
 
-// HandOver writes r and the changes Changes found for the container of a Docker run, which takes it (Options.Handed)
-// instead of reading the flow file: it runs the flow the host has read, and no source of a pack is reached there.
+// The container runs the flow the host read (Options.Handed) and reaches no pack source.
 func HandOver(r Resolved, changes []Change) ([]byte, error) {
 	h := handover{Version: handoverVersion, Flow: r.data, Packs: r.Packs, Stages: r.Stages, Expanded: r.expanded, Libraries: r.Libraries}
 	if c := r.continued; c != nil {
@@ -39,8 +36,7 @@ func HandOver(r Resolved, changes []Change) ([]byte, error) {
 	return json.Marshal(h)
 }
 
-// takeOver is the resolution of the flow at flowPath that HandOver wrote as data. The packs are read from the snapshot
-// directories the flow was expanded with, which the container mounts at the same path; nothing is resolved or fetched.
+// Reads packs from the snapshot directories the container mounts at the same path; resolves and fetches nothing.
 func takeOver(flowPath string, data []byte) (Resolved, error) {
 	var h handover
 	if err := json.Unmarshal(data, &h); err != nil {

@@ -17,8 +17,7 @@ func openPackageRoot(t *testing.T, dir string) *os.Root {
 	return root
 }
 
-// Once skills is open, replacing its name with a link cannot redirect the rest of the path: it is resolved from the
-// opened directory.
+// The rest of the path is resolved from the opened directory.
 func TestOpenNoFollowReadsThroughAlreadyOpenedAncestor(t *testing.T) {
 	dir, _ := newPackage(t)
 	writeFile(t, dir, "private/a/SKILL.md", "undeclared-secret")
@@ -41,7 +40,7 @@ func TestOpenNoFollowReadsThroughAlreadyOpenedAncestor(t *testing.T) {
 	}
 }
 
-// Followed literally, "." and ".." would reach existing files, one of them outside the root.
+// Followed literally, "." and ".." would reach existing files, one outside the root.
 func TestOpenNoFollowRejectsInvalidPaths(t *testing.T) {
 	parent := t.TempDir()
 	writeFile(t, parent, "outside.txt", "outside")

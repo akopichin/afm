@@ -14,7 +14,7 @@ import {
   type Vars,
 } from './palette'
 
-// Checks WCAG contrast of the semantic pairs the dashboard relies on in every skin x mode palette.
+// WCAG contrast of the dashboard's semantic pairs in every skin x mode palette.
 
 const SURFACES = ['--surface-canvas', '--surface-raised', '--surface-overlay', '--surface-agent-message', '--surface-user-message', '--surface-tool']
 const SOLID_SURFACES = ['--surface-canvas', '--surface-raised']
@@ -22,10 +22,10 @@ const FILLED_STATUSES = ['--c-planning', '--c-awaiting', '--c-revising', '--c-ru
 
 type Check = { fg: string; bg: string; min: number }
 
-// Pairs every palette must satisfy. 4.5 is WCAG AA text; 3 is AA for large text, glyphs and UI boundaries.
+// 4.5 is WCAG AA text; 3 is AA for large text, glyphs and UI boundaries.
 const CHECKS: Check[] = [
   ...SURFACES.flatMap((bg) => NEUTRAL_TEXT_TOKENS.map((fg) => ({ fg, bg, min: 4.5 }))),
-  // Tone text (links, syntax highlighting, chips) straight on every surface, before any tint is added.
+  // Before any tint.
   ...SURFACES.flatMap((bg) => TONE_TEXT_TOKENS.map((fg) => ({ fg, bg, min: 4.5 }))),
   ...SOLID_SURFACES.flatMap((bg) => [
     { fg: '--text-placeholder', bg, min: 4.5 },
@@ -35,16 +35,14 @@ const CHECKS: Check[] = [
     ...['--attention', '--success', '--danger', '--accent-primary', '--c-pending', '--c-awaiting-user'].map((fg) => ({ fg, bg, min: 4.5 })),
     ...['--c-pending', ...FILLED_STATUSES].map((fg) => ({ fg, bg, min: 3 })),
   ]),
-  // Dialogs and the file picker sit on the overlay surface, where the checkbox border and checked fill must stay visible.
+  // Dialogs and the file picker sit on the overlay surface.
   ...['--control-border', '--accent-primary'].map((fg) => ({ fg, bg: '--surface-overlay', min: 3 })),
-  // Filled rail node: the stage number and the done check are drawn in the canvas colour on the status fill.
+  // Filled rail node: number and check in canvas colour on the status fill.
   ...FILLED_STATUSES.map((bg) => ({ fg: '--surface-canvas', bg, min: 4.5 })),
-  // Primary buttons (Approve, Revise, Send) draw canvas-coloured text on the accent or success fill, and on its
-  // hover fill (a filter would lighten the text with it).
+  // Primary buttons draw canvas text on the fill and hover fill (a filter would lighten the text too).
   ...['--accent-primary', '--success', '--accent-primary-hover', '--success-hover'].map((bg) => ({ fg: '--surface-canvas', bg, min: 4.5 })),
-  // File-status badges (M, A, D) draw the raised-surface colour on the tone fill.
+  // File-status badges M, A, D.
   ...['--attention', '--success', '--danger'].map((bg) => ({ fg: '--surface-raised', bg, min: 4.5 })),
-  // Board task cards.
   ...['todo', 'in-progress', 'done'].map((kind) => ({ fg: `--task-${kind}`, bg: `--task-${kind}-bg`, min: 4.5 })),
 ]
 
@@ -68,7 +66,7 @@ describe('skin x mode palettes keep AA contrast for the semantic pairs', () => {
   }
 })
 
-// Tints are painted from the -rgb tokens, so every palette must keep them equal to the tone they tint.
+// Tints use the -rgb tokens, so they must equal the tone.
 const RGB_TONES = ['--accent-primary', '--attention', '--success', '--danger']
 
 describe('--*-rgb tint tokens equal the resolved tone in every palette', () => {
@@ -87,16 +85,14 @@ describe('--*-rgb tint tokens equal the resolved tone in every palette', () => {
   }
 })
 
-// Small text sits on a translucent tint of its own tone. skins-contract.test.ts caps every shipped tint at this
-// alpha, so measuring each text token at the cap on every surface covers all selectors without listing them.
+// skins-contract.test.ts caps tints at this alpha, so measuring at the cap covers all selectors.
 const TINT_BUDGET = 0.18
-// Two stacked washes, e.g. a selected row inside an attention card.
+// E.g. a selected row inside an attention card.
 const STACKED_TINTS = [0.1, 0.16]
-// Muted text inside a wash is swapped for secondary text by the neutral-wash rule, so only secondary is measured on
-// washes, at the full budget. Skin rules that replace a hover fill with a tone wash use these alphas (coffee plan rows).
+// Only secondary is measured on washes: muted is swapped for it. Coffee plan rows use these alphas.
 const PLAN_ROW_WASH_ALPHAS = [0.06, 0.09, 0.14]
 
-// A surface is the opaque colour plus any translucent layers the dashboard puts on it.
+// Opaque colour plus translucent layers.
 const TEXT_SURFACES: [string, string[]][] = [
   ['canvas', ['--surface-canvas']],
   ['raised', ['--surface-raised']],
@@ -107,12 +103,11 @@ const TEXT_SURFACES: [string, string[]][] = [
 ]
 const HOVER = '--surface-hover'
 
-// Mirrors the small-text recipe the CSS uses for a tone that has no dedicated --*-text token.
+// Mirrors the CSS recipe for a tone without a --*-text token.
 const toneText = (tone: string): string => `color-mix(in srgb, var(${tone}) var(--tone-text-mix), var(--text-primary))`
 
 type ToneText = { label: string; fg: string; tone: string }
 
-// Every status colour the CSS feeds into the text recipe (rail, chips, dots), read from tokens.css.
 const STATUS_TONES = [...tokensCss.matchAll(/^\s*(--c-[\w-]+):/gm)].map((m) => m[1]!)
 
 const TONE_TEXTS: ToneText[] = [
@@ -123,16 +118,14 @@ const TONE_TEXTS: ToneText[] = [
   ...[...STATUS_TONES, '--cost-warning'].map((tone) => ({ label: `${tone} recipe`, fg: toneText(tone), tone })),
 ]
 const ALL_TONES = TONE_TEXTS.map(({ tone }) => tone)
-// Tones that tint neutral text: the four semantic tones plus the dialog violet (--violet is the awaiting-user colour).
+// --violet is the awaiting-user colour.
 const WASH_TONES = [...RGB_TONES, '--c-awaiting-user']
-// Secondary text sits on a light accent wash: selected and unread rows (pane surfaces) and Team reply quotes. A quote in
-// the feed has its own opaque canvas, and yours sits on the primary text colour, so the user surface never gets one.
+// Selected and unread rows and Team reply quotes; the user surface never gets this wash.
 const ROW_WASH_ALPHA = 0.1
 const QUOTE_WASH_ALPHA = 0.08
 const PANE_SURFACES = ['canvas', 'raised', 'overlay']
 
-// tintOf paints the tone at the given alpha the way the CSS does: from the -rgb token when the tone has one, from
-// the resolved colour otherwise (status colours reach the CSS through color-mix on the tone itself).
+// From the -rgb token when the tone has one, as the CSS paints it.
 function tintOf(vars: Vars, tone: string, alpha: number): string {
   if (RGB_TONES.includes(tone)) return `rgba(var(${tone}-rgb), ${alpha})`
   const { r, g, b } = colorOf(vars, tone)
@@ -157,8 +150,7 @@ describe('small text keeps AA on every surface under a tint at the alpha budget'
           for (const tone of ALL_TONES) {
             measure(`--text-primary on ${tone} tint`, '--text-primary', surface, [...base, tintOf(vars, tone, TINT_BUDGET)])
           }
-          // Syntax highlighting puts every tone text on the wash of a hovered or commented file line, so a tone text
-          // also has to hold on the wash of each other semantic tone.
+          // Tone text must also hold on the washes of other tones (hovered or commented file lines).
           for (const { label, fg } of TONE_TEXTS.slice(0, TONE_TEXT_TOKENS.length)) {
             if (surface === 'user message') break
             for (const tone of RGB_TONES) {
@@ -170,7 +162,7 @@ describe('small text keeps AA on every surface under a tint at the alpha budget'
           }
           for (const tone of WASH_TONES) {
             measure(`--text-secondary on a ${tone} wash`, '--text-secondary', surface, [...base, tintOf(vars, tone, TINT_BUDGET)])
-            // A user bubble holds no hoverable rows and no wash inside a wash; its only tint is the plain one above.
+            // A user bubble has only the plain tint above.
             if (surface === 'user message') continue
             measure(`--text-secondary on a hovered ${tone} wash`, '--text-secondary', surface, [...base, HOVER, tintOf(vars, tone, TINT_BUDGET)])
             measure(`--text-secondary on stacked ${tone} washes`, '--text-secondary', surface, [...base, ...STACKED_TINTS.map((a) => tintOf(vars, tone, a))])
@@ -191,12 +183,12 @@ describe('small text keeps AA on every surface under a tint at the alpha budget'
   }
 })
 
-// Skin-specific text colours are literals per palette, so each is measured on the surfaces it is painted on.
+// Literals per palette, so measured where painted.
 describe('skin-specific text tokens keep AA where they are painted', () => {
-  // The dialog panel sits on a pane surface under a wash up to the budget: the dialog violet, or the accent in graphite.
+  // Dialog violet, or the accent in graphite.
   const DIALOG_SURFACES = ['--surface-canvas', '--surface-raised', '--surface-overlay']
   const dialogWashTone = (skin: string): string => (skin === 'graphite' ? '--accent-primary' : '--c-awaiting-user')
-  // The cost figure rests on the rail surface and turns to the strong token on a hovered or selected row.
+  // On a hovered or selected row the figure turns to the strong token.
   const RAIL_SURFACES = ['--surface-canvas', '--surface-raised', '--surface-overlay']
   for (const [skin, css] of Object.entries(SKINS)) {
     for (const mode of MODES) {
@@ -227,8 +219,7 @@ describe('skin-specific text tokens keep AA where they are painted', () => {
   }
 })
 
-// A board task card (and the progress note of its details) sits on a fixed-hue task fill, the same in every skin. The
-// card swaps muted text for secondary (asserted in board-assistant-contract.test.ts), so primary and secondary are measured.
+// Task fill has a fixed hue in every skin; the card swaps muted for secondary.
 describe('skin text tokens keep AA on the board task fills', () => {
   for (const [skin, css] of Object.entries(SKINS)) {
     for (const mode of MODES) {

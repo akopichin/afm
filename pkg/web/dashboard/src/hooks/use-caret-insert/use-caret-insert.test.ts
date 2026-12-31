@@ -32,8 +32,7 @@ describe('useCaretInsert', () => {
     const onChange = vi.fn()
     const { result } = renderHook(() => useCaretInsert('hi @fro there', onChange))
 
-    // Deliberately stale selection (e.g. a mouse click elsewhere moved focus) — replaceRange must ignore it
-    // and use the explicit [start, end) it was given, unlike insertAtCaret.
+    // Stale selection: replaceRange must use the explicit range.
     const el = { selectionStart: 0 } as HTMLTextAreaElement
     result.current.nodeRef.current = el
 

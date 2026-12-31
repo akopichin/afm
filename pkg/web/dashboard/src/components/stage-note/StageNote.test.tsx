@@ -302,7 +302,6 @@ describe('StageNote failures keep the draft', () => {
     vi.spyOn(runClient, 'setStageNote').mockReturnValue(new Promise<void>((_resolve, rej) => { reject = rej }))
     const view = renderNote({ initialDraft: 'too late' })
     fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
-    // The status poll reports the start while the request is still in flight.
     view.rerender(<StageNote stage={{ ...pending, status: 'running' }} initialDraft="too late" onDraftChange={view.onDraftChange} onChanged={view.onChanged} />)
     await act(async () => { reject(new runClient.FlowApiError('/api/stages/s1/note', 400, undefined)) })
     fireEvent.click(screen.getByRole('button', { name: 'Expand stage note' }))

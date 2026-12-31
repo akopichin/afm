@@ -11,13 +11,10 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// resolveInContainer resolves the flow at path as the container of a Docker run does: from what the host handed over.
 func resolveInContainer(path string, handed []byte) (Resolved, error) {
 	return Resolve(context.Background(), path, Options{Handed: handed})
 }
 
-// The container runs the flow as the host expanded it: the pack folder gone and the flow file rewritten after the
-// hand-over change nothing, and the run records the host's expanded flow and snapshot directory.
 func TestAHandedOverFlowIsTakenAsTheHostExpandedIt(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -63,7 +60,7 @@ func TestAHandedOverFlowIsTakenAsTheHostExpandedIt(t *testing.T) {
 	}
 }
 
-// An afm of an earlier version did not say that the flow is expanded; its stages do.
+// Earlier afm versions did not say the flow is expanded; its stages do.
 func TestAHandOverOfAnEarlierVersionIsStillExpanded(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -85,8 +82,6 @@ func TestAHandOverOfAnEarlierVersionIsStillExpanded(t *testing.T) {
 	}
 }
 
-// A flow without packs is handed over as the host read it, with no trace of packs: an edit of the file made since does
-// not reach the container.
 func TestAHandedOverFlowWithoutPacksIsTheOneTheHostRead(t *testing.T) {
 	p := newProject(t)
 	const plain = "name: plain\nstages:\n  - id: a\n    name: A\n    agents: [auto]\n"
@@ -113,8 +108,7 @@ func TestAHandedOverFlowWithoutPacksIsTheOneTheHostRead(t *testing.T) {
 	}
 }
 
-// A continued run taken over keeps the host's run and changes: no source is looked at (the folder is gone, a look would
-// find nothing), only that run gets a record, and the flow expands again as on the host.
+// No source is looked at, and only the host's run gets a record.
 func TestAHandedOverContinuationKeepsTheHostsRunAndChanges(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -157,7 +151,7 @@ func TestAHandedOverContinuationKeepsTheHostsRunAndChanges(t *testing.T) {
 	}
 }
 
-// A pipeline run that recorded its packs only in its binding gets its record from the container that runs it.
+// Its packs were recorded only in the binding.
 func TestAHandedOverBoundContinuationRecordsTheRun(t *testing.T) {
 	g := newGitPacks(t)
 	p := newProject(t)
@@ -185,8 +179,7 @@ func TestAHandedOverBoundContinuationRecordsTheRun(t *testing.T) {
 	}
 }
 
-// The container reads the packs at the paths the host expanded the flow with; a snapshot it cannot read there stops
-// the start with the directory named, nothing is resolved instead.
+// Nothing is resolved instead.
 func TestTakeOverNeedsTheSnapshotAtTheHostsPath(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)
@@ -201,7 +194,7 @@ func TestTakeOverNeedsTheSnapshotAtTheHostsPath(t *testing.T) {
 	wantErr(t, err, "stage pack review 1.0.0", host.Packs[0].Snapshot.Dir)
 }
 
-// A container sees every pack snapshot read-only at the host's path, as a pipeline's: once, whatever merges it again.
+// Each snapshot is mounted read-only at the host's path, once.
 func TestMergeConfigMountsThePackSnapshots(t *testing.T) {
 	p := newProject(t)
 	_, r := p.load(p.flow("alpha.yaml", alphaFlow))
@@ -227,8 +220,7 @@ func readText(t *testing.T, path string) string {
 	return string(data)
 }
 
-// A use written with ~ names a folder under the host's home, and the container's home is another: a re-read there
-// (the next repeat cycle, a budget export) keeps the source the host found for the unchanged use.
+// The container's home differs, so a re-read keeps the source the host found for a ~ use.
 func TestAReReadInTheContainerKeepsTheHostsSourceOfAUseUnderHome(t *testing.T) {
 	p := newProject(t)
 	t.Setenv("HOME", t.TempDir())
@@ -259,7 +251,6 @@ func TestAReReadInTheContainerKeepsTheHostsSourceOfAUseUnderHome(t *testing.T) {
 	}
 }
 
-// A continued run keeps its packs when its flow uses none any more: the container still gets them, with their mounts.
 func TestARunWhoseFlowDroppedItsPacksIsHandedOver(t *testing.T) {
 	p := newProject(t)
 	path := p.flow("alpha.yaml", alphaFlow)

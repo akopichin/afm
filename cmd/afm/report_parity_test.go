@@ -25,9 +25,7 @@ import (
 	"github.com/akopichin/afm/pkg/usageview"
 )
 
-// The report and the dashboard are two readers of one run: on a finished run every figure they share must be
-// equal. The run is real (afm child, scripted agent, no LLM): two stages, a stage with two attempts, priced,
-// unpriced and unmetered usage, and a stage added at runtime.
+// The report and the dashboard must agree on every shared figure of a finished run; real run, no LLM.
 
 const reportParityConfig = `server:
   open_browser: false
@@ -40,7 +38,7 @@ pricing:
       output: 15
 `
 
-// newReportParityFixture holds every stage until the test releases it, so the runtime stage can be added first.
+// Stages are held until released, so the runtime stage can be added first.
 func newReportParityFixture(t *testing.T) *modeFixture {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir()) // no global config layer
@@ -55,7 +53,6 @@ func newReportParityFixture(t *testing.T) *modeFixture {
 	return fx
 }
 
-// finishParityRun adds the runtime stage while build is held, releases every stage and waits for the end.
 func finishParityRun(t *testing.T, fx *modeFixture) string {
 	t.Helper()
 	child := fx.start()
@@ -67,7 +64,7 @@ func finishParityRun(t *testing.T, fx *modeFixture) string {
 		fx.release(stage)
 	}
 	fx.waitRunStatus("finished")
-	// The run records the secret references of its hooks for the report to mask titles with.
+	// The report masks titles with the secret references the run records for its hooks.
 	if _, err := os.Stat(filepath.Join(fx.runDir(runID), "hook-secret-refs.json")); err != nil {
 		t.Errorf("the run did not record its hook references: %v", err)
 	}
@@ -129,7 +126,6 @@ func sameJSON(t *testing.T, what string, got, want any) {
 	}
 }
 
-// byKey indexes breakdown rows by their key.
 func byKey(t *testing.T, rows any) map[string]any {
 	t.Helper()
 	out := map[string]any{}
@@ -145,7 +141,6 @@ func TestReportParityWithDashboardCost(t *testing.T) {
 	fx := newReportParityFixture(t)
 	runID := finishParityRun(t, fx)
 
-	// Cost: /api/status against the ledger block.
 	status := getJSON(t, fx, "/api/status")
 	doc := reportDoc(t, fx.root, runID)
 	cost := runreportCost(t, doc)
@@ -168,7 +163,7 @@ func TestReportParityWithDashboardCost(t *testing.T) {
 	if seen != len(cost.Stages) || seen < 3 {
 		t.Errorf("stages with cost: dashboard %d, report %d, want the same and at least build, ship, extra", seen, len(cost.Stages))
 	}
-	// Stage time: the report keeps the JSON of the dashboard's stage timing view, so a drift fails here.
+	// The report keeps the JSON of the dashboard's stage timing view.
 	reportStages := map[string]any{}
 	for _, rs := range sub(t, doc, "stages").([]any) {
 		reportStages[rs.(map[string]any)["id"].(string)] = rs.(map[string]any)["timing"]
@@ -184,7 +179,6 @@ func TestReportParityWithDashboardCost(t *testing.T) {
 	dashIssues, _ = status["coverage_issues"].([]any)
 	sameJSON(t, "coverage issues", reportIssues, dashIssues)
 
-	// Analytics: the dashboard views of the same facts.
 	models := getJSON(t, fx, "/api/usage/analytics?view=breakdown&group=model")
 	agents := getJSON(t, fx, "/api/usage/analytics?view=breakdown&group=agent")
 	charts := getJSON(t, fx, "/api/usage/analytics?view=charts")
@@ -205,7 +199,6 @@ func TestReportParityWithDashboardCost(t *testing.T) {
 		t.Errorf("report has %d jobs, want the attempts of build, ship and extra", len(jobs))
 	}
 
-	// Stage scope: one stage, every attempt.
 	stageDoc := reportDoc(t, fx.root, runID, "--stage", "build")
 	scoped := getJSON(t, fx, "/api/usage/analytics?view=jobs&scope=stage&stage_id=build&limit=100")
 	for _, key := range []string{"totals", "completeness"} {
@@ -214,7 +207,6 @@ func TestReportParityWithDashboardCost(t *testing.T) {
 	sameJSON(t, "stage jobs", sub(t, stageDoc, "analytics", "jobs"), allDashboardJobs(t, fx, "&scope=stage&stage_id=build"))
 }
 
-// allDashboardJobs pages through the whole job list in start order.
 func allDashboardJobs(t *testing.T, fx *modeFixture, filter string) []any {
 	t.Helper()
 	var all []any
@@ -260,7 +252,6 @@ func costStage(c runreport.Cost, id string) (runreport.CostLine, bool) {
 	return runreport.CostLine{}, false
 }
 
-// assertCostLine compares a report cost line with the CostView the dashboard shows for the same group.
 func assertCostLine(t *testing.T, what string, got *runreport.CostLine, dashboard any) {
 	t.Helper()
 	if dashboard == nil {
@@ -306,8 +297,7 @@ func assertCostLine(t *testing.T, what string, got *runreport.CostLine, dashboar
 	}
 }
 
-// The report takes its analytics meta from the engine's offline read; an interrupted run with a runtime stage is
-// read both ways, without starting anything the second time, so a drift of either reader fails here.
+// Both readers of an interrupted run with a runtime stage, without starting anything the second time.
 func TestReportMetaMatchesEngineAnalyticsMeta(t *testing.T) {
 	fx := newReportParityFixture(t)
 	child := fx.start()
@@ -370,8 +360,7 @@ func TestReportMetaMatchesEngineAnalyticsMeta(t *testing.T) {
 	assertStageScopeKeepsHelpers(t, fx.runDir(runID))
 }
 
-// seedAssistantTasks writes what the engine would have recorded for a stage helper, a nested helper and a run
-// agent of each generation (own id, and the legacy run:<profile> name), plus a finished job for each.
+// What the engine would record, including a run agent of each generation (own id, legacy run:<profile>).
 func seedAssistantTasks(t *testing.T, runDir string) {
 	t.Helper()
 	path := filepath.Join(runDir, "events.jsonl")
@@ -454,7 +443,6 @@ func seedAssistantTasks(t *testing.T, runDir string) {
 	}
 }
 
-// assertStageScopeKeepsHelpers checks that a stage report keeps the stage's helpers and leaves run agents out.
 func assertStageScopeKeepsHelpers(t *testing.T, runDir string) {
 	t.Helper()
 	src, err := runreport.Load(runDir, runreport.LoadOptions{Now: fixedReportNow})

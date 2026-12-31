@@ -11,8 +11,7 @@ import (
 	"github.com/akopichin/afm/contracts/internal/testenv"
 )
 
-// gitInitExclude creates a repository in dir without the template info/exclude (most git installs ship one
-// with boilerplate comments), so callers start from a genuinely absent file.
+// Without the template info/exclude, so the file is genuinely absent.
 func gitInitExclude(t *testing.T, dir string) {
 	t.Helper()
 	testenv.Git(t, dir, "init", "-q")
@@ -87,7 +86,7 @@ func TestEnsureExcluded_PreservesExistingContent(t *testing.T) {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 	excludePath := filepath.Join(infoDir, "exclude")
-	// No trailing newline on the last line - exercises leading-newline insertion.
+	// No trailing newline on the last line.
 	preseed := "# comment\n*.tmp"
 	if err := os.WriteFile(excludePath, []byte(preseed), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -111,7 +110,6 @@ func TestEnsureExcluded_PreservesExistingContent(t *testing.T) {
 		if line == ".worktrees/" {
 			found = true
 		}
-		// Ensure .worktrees/ was not glued onto *.tmp.
 		if line == "*.tmp.worktrees/" || strings.HasPrefix(line, "*.tmp.worktrees") {
 			t.Fatalf(".worktrees/ was run together with previous line: %q", content)
 		}
@@ -174,10 +172,7 @@ func TestEnsureExcluded_NonFatalOnUnwritable(t *testing.T) {
 	if err := os.MkdirAll(infoDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	// gitInitExclude already removed any template-populated exclude file, so
-	// the write below must create a new directory entry and is actually
-	// blocked by the read-only directory below, not just an existing
-	// writable file.
+	// The write must create a new entry, so the read-only directory blocks it.
 	if err := os.Chmod(infoDir, 0o555); err != nil {
 		t.Fatalf("Chmod: %v", err)
 	}
@@ -190,11 +185,7 @@ func TestEnsureExcluded_NonFatalOnUnwritable(t *testing.T) {
 	}
 }
 
-// TestEnsureExcluded_IgnoresAmbientGitEnv is the mirror of
-// TestRun_IgnoresAmbientGitEnv / TestChanges_IgnoresAmbientGitEnv /
-// TestDiff_IgnoresAmbientGitEnv: an ambient GIT_DIR/GIT_COMMON_DIR must not
-// redirect gitCommonDir away from dir, or EnsureExcluded would write
-// .worktrees/ into the wrong repository's info/exclude.
+// An ambient GIT_DIR would write into another repository's info/exclude.
 func TestEnsureExcluded_IgnoresAmbientGitEnv(t *testing.T) {
 	requireGit(t)
 	dir := t.TempDir()

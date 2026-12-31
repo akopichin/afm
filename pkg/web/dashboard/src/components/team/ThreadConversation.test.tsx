@@ -8,7 +8,6 @@ import type { MeshMessage, MeshParticipant, MeshSendReceipt, MeshThread } from '
 const qa: MeshParticipant = { id: 'run:qa', kind: 'run_agent', scope: 'run', display_name: 'QA reviewer', reachable: true }
 const thread: MeshThread = { id: 'mt-1', title: 'Hand-off', scope: 'run', members: ['user', 'run:qa'], status: 'open' }
 
-// recipientChips — the "To" row of the composer card.
 function recipientChips(): string[] {
   return Array.from(within(screen.getByRole('group', { name: 'Recipients' })).queryAllByText(/./, { selector: '.chat-composer-recipient' }), (chip) => chip.textContent ?? '')
 }
@@ -110,7 +109,6 @@ describe('ThreadConversation', () => {
     render(<ThreadConversation target={{ kind: 'thread', thread }} participants={[qa]} />)
     await waitFor(() => expect(screen.getByText('Could not run the e2e suite.')).toBeInTheDocument())
     expect(screen.getByText('Inconclusive')).toBeInTheDocument()
-    // The raw JSON is only inside the "Raw" details, and is not mounted until it is opened.
     expect(screen.queryByText(/schema_version/)).toBeNull()
     fireEvent.click(screen.getByText('Raw'))
     expect((await screen.findByText(/schema_version/)).closest('details')).not.toBeNull()
@@ -168,7 +166,7 @@ describe('ThreadConversation', () => {
     const sendSpy = vi.spyOn(meshClient, 'sendMeshMessage').mockResolvedValue({ message_id: 'm1', seq: 1 })
     const onThreadOpened = vi.fn()
     const { rerender } = render(<ThreadConversation target={{ kind: 'direct', participant: qa }} onThreadOpened={onThreadOpened} />)
-    // The roster poll catches up with a direct thread opened elsewhere (e.g. from the feed).
+    // The poll catches up with a direct thread opened elsewhere.
     const untitled = { ...thread, title: '' }
     rerender(<ThreadConversation target={{ kind: 'direct', participant: qa }} threads={[thread, untitled]} onThreadOpened={onThreadOpened} />)
     fireEvent.change(screen.getByPlaceholderText('Message QA reviewer…'), { target: { value: 'hi' } })
@@ -289,7 +287,6 @@ describe('ThreadConversation', () => {
     hidden.mockReturnValue(false)
     fireEvent(document, new Event('visibilitychange'))
     expect(onMessagesRead).not.toHaveBeenCalled()
-    // A rerender while the reader stays midway must not acknowledge it either.
     view.rerender(<ThreadConversation target={{ kind: 'thread', thread }} readEnabled onMessagesRead={onMessagesRead} />)
     expect(onMessagesRead).not.toHaveBeenCalled()
     log.scrollTop = 900
@@ -311,7 +308,6 @@ describe('ThreadConversation', () => {
     const menu = screen.getByRole('listbox', { name: 'Mention someone in this conversation' })
     expect(menu).toHaveTextContent('@api')
     expect(menu).toHaveTextContent('QA reviewer')
-    // Same shape as the Feed picker: one-line heading, then "role · scope" under each name.
     expect(within(menu).getByText('Mention a participant · ↑ ↓ to choose · Enter to add')).toBeInTheDocument()
     expect(within(menu).getByText('Stage agent · api')).toBeInTheDocument()
     expect(within(menu).getByText('Run agent · Whole run')).toBeInTheDocument()
@@ -563,8 +559,6 @@ describe('ThreadConversation', () => {
   })
 })
 
-// Run conversations mode: the panel's conversation links an answer to the question it answers and reports which
-// agent messages the human has actually seen.
 describe('ThreadConversation in Run conversations mode', () => {
   const dev: MeshParticipant = { id: 'run:dev', kind: 'run_agent', scope: 'run', alias: 'dev', display_name: 'Dev', reachable: true }
   const group: MeshThread = { id: 'mt-1', title: 'Hand-off', scope: 'run', members: ['user', 'run:qa', 'run:dev'], status: 'open' }
@@ -745,7 +739,7 @@ describe('ThreadConversation in Run conversations mode', () => {
     })
 
     test('a send that resolves after the human picked another question keeps that choice and links the next send to it', async () => {
-      // C is the newest, so it is what a cleared choice falls back to: B surviving proves it was kept, not re-derived.
+      // C is the fallback for a cleared choice: B surviving proves it was kept.
       useServer([agentMsg('A', 1), agentMsg('B', 2), agentMsg('C', 3)])
       let finishA!: (receipt: MeshSendReceipt) => void
       const send = vi.spyOn(meshClient, 'sendMeshMessage')
@@ -760,7 +754,6 @@ describe('ThreadConversation in Run conversations mode', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send' }))
       await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
       expect(send.mock.calls[0]![1]).toMatchObject({ inReplyTo: 'A' })
-      // While A is still sending the human points at B.
       fireEvent.click(links()[1]!)
       expect(chip()).toHaveTextContent('Question B')
       await act(async () => { finishA({ message_id: 'a1', seq: 3 }) })
@@ -788,7 +781,7 @@ describe('ThreadConversation in Run conversations mode', () => {
       await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
       expect(send.mock.calls[1]![1].requestId).toBe(send.mock.calls[0]![1].requestId)
       expect(send.mock.calls[1]![1].inReplyTo).toBe('B')
-      // The same text aimed at A is another intent: it must not reuse B's key.
+      // Another intent: it must not reuse B's key.
       const links = screen.getAllByRole('button', { name: /Reply in conversation/ }).filter((b) => b.classList.contains('conversation-reply-link'))
       fireEvent.click(links[0]!)
       fireEvent.click(screen.getByRole('button', { name: 'Send' }))
@@ -828,7 +821,7 @@ describe('ThreadConversation in Run conversations mode', () => {
       })
     }
     const observedIds = () => [...new Set(observers.filter((o) => !o.disconnected).flatMap((o) => o.elements.map((e) => (e as HTMLElement).dataset.messageId)))].sort()
-    // see — report `visible` px of a `height` px bubble inside a `rootHeight` px log.
+    // `visible` px of a `height` px bubble in a `rootHeight` px log.
     function see(id: string, visible: number, height = 100, rootHeight = 400) {
       const el = document.querySelector(`[data-message-id="${id}"]`) as HTMLElement
       const live = observers.filter((o) => !o.disconnected && o.elements.includes(el))
@@ -919,7 +912,7 @@ describe('ThreadConversation in Run conversations mode', () => {
       await waitFor(() => expect(observedIds()).toEqual(['q1']))
       see('q1', 100)
       expect(onSeen).not.toHaveBeenCalled()
-      // A layout change while hidden must not stay remembered as "seen": returning to the tab observes again.
+      // A layout change while hidden must not count as seen.
       hidden.mockReturnValue(false)
       act(() => { document.dispatchEvent(new Event('visibilitychange')) })
       expect(onSeen).not.toHaveBeenCalled()

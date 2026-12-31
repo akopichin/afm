@@ -22,8 +22,7 @@ func writeSchemaFile(t *testing.T, content string) string {
 	return path
 }
 
-// runSchemaValidate executes `afm schema validate` through the root command, as the shim calls it, and returns
-// stdout, stderr and the exit code.
+// As the shim calls it.
 func runSchemaValidate(t *testing.T, stdin string, args ...string) stageRun {
 	t.Helper()
 	cmd := newRootCmd()
@@ -109,7 +108,7 @@ func TestSchemaValidate_RequiresSchemaFlag(t *testing.T) {
 }
 
 func TestSchemaValidate_AcceptsEmbeddedContractSchema(t *testing.T) {
-	// The shim validates against schemas that carry $id and $ref/definitions, like the verify contract.
+	// With $id and $ref/definitions, like the verify contract.
 	schemaFile := writeSchemaFile(t, `{"$id":"https://example.invalid/x.json","$ref":"#/definitions/r","definitions":{"r":{"type":"object","required":["a"],"properties":{"a":{"type":"integer"}},"additionalProperties":false}}}`)
 	if res := runSchemaValidate(t, `{"a":1}`, "--schema", schemaFile); res.code != 0 {
 		t.Fatalf("%+v", res)

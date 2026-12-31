@@ -29,8 +29,6 @@ func TestApproveErrRunLockedMessage(t *testing.T) {
 	}
 }
 
-// TestRetryErrRunLockedMessage is the retry.go analogue of
-// TestApproveErrRunLockedMessage above.
 func TestRetryErrRunLockedMessage(t *testing.T) {
 	chdirTemp(t)
 
@@ -51,8 +49,6 @@ func TestRetryErrRunLockedMessage(t *testing.T) {
 	}
 }
 
-// TestReviseErrRunLockedMessage is the revise.go analogue of
-// TestApproveErrRunLockedMessage above.
 func TestReviseErrRunLockedMessage(t *testing.T) {
 	chdirTemp(t)
 

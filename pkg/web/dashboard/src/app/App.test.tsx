@@ -5,7 +5,6 @@ import { App } from './App'
 import { FEED_FLUSH_MS } from '../hooks/use-event-feed/use-event-feed'
 import { isTeamUnread } from '../lib/team-unread'
 
-// Минимальный stub WebSocket — App открывает соединение при монтировании.
 class StubWebSocket {
   static instances: StubWebSocket[] = []
 
@@ -30,14 +29,12 @@ type StageViewOverrides = {
   isScript?: boolean
   showPlan?: boolean
   showDialog?: boolean
-  // updatedAt параметризует episode-подпись attention. По умолчанию '' — так же, как раньше, чтобы
-  // существующие тесты не менялись; тесты про повторные эпизоды одной стадии задают разные t1/t2.
+  // updatedAt параметризует episode-подпись attention.
   updatedAt?: string
   preNote?: string
   timing?: { started: boolean; complete: boolean }
 }
 
-// Строит один элемент нового wire-формата stages: []StageView.
 function stageView(id: string, name: string, status: string, overrides: StageViewOverrides = {}) {
   const interactive = overrides.interactive ?? false
   const autonomous = overrides.autonomous ?? false
@@ -61,16 +58,13 @@ function stageView(id: string, name: string, status: string, overrides: StageVie
   }
 }
 
-// Мокирует fetch для App: /api/status отдаёт statusPayload() (и считает вызовы через
-// onStatusCall), остальные эндпоинты (plan/dialog) отвечают пустыми заглушками.
 function mockFetchForStatus(statusPayload: () => unknown, onStatusCall?: () => void) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = typeof input === 'string' ? input : (input as Request).url
 
     if (url.includes('/api/status')) {
       onStatusCall?.()
-      // The real accounting-enabled backend always sends an `accounting` object; the Cost tab / Est. cost
-      // tile are gated on its presence.
+      // Cost tab and Est. cost tile are gated on the presence of `accounting`.
       const payload = statusPayload()
       if (payload !== null && typeof payload === 'object' && !('accounting' in payload)) {
         ;(payload as Record<string, unknown>).accounting = { health: 'ok', has_data: false, show_money: true }
@@ -80,30 +74,24 @@ function mockFetchForStatus(statusPayload: () => unknown, onStatusCall?: () => v
 
     if (url.includes('/plan')) return { ok: true, text: async () => '' } as Response
     if (url.includes('/dialog')) return { ok: true, json: async () => [] } as Response
-    // /api/mesh/* — capability off by default in this harness (no test here stands up a mesh-enabled
-    // server), same nil-Service 404 convention pkg/server/mesh.go itself uses. Without this, the generic
-    // catch-all below (ok:true for anything unmatched) would make useMeshRoster's own capability probe
-    // misread every App test as mesh-enabled and leak a "Team" tab into exact tab-label assertions.
+    // Mesh off (404): otherwise the catch-all makes every test mesh-enabled and leaks a "Team" tab.
     if (url.includes('/api/mesh/')) return { ok: false, status: 404, json: async () => ({}) } as Response
 
     return { ok: true, json: async () => [] } as Response
   })
 }
 
-// Строки tool-вызовов монтируются только у открытой группы: браузер шлёт toggle после открытия.
+// Строки tool-вызовов монтируются только у открытой группы.
 function openToolGroups(): void {
   document.querySelectorAll<HTMLElement>('#feed-content button.feed-tool-summary[aria-expanded="false"]').forEach((summary) => fireEvent.click(summary))
 }
 
-// Переключает воркспейс на вкладку деталей выбранной стадии. Нужна там, где тест проверяет
-// наличие/отсутствие самой панели плана/диалога.
 function openDetail(): void {
   const tabs = screen.getAllByRole('tab')
   const detail = tabs.find((t) => t.textContent !== 'Feed' && t.textContent !== 'Cost')
   if (detail) fireEvent.click(detail)
 }
 
-// sendAs — the Feed composer's "Send as" choices: the pressed one is how Send delivers the input.
 const sendAs = () => within(screen.getByRole('group', { name: 'Send as' }))
 
 describe('App', () => {
@@ -132,8 +120,7 @@ describe('App', () => {
       expect(screen.getByText('demo')).toBeInTheDocument()
     })
 
-    // Автовыбор: s1 (running) выбран автоматически → заголовок панели деталей показывает id 's1',
-    // а имя стадии — в подсказке. 's1' есть и в списке стадий, поэтому проверяем именно заголовок деталей.
+    // 's1' есть и в списке стадий, поэтому проверяем именно заголовок деталей.
     await waitFor(() => {
       expect(document.getElementById('detail-title')).toHaveTextContent('s1')
     })
@@ -151,8 +138,7 @@ describe('App', () => {
 
     render(<App />)
 
-    // Ловит забытый проп App→StagesList: отдельные unit-тесты обоих компонентов
-    // прошли бы, а строка версии всё равно не появилась бы.
+    // Ловит забытый проп App→StagesList, который unit-тесты компонентов пропустят.
     await waitFor(() => {
       expect(document.querySelector('.rail-foot')).toHaveTextContent('afm v1.1.28')
     })
@@ -225,7 +211,7 @@ describe('App', () => {
     await waitFor(() => expect(statusCalls).toBe(1))
 
     const ws = StubWebSocket.instances[StubWebSocket.instances.length - 1]
-    // React батчит три синхронных события в один commit; refresh срабатывает один раз.
+    // React батчит три события в один commit.
     act(() => {
       ws?.onmessage?.({ data: JSON.stringify({ type: 'stage_status_changed', data: { status: 'running' }, stage_id: 's1' }) })
       ws?.onmessage?.({ data: JSON.stringify({ type: 'approved', data: {}, stage_id: 's1' }) })
@@ -234,8 +220,7 @@ describe('App', () => {
 
     await waitFor(() => expect(statusCalls).toBe(2))
 
-    // POLL_INTERVAL_MS для /api/status — 3с, так что короткая пауза не даёт лишних вызовов
-    // просочиться и подтверждает, что троттлинг сработал, а не совпадение с поллингом.
+    // Пауза короче POLL_INTERVAL_MS (3с): поллинг не подменит троттлинг.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     })
@@ -256,20 +241,19 @@ describe('App', () => {
 
     const ws = StubWebSocket.instances[StubWebSocket.instances.length - 1]
 
-    // Забиваем ленту ВЫШЕ кэпа (MAX_EVENTS=10000, use-event-feed) незначимыми agent_action — сами по себе
-    // refresh они не вызывают, но насыщают длину массива до кэпа.
+    // Забиваем ленту выше кэпа MAX_EVENTS (use-event-feed) незначимыми событиями.
     act(() => {
       for (let i = 0; i < 10005; i += 1) {
         ws?.onmessage?.({ data: JSON.stringify({ type: 'agent_action', data: { n: i }, stage_id: 's1' }) })
       }
     })
-    // Публикуем накопленные 10000 событий: окно должно дойти до кэпа до значимого триггера.
+    // Окно должно дойти до кэпа до значимого триггера.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, FEED_FLUSH_MS + 50))
     })
     expect(statusCalls).toBe(1)
 
-    // Значимое событие ПОСЛЕ насыщения кэпа обязано снова триггерить refresh.
+    // И после насыщения кэпа refresh должен срабатывать.
     act(() => {
       ws?.onmessage?.({ data: JSON.stringify({ type: 'stage_status_changed', data: { status: 'done' }, stage_id: 's1' }) })
     })
@@ -327,7 +311,6 @@ describe('App', () => {
   })
 
   test('R2 #1 / R3 #7: a pending attention stays as a separate glowing beacon tab after returning to Feed', async () => {
-    // B ждёт аппрув. Воркспейс авто-открывает его (вкладка Approval).
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Alpha', 'running'), stageView('s2', 'Beta', 'awaiting_approval')],
@@ -339,17 +322,14 @@ describe('App', () => {
     const feedTab = screen.getAllByRole('tab').find((t) => t.textContent === 'Feed')!
     fireEvent.click(feedTab)
 
-    // Маяк Approval присутствует как отдельная вкладка (не Feed, не имя стадии).
     const beaconTab = screen.getAllByRole('tab').find((t) => /Approval/.test(t.textContent ?? ''))!
     expect(beaconTab).toBeDefined()
-    // Клик по маяку возвращает к плану ожидающей стадии.
     fireEvent.click(beaconTab)
     await waitFor(() => expect(document.getElementById('plan-section')).not.toBeNull())
   })
 
   test('own attention in Feed: the plain detail tab is hidden, only the glow beacon remains (no duplicate)', async () => {
-    // Одна стадия ждёт. В feed-виде средний блёклый detail-таб (имя стадии) вёл бы в ТО ЖЕ ожидание, что и
-    // маяк — дубликат.
+    // Detail-таб ждущей стадии дублировал бы маяк.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Gamma', 'awaiting_approval')],
@@ -358,22 +338,19 @@ describe('App', () => {
     render(<App />)
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
 
-    // Уходим в Feed.
     const feedTab = screen.getAllByRole('tab').find((t) => t.textContent === 'Feed')!
     fireEvent.click(feedTab)
 
     await waitFor(() => {
       const labels = screen.getAllByRole('tab').map((t) => t.textContent ?? '')
-      expect(labels.some((l) => /Approval/.test(l))).toBe(true) // маяк остался
-      expect(labels.some((l) => l === 'Gamma')).toBe(false) // блёклый дубль скрыт Feed + постоянная Cost-вкладка (Task 11) + маяк + постоянная Full feed (Task
-      // 6) — никакого блёклого дубля-detail сверх этих четырёх.
+      expect(labels.some((l) => /Approval/.test(l))).toBe(true)
+      expect(labels.some((l) => l === 'Gamma')).toBe(false)
       expect(labels.length).toBe(3)
     })
   })
 
   test('done stage without plan/dialog: no dud detail tab in Feed (nothing to open)', async () => {
-    // Завершённая автономная стадия без плана и диалога. В feed-виде detail-таб
-    // вёл бы в ту же ленту — пустышка. Показываем только Feed.
+    // Detail-таб без плана и диалога был бы пустышкой.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Alpha', 'done', { showPlan: false, showDialog: false })],
@@ -381,13 +358,10 @@ describe('App', () => {
 
     render(<App />)
     await waitFor(() => expect(screen.getAllByRole('tab').some((t) => t.textContent === 'Feed')).toBe(true))
-    // Выбираем завершённую стадию.
     fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row') as HTMLElement)
 
     await waitFor(() => {
       const labels = screen.getAllByRole('tab').map((t) => t.textContent ?? '')
-      // Feed + постоянная Cost-вкладка (Task 11) + постоянная Full feed
-      // (Task 6); ни detail-таба, ни маяка.
       expect(labels).toEqual(['Feed', 'Cost'])
     })
   })
@@ -406,8 +380,7 @@ describe('App', () => {
 
     render(<App />)
 
-    // The waiting stage is initially auto-opened as Attention. Return to Feed first so the rail click is
-    // tested in the global workspace, like the live dashboard scenario.
+    // Return to Feed first: the waiting stage was auto-opened.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s5'))
     fireEvent.click(screen.getByRole('tab', { name: 'Feed' }))
 
@@ -422,7 +395,6 @@ describe('App', () => {
   })
 
   test('another stage awaits in Feed: a completed stage exposes a detail tab but stays on Feed', async () => {
-    // Ждёт s2, а выбрана в рейле завершённая s1. Маяк указывает на чужое ожидание (s2).
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [
@@ -432,23 +404,20 @@ describe('App', () => {
     }))
 
     render(<App />)
-    // Воркспейс авто-открывает ожидание s2.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
 
-    // Выбираем s1 — завершённая стадия не открывает историю автоматически.
+    // Завершённая стадия не открывает историю автоматически.
     fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row') as HTMLElement)
 
     await waitFor(() => {
       const labels = screen.getAllByRole('tab').map((t) => t.textContent ?? '')
       expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
-      expect(labels.some((l) => l === 's1')).toBe(true) // detail-вкладка завершённой s1
-      expect(labels.some((l) => /Approval/.test(l))).toBe(true) // и маяк чужого ожидания
+      expect(labels.some((l) => l === 's1')).toBe(true)
+      expect(labels.some((l) => /Approval/.test(l))).toBe(true)
     })
   })
 
   test('R3 #7: clicking a completed stage while another stage awaits stays on Feed', async () => {
-    // s1 done с планом, s2 ждёт аппрув. Смотрим s1 → остаёмся на Feed, а
-    // ожидание s2 остаётся отдельной glow-вкладкой Approval.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [
@@ -458,11 +427,8 @@ describe('App', () => {
     }))
 
     render(<App />)
-    // Воркспейс авто-открывает ожидание s2.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
 
-    // Кликаем по s1 — история завершённой стадии не открывается автоматически,
-    // но detail-вкладка «Done stage» становится доступной как точка входа.
     fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row') as HTMLElement)
 
     const labels = screen.getAllByRole('tab').map((t) => t.textContent ?? '')
@@ -472,8 +438,6 @@ describe('App', () => {
   })
 
   test('a finished stage with both plan and dialog stays on Feed', async () => {
-    // Стадия завершена и имеет и план, и диалог. Клик по строке не открывает
-    // историю автоматически — Feed остаётся единой рабочей вкладкой.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Both', 'done', { hasDialog: true, showPlan: true, showDialog: true })],
@@ -482,12 +446,10 @@ describe('App', () => {
     render(<App />)
     await waitFor(() => expect(document.querySelector('[data-stage-id="s1"] .stage-name')).toHaveTextContent('s1'))
 
-    // Выбираем завершённую стадию кликом по её строке.
     fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row') as HTMLElement)
 
     await waitFor(() => {
       expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
-      // detail-вкладка появилась (точка входа в историю), но история не открыта.
       expect(screen.getAllByRole('tab').some((t) => t.textContent === 's1')).toBe(true)
       expect(screen.queryByRole('group', { name: /history view/i })).not.toBeInTheDocument()
       expect(document.getElementById('dialog-section')).toBeNull()
@@ -496,8 +458,6 @@ describe('App', () => {
   })
 
   test('done stage with plan: clicking its detail tab opens plan history', async () => {
-    // Завершённая обычная стадия с планом. Клик по строке рейла оставляет Feed,
-    // но detail-вкладка «Alpha» ведёт в историю плана.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Alpha', 'done', { showPlan: true, showDialog: false })],
@@ -518,7 +478,6 @@ describe('App', () => {
   })
 
   test('done stage with dialog only: clicking its detail tab opens dialog history', async () => {
-    // Non-interactive/авто-отвеченная завершённая стадия: только диалог, без плана.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Alpha', 'done', { hasDialog: true, showPlan: false, showDialog: true })],
@@ -550,8 +509,6 @@ describe('App', () => {
     const detailTab = await screen.findByRole('tab', { name: 's1' })
     fireEvent.click(detailTab)
 
-    // По умолчанию открывается диалог (showDialog → dialog-history), а рядом есть
-    // переключатель Plan|Dialog.
     await waitFor(() => {
       expect(document.getElementById('dialog-section')).not.toBeNull()
       expect(screen.getByRole('group', { name: /history view/i })).toBeInTheDocument()
@@ -562,8 +519,7 @@ describe('App', () => {
   })
 
   test('auto_approve done stage: detail tab exposes the plan history', async () => {
-    // auto_approve влияет только на awaiting_approval; завершённая auto_approve стадия семантически
-    // идентична обычной done с планом — detail-вкладка ведёт в план.
+    // auto_approve влияет только на awaiting_approval.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Auto', 'done', { autoApprove: true, showPlan: true, showDialog: false })],
@@ -580,8 +536,6 @@ describe('App', () => {
   })
 
   test('auto_approve done stage with plan and dialog: detail tab reaches both histories', async () => {
-    // Замыкает матрицу: auto_approve + и план, и диалог. По умолчанию открывается
-    // диалог, переключатель Plan даёт план — как у обычной done с обоими.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'AutoBoth', 'done', { autoApprove: true, hasDialog: true, showPlan: true, showDialog: true })],
@@ -604,8 +558,7 @@ describe('App', () => {
   })
 
   test('selecting a RUNNING stage with dialog history while on Feed stays on Feed', async () => {
-    // Репорт: пользователь ответил на вопрос, кликнул другую стадию, потом вернулся к ней — воркспейс
-    // прыгал в dialog-history вместо того чтобы остаться в Feed.
+    // Воркспейс прыгал в dialog-history при возврате к отвеченной стадии вместо Feed.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [
@@ -644,8 +597,7 @@ describe('App', () => {
   })
 
   test('advances selection to the next active stage when the selected stage completes', async () => {
-    // Регресс-защита существующего поведения после рефактора автопродвижения (#3a):
-    // когда ВЫБРАННАЯ стадия сама завершается, выбор переходит к следующей активной.
+    // Когда выбранная стадия сама завершается, выбор переходит к следующей активной.
     let done = false
     mockFetchForStatus(() =>
       done
@@ -662,7 +614,6 @@ describe('App', () => {
     render(<App />)
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
 
-    // s1 завершилась, s2 стала активной; значимое WS-событие триггерит рефетч статуса.
     done = true
     const ws = StubWebSocket.instances[StubWebSocket.instances.length - 1]
     act(() => {
@@ -673,8 +624,7 @@ describe('App', () => {
   })
 
   test('CRITICAL: a pending action on a NON-selected stage surfaces itself (Finding #1)', async () => {
-    // Стадия B входит в awaiting_approval, пока выбрана и работает стадия A. Воркспейс обязан сам открыть
-    // ожидание B (его нельзя «потерять»), а не остаться на A.
+    // Ожидание B нельзя потерять, пока выбрана работающая A.
     let awaiting = false
     mockFetchForStatus(() =>
       awaiting
@@ -697,14 +647,12 @@ describe('App', () => {
       ws?.onmessage?.({ data: JSON.stringify({ type: 'stage_status_changed', data: { status: 'awaiting_approval' }, stage_id: 's2' }) })
     })
 
-    // Воркспейс переключился на ожидание B и показал баннер аппрува.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
     expect(screen.getByText('Plan needs your approval')).not.toBeNull()
   })
 
   test('CRITICAL: an interactive question fills the workspace alone — no plan panel beside it (Finding #2)', async () => {
-    // interactive-стадия в awaiting_user_input: сервер отдаёт и show_plan, и show_dialog=true. Теперь
-    // показываем ровно одну панель — диалог — на всю высоту, без плана рядом.
+    // При show_plan и show_dialog показываем только диалог.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Ask', 'awaiting_user_input', { interactive: true, hasDialog: true, showPlan: true, showDialog: true })],
@@ -713,29 +661,25 @@ describe('App', () => {
     render(<App />)
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
     await waitFor(() => expect(document.getElementById('dialog-section')).not.toBeNull())
-    // Исторической панели плана рядом с вопросом быть НЕ должно.
     expect(document.getElementById('plan-section')).toBeNull()
     expect(screen.getByText('Agent needs your input')).not.toBeNull()
   })
 
   test('manually selecting a completed stage keeps it selected instead of bouncing to the active one', async () => {
-    // Ядро фикса #3a: клик по завершённой стадии во время работы флоу должен
-    // оставить её выбранной (иначе нельзя посмотреть её логи/план/диалог).
+    // Клик по завершённой стадии во время работы флоу должен оставить её выбранной.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Propose', 'done'), stageView('s2', 'Plan', 'running')],
     }))
 
     render(<App />)
-    // Автовыбор активной s2.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
 
-    // Клик по завершённой s1 — выбор должен «прилипнуть», а не отскочить обратно на s2.
-    // Кликаем по строке-кнопке (её текст), а не по <li>: интерактивен теперь .stage-row.
+    // Интерактивен .stage-row, а не <li>.
     fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row') as HTMLElement)
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
 
-    // Даём эффектам/поллингу шанс (ошибочно) перекинуть выбор — он обязан остаться на s1.
+    // Даём эффектам и поллингу шанс (ошибочно) перекинуть выбор.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30))
     })
@@ -743,8 +687,7 @@ describe('App', () => {
   })
 
   test('CRITICAL: keeps retrying auto-advance across polls instead of sticking forever (fast back-to-back script stages)', async () => {
-    // Root cause of the reported bug: the old check fired only in the exact tick the selected stage
-    // transitioned to done, searching forward for an already-active stage right then.
+    // A one-shot check at the exact done tick is not enough: the next stage may start later.
     let phase: 'running' | 'gap' | 'caught-up' = 'running'
     mockFetchForStatus(() => {
       if (phase === 'running') {
@@ -754,13 +697,13 @@ describe('App', () => {
         }
       }
       if (phase === 'gap') {
-        // s1 just finished; s2 hasn't started yet in this exact snapshot — nothing is active.
+        // Nothing is active in this snapshot yet.
         return {
           flow_name: 'demo',
           stages: [stageView('s1', 'Script 1', 'done'), stageView('s2', 'Script 2', 'pending'), stageView('s3', 'Script 3', 'pending')],
         }
       }
-      // s2 raced through to done too while nobody was watching; s3 is now active.
+      // s2 finished unseen; s3 is now active.
       return {
         flow_name: 'demo',
         stages: [stageView('s1', 'Script 1', 'done'), stageView('s2', 'Script 2', 'done'), stageView('s3', 'Script 3', 'running')],
@@ -776,14 +719,12 @@ describe('App', () => {
     act(() => {
       ws?.onmessage?.({ data: JSON.stringify({ type: 'stage_status_changed', data: { status: 'done' }, stage_id: 's1' }) })
     })
-    // Nothing downstream is active yet — selection correctly stays on s1 (not an error state).
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
 
     phase = 'caught-up'
     act(() => {
       ws?.onmessage?.({ data: JSON.stringify({ type: 'stage_status_changed', data: { status: 'running' }, stage_id: 's3' }) })
     })
-    // The old one-shot check would stay stuck on s1 forever here — this is the fix under test.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s3'))
   })
 
@@ -823,15 +764,13 @@ describe('App', () => {
           }),
         } as Response
       }
-      // Стадия ушла из running за время, пока юзер печатал заметку → 409.
+      // Стадия ушла из running, пока юзер печатал заметку: 409.
       if (url.includes('/revise')) {
         return { ok: false, status: 409, json: async () => ({}) } as Response
       }
         if (url.includes('/plan')) return { ok: true, text: async () => '' } as Response
       if (url.includes('/dialog')) return { ok: true, json: async () => [] } as Response
-      // /api/mesh/* — capability off by default (see mockFetchForStatus's own comment): without this the
-      // generic catch-all below would make useMeshRoster misread this test as mesh-enabled and swap the
-      // Revise composer's "Restart with note" button for the mesh-mode "Apply Revise" label.
+      // Mesh off: otherwise "Restart with note" becomes the mesh-mode "Apply Revise".
       if (url.includes('/api/mesh/')) return { ok: false, status: 404, json: async () => ({}) } as Response
 
       return { ok: true, json: async () => [] } as Response
@@ -840,7 +779,6 @@ describe('App', () => {
     render(<App />)
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
 
-    // Композер живёт только в ленте — открываем её.
     const feedTab = screen.getAllByRole('tab').find((t) => t.textContent === 'Feed')!
     fireEvent.click(feedTab)
 
@@ -848,8 +786,6 @@ describe('App', () => {
     fireEvent.change(composer, { target: { value: 'test note' } })
     fireEvent.click(screen.getByRole('button', { name: 'Restart with note' }))
 
-    // /revise вернул 409 — reviseStage отклонился, FeedComposer НЕ очистил поле:
-    // текст сохранён, юзер может повторить попытку.
     await waitFor(() => expect(composer).toHaveValue('test note'))
   })
 
@@ -867,7 +803,7 @@ describe('App', () => {
           }),
         } as Response
       }
-      // Стадия успела уйти из pausable-статуса за время между poll и кликом.
+      // Стадия ушла из pausable-статуса между poll и кликом.
       if (url.includes('/pause')) {
         pauses++
         return { ok: false, status: 409, json: async () => ({}) } as Response
@@ -940,7 +876,6 @@ describe('App', () => {
         withButtons(stageView('s2', 'Lint', 'running', { isScript: true })),
       ], [])
       render(<App />)
-      // The running script is auto-selected; its header has no button group.
       await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
       expect(screen.queryByRole('group', { name: 'Stage buttons' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: /^s1 / }))
@@ -961,7 +896,6 @@ describe('App', () => {
   describe('Stage note above the feed', () => {
     type Call = { url: string; body: { note?: string } }
 
-    // A run whose pending stage s2 keeps its note server-side: a POST to /note changes what /api/status reports.
     function mockNoteRun(calls: Call[], options: { noteStatus?: number; assistants?: boolean } = {}) {
       let saved = ''
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -1107,8 +1041,7 @@ describe('App', () => {
     })
   })
 
-  // The live configuration: the mesh answers, so the stage feed has a composer keyed by the selected stage next to
-  // the Stage note slot. These tests must see exactly one note block through stage switches and status polls.
+  // With the mesh on the composer is keyed by stage, next to the Stage note slot.
   describe('Stage note with the mesh on', () => {
     type RunState = { s1: string; s2: string; s1Note: string; s2Note: string; s2Started?: boolean; runId?: string }
 
@@ -1144,8 +1077,7 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name }))
       await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent(title))
     }
-    // A WebSocket event makes App reload /api/status right away instead of waiting for the 3 s poll; each event
-    // carries its own payload because identical consecutive events are deduplicated.
+    // Each event needs its own payload: identical consecutive events are deduplicated.
     let pollSeq = 0
     async function pollStatus(): Promise<void> {
       pollSeq += 1
@@ -1312,7 +1244,6 @@ describe('App', () => {
 
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
 
-    // WS никогда не открывался в этом тесте — connected остаётся false.
     expect(screen.getByText('Offline')).toBeInTheDocument()
     expect(screen.queryByText('thinking')).not.toBeInTheDocument()
 
@@ -1475,7 +1406,7 @@ describe('App', () => {
   })
 
   test('regression: idle_accumulated_ms with idle_since=null does not tick — the backend, not the client, decides what counts as idle', async () => {
-    // Показываем backend Idle без тика при idle_since=null.
+    // idle_since=null: Idle не тикает.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Upstream', 'running'), stageView('s2', 'Downstream', 'failed')],
@@ -1485,8 +1416,6 @@ describe('App', () => {
     }))
 
     render(<App />)
-    // Воркспейс авто-открывает стадию, ждущую действия: 'Downstream' — это attention-элемент и всплывает
-    // сам, а не 'Upstream'.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
     await waitFor(() => expect(document.getElementById('idle')).toHaveTextContent('00:00'))
   })
@@ -1524,7 +1453,7 @@ describe('App', () => {
       await vi.advanceTimersByTimeAsync(5000)
     })
 
-    // /api/status продолжает отвечать, поэтому отсутствие WS не замораживает Idle.
+    // /api/status отвечает, поэтому отсутствие WS не замораживает Idle.
     expect(document.getElementById('idle')).toHaveTextContent('00:05')
 
     vi.useRealTimers()
@@ -1559,7 +1488,6 @@ describe('App', () => {
   })
 
   test('Feed shows only the selected stage when selection changes', async () => {
-    // Feed больше не фильтрует общий поток через тумблер — она читает уже отфильтрованную стадией ленту.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Alpha', 'running'), stageView('s2', 'Beta', 'pending')],
@@ -1568,14 +1496,14 @@ describe('App', () => {
     render(<App />)
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
 
-    // agent_action не значим (не триггерит рефетч и смену выбора) — набиваем ленту.
+    // agent_action не триггерит рефетч и смену выбора.
     const ws = StubWebSocket.instances[StubWebSocket.instances.length - 1]
     act(() => {
       ws?.onmessage?.({ data: JSON.stringify({ type: 'agent_action', data: { tool: 'read_file', detail: 'a.ts' }, stage_id: 's1' }) })
       ws?.onmessage?.({ data: JSON.stringify({ type: 'agent_action', data: { tool: 'read_file', detail: 'b.ts' }, stage_id: 's2' }) })
     })
 
-    // Default view — Feed для выбранной s1: только её событие видно (tool-группа ленивая — раскрываем).
+    // tool-группа ленивая, раскрываем.
     await waitFor(() => expect(document.querySelector('#feed-content button.feed-tool-summary')).not.toBeNull())
     openToolGroups()
     await waitFor(() => expect(document.getElementById('feed-content')?.textContent).toContain('read_file a.ts'))
@@ -1605,7 +1533,6 @@ describe('App', () => {
   })
 
   test('a stale selection outside current stages falls back to the global Feed empty hint', async () => {
-    // Если выбранная стадия исчезла и активных нет, workspace показывает нейтральный empty hint.
     let swapped = false
     mockFetchForStatus(() =>
       swapped
@@ -1628,7 +1555,6 @@ describe('App', () => {
   })
 
   test('Cost tab: opening it hides the stage-scoped WorkspaceHeader and shows the cost report', async () => {
-    // Task 11: Cost — глобальный отчёт, не привязанный к выбранной стадии.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Propose', 'running')],
@@ -1663,8 +1589,7 @@ describe('App', () => {
   })
 
   test('Cost tab follows the contextual detail and beacon tabs', async () => {
-    // Живой ревью-баг: Cost был второй вкладкой сразу после Feed, поэтому detail-таб выбранной стадии и
-    // attention-маяк оказывались ПОСЛЕ Cost — Cost «застревала» посередине списка.
+    // Cost застревал посередине списка, впереди detail-таба и маяка.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [
@@ -1674,27 +1599,23 @@ describe('App', () => {
     }))
 
     render(<App />)
-    // Воркспейс авто-открывает ожидание s2.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
 
-    // Выбираем s1 — одновременно остаются Feed и маяк чужого ожидания.
     fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row') as HTMLElement)
 
     await waitFor(() => {
       const labels = screen.getAllByRole('tab').map((t) => t.textContent ?? '')
       expect(labels[0]).toBe('Feed')
       expect(labels[labels.length - 1]).toBe('Cost')
-      expect(labels).toContain('s1') // detail-вкладка завершённой s1
+      expect(labels).toContain('s1')
       expect(labels.some((l) => /Approval/.test(l))).toBe(true)
     })
 
-    // Клик по Cost по-прежнему активирует вкладку отчёта, даже будучи предпоследней.
     fireEvent.click(screen.getByRole('tab', { name: 'Cost' }))
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Cost' })).toHaveAttribute('aria-selected', 'true'))
   })
 
   test('FIX 1: Cost view never shows a redundant stage-detail tab alongside the attention beacon', async () => {
-    // Global Cost must not duplicate stage detail tabs; expected order is Feed, Approval, Cost.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Propose', 'awaiting_approval')],
@@ -1712,8 +1633,7 @@ describe('App', () => {
   })
 
   test('FIX 3: activating Cost from the RunMetrics "…" popover moves focus onto the Cost tab', async () => {
-    // Round-5 #6 спеки: after the popover closes and Cost opens, focus must land on the destination (the
-    // Cost tab button), not linger on the now out-of-context "…" disclosure button.
+    // Focus must land on the Cost tab, not linger on the "…" button.
     mockFetchForStatus(() => ({
       flow_name: 'demo',
       stages: [stageView('s1', 'Propose', 'running')],
@@ -1792,8 +1712,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Cost' }))
     const table = await screen.findByRole('table')
 
-    // Раскрываем несколько строк ВНУТРИ таблицы, а не любую кнопку с именем "Stage N" — в рейле слева тоже
-    // есть кнопки-строки с такими же именами.
+    // Только внутри таблицы: в рейле есть кнопки с теми же именами.
     const expandButtons = within(table).getAllByRole('button', { name: /^s\d+$/ })
     fireEvent.click(expandButtons[0] as HTMLElement)
     fireEvent.click(expandButtons[5] as HTMLElement)
@@ -1805,8 +1724,6 @@ describe('App', () => {
     expect(document.querySelector('.cost-panel-scroll')).not.toBeNull()
   })
 
-  // Task 6: клик по dialog_question/dialog_answer элементу ленты должен выбрать стадию вопроса и открыть
-  // её диалог — live-вопрос, если стадия сейчас awaiting_user_input, иначе read-only историю.
   test('клик по dialog_question в ленте для awaiting_user_input стадии выбирает её и показывает live-вопрос', async () => {
     mockFetchForStatus(() => ({
       flow_name: 'demo',
@@ -1817,17 +1734,13 @@ describe('App', () => {
     }))
 
     render(<App />)
-    // s2 — единственная стадия с attention-статусом → авто-открытие на маунте
-    // (rule 9) сразу фокусирует воркспейс на её live-вопросе.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
     expect(document.getElementById('dialog-section')).not.toBeNull()
 
-    // Возвращаемся в Feed вручную — сигнатура авто-открытия для s2 уже потрачена (rule 9: ровно один раз
-    // на прибытие), так что редьюсер не перебросит нас назад сам.
+    // Авто-открытие s2 уже потрачено (один раз на прибытие), редьюсер не вернёт нас сам.
     fireEvent.click(screen.getByRole('tab', { name: 'Feed' }))
     await waitFor(() => expect(document.getElementById('dialog-section')).toBeNull())
 
-    // Клик по Feed вернул выбор в attention-эпизод s2 — Feed выбранной стадии уже показывает события s2.
     const ws = StubWebSocket.instances[StubWebSocket.instances.length - 1]
     act(() => {
       ws?.onmessage?.({
@@ -1857,7 +1770,6 @@ describe('App', () => {
     }))
 
     render(<App />)
-    // s2 не в attention-статусе → авто-выбор оставляет активную s1, Feed открыт.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
     expect(document.getElementById('dialog-section')).toBeNull()
 
@@ -1879,11 +1791,9 @@ describe('App', () => {
 
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
     expect(document.getElementById('dialog-section')).not.toBeNull()
-    // История, не live-вопрос — баннер ожидания ответа не должен показываться.
     expect(screen.queryByText('Agent needs your input')).not.toBeInTheDocument()
   })
 
-  // Non-interactive стадия с auto_approve авто-ответила на вопрос агента.
   test('авто-ответ и вопрос завершённой auto_approve стадии навигируемы и переживают reload', async () => {
     const feedEvents = [
       {
@@ -1907,8 +1817,7 @@ describe('App', () => {
       },
     ]
 
-    // fetch маршрутизируется по URL: /api/status → payload; любой /api/events → feedEvents из истории;
-    // /dialog → полная запись вопроса и авто-ответа. Порядок веток важен (dialog до events).
+    // Порядок веток важен: dialog до events.
     function mockFetchForFeed() {
       return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
         const url = typeof input === 'string' ? input : (input as Request).url
@@ -1941,23 +1850,17 @@ describe('App', () => {
       })
     }
 
-    // Общие проверки, одинаковые до и после reload: выбрать завершённую s1,
-    // увидеть в ленте обе строки, кликнуть по каждой и попасть в один диалог.
     async function assertBothNavigableToDialog() {
-      // Авто-выбор берёт активную s2 (running). Выбираем завершённую s1 в рейле.
       await waitFor(() => expect(document.querySelector('[data-stage-id="s1"] .stage-row')).not.toBeNull())
       fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row') as HTMLElement)
 
-      // Лента показывает ОБЕ строки как кликабельные кнопки.
       const questionBtn = await screen.findByRole('button', { name: /Which backend\?/ })
       expect(await screen.findByRole('button', { name: /Use Postgres/ })).toBeInTheDocument()
 
-      // Клик по вопросу открывает диалог стадии s1.
       fireEvent.click(questionBtn)
       await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
       expect(document.getElementById('dialog-section')).not.toBeNull()
 
-      // Возврат в Feed и клик по авто-ответу открывает ТОТ ЖЕ диалог.
       fireEvent.click(screen.getByRole('tab', { name: 'Feed' }))
       const answerBtnAgain = await screen.findByRole('button', { name: /Use Postgres/ })
       fireEvent.click(answerBtnAgain)
@@ -1965,14 +1868,12 @@ describe('App', () => {
       expect(document.getElementById('dialog-section')).not.toBeNull()
     }
 
-    // До reload.
     mockFetchForFeed()
     const first = render(<App />)
     await waitFor(() => expect(screen.getByText('demo')).toBeInTheDocument())
     await assertBothNavigableToDialog()
 
-    // Reload: полностью размонтируем и монтируем заново. Никаких WS-сообщений
-    // не эмитим — контент обязан восстановиться ТОЛЬКО из HTTP-истории.
+    // WS-сообщения не эмитим: контент должен восстановиться только из HTTP-истории.
     first.unmount()
     render(<App />)
     await waitFor(() => expect(screen.getByText('demo')).toBeInTheDocument())
@@ -1980,10 +1881,8 @@ describe('App', () => {
   })
 
   test('pause on focus: focusing the composer pauses; sending continues before revise', async () => {
-    // Toggle-предпочтение читается из localStorage при монтировании.
     localStorage.setItem('afm.pauseOnFocus', 'true')
 
-    // Собираем порядок мутирующих POST-ов (pause/continue/revise) в один журнал.
     const posts: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -2013,7 +1912,6 @@ describe('App', () => {
       }
       if (url.includes('/plan')) return { ok: true, text: async () => '' } as Response
       if (url.includes('/dialog')) return { ok: true, json: async () => [] } as Response
-      // /api/mesh/* — capability off by default (see mockFetchForStatus's own comment).
       if (url.includes('/api/mesh/')) return { ok: false, status: 404, json: async () => ({}) } as Response
       return { ok: true, json: async () => [] } as Response
     })
@@ -2021,17 +1919,15 @@ describe('App', () => {
     render(<App />)
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
 
-    // Композер живёт в ленте — открываем её.
     const feedTab = screen.getAllByRole('tab').find((t) => t.textContent === 'Feed')!
     fireEvent.click(feedTab)
 
     const composer = screen.getByPlaceholderText(/the agent restarts this phase/i)
 
-    // Фокус → стадия ставится на паузу (POST /pause), владение отмечается.
     fireEvent.focus(composer)
     await waitFor(() => expect(posts).toContain('pause'))
 
-    // Отправка при владении: continue ДО revise.
+    // continue должен идти до revise.
     fireEvent.change(composer, { target: { value: 'note while paused' } })
     fireEvent.click(screen.getByRole('button', { name: 'Restart with note' }))
 
@@ -2040,7 +1936,7 @@ describe('App', () => {
   })
 
   test('pause on focus: a self-owned paused stage keeps the feed composer (draft) and does not auto-open the paused attention view', async () => {
-    // Наша pause при непустом draft сохраняет composer и подавляет auto-attention, чтобы не потерять ввод.
+    // Наша pause при непустом draft сохраняет composer и подавляет auto-attention.
     localStorage.setItem('afm.pauseOnFocus', 'true')
 
     let paused = false
@@ -2061,7 +1957,7 @@ describe('App', () => {
       }
       if (method === 'POST' && url.includes('/pause')) {
         posts.push('pause')
-        paused = true // следующий /api/status отдаст стадию уже на паузе
+        paused = true
         return { ok: true, json: async () => ({}) } as Response
       }
       if (method === 'POST' && url.includes('/continue')) {
@@ -2082,30 +1978,23 @@ describe('App', () => {
     const composer = screen.getByPlaceholderText(/the agent restarts this phase/i)
     fireEvent.focus(composer)
     fireEvent.change(composer, { target: { value: 'draft note' } })
-    // Дожидаемся, что pause применился (владение подтверждено).
     await waitFor(() => expect(posts).toContain('pause'))
 
-    // Blur с НЕпустым черновиком не возобновляет стадию (владение сохраняется).
     fireEvent.blur(composer)
 
-    // Сервер теперь отдаёт стадию на паузе; значимое WS-событие триггерит рефетч.
     const ws = StubWebSocket.instances[StubWebSocket.instances.length - 1]
     act(() => {
       ws?.onmessage?.({ data: JSON.stringify({ type: 'stage_status_changed', data: { status: 'paused' }, stage_id: 's1' }) })
     })
 
-    // Композер остался, черновик цел; воркспейс не ушёл в attention (Feed активна),
-    // и стадию никто не возобновил самопроизвольно.
     await waitFor(() => expect(screen.getByPlaceholderText(/the agent restarts this phase/i)).toHaveValue('draft note'))
     expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
     expect(posts).not.toContain('continue')
   })
 
-  // Используем настоящие focus()/blur(): fireEvent не меняет document.activeElement и не проверяет
-  // suppression.
+  // Настоящие focus()/blur(): fireEvent не меняет document.activeElement и не проверяет suppression.
 
-  // Хелпер: значимое WS-событие → App ре-запрашивает /api/status (мутируемый
-  // payload уже обновлён вызывающим ДО этого вызова).
+  // mutable payload обновляется вызывающим до вызова.
   function emitStageStatus(stageId: string, status: string): void {
     const ws = StubWebSocket.instances[StubWebSocket.instances.length - 1]
     act(() => {
@@ -2129,22 +2018,20 @@ describe('App', () => {
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
     fireEvent.click(screen.getByRole('tab', { name: 'Feed' }))
 
-    // Фокус composer'а через РЕАЛЬНЫЙ .focus() → useIsEditing=true (suppression).
+    // Только реальный .focus() даёт useIsEditing=true.
     const composer = screen.getByPlaceholderText(/the agent restarts this phase/i)
     act(() => composer.focus())
     expect(document.activeElement).toBe(composer)
     fireEvent.change(composer, { target: { value: 'my draft' } })
 
-    // Пока идёт ввод — s2 задаёт вопрос: он ОТКЛАДЫВАЕТСЯ (маяк), фокус не крадётся.
+    // Пока идёт ввод, вопрос s2 откладывается.
     asking = true
     emitStageStatus('s2', 'awaiting_user_input')
 
     await waitFor(() => expect(screen.getAllByRole('tab').some((t) => /Question/.test(t.textContent ?? ''))).toBe(true))
     expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
-    // Черновик цел — воркспейс не размонтировался под suppression.
     expect(screen.getByPlaceholderText(/the agent restarts this phase/i)).toHaveValue('my draft')
 
-    // Снятие фокуса — всё ещё актуальный вопрос авто-открывается.
     act(() => composer.blur())
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
     expect(document.getElementById('dialog-section')).not.toBeNull()
@@ -2168,19 +2055,16 @@ describe('App', () => {
     act(() => composer.focus())
     fireEvent.change(composer, { target: { value: 'my draft' } })
 
-    // Вопрос пришёл (отложен под фокусом), маяк засветился.
     asking = true
     emitStageStatus('s2', 'awaiting_user_input')
     await waitFor(() => expect(screen.getAllByRole('tab').some((t) => /Question/.test(t.textContent ?? ''))).toBe(true))
 
-    // Вопрос РАЗРЕШИЛСЯ до blur (ответ пришёл в другой вкладке/через API) —
-    // дожидаемся исчезновения маяка (снимок running применён).
+    // Вопрос разрешился до blur: ждём исчезновения маяка.
     asking = false
     emitStageStatus('s2', 'running')
     await waitFor(() => expect(screen.getAllByRole('tab').some((t) => /Question/.test(t.textContent ?? ''))).toBe(false))
 
-    // Только теперь blur: release нечего открывать — ни позднего auto-open, ни
-    // мелькнувшей навигации в Question (иначе detail-title стал бы 'Beta').
+    // Release нечего открывать.
     act(() => composer.blur())
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
@@ -2232,20 +2116,16 @@ describe('App', () => {
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
     fireEvent.click(screen.getByRole('tab', { name: 'Feed' }))
 
-    // Открываем модалку Files — anyModalOpen=true. Проводка App→hook, которую
-    // reducer-тест с абстрактным suppressed не доказывает.
+    // Проверяет проводку App→hook для anyModalOpen.
     fireEvent.click(screen.getByRole('button', { name: 'Open project files' }))
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
 
-    // Вопрос s2 приходит, пока открыт overlay: только светится, Feed под ним цел.
     asking = true
     emitStageStatus('s2', 'awaiting_user_input')
     await waitFor(() => expect(screen.getAllByRole('tab').some((t) => /Question/.test(t.textContent ?? ''))).toBe(true))
     expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
-    // Шорткат к ждущему действию виден в шапке модалки (Finding #4).
     expect(screen.getByRole('button', { name: /Question waiting/ })).toBeInTheDocument()
 
-    // Закрываем overlay — актуальный вопрос авто-открывается.
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
     expect(document.getElementById('dialog-section')).not.toBeNull()
@@ -2278,7 +2158,6 @@ describe('App', () => {
       if (method === 'POST' && url.includes('/revise')) { posts.push('revise'); return { ok: true, json: async () => ({}) } as Response }
       if (url.includes('/plan')) return { ok: true, text: async () => '' } as Response
       if (url.includes('/dialog')) return { ok: true, json: async () => [] } as Response
-      // /api/mesh/* — capability off by default (see mockFetchForStatus's own comment).
       if (url.includes('/api/mesh/')) return { ok: false, status: 404, json: async () => ({}) } as Response
       return { ok: true, json: async () => [] } as Response
     })
@@ -2287,46 +2166,38 @@ describe('App', () => {
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
     fireEvent.click(screen.getByRole('tab', { name: 'Feed' }))
 
-    // Фокус composer'а на A ставит НАШУ паузу (self-owned) и заносит черновик.
     const composer = screen.getByPlaceholderText(/the agent restarts this phase/i)
     act(() => composer.focus())
     fireEvent.change(composer, { target: { value: 'draft note' } })
     await waitFor(() => expect(posts).toContain('pause'))
 
-    // Статус отдаёт A на паузе → владение подтверждается (баннер паузы).
     emitStageStatus('s1', 'paused')
     await waitFor(() => expect(screen.getByText(/Stage paused/)).toBeInTheDocument())
 
-    // Blur с НЕпустым черновиком: владение сохраняется, а textarea-фокус снят —
-    // единственный источник suppression теперь selfOwnedActive, не useIsEditing.
+    // Suppression теперь держит только selfOwnedActive, не useIsEditing.
     act(() => composer.blur())
     expect(document.activeElement).not.toBe(composer)
 
-    // Пока держим owned-паузу — B задаёт вопрос: он ОТКЛАДЫВАЕТСЯ.
     s2Status = 'awaiting_user_input'
     emitStageStatus('s2', 'awaiting_user_input')
-    // Ждём именно ПРИМЕНЕНИЯ snapshot с вопросом B, а не маяка Paused самой A — иначе тест ложно-зелёный:
-    // условие уже выполнено паузой A ещё до того, как вопрос B вообще пришёл.
+    // Ждём snapshot с вопросом B, а не маяк Paused самой A: иначе тест ложно-зелёный.
     await waitFor(() =>
       expect(document.querySelector('[data-stage-id="s2"][data-status="awaiting_user_input"]')).not.toBeNull(),
     )
     expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByPlaceholderText(/the agent restarts this phase/i)).toHaveValue('draft note')
 
-    // Завершаем op отправкой (continue → revise): владение снимается.
     fireEvent.click(screen.getByRole('button', { name: 'Restart with note' }))
     await waitFor(() => expect(posts).toContain('revise'))
 
-    // Авторитетный статус: A снова running (владения нет), B всё ещё ждёт — отдельное событие (дедуп ленты
-    // схлопнул бы повтор того же status s2) → B авто-открывается.
+    // Отдельное событие: дедуп ленты схлопнул бы повтор того же status s2.
     emitStageStatus('s1', 'running')
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
     expect(document.getElementById('dialog-section')).not.toBeNull()
   })
 
   test('self-owned paused does not flash a false Paused panel after Send before /api/status catches up', async () => {
-    // Регрессия: handleSend снимает владение СРАЗУ после revise — до того как /api/status заменит
-    // локальный paused на running.
+    // handleSend снимает владение до того, как статус сменит paused на running.
     localStorage.setItem('afm.pauseOnFocus', 'true')
     let s1Status = 'running'
     const posts: string[] = []
@@ -2337,12 +2208,11 @@ describe('App', () => {
         return { ok: true, json: async () => ({ flow_name: 'demo', stages: [stageView('s1', 'Alpha', s1Status)] }) } as Response
       }
       if (method === 'POST' && url.includes('/pause')) { posts.push('pause'); s1Status = 'paused'; return { ok: true, json: async () => ({}) } as Response }
-      // continue НАМЕРЕННО не трогает s1Status — статус ещё не догнал (лаг).
+      // continue не трогает s1Status: имитируем лаг статуса.
       if (method === 'POST' && url.includes('/continue')) { posts.push('continue'); return { ok: true, json: async () => ({}) } as Response }
       if (method === 'POST' && url.includes('/revise')) { posts.push('revise'); return { ok: true, json: async () => ({}) } as Response }
       if (url.includes('/plan')) return { ok: true, text: async () => '' } as Response
       if (url.includes('/dialog')) return { ok: true, json: async () => [] } as Response
-      // /api/mesh/* — capability off by default (see mockFetchForStatus's own comment).
       if (url.includes('/api/mesh/')) return { ok: false, status: 404, json: async () => ({}) } as Response
       return { ok: true, json: async () => [] } as Response
     })
@@ -2355,15 +2225,13 @@ describe('App', () => {
     act(() => composer.focus())
     fireEvent.change(composer, { target: { value: 'draft note' } })
     await waitFor(() => expect(posts).toContain('pause'))
-    emitStageStatus('s1', 'paused') // A/paused приходит под нашим владением → consumed.
+    emitStageStatus('s1', 'paused')
     await waitFor(() => expect(screen.getByText(/Stage paused/)).toBeInTheDocument())
 
-    // Send: continue → revise, затем clearOp (владение снято) — А ещё paused.
     fireEvent.click(screen.getByRole('button', { name: 'Restart with note' }))
     await waitFor(() => expect(posts).toContain('revise'))
 
-    // Зазор: владение снято, suppression отпущен, A всё ещё paused. Триггерим refresh (тот же
-    // paused-статус).
+    // Зазор: владение снято, A всё ещё paused.
     emitStageStatus('s1', 'paused')
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
@@ -2383,13 +2251,11 @@ describe('App', () => {
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
     fireEvent.click(screen.getByRole('tab', { name: 'Feed' }))
 
-    // Фокус на checkbox тумблера паузы — клик сам по себе фокус в jsdom не
-    // гарантирует, поэтому .focus() + assert activeElement (denylist → не editing).
+    // Клик в jsdom не гарантирует фокус, поэтому .focus().
     const checkbox = screen.getByRole('checkbox')
     act(() => checkbox.focus())
     expect(document.activeElement).toBe(checkbox)
 
-    // Вопрос приходит — suppression'а нет, авто-открытие сразу.
     asking = true
     emitStageStatus('s2', 'awaiting_user_input')
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
@@ -2424,20 +2290,17 @@ describe('App', () => {
       return t as HTMLElement
     })
 
-    // Открываем маяк вручную (это ПОМЕЧАЕТ эпизод handled). Клик уводит фокус с
-    // composer'а — suppression от ввода снимается.
+    // Ручное открытие помечает эпизод handled и уводит фокус с composer'а.
     fireEvent.click(beacon)
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
     expect(document.getElementById('dialog-section')).not.toBeNull()
 
-    // Возвращаемся в Feed вручную.
     fireEvent.click(screen.getByRole('tab', { name: 'Feed' }))
     await waitFor(() => expect(document.getElementById('dialog-section')).toBeNull())
 
-    // Свежий суппрешн-free sync: эпизод s2 уже handled, поэтому фокус не крадётся — остаёмся на Feed.
+    // Эпизод s2 уже handled, поэтому фокус не крадётся.
     s3done = true
     emitStageStatus('s3', 'done')
-    // Ждём s3=done в DOM, доказывая применение refresh без suppression.
     await waitFor(() =>
       expect(document.querySelector('[data-stage-id="s3"][data-status="done"]')).not.toBeNull(),
     )
@@ -2446,8 +2309,6 @@ describe('App', () => {
   })
 
   test('Same-stage question after typing surfaces without a manual blur (reconcile-after-unmount)', async () => {
-    // Реальный репорт: одна стадия B; фокус в её composer'е, затем B сама уходит в awaiting_user_input →
-    // её composer размонтируется.
     let asking = false
     mockFetchForStatus(() => ({
       flow_name: 'demo',
@@ -2463,19 +2324,17 @@ describe('App', () => {
     expect(document.activeElement).toBe(composer)
     fireEvent.change(composer, { target: { value: 'half-typed' } })
 
-    // B → awaiting_user_input: composer B размонтируется, .blur() не вызываем.
+    // composer B размонтируется без blur().
     asking = true
     emitStageStatus('s1', 'awaiting_user_input')
 
-    // Reconcile-эффект схлопывает editing → вопрос B авто-открывается (не виснет).
+    // Reconcile-эффект схлопывает editing.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
     expect(document.getElementById('dialog-section')).not.toBeNull()
     expect(screen.getByText('Agent needs your input')).not.toBeNull()
   })
 
   test('New episode through the real pipeline: t2 under suppression defers, then auto-opens on blur', async () => {
-    // Suppression держится на ОТДЕЛЬНОЙ running-стадии A. Проверяет через реальный App→hook пайплайн, что
-    // updated_at-параметризация и episode-identity живут в проде.
     const t1 = '2026-09-30T10:00:00.000Z'
     const t2 = '2026-09-30T10:05:00.000Z'
     let bStatus = 'awaiting_user_input'
@@ -2489,19 +2348,16 @@ describe('App', () => {
     }))
 
     render(<App />)
-    // (1) B входит awaiting t1 БЕЗ фокуса → авто-открытие attention на B/t1.
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('sB'))
     expect(document.getElementById('dialog-section')).not.toBeNull()
 
-    // (2) Выбираем A, открываем Feed, фокусируем её composer (suppression).
     fireEvent.click(document.querySelector('[data-stage-id="sA"] .stage-row') as HTMLElement)
     fireEvent.click(screen.getByRole('tab', { name: 'Feed' }))
     const composer = screen.getByPlaceholderText(/the agent restarts this phase/i)
     act(() => composer.focus())
     expect(document.activeElement).toBe(composer)
 
-    // (3) B возвращается в running, затем снова awaiting с НОВЫМ эпизодом t2 —
-    // на снимке t2 composer A сфокусирован → t2 откладывается, Feed/A цел.
+    // Новый эпизод t2 при фокусе на composer A откладывается.
     bStatus = 'running'
     emitStageStatus('sB', 'running')
     await waitFor(() => expect(screen.getAllByRole('tab').some((t) => /Question/.test(t.textContent ?? ''))).toBe(false))
@@ -2513,14 +2369,12 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
     expect(document.getElementById('detail-title')).toHaveTextContent('sA')
 
-    // (4) Снятие фокуса — новый эпизод t2 авто-открывается.
     act(() => composer.blur())
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('sB'))
     expect(document.getElementById('dialog-section')).not.toBeNull()
   })
 
-  // SideAgentProvider оборачивает FileBrowserProvider (не наоборот) — проверяем, что оба провайдера
-  // смонтированы и видны их кнопки в шапке, когда обе capability включены.
+  // SideAgentProvider оборачивает FileBrowserProvider, не наоборот.
   test('renders both the Files and Assistant header buttons when both capabilities are on', async () => {
     mockFetchForStatus(() => ({
       flow_name: 'demo',
@@ -2536,9 +2390,7 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /open assistant/i })).toBeInTheDocument()
   })
 
-  // Agent Mesh, T7.3 — there is no status.capabilities.mesh field (unlike file_browser/side_agent above):
-  // useMeshRoster's own first-fetch probe IS the capability signal the Team tab gates on. These two tests
-  // are the end-to-end proof both directions of that probe actually drive the tab.
+  // There is no capabilities.mesh: the useMeshRoster probe is the capability signal.
   test('Agent Mesh T7.3: Team tab appears once the mesh probe succeeds, and opens the Team view', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -2631,7 +2483,6 @@ describe('App', () => {
 
     fireEvent.click(workspaceTabs().getByRole('tab', { name: 'Feed' }))
     fireEvent.click(workspaceTabs().getByRole('tab', { name: 'Team' }))
-    // Still the same in-flight send: a click does not start a second one.
     fireEvent.click(screen.getByRole('button', { name: /^Send/ }))
     expect(sendBodies).toHaveLength(1)
 
@@ -2660,19 +2511,16 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Team' }))
     await waitFor(() => expect(container.querySelector('.team-view')).not.toBeNull())
 
-    // Run B arrives while Team is shown, and B's mesh probe fails.
     meshUp = false
     runId = 'app-mesh-b'
     await waitFor(() => expect(screen.queryByRole('tab', { name: 'Team' })).toBeNull(), { timeout: 5000 })
     expect(container.querySelector('.team-view')).toBeNull()
   }, 15000)
 
-  // The repeating flow starts run B on the same port: the open tab follows it without a reload. B reuses the stage
-  // ID and restarts seq, so nothing of run A may leak into B — neither feed events, nor conversation messages
-  // (B's seq is below A's cursor), nor the draft written in A.
+  // Run B reuses the stage ID and restarts seq: nothing of run A may leak into it.
   test('a new run replaces the feeds, conversations and drafts of the previous run', async () => {
     let runId = 'app-feed-a'
-    // Distinct seq per run: equal (stage, seq) keys would let the merge hide a leaked event of run A.
+    // Distinct seq per run: equal keys would let the merge hide a leaked event.
     const event = (type: string, seq: number, detail: string) => ({ type, stage_id: 's1', seq, timestamp: '2026-10-22T10:00:00Z', data: { tool: 'text', detail } })
     const history = (): unknown[] => [runId === 'app-feed-a' ? event('agent_action', 2, 'feed of run A') : event('agent_action', 1, 'feed of run B')]
     const message = (seq: number, body: string) => ({ id: `m-${body}`, thread_id: 'mt-1', sender_id: 'run:t-1', recipient_ids: ['stage:s1'], kind: 'message', body, seq, created_at: '2026-10-22T10:00:00Z' })
@@ -2702,7 +2550,6 @@ describe('App', () => {
     fireEvent.change(await screen.findByRole('combobox', { name: /message the mesh/i }), { target: { value: 'draft of run A' } })
 
     runId = 'app-feed-b'
-    // The next status poll reports run B.
     await waitFor(() => expect(document.getElementById('feed-content')?.textContent).toContain('feed of run B'), { timeout: 5000 })
     await waitFor(() => expect(document.getElementById('feed-content')?.textContent).toContain('conversation of run B'), { timeout: 5000 })
     expect(document.getElementById('feed-content')?.textContent).not.toContain('run A')
@@ -2726,7 +2573,6 @@ describe('App', () => {
     fireEvent.click(workspaceTabs().getByRole('tab', { name: 'Feed' }))
 
     runId = 'app-run-b'
-    // The next status poll reports run B.
     await new Promise((resolve) => setTimeout(resolve, 2600))
     await waitFor(() => expect(container.querySelector('.team-view')).toBeNull(), { timeout: 3000 })
     fireEvent.click(workspaceTabs().getByRole('tab', { name: 'Team' }))
@@ -2748,7 +2594,6 @@ describe('App', () => {
       return { ok: true, json: async () => [] } as Response
     })
     render(<App />)
-    // The mesh probe has answered; the status has not.
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(screen.queryByRole('tab', { name: 'Team' })).toBeNull()
     releaseStatus()
@@ -2782,7 +2627,6 @@ describe('App', () => {
 
     fireEvent.click(workspaceTabs().getByRole('tab', { name: 'Feed' }))
     lastOther = 4
-    // The next roster and thread polls bring message 4 while the Feed is shown.
     await new Promise((resolve) => setTimeout(resolve, 3200))
     expect(isTeamUnread('app-keep-team', 'mt-keep', 4)).toBe(true)
 
@@ -2790,7 +2634,6 @@ describe('App', () => {
     expect(screen.getByPlaceholderText('Message QA…')).toHaveValue('unsent thought')
   }, 10000)
 
-  // A run with two stages, a collaboration-enabled mesh and a run agent to pick from the stage Feed's people panel.
   function mockPeopleRun() {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -2827,7 +2670,7 @@ describe('App', () => {
     })
   }
 
-  // Pins the viewport: the People panel is a drawer at (max-width: 1180px), a side panel above it.
+  // The People panel is a drawer at (max-width: 1180px).
   function stubPeopleViewport(narrow: boolean) {
     const listeners = new Set<() => void>()
     let isNarrow = narrow
@@ -2839,8 +2682,7 @@ describe('App', () => {
     }))
     return {
       resize(next: boolean) { act(() => { isNarrow = next; listeners.forEach((notify) => notify()) }) },
-      // Notifies the subscribers one at a time, each in its own act(): a render may be observed between two
-      // subscriptions to the same query, as with the separate change events of a real browser.
+      // A render may happen between two subscriptions to the same query, as in a real browser.
       resizeStepwise(next: boolean, afterEach: () => void, order: 'subscribed' | 'reversed') {
         isNarrow = next
         const notifiers = order === 'subscribed' ? [...listeners] : [...listeners].reverse()
@@ -2910,9 +2752,9 @@ describe('App', () => {
     expect(peoplePanel()).not.toHaveClass('open')
   })
 
-  // One media-query answer drives both the open flag and the drawer layout, whichever subscriber hears the change first.
+  // One media-query answer drives both the open flag and the drawer layout.
   describe.each(['subscribed', 'reversed'] as const)('people toggle: widening the window, subscribers notified in %s order', (order) => {
-    // Records every focus() call, wherever it lands: a resize must not move the focus at all.
+    // A resize must not move the focus at all.
     function trackFocusCalls() {
       const calls: HTMLElement[] = []
       const original = HTMLElement.prototype.focus
@@ -3014,8 +2856,7 @@ describe('App', () => {
     expect(Object.keys(localStorage).sort()).toEqual(storedBefore)
   })
 
-  // The stage Feed's people panel. A click on a person adds them to the Feed composer's recipients (Message
-  // mode); the Team tab keeps its own roster.
+  // A click on a person adds them to the Feed composer's recipients; the Team tab keeps its own roster.
   test('people panel: a click on a person addresses them in the current Feed composer', async () => {
     mockPeopleRun()
 
@@ -3035,8 +2876,6 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Show people' })).toHaveAttribute('aria-expanded', 'true')
   })
 
-  // Stage 3a: the stage's conversations are in its Feed; "↩ Reply in conversation" answers a message in the
-  // current Feed composer, addressed back to its author, in its thread.
   test('stage feed: a conversation message is shown and Reply in conversation fills the composer', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -3082,7 +2921,7 @@ describe('App', () => {
     await screen.findByRole('combobox', { name: /message the mesh/i })
     expect(within(screen.getByRole('group', { name: 'Recipients' })).getByText('@qa')).toBeInTheDocument()
     expect(sendAs().getByRole('button', { name: 'Chat' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getAllByText('Found a bug in parse()').length).toBeGreaterThan(1) // the bubble and the reply chip
+    expect(screen.getAllByText('Found a bug in parse()').length).toBeGreaterThan(1)
   })
 
   test('people panel: an agent just added can be picked before the next roster poll', async () => {
@@ -3111,7 +2950,6 @@ describe('App', () => {
           }),
         } as Response
       }
-      // The roster poll never learns about the new agent during this test.
       if (url.includes('/api/mesh/participants')) {
         return {
           ok: true,
@@ -3137,7 +2975,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add run agent' }))
 
     const added = await within(people).findByText('QA role')
-    // Shown by its alias right away, never as its internal id.
+    // Shown by alias right away, never as the internal id.
     expect(within(people).getByText('@qa-role')).toBeInTheDocument()
     fireEvent.click(added)
 
@@ -3146,8 +2984,7 @@ describe('App', () => {
     expect(screen.queryByText(/run:t-new/)).toBeNull()
   })
 
-  // A run agent added before the roster poll learns about it must count as an agent for the board's status
-  // projection in EVERY view: the same snapshot may not read Todo in Team's nested Board and Done in the Board tab.
+  // A run agent the roster poll has not seen must still count as an agent for board status in every view.
   function mockBoardWithNewAgentReport(): void {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -3172,7 +3009,6 @@ describe('App', () => {
           }),
         } as Response
       }
-      // The roster poll never learns about the new agent during these tests.
       if (url.includes('/api/mesh/participants')) {
         return {
           ok: true,
@@ -3243,8 +3079,7 @@ describe('App', () => {
     expect(await screen.findByLabelText('Done: 1')).toBeInTheDocument()
   })
 
-  // The split gate: Message for any non-script stage while the run is alive, Revise only where the Revise API
-  // takes it; no composer once the run has ended.
+  // Message for any non-script stage while the run is alive; Revise only where the API takes it.
   async function renderGate(stageStatus: string, runStatus: string): Promise<void> {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -3304,9 +3139,7 @@ describe('App', () => {
     expect(screen.queryByRole('combobox', { name: /message the mesh/i })).toBeNull()
   })
 
-  // Collaboration off (AFM_COLLABORATION=0) with the mesh still answering: the stage Feed looks as before the
-  // mesh — no People panel, no 👥 toggle, no conversations (not even requested), and the composer is the plain
-  // note-to-agent field (no Message/Revise tabs) that sends a Revise.
+  // Collaboration off with mesh answering: the Feed looks as before the mesh and conversations are not requested.
   function mockMeshRun(collaboration: boolean, requests: string[]) {
     return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -3359,7 +3192,6 @@ describe('App', () => {
 
     render(<App />)
     const note = await screen.findByPlaceholderText(/the agent restarts this phase/i)
-    // Give the roster probe and any stage-messages poll time to happen.
     await waitFor(() => expect(requests.some((r) => r.includes('/api/mesh/participants'))).toBe(true))
     await new Promise((r) => setTimeout(r, 50))
 
@@ -3393,13 +3225,11 @@ describe('App', () => {
     expect(screen.getByRole('group', { name: 'Show in the feed' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Send as' })).toBeInTheDocument()
     expect(requests.some((r) => r.includes('/api/mesh/stages/s1/messages'))).toBe(true)
-    // The stage conversation lives in the Feed: its log is read there, and there is no Discussion tab.
     await waitFor(() => expect(requests.some((r) => r.startsWith('GET') && r.includes('/api/stages/s1/discussion'))).toBe(true))
     expect(screen.queryByRole('tab', { name: 'Discussion' })).toBeNull()
   })
 
-  // The run-wide Board tab sits beside Team behind the same mesh probe, and Team's nested Board and the Board
-  // tab read ONE board poll owned by App.
+  // Team's Board and the Board tab read one board poll owned by App.
   function mockMeshBoardRun(requests: string[], board: () => Response | Promise<Response>) {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -3437,14 +3267,11 @@ describe('App', () => {
     expect(board).toHaveAttribute('aria-selected', 'true')
     expect(document.querySelector('.workspace-header')).toBeNull()
 
-    // A stage without a pending attention item must not pull the run-wide Board away.
     fireEvent.click(document.querySelectorAll<HTMLElement>('.stage-row')[1]!)
     expect(screen.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true')
     expect(document.querySelector('.workspace-header')).toBeNull()
   })
 
-  // mockMeshBoardRunWithStatus — mockMeshBoardRun with a custom /api/status responder, to vary
-  // collaboration_mode, delay the first status, or fail later polls.
   function mockMeshBoardRunWithStatus(requests: string[], status: () => Response | Promise<Response>) {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -3474,13 +3301,13 @@ describe('App', () => {
     })
     render(<App />)
 
-    // Before the first status: the roster probe already succeeds, the board must stay untouched.
+    // Before the first status the board must stay untouched.
     await waitFor(() => expect(requests.some((r) => r.includes('/api/mesh/participants'))).toBe(true))
     expect(boardRequests(requests)).toHaveLength(0)
 
     await act(async () => { releaseStatus() })
     await waitFor(() => expect(screen.getByText('demo')).toBeInTheDocument())
-    // Let the status-driven re-render and any board effect run before asserting the absence of a request.
+    // Let effects run before asserting the absence of a request.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
     expect(boardRequests(requests)).toHaveLength(0)
   })
@@ -3535,9 +3362,7 @@ describe('App', () => {
     expect(boardRequests(requests).length).toBeGreaterThanOrEqual(1)
   })
 
-  // mockModeRun — a mesh-on run with collaboration enabled whose collaboration_mode can change between status polls:
-  // stage s1 (running) with a stage conversation, a run agent and a counted board. hideAttachHelpers is the
-  // hide_attach_helpers status field; undefined omits it like an old backend.
+  // hideAttachHelpers undefined omits the status field, like an old backend.
   function mockModeRun(requests: string[], mode: () => string, hideAttachHelpers: () => boolean | undefined = () => undefined) {
     return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -3590,7 +3415,6 @@ describe('App', () => {
     mockModeRun(requests, () => 'assistants')
     render(<App />)
 
-    // The stage conversation still renders in the Feed, with the Chat / Restart with note composer.
     expect(await screen.findByText('Found a bug in parse()')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Send as' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /message the mesh/i })).toBeInTheDocument()
@@ -3619,8 +3443,7 @@ describe('App', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 
-  // Answers GET /api/assistant-profiles like the server: the stage context reports the stage's executor, the
-  // run level the run default. Everything else stays with mockModeRun.
+  // The stage context reports the stage's executor, the run level the run default.
   function mockProfilesByContext(profileRequests: string[]): void {
     const fetchMock = vi.mocked(globalThis.fetch)
     const base = fetchMock.getMockImplementation()!
@@ -3731,7 +3554,6 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'Attach helper…' })).toBeNull()
   })
 
-  // Adds a helper of stage s1 to the roster mockModeRun serves, so People has an existing helper to show.
   function mockHelperInRoster(): void {
     const fetchMock = vi.mocked(globalThis.fetch)
     const base = fetchMock.getMockImplementation()!
@@ -3802,7 +3624,6 @@ describe('App', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
 
     hide = true
-    // The next status poll (3s) delivers the flag.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 5000 })
     expect(header().queryByRole('button', { name: 'Attach helper…' })).toBeNull()
 
@@ -3846,13 +3667,11 @@ describe('App', () => {
     await waitFor(() => expect(requests.filter((r) => r.includes('/api/mesh/board')).length).toBeGreaterThanOrEqual(1))
 
     mode = 'assistants'
-    // The next status poll (3s) delivers the new mode.
     await waitFor(() => expect(screen.queryByRole('tab', { name: 'Team' })).toBeNull(), { timeout: 5000 })
 
     expect(screen.queryByRole('tablist', { name: 'Team' })).toBeNull()
     expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByText('Found a bug in parse()')).toBeInTheDocument()
-    // The previously selected stage stays selected (the Feed header shows it).
     expect(document.querySelector('.workspace-header')).toHaveTextContent('s1')
     const boardCallsAfterSwitch = requests.filter((r) => r.includes('/api/mesh/board')).length
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
@@ -3898,10 +3717,7 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Board' })).toBeInTheDocument()
   })
 
-  // mockRunConversationsRun — a mesh-on run whose threads cover every kind the Run conversations panel must
-  // tell apart: a run agent's own thread, a stage-origin thread and a stage agent's thread.
-  // agentToUserSeq — the seq of the run agent's newest explicit message to the human in `mt-run` (0: none), which
-  // the thread's summary reports as last_agent_to_user_message_seq and its history serves as a `request`.
+  // agentToUserSeq: seq of the newest explicit agent message to the human in `mt-run` (0: none).
   function mockRunConversationsRun(mode: () => string, stageStatus: () => string = () => 'running', agentToUserSeq: () => number = () => 0) {
     return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -3964,7 +3780,6 @@ describe('App', () => {
     const opener = await screen.findByRole('button', { name: 'Run conversations' })
     expect(opener).toHaveAttribute('aria-expanded', 'false')
     expect(opener).toHaveAttribute('aria-controls', 'run-conversations')
-    // Outside the tablist, which only holds tabs.
     expect(within(screen.getByRole('tablist', { name: 'Workspace' })).queryByRole('button', { name: 'Run conversations' })).toBeNull()
     expect(runConversationsPanel().inert).toBe(true)
     expect(runConversationsPanel()).not.toHaveClass('open')
@@ -3996,8 +3811,6 @@ describe('App', () => {
     })
   }
 
-  // RunConvScenario — a mesh-on `assistants` run whose roster the test edits between polls. requests records every
-  // mesh request, so a test can wait for completed roster polls before asserting that something is absent.
   type RunConvScenario = {
     runId: string
     stageStatus: string
@@ -4047,9 +3860,7 @@ describe('App', () => {
   }
 
   const rosterPolls = (scenario: RunConvScenario) => scenario.requests.filter((r) => r.endsWith('/api/mesh/threads')).length
-  // Roster poll N+1 starts only after poll N was applied, so waiting for two more requests proves that the snapshot
-  // of the first one reached the UI; an absence assertion before that would pass on the pre-poll state. The status
-  // is awaited first: before it the roster polls without a run id and its snapshot is dropped.
+  // Two more requests prove the first snapshot reached the UI. Status comes first: without a run id it is dropped.
   async function waitForAppliedRosterPoll(scenario: RunConvScenario): Promise<void> {
     await screen.findByText('demo')
     await waitForMoreRosterPolls(scenario, 2)
@@ -4219,7 +4030,6 @@ describe('App', () => {
     expect(document.activeElement).toBe(activeTab())
     expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
 
-    // With the drawer's dialog registration gone, the question is allowed to take the view.
     scenario.stageStatus = 'awaiting_approval'
     emitStageStatus('s1', 'awaiting_approval')
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'false'))
@@ -4236,7 +4046,7 @@ describe('App', () => {
     scenario.threads = []
     emitStageStatus('s1', 'running')
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Run conversations/ })).toBeNull(), { timeout: 8000 })
-    // The new run's roster is empty until its first poll; the absence only counts once that poll was applied.
+    // The new run's roster is empty until its first poll.
     await waitForMoreRosterPolls(scenario, 2)
     expectNoRunConversationsUi()
 
@@ -4305,7 +4115,7 @@ describe('App', () => {
     expect(runConversationsPanel()).toHaveClass('open')
     expect(within(runConversationsPanel()).getByPlaceholderText(/^Message /)).toHaveValue('my answer')
 
-    // Another stage: the panel belongs to the run, not to the selected stage.
+    // The panel belongs to the run, not the selected stage.
     fireEvent.click(document.querySelector('[data-stage-id="s2"] .stage-row') as HTMLElement)
     await waitFor(() => expect(document.querySelector('[data-stage-id="s2"]')).toHaveClass('active'))
     expect(runConversationsPanel()).toHaveClass('open')
@@ -4493,7 +4303,6 @@ describe('App', () => {
     await waitFor(() => expect(within(screen.getByRole('tablist', { name: 'Team' })).getByRole('tab', { name: /^Board/ })).toHaveTextContent('Board2'))
 
     fireEvent.click(workspaceTabs().getByRole('tab', { name: 'Board' }))
-    // The Board tab renders the same entries as three status lanes: both new tasks are Todo.
     expect(within(screen.getByRole('region', { name: 'Todo tasks' })).getAllByRole('button')).toHaveLength(2)
     expect(within(screen.getByRole('region', { name: 'Done tasks' })).queryAllByRole('button')).toHaveLength(0)
     expect(screen.getByText('0 of 2 tasks done')).toBeInTheDocument()
@@ -4529,9 +4338,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.queryByRole('tab', { name: 'Team' })).toBeNull())
   })
 
-  // Board dialogs are overlays like any other modal: an attention item that arrives while one is open only
-  // glows, even when focus sits on a checkbox or a button (not an editable field).
-  // gate — when set, /api/status answers only after it resolves (to land a status in the same batch as a click).
+  // An attention item arriving under a Board dialog only glows. gate delays the /api/status answer.
   type BoardAttentionRun = { asking: boolean; runId: string; boardFails: boolean; gate?: Promise<void> }
   function mockBoardAttentionRun(run: BoardAttentionRun) {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -4607,7 +4414,6 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true')
     expect(within(screen.getByRole('dialog', { name: 'New task' })).getByLabelText('Task')).toHaveValue('Half typed task')
 
-    // Closing the dialog releases the waiting question.
     fireEvent.click(within(screen.getByRole('dialog', { name: 'New task' })).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
   })
@@ -4635,7 +4441,6 @@ describe('App', () => {
     mockBoardAttentionRun(run)
     render(<App />)
 
-    // Run A: an agent is added from the people panel and A's task is on the board.
     const people = await screen.findByRole('navigation', { name: 'People' })
     fireEvent.click(within(people).getByRole('button', { name: 'Add run agent…' }))
     fireEvent.change(await screen.findByPlaceholderText('What should this run agent do?'), { target: { value: 'review' } })
@@ -4645,7 +4450,6 @@ describe('App', () => {
     await screen.findByRole('button', { name: 'Task of run-a, Todo' })
     expect(within(screen.getByRole('combobox', { name: 'Assignee' })).getByRole('option', { name: 'QA role' })).toBeInTheDocument()
 
-    // Run B: its first board fetch fails.
     run.runId = 'run-b'
     run.boardFails = true
     emitStageStatus('s1', 'running')
@@ -4658,8 +4462,7 @@ describe('App', () => {
     expect(within(screen.getByRole('combobox', { name: 'Assignee' })).queryByRole('option', { name: 'QA role' })).toBeNull()
   })
 
-  // The dialog opens and the status with a new question lands in ONE render: the attention sync of that very
-  // commit must already see the dialog.
+  // The attention sync of the same commit must already see the dialog.
   async function openWithQuestionInSameBatch(run: BoardAttentionRun, open: () => void): Promise<void> {
     let release!: () => void
     run.gate = new Promise<void>((resolve) => (release = resolve))

@@ -2,13 +2,12 @@ import path from 'node:path';
 import { desktopDir, Mutex, readJSON, writeJSON } from './files.js';
 import { stageKey, stillUnconfirmed, unconfirmedKeys } from './unconfirmed.js';
 
-// Bound on resolved history; requests still pending are always kept, so the set can exceed it.
+// Bounds resolved history only; pending requests are always kept.
 const SEEN_LIMIT = 500;
-// More new requests than this in one snapshot become a single summary banner.
 const BANNER_LIMIT = 5;
 const DOCK_KINDS = new Set(['question', 'approval', 'decision']);
 
-// Fixed text per kind: banners never carry question text, artifacts or secrets.
+// Banners never carry question text, artifacts or secrets.
 export const TEXT = {
   question: { title: 'AFM needs your answer', waiting: 'an answer' },
   approval: { title: 'AFM needs your approval', waiting: 'your approval' },
@@ -17,16 +16,14 @@ export const TEXT = {
   finished: { title: 'An AFM run finished', waiting: 'nothing more' },
 };
 
-// Turns new attention items into one banner each. Pure main-process logic: Electron is injected as `show`.
 export class Notifier {
-  // `claimed(item, snapshot)` is true when a watch task reports the same event, which then owns the banner.
-  // `visible(item)` tells whether the user already looks at that stage; `settings` is the notifications preference.
+  // `claimed` is true when a watch task owns the banner; `visible` when the user already sees the stage.
   constructor({ home, show, visible = () => false, claimed = () => false, settings, dock }) {
     this.file = path.join(desktopDir(home), 'notified.json');
     Object.assign(this, { show, visible, claimed, settings, dock });
     this.lock = new Mutex();
     this.seen = null;
-    // Open stages whose request had no identity in the first snapshot; see unconfirmed.js.
+    // Stages whose request had no identity in the first snapshot; see unconfirmed.js.
     this.unconfirmed = new Set();
     this.dockPending = false;
   }
@@ -38,11 +35,11 @@ export class Notifier {
     this.#updateDock(attention);
   }
 
-  // Items of one kind and request are announced once, also across reconnects and restarts.
+  // Announced once, also across reconnects and restarts.
   #key(item) { return [item.runKey, item.stageId, item.kind, item.requestAt].join('|'); }
 
   onSnapshot(snapshot) {
-    // Without the host there is no real attention list, so nothing is new and nothing is seeded.
+    // Without the host there is no attention list, so nothing is seeded.
     if (snapshot.host.error || snapshot.host.state !== 'connected') return Promise.resolve();
     return this.lock.run(async () => {
       this.#updateDock(snapshot.attention);
@@ -54,19 +51,19 @@ export class Notifier {
       const identified = snapshot.attention.filter(item => item.requestAt);
       if (first) this.unconfirmed = unconfirmedKeys(snapshot.attention);
       const unseen = identified.filter(item => !this.seen.has(this.#key(item)));
-      // The first identity of a question that was already open is remembered, not announced.
+      // The first identity of an already open question is remembered, not announced.
       const fresh = unseen.filter(item => !this.unconfirmed.has(stageKey(item)));
       this.unconfirmed = stillUnconfirmed(this.unconfirmed, snapshot.attention);
       for (const item of unseen) this.seen.set(this.#key(item), 1);
       if (!unseen.length && !first) return;
-      // Only resolved history is evicted: a request still pending must not return as new after a reconnect.
+      // Evict only resolved history: a pending request must not return as new after a reconnect.
       const pending = new Set(identified.map(found => this.#key(found)));
       for (const key of this.seen.keys()) {
         if (this.seen.size <= SEEN_LIMIT) break;
         if (!pending.has(key)) this.seen.delete(key);
       }
       await writeJSON(this.file, Object.fromEntries(this.seen));
-      // Questions already pending when Desktop starts are in the queue, not a burst of banners.
+      // Questions pending at startup are queued, not a burst of banners.
       if (first) return;
       const wanted = fresh.filter(item => this.#wanted(item));
       // A watch owns the banner, not the Dock signal.

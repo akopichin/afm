@@ -11,7 +11,6 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-// tokenRecordingActions notes the bearer token the Wait request of the real route carried in its context.
 type tokenRecordingActions struct {
 	*fakeAgentMeshActions
 	waitToken string
@@ -22,8 +21,7 @@ func (a *tokenRecordingActions) Wait(ctx context.Context, requestID, actor strin
 	return a.fakeAgentMeshActions.Wait(ctx, requestID, actor, req)
 }
 
-// The orchestrator decides a wait against the invocation whose token authenticated it, so the route hands the token
-// down in the context of the Wait action.
+// The orchestrator decides a wait against the invocation whose token authenticated it.
 func TestAgentMesh_Wait_CarriesTheAuthenticatingTokenToTheAction(t *testing.T) {
 	fake := newFakeAgentMeshActions()
 	fake.tokens["tok-1"] = "stage:impl"

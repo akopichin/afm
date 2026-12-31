@@ -41,7 +41,6 @@ func TestCheckStagePlan_Empty(t *testing.T) {
 }
 
 func TestCheckStagePlan_Errors(t *testing.T) {
-	// one is a plan with the given stages.
 	one := func(stages string) string { return `{"version": 1, "stages": [` + stages + `]}` }
 	const rye = `{"id": "rye", "template": "bake"}`
 	cases := []struct {

@@ -9,7 +9,6 @@ import (
 func TestWriter_SecretSplitAcrossWrites(t *testing.T) {
 	var buf bytes.Buffer
 	w := NewWriter(&buf, []string{"topsecret"})
-	// секрет, разорванный между двумя Write, тоже редактируется
 	if _, err := w.Write([]byte("before top")); err != nil {
 		t.Fatal(err)
 	}
@@ -49,8 +48,6 @@ func TestWriter_FullSecretOneWrite(t *testing.T) {
 	}
 }
 
-// TestWriter_SecretAtStartMiddleEnd — секрет в начале, середине и конце потока
-// (в одном Write) редактируется во всех позициях.
 func TestWriter_SecretAtStartMiddleEnd(t *testing.T) {
 	for name, input := range map[string]string{
 		"start":  "SEKRET tail",
@@ -77,8 +74,6 @@ func TestWriter_SecretAtStartMiddleEnd(t *testing.T) {
 	}
 }
 
-// TestWriter_MultipleOccurrences — несколько вхождений одного секрета все
-// заменяются.
 func TestWriter_MultipleOccurrences(t *testing.T) {
 	var buf bytes.Buffer
 	w := NewWriter(&buf, []string{"abc"})
@@ -101,8 +96,7 @@ func TestWriter_BoundedMemoryOnLargeStream(t *testing.T) {
 	var buf bytes.Buffer
 	secret := "topsecret"
 	w := NewWriter(&buf, []string{secret})
-	// Большой поток без '\n', секрет где-то в середине: buf хвост должен
-	// оставаться ограниченным (≤ maxLen-1), а секрет всё равно отредактирован.
+	// Без '\n' хвост buf должен оставаться ≤ maxLen-1.
 	chunk := strings.Repeat("x", 8192)
 	if _, err := w.Write([]byte(chunk)); err != nil {
 		t.Fatal(err)
@@ -129,7 +123,7 @@ func TestWriter_BoundedMemoryOnLargeStream(t *testing.T) {
 }
 
 func TestMarker_FallsBackWhenSecretIsSubstringOfCandidates(t *testing.T) {
-	// Секрет совпадает с содержимым маркера-кандидата → нужен безопасный фолбэк.
+	// Секрет совпадает с маркером-кандидатом: нужен фолбэк.
 	secrets := []string{"REDACTED"}
 	m := marker(secrets)
 	if strings.Contains(m, "REDACTED") {
@@ -138,8 +132,6 @@ func TestMarker_FallsBackWhenSecretIsSubstringOfCandidates(t *testing.T) {
 }
 
 func TestMarker_RejectsCandidateThatIsSubstringOfAnotherSecret(t *testing.T) {
-	// Секрет "a[REDACTED]b" содержит стандартный маркер как подстроку —
-	// marker обязан пропустить его (условие (в), Finding #2).
 	overlapping := "a[REDACTED]b"
 	secrets := []string{"QR", overlapping}
 	m := marker(secrets)
@@ -159,8 +151,7 @@ func TestWriter_NoSynthesisAcrossFlushedBoundary(t *testing.T) {
 	if w.marker == DefaultMarker {
 		t.Fatalf("Writer must not pick a marker that is a substring of overlapping, got %q", w.marker)
 	}
-	// "aQ" flush-ит "a", затем "Rb" достраивает "QR" -> marker, стыкуясь с уже сброшенным "a" и последующим
-	// "b" — именно граница, которую пропускала старая проверка.
+	// "aQ" сбрасывает "a", затем "Rb" достраивает "QR": marker на стыке с "a" и "b" не должен собрать секрет.
 	if _, err := w.Write([]byte("aQ")); err != nil {
 		t.Fatal(err)
 	}

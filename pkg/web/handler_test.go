@@ -18,8 +18,7 @@ import (
 func TestHandler_ServesReactBundle(t *testing.T) {
 	handler := NewHandler(HandlerConfig{})
 
-	// Шаг 1. GET /assets/ через fileServer возвращает HTML-листинг каталога
-	// (http.FileServer отдаёт directory listing), значит каталог существует.
+	// Имя бандла берём из листинга каталога, который отдаёт http.FileServer.
 	dirReq := httptest.NewRequest("GET", "/assets/", nil)
 	dirW := httptest.NewRecorder()
 	handler.ServeHTTP(dirW, dirReq)
@@ -30,7 +29,6 @@ func TestHandler_ServesReactBundle(t *testing.T) {
 		t.Fatalf("GET /assets/: в листинге нет .js-бандла (body=%q)", dirW.Body.String())
 	}
 
-	// Шаг 2. Извлечь имя бандла из листинга и запросить его напрямую.
 	bundleName := extractFirstJSBundle(dirW.Body.String())
 	if bundleName == "" {
 		t.Fatal("не удалось извлечь имя .js-бандла из листинга /assets/")
@@ -46,8 +44,6 @@ func TestHandler_ServesReactBundle(t *testing.T) {
 	}
 }
 
-// extractFirstJSBundle достаёт первое имя вида index-<hash>.js из HTML-листинга
-// http.FileServer (формат "<a href="index-HASH.js">"). Возвращает "" если не нашёл.
 func extractFirstJSBundle(listing string) string {
 	const marker = `href="`
 	start := strings.Index(listing, marker)
@@ -98,16 +94,13 @@ func TestHandler_IndexDefaultTheme(t *testing.T) {
 	}
 }
 
-// permanentStylesheets — структурный CSS, который доставляется ПОСТОЯННОЙ ссылкой мимо скина: skin_dir
-// заменяет основной stylesheet, а модалка бокового агента и чат-композеры должны оставаться свёрстанными.
-// marker — правило, которое обязано быть в файле.
+// CSS, который подключается мимо скина: skin_dir не должен ломать вёрстку. marker — правило, обязательное в файле.
 var permanentStylesheets = []struct{ path, marker string }{
 	{"side-agent.css", ".side-agent-modal"},
 	{"chat-composer.css", ".chat-composer-row"},
 }
 
-// Постоянные ссылки есть в index (их добавляет index.dev.html, сборка переносит в index.html), а файлы
-// реально отдаются: HTML-only проверка не поймала бы 404 из-за отсутствия файла в //go:embed.
+// Проверка одного HTML не поймала бы файл, забытый в //go:embed.
 func TestHandler_PermanentStylesheetsLinkedAndServed(t *testing.T) {
 	handler := NewHandler(HandlerConfig{})
 
@@ -132,7 +125,6 @@ func TestHandler_PermanentStylesheetsLinkedAndServed(t *testing.T) {
 	}
 }
 
-// При custom skin постоянные таблицы стилей всё равно подключены и отдаются из web.FS.
 func TestHandler_PermanentStylesheetsSurviveSkinDir(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.css"), []byte(`:root{--x:1;}`), 0644); err != nil {
@@ -238,8 +230,6 @@ func TestHandler_ServesBaseSkinPartial(t *testing.T) {
 	}
 }
 
-// Скины отдаются с фиксированными именами и меняются между пересборками — браузер не должен кэшировать
-// старый CSS. Проверяем no-store и на CSS скина, и на index.html.
 func TestHandler_SkinsAndIndexAreNotCached(t *testing.T) {
 	handler := NewHandler(HandlerConfig{})
 

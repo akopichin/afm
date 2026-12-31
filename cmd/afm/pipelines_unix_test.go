@@ -13,14 +13,13 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// A named pipe referenced by a package would hang any code that opens it; loading must reject the reference by name.
-// Each case puts a FIFO at the exact path the reference names, so a regression blocks instead of failing with ENOENT;
-// inspect runs as a child that startAfmChild's cleanup kills and reaps, since a blocked open(2) cannot be cancelled.
+// Opening a referenced FIFO would hang: it sits at the exact path, so a regression blocks instead of ENOENT.
+// A blocked open(2) cannot be cancelled, so inspect runs as a child that cleanup kills.
 func TestPipelinesInspectNeverOpensFifoReferences(t *testing.T) {
 	manifest := "schema_version: 2\nname: tpkg\nversion: 1\nentrypoint: flow.yaml\nagents: agents.yaml\n"
 	cases := []struct {
 		name string
-		// recipe builds the recipe YAML given the pipe path; fifoPath is the pipe's location given the package dir.
+		// fifo is the pipe's location given the package dir.
 		recipe   func(fifo string) string
 		fifoPath func(pkgDir string) string
 		want     string
@@ -38,7 +37,7 @@ func TestPipelinesInspectNeverOpensFifoReferences(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			pf := newPipelineFixture(t)
-			// The directory is fixed by writePackage, so write the package first and add the pipe at its target.
+			// writePackage fixes the directory, so the pipe is added afterwards.
 			dir := pf.writePackage("tpkg", "pkgflow", map[string]string{pipeline.ManifestFile: manifest, "agents.yaml": "docker:\n  agents:\n    tpkg-a: {type: claude, model: m}\n"})
 			fifo := tc.fifoPath(dir)
 			if err := syscall.Mkfifo(fifo, 0o600); err != nil {
@@ -48,7 +47,7 @@ func TestPipelinesInspectNeverOpensFifoReferences(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "agents.yaml"), []byte(agents), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			// The fixture's HOME, so the snapshot inspect caches is unlocked by the fixture's cleanup.
+			// The fixture's HOME, so its cleanup unlocks the snapshot inspect caches.
 			child := startAfmChild(t, pf.root, []string{"HOME=" + pf.home}, "pipelines", "inspect", "--dir", pf.root, dir)
 			select {
 			case <-child.done:

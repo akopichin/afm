@@ -4,7 +4,7 @@ import { renderPlainMarkdown } from '../plan-panel/markdown'
 import { MessageTime } from '../message-time/MessageTime'
 import type { ActivityRowState } from '../../hooks/use-assistant-activity'
 
-// Past these sizes a row is clamped until the reader expands it: tool inputs can be multi-KB heredocs.
+// Tool inputs can be multi-KB heredocs, so rows are clamped.
 const TOOL_COLLAPSE_CHARS = 120
 const TEXT_COLLAPSE_CHARS = 300
 const TEXT_COLLAPSE_LINES = 6
@@ -16,7 +16,6 @@ function isLong(entry: AssistantActivityEntry): boolean {
   return entry.detail.length > TOOL_COLLAPSE_CHARS || entry.detail.includes('\n')
 }
 
-// formatDuration renders a tool duration in whole seconds, then minutes and seconds.
 function formatDuration(ms: number): string {
   const seconds = Math.round(ms / 1000)
   if (seconds < 1) return '<1s'
@@ -24,7 +23,7 @@ function formatDuration(ms: number): string {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
-// stateLabel is the outcome text of a row; a tool row without an outcome never claims success.
+// A tool row without an outcome never claims success.
 function stateLabel(state: ActivityRowState, entry: AssistantActivityEntry, durationMs: number | null): string | null {
   const exit = entry.exitCode === undefined ? '' : ` · exit ${entry.exitCode}`
   switch (state) {
@@ -41,20 +40,19 @@ function stateLabel(state: ActivityRowState, entry: AssistantActivityEntry, dura
 }
 
 type AssistantActivityRowProps = {
-  // Stable id of the row across updates of its entry; the feed finds the row by it to keep the scroll position.
+  // The feed finds the row by it to keep the scroll position.
   rowKey: string
   entry: AssistantActivityEntry
   state: ActivityRowState
   durationMs: number | null
-  // Already formatted by the caller, so a primitive prop keeps the memoized row from re-rendering.
+  // A primitive prop keeps the memoized row from re-rendering.
   gap: string
   firstEvent: boolean
-  // Called before a row expands: the feed must stop following the bottom, or the new text scrolls out of view.
+  // The feed must stop following the bottom first.
   onBeforeExpand: () => void
 }
 
-// AssistantActivityRow — one saved action of a helper: its message (Markdown) or a compact tool line. Memoized
-// because a feed holds up to 2000 rows while the status line ticks every second.
+// Memoized: a feed holds up to 2000 rows while the status line ticks every second.
 export const AssistantActivityRow = memo(function AssistantActivityRow({ rowKey, entry, state, durationMs, gap, firstEvent, onBeforeExpand }: AssistantActivityRowProps): ReactElement {
   const [expanded, setExpanded] = useState(false)
   const bodyId = useId()
@@ -63,7 +61,7 @@ export const AssistantActivityRow = memo(function AssistantActivityRow({ rowKey,
   const label = stateLabel(state, entry, durationMs)
   const long = !submitted && isLong(entry)
   const collapsed = long && !expanded
-  // Never given to the renderer as HTML: it is the same html:false Markdown path the stage feed uses.
+  // Same html:false Markdown path as the stage feed: detail is never raw HTML.
   const html = useMemo(() => (isText ? renderPlainMarkdown(entry.detail) : ''), [isText, entry.detail])
 
   function toggle(): void {

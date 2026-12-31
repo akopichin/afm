@@ -20,8 +20,7 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// writeLimitedCodexHelper writes a "codex-as-claude" script whose every turn hits the claude-style usage limit
-// (the structured rate_limit_event + api_error the executor recognises), resetting an hour from now.
+// Every turn hits the claude-style usage limit, resetting at resetAt.
 func writeLimitedCodexHelper(t *testing.T, resetAt time.Time) string {
 	t.Helper()
 	script := "#!/bin/sh\ncat >/dev/null\n" +
@@ -34,8 +33,7 @@ func writeLimitedCodexHelper(t *testing.T, resetAt time.Time) string {
 	return dir
 }
 
-// A helper task that hit a usage limit sits in queued; the dashboard reader gives it the SAME small quota view as a
-// stage (provider/window/source/until), not the journal's whole QuotaWait.
+// The small quota view (provider/window/source/until), not the journal's whole QuotaWait.
 func TestCollaborationReader_ParkedHelperExposesTheSmallQuotaView(t *testing.T) {
 	resetAt := time.Now().Add(time.Hour).Truncate(time.Second)
 	t.Setenv("PATH", writeLimitedCodexHelper(t, resetAt)+string(os.PathListSeparator)+os.Getenv("PATH"))

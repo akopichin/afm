@@ -22,13 +22,10 @@ import (
 	"github.com/akopichin/afm/contracts/state"
 )
 
-// Цикл repeat (S3.T1): проход флоу повторяется только после успешного рана, flow.yaml перечитывается перед
-// каждым новым циклом, а несовместимые правки останавливают процесс до создания run dir. Тесты гоняют настоящий
-// executeFlow на script-стадиях — без агентов и без Docker.
+// Тесты гоняют настоящий executeFlow на script-стадиях, без агентов и Docker.
 
 const loopTestTimeout = 60 * time.Second
 
-// cycleFixture — изолированный afm-root: flow.yaml, журнал hook-событий и счётчик запусков стадии.
 type cycleFixture struct {
 	t        *testing.T
 	root     string
@@ -36,7 +33,7 @@ type cycleFixture struct {
 	hookLog  string
 	tickLog  string
 	created  []string // run IDs, которые вернул последний fx.run
-	// forceNewRun — как clear-флаги CLI: первый цикл не продолжает найденный ран.
+	// Как clear-флаги CLI.
 	forceNewRun bool
 }
 
@@ -57,15 +54,14 @@ func newCycleFixture(t *testing.T) *cycleFixture {
 	}
 }
 
-// flowSpec описывает тестовый флоу из одной script-стадии tick и flow-хука, пишущего payload в hookLog.
 type flowSpec struct {
 	name        string // по умолчанию "rp"
 	repeat      string // значение после "repeat:"; "" — ключ не пишется
 	rootDir     string
-	script      string // по умолчанию — дописать строку в tickLog
+	script      string // по умолчанию дописывает строку в tickLog
 	hookEnv     string // YAML-значение env у хука: `{TOKEN: "env:X"}`; "" — без env
-	hookExtra   string // shell-хвост команды хука, например "; printenv TOKEN >> log"
-	extraStages string // сырые YAML-элементы списка stages
+	hookExtra   string // shell-хвост команды хука
+	extraStages string // сырые YAML-элементы stages
 }
 
 func (fx *cycleFixture) flowYAML(s flowSpec) string {
@@ -107,7 +103,7 @@ func (fx *cycleFixture) write(name, body string) string {
 	return p
 }
 
-// replaceFlowScript — скрипт стадии tick, подменяющий flow.yaml содержимым next.yaml.
+// Подменяет flow.yaml содержимым next.yaml.
 func (fx *cycleFixture) swapFlowScript() string {
 	return fmt.Sprintf("echo tick >> %s\ncp %s %s", fx.tickLog, filepath.Join(fx.root, "next.yaml"), fx.flowPath)
 }
@@ -132,7 +128,6 @@ func (fx *cycleFixture) run(ctx context.Context, cfg config.Config) error {
 	return err
 }
 
-// runWithTimeout защищает тест от зависшего цикла.
 func (fx *cycleFixture) runWithTimeout(cfg config.Config) error {
 	fx.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), loopTestTimeout)
@@ -297,8 +292,7 @@ func TestRepeatLoop_WithoutRepeatRunsOnce(t *testing.T) {
 	}
 }
 
-// failingSecondStage — флоу, второй стадии которого не удаётся создать каталог: ран падает сразу, без трёх
-// повторов script-стадии с паузами 1/2/3 с.
+// Ран падает сразу, без трёх повторов script-стадии с паузами.
 func (fx *cycleFixture) failingSecondStage(repeat string) string {
 	return fx.flowYAML(flowSpec{
 		repeat:      repeat,
@@ -335,8 +329,7 @@ func TestRepeatLoop_FailedRunWithoutRepeatKeepsExitSemantics(t *testing.T) {
 	wantEvents(t, fx.eventTypes(), "flow_started", "flow_failed")
 }
 
-// resumableScript держит стадию на месте, пока нет файла-маркера: первый процесс прерывается посреди рана, а
-// продолженный ран (граф и скрипт заморожены в его registry) проходит сразу.
+// Первый процесс прерывается посреди рана, продолженный (скрипт заморожен в registry) проходит сразу.
 func (fx *cycleFixture) resumableScript() string {
 	return fmt.Sprintf("echo tick >> %s\n[ -f %s ] || exec sleep 60", fx.tickLog, filepath.Join(fx.root, "go"))
 }
@@ -465,8 +458,7 @@ func TestRepeatLoop_DashboardOpensTabOncePerProcess(t *testing.T) {
 	prevGrace := interCycleDrainGrace
 	interCycleDrainGrace = 10 * time.Millisecond
 	t.Cleanup(func() { interCycleDrainGrace = prevGrace })
-	// Финальная пауза dashboard (5 с) после последнего цикла тесту не нужна; настоящий drainDashboard
-	// тест не ждёт, в отличие от отмены контекста, после фикса S3.T1 означающей Ctrl+C.
+	// Пауза dashboard тесту не нужна, а отмена контекста означает Ctrl+C: подменяем drainDashboard.
 	prevDrain := drainDashboard
 	drainDashboard = func(context.Context, func() int) {}
 	t.Cleanup(func() { drainDashboard = prevDrain })
@@ -545,7 +537,7 @@ func TestRepeatLoop_ReloadAppliesNewHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Каждый цикл доставляет хуку два события: старт и финиш.
+	// Старт и финиш на каждый цикл.
 	if got, want := strings.Fields(string(data)), []string{"old", "old", "new", "new"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("hook version per delivery = %v, want %v: cycle 2 must run the reloaded hook", got, want)
 	}
@@ -701,8 +693,6 @@ func TestRepeatContinues(t *testing.T) {
 	}
 }
 
-// --- reload compatibility ---
-
 func stageWithCommand(id, command string) flow.Stage {
 	return flow.Stage{ID: id, Command: command}
 }
@@ -833,8 +823,6 @@ func TestCarryHookEnv(t *testing.T) {
 	}
 }
 
-// --- Docker: transport читается один раз ---
-
 func TestRepeatLoop_ContainerReusesTransportAcrossCycles(t *testing.T) {
 	fx := newCycleFixture(t)
 	t.Setenv("AFM_IN_DOCKER", "1")
@@ -843,7 +831,7 @@ func TestRepeatLoop_ContainerReusesTransportAcrossCycles(t *testing.T) {
 	t.Setenv("AFM_BROWSER_TRANSPORT_TOKEN", "browser-token")
 	t.Setenv("AFM_BROWSER_EPOCH", "epoch-1")
 	envLog := filepath.Join(fx.root, "hook-env.txt")
-	// Команда хука читает свой env: без перенесённого значения второй цикл увидел бы пустую строку.
+	// Без перенесённого значения второй цикл увидел бы пустую строку.
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{
 		repeat:    "{max_cycles: 2}",
 		hookEnv:   `{TOKEN: "env:HOST_ONLY_TOKEN"}`,
@@ -910,9 +898,6 @@ func TestContainerInputs_ReadsTransportOnce(t *testing.T) {
 	}
 }
 
-// --- drain dashboard: решение о следующем цикле принимается до выбора паузы ---
-
-// countDrains подменяет финальное ожидание dashboard счётчиком вызовов.
 func countDrains(t *testing.T) *atomic.Int32 {
 	t.Helper()
 	var n atomic.Int32
@@ -989,8 +974,7 @@ func TestRepeatLoop_ShortGraceBetweenCyclesFullDrainAtEnd(t *testing.T) {
 	}
 }
 
-// Ctrl+C во время финального (полного) дренажа dashboard должен прерывать процесс, а не завершаться
-// штатно: next.stopReason посчитан ещё до паузы и не должен маскировать отмену контекста.
+// next.stopReason посчитан до паузы и не должен маскировать отмену контекста.
 func TestRepeatLoop_CancelDuringFinalDrainInterrupts(t *testing.T) {
 	fx := newCycleFixture(t)
 	port, err := pickFreeLoopbackPort()
@@ -1026,10 +1010,7 @@ func TestRepeatLoop_CancelDuringFinalDrainInterrupts(t *testing.T) {
 	}
 }
 
-// --- правка flow.yaml во время паузы dashboard действует: новый ран решает свежее чтение ---
-
-// Ранняя оценка afterRun делается до паузы dashboard и выбирает только её длину. Правка flow.yaml, пришедшая
-// после неё (в паузу), должна остановить повторение до создания следующего run dir.
+// Правка в паузу должна остановить повторение до создания следующего run dir.
 func TestRepeatLoop_EditAfterEarlyDecisionStopsBeforeNewRun(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -1075,8 +1056,6 @@ func TestRepeatLoop_EditAfterEarlyDecisionStopsBeforeNewRun(t *testing.T) {
 	}
 }
 
-// --- порядок: run dir следующего цикла создаётся раньше очистки старых ---
-
 func TestRepeatLoop_NewRunDirExistsBeforeOldRunsAreRemoved(t *testing.T) {
 	fx := newCycleFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 3, keep_runs: 1}"}))
@@ -1099,7 +1078,7 @@ func TestRepeatLoop_NewRunDirExistsBeforeOldRunsAreRemoved(t *testing.T) {
 	}
 
 	ids := fx.startRunIDs()
-	// Колбэк есть у циклов 2 и 3. В момент вызова новый run dir уже на диске, а старый ещё не удалён.
+	// В момент вызова новый run dir уже на диске, а старый ещё не удалён.
 	if len(atCreate) != 2 || !sameRuns(atCreate[1], ids) {
 		t.Fatalf("run dirs when cycle 3 run was created = %v, want all of %v", atCreate, ids)
 	}
@@ -1107,8 +1086,6 @@ func TestRepeatLoop_NewRunDirExistsBeforeOldRunsAreRemoved(t *testing.T) {
 		t.Fatalf("run dirs after cycle 3 cleanup = %v, want %v", afterPrune[1], ids[1:])
 	}
 }
-
-// --- Docker: дескриптор browser один на процесс ---
 
 func TestRepeatLoop_ContainerGivesEveryCycleTheSameBrowserDescriptor(t *testing.T) {
 	fx := newCycleFixture(t)
@@ -1138,8 +1115,6 @@ func TestRepeatLoop_ContainerGivesEveryCycleTheSameBrowserDescriptor(t *testing.
 		}
 	}
 }
-
-// --- Docker-проекция детерминирована ---
 
 func TestCheckReloadCompatible_ContainerUnchangedFlowWithManyHelperProfiles(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "1")

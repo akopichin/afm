@@ -23,7 +23,6 @@ func TestEnsureGitignoreEntry(t *testing.T) {
 	if !strings.Contains(string(data), ".afm/secrets.env") {
 		t.Errorf("entry not written: %s", data)
 	}
-	// idempotent
 	if err := ensureGitignoreEntry(dir, ".afm/secrets.env"); err != nil {
 		t.Fatal(err)
 	}
@@ -35,16 +34,16 @@ func TestEnsureGitignoreEntry(t *testing.T) {
 
 func TestRunInitWizard_SingleChangeArchetype(t *testing.T) {
 	lines := []string{
-		"my-feature",   // flow name
-		"does a thing", // flow description
-		"",             // archetype -> default (single change)
-		"",             // stage id -> default "implementation"
-		"",             // stage name -> default
-		"",             // mode -> default standard
-		"ship it",      // description
-		"",             // plan mode -> default agent
-		"",             // phases -> default implementation
-		"n",            // advanced -> no
+		"my-feature",
+		"does a thing",
+		"",
+		"",
+		"",
+		"",
+		"ship it",
+		"",
+		"",
+		"n",
 	}
 	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	var out bytes.Buffer
@@ -82,8 +81,7 @@ func TestWriteValidFlow_ValidFlowIsWritten(t *testing.T) {
 	}
 }
 
-// editOnRead is a stdin that is "1\n" (the manual-edit choice) and then, when the scanner asks for the next
-// line, runs edit and answers Enter: the way a user fixes the file while the prompt waits.
+// Stdin answers "1" (manual edit), then runs edit when the next line is read, as a user fixing the file would.
 type editOnRead struct {
 	choice io.Reader
 	edit   func()
@@ -109,7 +107,7 @@ func invalidDependsOnFlow() *flow.Flow {
 	}}
 }
 
-// ownTempDir points the temp directory at this test's own one, so drafts of other tests never show up.
+// Keeps drafts of other tests out of the way.
 func ownTempDir(t *testing.T) {
 	t.Helper()
 	tmp := t.TempDir()
@@ -118,7 +116,6 @@ func ownTempDir(t *testing.T) {
 	t.Setenv("TEMP", tmp)
 }
 
-// draftPaths lists the draft files writeValidFlow keeps while the user repairs a flow.
 func draftPaths(t *testing.T) []string {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(os.TempDir(), "afm-flow-draft-*", "flow.yaml"))
@@ -186,8 +183,7 @@ func TestWriteValidFlow_EndOfInputIsAnError(t *testing.T) {
 	}
 }
 
-// An invalid flow stays in the draft until the user chooses to exit: input that ends at the menu, or after
-// choosing to edit, must neither replace a flow that already exists nor leave a broken new one.
+// An existing flow must not be replaced, nor a broken new one left behind.
 func TestWriteValidFlow_EndOfInputWritesNothing(t *testing.T) {
 	ownTempDir(t)
 	root := chdirTemp(t)
@@ -221,7 +217,6 @@ func TestWriteValidFlow_EndOfInputWritesNothing(t *testing.T) {
 	}
 }
 
-// A flow that cannot be saved is not lost: the menu offers to start over under another name.
 func TestWriteValidFlow_SaveFailureOffersAnotherName(t *testing.T) {
 	ownTempDir(t)
 	cwd := chdirTemp(t)
@@ -252,7 +247,7 @@ func TestWriteValidFlow_SaveFailureOffersAnotherName(t *testing.T) {
 	}
 }
 
-// A save that fails leaves no directory behind, and input ending at the menu that follows still writes nothing.
+// A failed save leaves no directory behind.
 func TestWriteValidFlow_FailedSaveThenEndOfInputWritesNothing(t *testing.T) {
 	ownTempDir(t)
 	chdirTemp(t)
@@ -260,7 +255,7 @@ func TestWriteValidFlow_FailedSaveThenEndOfInputWritesNothing(t *testing.T) {
 	prev := rootDir
 	rootDir = root
 	t.Cleanup(func() { rootDir = prev })
-	// Most file systems refuse a 260-byte file name, so the save fails after the flows directory could be made.
+	// A 260-byte name is refused by most file systems, so the save fails after the flows directory could be made.
 	name := strings.Repeat("a", 255)
 	validFlow := &flow.Flow{Name: name, Stages: []flow.Stage{
 		{ID: "a", Description: "d", Agents: []flow.AgentType{flow.AgentPlanning, flow.AgentImplementation}},
@@ -358,7 +353,6 @@ func TestRunInitWizard_EmptyFlowNameIsAskedAgain(t *testing.T) {
 	}
 }
 
-// setStdin makes the next reads of os.Stdin return content, then end of input.
 func setStdin(t *testing.T, content string) {
 	t.Helper()
 	stdin, err := os.CreateTemp(t.TempDir(), "stdin")
@@ -377,7 +371,6 @@ func setStdin(t *testing.T, content string) {
 	t.Cleanup(func() { os.Stdin = origStdin })
 }
 
-// captureStdoutValue silences the prompts of fn and returns its results.
 func captureStdoutValue[A, B, C any](t *testing.T, fn func() (A, B, C)) (a A, b B, c C) {
 	t.Helper()
 	captureStdout(t, func() { a, b, c = fn() })

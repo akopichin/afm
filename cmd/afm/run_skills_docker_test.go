@@ -27,7 +27,7 @@ func TestCheckReloadCompatible_ContainerNeedsRestartForANewSkillLibrary(t *testi
 	}
 }
 
-// The container cannot see a link's target before it is mounted, so a new linked library must still ask for a restart.
+// The container cannot see a link's target before it is mounted.
 func TestCheckReloadCompatible_ContainerRestartsForANewLinkedLibrary(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "1")
 	dir := chdirTemp(t)
@@ -45,9 +45,7 @@ func TestCheckReloadCompatible_ContainerRestartsForANewLinkedLibrary(t *testing.
 	}
 }
 
-// Only the host can tell whether a path leads to the same library on both sides, so a repeat cycle in the
-// container takes exactly the libraries the host checked at re-exec; a directory that merely exists there
-// (created by a stage, or from the image) is not one of them.
+// A directory that merely exists in the container (made by a stage or the image) was not checked by the host.
 func TestCheckReloadCompatible_ContainerTakesOnlyHostCheckedLibraries(t *testing.T) {
 	t.Setenv("AFM_IN_DOCKER", "1")
 	chdirTemp(t)

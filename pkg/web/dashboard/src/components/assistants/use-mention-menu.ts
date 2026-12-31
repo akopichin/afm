@@ -2,35 +2,28 @@ import { useId, useState, type KeyboardEvent } from 'react'
 import { detectMentionTrigger, type MentionTrigger } from './mention-match'
 
 export type UseMentionMenuOptions<T> = {
-  // matchesFor — candidates for the text typed after `@`, in the order the menu shows them.
+  // In menu order.
   matchesFor: (query: string) => T[]
-  // textFor — what replaces `@query` in the draft (without the `@` and trailing space); null removes `@query`
-  // and inserts nothing (the pick is shown elsewhere, e.g. as a chip).
+  // Replaces `@query`; null removes it and inserts nothing (the pick is shown elsewhere).
   textFor: (item: T) => string | null
-  // replaceRange — splices the draft (useCaretInsert's replaceRange).
   replaceRange: (start: number, end: number, text: string) => void
-  // onPicked — called after an item was inserted, e.g. to remember the chosen recipient.
   onPicked?: (item: T) => void
   isUnavailable?: (item: T) => boolean
   showEmpty?: boolean
 }
 
 export type UseMentionMenuResult<T> = {
-  // query — the text typed after `@` while a mention is being typed, else null.
+  // null when no mention is being typed.
   query: string | null
   matches: T[]
   open: boolean
   highlightIndex: number
   setHighlightIndex: (index: number) => void
-  // onInput — call from the textarea's onChange with the new value and caret position.
   onInput: (value: string, caret: number) => void
-  // onKeyDown — Up/Down/Enter/Escape while the menu is open; returns true when it handled the key.
+  // Returns true when it handled the key.
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean
   pick: (item: T) => void
-  // listboxId — the id to give the MentionMenu, so the composer can point at it.
   listboxId: string
-  // inputAria — combobox wiring for the composer's textarea: whether the menu is open, which listbox it
-  // controls and which option is active, so keyboard and screen-reader users follow the highlight.
   inputAria: {
     role: 'combobox'
     'aria-autocomplete': 'list'
@@ -40,13 +33,11 @@ export type UseMentionMenuResult<T> = {
   }
 }
 
-// mentionOptionId — the DOM id of the option at index in the listbox listboxId (MentionMenu renders it).
 export function mentionOptionId(listboxId: string, index: number): string {
   return `${listboxId}-option-${index}`
 }
 
-// useMentionMenu — the one `@`-mention state machine for every composer (feed, Team conversation, side
-// agent): detects the trigger at the caret, tracks the highlighted match and inserts the picked item.
+// The one `@`-mention state machine for every composer.
 export function useMentionMenu<T>({
   matchesFor, textFor, replaceRange, onPicked,
   isUnavailable = (item) => typeof item === 'object' && item !== null && 'unavailable' in item && item.unavailable === true,
@@ -104,7 +95,7 @@ export function useMentionMenu<T>({
         return true
       }
       case 'Escape':
-        // Only closes the menu: stopPropagation keeps a surrounding modal from closing on the same press.
+        // stopPropagation keeps a surrounding modal open on the same press.
         e.preventDefault()
         e.stopPropagation()
         setMention(null)

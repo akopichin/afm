@@ -1,6 +1,6 @@
 import type { MeshThreadSummaries } from '../api/mesh-client'
 
-// Page-local only: a Team remount keeps its cursors, while a page reload starts a fresh baseline.
+// Page-local: survives a Team remount, not a reload.
 const seenByRun = new Map<string, Map<string, number>>()
 
 export function baselineTeamUnread(runId: string, summaries: MeshThreadSummaries): void {

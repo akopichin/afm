@@ -7,17 +7,17 @@ import { Costs, FETCH_LIMIT, costEntry, liveMs } from '../src/costs.js';
 import { Workspace } from '../src/workspace.js';
 import { runView } from '../src/runs.js';
 
-// A garbage collection on demand, without the --expose-gc flag: undici drops a fetch's abort link to its body in one.
+// Forces GC without --expose-gc: undici drops a fetch's abort link to its body on GC.
 v8.setFlagsFromString('--expose-gc');
 const collectGarbage = vm.runInNewContext('gc');
-// The value of `promise`, or undefined once `ms` passed: a lost cancellation fails a test instead of hanging it.
+// A lost cancellation fails the test instead of hanging it.
 const within = (promise, ms) => Promise.race([promise, new Promise(resolve => setTimeout(resolve, ms).unref())]);
 
 const cost = (usd, tokens, extra = {}) => ({ display_cost: '$' + usd, coverage: 'full', estimated_cost_usd: usd, total_tokens: tokens, unpriced: 0, unmetered: 0, ...extra });
 const T0 = Date.parse('2026-11-20T10:00:00Z');
 const iso = ms => new Date(ms).toISOString();
 
-// run_cost already contains the stages and the overhead: 1.00 = 0.60 + 0.30 + 0.10.
+// run_cost includes stages and overhead: 1.00 = 0.60 + 0.30 + 0.10.
 function statusBody(extra = {}) {
   return { run_id: 'r1', run_status: 'running', started_at: iso(T0), elapsed_accumulated_ms: 60000, elapsed_since: iso(T0 + 60000),
     idle_accumulated_ms: 5000, idle_since: null, accounting: { health: 'ok', has_data: true, show_money: true },
@@ -68,7 +68,6 @@ test('an entry reads tokens and money once from run_cost and keeps the clocks as
   assert.equal(entry.overhead.usd, 0.1);
   assert.equal(liveMs(entry.elapsed, T0 + 100000), 100000);
   assert.equal(liveMs(entry.idle, T0 + 100000), 5000, 'a closed idle anchor does not grow');
-  // Stage work: 10 s + 20 s closed plus the open work interval of stage b.
   assert.equal(liveMs(entry.stageWork, T0 + 100000), 60000);
 });
 
@@ -274,7 +273,6 @@ test('analytics of a replaced endpoint are rejected and never carry money into a
   const fake = await fakeRun(t, { status: statusBody({ accounting: { health: 'ok', has_data: true, show_money: false } }) });
   fake.models = [{ key: 'm', label: 'm', tokens: { counts: { total: 1 } }, money: { estimated_cost_usd: 123.45 } }];
   const view = row(fake);
-  // The endpoint answers as another instance by the time analytics are read.
   const request = (url, options) => {
     if (url.endsWith('/api/runtime')) return Promise.resolve(Response.json({ run_id: 'r1', instance_id: 'other' }));
     return fetch(url, options);
@@ -286,7 +284,7 @@ test('analytics of a replaced endpoint are rejected and never carry money into a
   const inventory = Costs.inventoryOf([{ run: view, projectId: 'p' }]);
   await costs.observe(inventory, new Map([[view.key, statusBody({ accounting: { health: 'ok', has_data: true, show_money: false } })]]));
   assert.equal(costs.view().runs[0].models, null);
-  // Same run, identity intact: money is still dropped because AFM hides prices.
+  // Money is still dropped because AFM hides prices.
   const plain = new Costs({ now: () => T0 });
   plain.setWatched(true);
   plain.setVisible(true);
@@ -295,15 +293,13 @@ test('analytics of a replaced endpoint are rejected and never carry money into a
   assert.doesNotMatch(JSON.stringify(rows), /usd|123/);
 });
 
-// What run i answers on /api/<route>; a flagged run waits for a plan approval.
 function runAnswer(i, route, flagged = false) {
   if (route === 'runtime') return { run_id: 'r' + i, instance_id: 'i' + i };
   if (route === 'status') return statusBody({ run_id: 'r' + i, ...(flagged ? { stages: [{ id: 'plan', status: 'awaiting_approval' }] } : {}) });
   return { breakdown: { rows: [{ key: 'm', label: 'model', tokens: { counts: { total: 7 } } }] } };
 }
 
-// Runs answered in memory, for collection stopped mid-cycle. Every request is logged as "phase route run". The
-// first FETCH_LIMIT requests at boundary `at` wait for release(); an abort-aware host gives up one whose signal aborts.
+// The first FETCH_LIMIT requests at boundary `at` wait for release(); log entries are "phase route run".
 function memoryHost(count, { at, abortAware = false, flagged = 0 }) {
   const host = { runs: [], log: [], aborted: [], inflight: 0, peak: 0, flagged };
   for (let i = 0; i < count; i++) host.runs.push({ runId: 'r' + i, instanceId: 'i' + i, url: `http://127.0.0.1:${42000 + i}` });
@@ -320,7 +316,7 @@ function memoryHost(count, { at, abortAware = false, flagged = 0 }) {
       signal.addEventListener('abort', () => { host.aborted.push(signal.reason.name); reject(signal.reason); }, { once: true });
     });
   };
-  // `phase` is "status" for the Workspace's reads and "analytics" for the ones Costs makes itself.
+  // `phase`: "status" for Workspace reads, "analytics" for Costs' own.
   host.request = phase => async (url, { signal }) => {
     const i = host.runs.findIndex(run => run.url === new URL(url).origin);
     const route = new URL(url).pathname.split('/')[2];
@@ -345,7 +341,7 @@ function memoryWorkspace(t, host) {
   return { costs, workspace };
 }
 
-// How collection stops, and how it is wanted again (none after a close: nothing reopens a closed collector).
+// No resume after a close: nothing reopens a closed collector.
 const STOPS = {
   'unwatching': { stop: ({ costs }) => costs.setWatched(false), resume: ({ costs }) => costs.setWatched(true) },
   'hiding the window': { stop: ({ workspace }) => workspace.setVisible(false), resume: ({ workspace }) => workspace.setVisible(true) },
@@ -355,7 +351,6 @@ const STOPS = {
 };
 const BOUNDARIES = ['status runtime', 'status body', 'analytics runtime', 'analytics body'];
 
-// Starts a watched cycle in a visible window and counts the updates Costs reports.
 function startCycle({ costs, workspace }) {
   const cycle = { updates: 0 };
   costs.onChange(() => cycle.updates++);
@@ -365,8 +360,6 @@ function startCycle({ costs, workspace }) {
   return cycle;
 }
 
-// After a stop no request starts, no late analytics is stored and nothing is reported. Fresh demand then collects
-// every run again with one update, while a closed collector stays closed.
 async function expectStopped(parts, host, cycle, { stoppedAt, resume }) {
   const { costs, workspace } = parts;
   assert.deepEqual(host.log.slice(stoppedAt), [], 'requests started after collection stopped');
@@ -397,7 +390,7 @@ for (const at of BOUNDARIES) {
         await host.reached;
         const stoppedAt = host.log.length;
         stop(parts);
-        // Aborting is synchronous, so an abort-aware host has given up at once; one that ignores it answers late.
+        // Abort is synchronous, so an abort-aware host has given up already; others answer late.
         if (abortAware) assert.deepEqual(host.aborted, Array(FETCH_LIMIT).fill('AbortError'), 'held requests were not aborted');
         host.release();
         await cycle.done;
@@ -408,7 +401,7 @@ for (const at of BOUNDARIES) {
   }
 }
 
-// Held at its runtime answer, the run with a notice still asks for its status afterwards; held at its body, it asks nothing more.
+// Held at runtime, a run with a notice still asks for status; held at its body, nothing more.
 for (const [at, after] of [['status runtime', ['status status 0']], ['status body', []]]) {
   test(`stopping Costs at the ${at} boundary keeps the shared status read and the notice of a run that needs a person`, async t => {
     const host = memoryHost(13, { at, abortAware: true, flagged: 1 });
@@ -428,9 +421,8 @@ for (const [at, after] of [['status runtime', ['status status 0']], ['status bod
   });
 }
 
-// Real runs on loopback. The first FETCH_LIMIT reads of /api/<route> send their headers and part of the JSON body,
-// then wait; every other read answers in full. `reached` resolves once the client has those headers, `cut` with the
-// time the client gave up the last waiting body.
+// The first FETCH_LIMIT reads of /api/<route> stall mid-body. `reached`: headers arrived;
+// `cut`: when the client gave up the last one.
 async function stallingRuns(t, count, route) {
   const host = { runs: [], log: [] };
   let stalled = 0;
@@ -475,7 +467,7 @@ for (const [what, route] of [['status', 'status'], ['analytics', 'usage']]) {
       const parts = { costs, workspace };
       const cycle = startCycle(parts);
       await host.reached;
-      // Every reader takes its response first, so only the bodies are left to cancel, and fetch's own link to them is collected.
+      // Every reader takes its response first, so only bodies are left to cancel and fetch's link is collected.
       await new Promise(resolve => setImmediate(resolve));
       collectGarbage();
       const stoppedAt = host.log.length;
@@ -508,7 +500,6 @@ test('unwatching aborts a real fetch in flight instead of waiting for its timeou
   let requests = 0;
   let arrived;
   const first = new Promise(resolve => { arrived = resolve; });
-  // An endpoint that never answers.
   const server = http.createServer(() => { requests++; arrived(); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
@@ -569,7 +560,7 @@ test('Costs.period reports growth from the history, hides money, and says no dat
   assert.equal(run.usd.value, 3);
   assert.deepEqual(run.buckets.tokens.map(slice => slice?.value), [3000, 5000]);
   assert.deepEqual(run.buckets.cost.map(slice => slice?.value), [1.5, 1.5]);
-  // Stage work: 30 s closed plus the open stage since T0 + 70 s.
+  // 30 s closed plus the open stage since T0 + 70 s.
   assert.deepEqual(run.anchors, { cost: 4, work: 80000 }, 'the values the slices lead up to, from the same snapshots');
   assert.deepEqual((await costs.period(T0, T0 + 60000, 2)).runs[view.key].anchors, { cost: 2.5, work: 30000 }, 'a later snapshot is not used');
   const early = await costs.period(T0 - 7200000, T0 - 3600000, 1);
@@ -638,7 +629,6 @@ test('Costs.period as of a past moment: finished runs appear while followed, lat
   await observe(1000, 1);
   now = T0 + 60000;
   await observe(4000, 2.5);
-  // The run disappears from the inventory (finished); a later one starts.
   now = T0 + 3600000;
   await costs.observe(Costs.inventoryOf([]), new Map());
   const result = await costs.period(T0 + 58000, T0 + 59000, 0);

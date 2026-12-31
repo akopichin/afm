@@ -40,7 +40,7 @@ describe('BoardLoadState', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  // A failed refresh (ready -> stale) and its recovery must not remount the content: a typed draft would vanish.
+  // A remount would lose a typed draft.
   test('ready -> stale -> ready keeps the content mounted, with its state', () => {
     function Draft() {
       const [text, setText] = useState('')

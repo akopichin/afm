@@ -13,9 +13,7 @@ import (
 	"github.com/akopichin/afm/contracts/skills"
 )
 
-// The host preflights cycle 1 and hands its libraries to the container; the container then reloads the next
-// flow. Whatever the reload accepts a fresh host preflight must accept too, so a symlinked project ancestor
-// cannot make the next cycle read a library nobody checked.
+// Whatever the reload accepts a fresh host preflight must accept: a symlinked ancestor must not slip through.
 func TestReloadAgainstHostVerdict(t *testing.T) {
 	type tc struct {
 		prev, next  func(root, project string) *flow.Flow
@@ -114,7 +112,6 @@ func TestReloadAgainstHostVerdict(t *testing.T) {
 			if c.wantRestart {
 				return
 			}
-			// What reload accepts, a fresh host preflight accepts too.
 			if _, _, err := engine.PrepareSkillMounts(project, "", home, next, cfg, nil); err != nil {
 				t.Fatalf("reload accepted a flow the host rejects: %v", err)
 			}

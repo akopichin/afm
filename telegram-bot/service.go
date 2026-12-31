@@ -22,7 +22,7 @@ type Service struct {
 	Store    *Store
 	Telegram *TelegramTransport
 	Allowed  map[int64]bool
-	// ActiveRunsDir is where AFM lists its running processes; empty turns the automatic connection off.
+	// Empty turns the automatic connection off.
 	ActiveRunsDir     string
 	commandsPublished bool
 	prunedAt          time.Time
@@ -331,7 +331,7 @@ func stageStatusLabel(status afmsdk.StageStatus) string {
 	}
 }
 
-// showHome sends the live card again, so it is the last message in the chat.
+// Sent again, so it is the last message in the chat.
 func (s *Service) showHome(ctx context.Context, user int64) error {
 	key := s.selected(user)
 	if key == "" {
@@ -401,8 +401,7 @@ func needsUser(v afmsdk.StageView) bool {
 	return v.Status == afmsdk.StageAwaitingApproval || v.Status == afmsdk.StageAwaitingUserInput || v.PreCompletionBlocked || v.AwaitingAssistantsBlocked
 }
 
-// waitsForLimit reports a stage that a reset usage limit lets go on: it waits for the limit, or afm paused it because
-// the limit could not be waited out. A stage a person paused has no pause reason.
+// Waits for the limit or was paused by afm because of it; a stage a person paused has no pause reason.
 func waitsForLimit(v afmsdk.StageView) bool {
 	return v.Quota != nil && (v.Status == afmsdk.StageAwaitingQuota || v.Status == afmsdk.StagePaused && v.Quota.PauseReason != "")
 }

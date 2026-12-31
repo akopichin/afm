@@ -10,19 +10,17 @@ import (
 	"github.com/akopichin/afm/contracts/control"
 )
 
-// SnapshotReader reads the plan currently waiting for approval.
 type SnapshotReader interface {
 	ApprovalSnapshot(ctx context.Context, stageID string) (control.ApprovalSnapshot, error)
 }
 
-// Preflight returns the current snapshot only when req names exactly that plan and a transport can show
-// it unchanged. The engine's revision covers raw bytes, not displayability, so without this a client could
-// approve text it never saw. It is no substitute for ApproveExpected, whose atomic check must still follow.
+// Preflight checks that a transport can show the named plan unchanged: the revision covers raw bytes, not
+// displayability. ApproveExpected's atomic check must still follow.
 func Preflight(ctx context.Context, snapshots SnapshotReader, req control.ApproveExpectedRequest) (control.ApprovalSnapshot, error) {
 	snap, err := snapshots.ApprovalSnapshot(ctx, req.StageID)
 	var ee *engine.Error
 	if errors.As(err, &ee) && ee.Kind == engine.KindInvalid {
-		// The stage no longer waits for approval, which ApproveExpected itself reports as stale.
+		// ApproveExpected itself reports this as stale.
 		return control.ApprovalSnapshot{}, Conflict(control.CodeApprovalStale, "the stage is no longer waiting for approval")
 	}
 	switch {
@@ -38,7 +36,6 @@ func Preflight(ctx context.Context, snapshots SnapshotReader, req control.Approv
 	return snap, nil
 }
 
-// Conflict builds the engine conflict that every transport maps to its own approval error.
 func Conflict(code, message string) *engine.Error {
 	return &engine.Error{Kind: engine.KindConflict, Code: code, Message: message}
 }

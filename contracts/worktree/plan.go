@@ -1,7 +1,4 @@
-// Package worktree manages per-flow git worktrees: where they live on disk,
-// validating worktree names (the flow name by default, or an explicit
-// --worktree override) as safe branch/path identifiers, and parsing
-// `git worktree list --porcelain` output.
+// Package worktree manages per-flow git worktrees: paths, name validation and `git worktree list` parsing.
 package worktree
 
 import (
@@ -18,16 +15,7 @@ type Plan struct {
 	Branch string // <name>
 }
 
-// PlanFor validates name as both a git branch name and a single safe path
-// component, and returns where its worktree belongs under base. name is the
-// worktree's name — the flow name by default, or the value of --worktree
-// when the caller overrides it.
-//
-// name ends up both as a git branch name and as a single path component
-// under <base>/.worktrees, so it must satisfy both constraints at once. This
-// mirrors the StageIDSafe / lifecycle-hook-id convention used elsewhere in
-// this repo: a conservative allowlist beats trying to replicate the full
-// `git check-ref-format` rule set.
+// PlanFor validates name (flow name or --worktree) and returns where its worktree belongs under base.
 func PlanFor(base, name string) (Plan, error) {
 	if err := ValidateName(name); err != nil {
 		return Plan{}, err
@@ -41,16 +29,8 @@ func PlanFor(base, name string) (Plan, error) {
 	}, nil
 }
 
-// ValidateName checks that name is safe to use both as a git branch name and
-// as a single path component under <base>/.worktrees (the worktree's name —
-// the flow name by default, or an explicit --worktree override). Exported so
-// `afm run` can reject an invalid --worktree flag before it becomes part of a
-// run directory's name, the same policy resolveExplicitRunDir applies to
-// --run.
-//
-// Errors quote the rejected name with %s, not %q: %q escapes control bytes
-// (e.g. NUL), which would stop the error from echoing the rejected name
-// verbatim — callers match on the raw name appearing in the message.
+// ValidateName: name must work as a git branch and a single path component; a strict allowlist, not git's rules.
+// Errors quote the name with %s: callers match the raw name, which %q would escape.
 func ValidateName(name string) error {
 	if name == "" {
 		return fmt.Errorf("worktree: worktree name '%s' is empty", name)

@@ -12,7 +12,6 @@ import (
 	afmsdk "github.com/akopichin/afm/sdk"
 )
 
-// modeQuestion is the input whose text answers a question.
 const modeQuestion = "question"
 
 var errStaleContent = errors.New("AFM content changed")
@@ -38,7 +37,7 @@ func (s *Service) beginPendingAction(ctx context.Context, action PendingAction) 
 	return id, err
 }
 
-// isFor reports whether the open input belongs to this question; answering one must not touch another draft.
+// Answering one question must not touch the draft of another.
 func (c *ComposerContext) isFor(key RunKey, phase, questionID string) bool {
 	return c != nil && c.Mode == modeQuestion && c.RunKey == key && c.QuestionPhase == phase && c.QuestionID == questionID
 }
@@ -251,13 +250,11 @@ func (s *Service) stageAction(ctx context.Context, user int64, in Intent) error 
 	return nil
 }
 
-// stageCommand is what a stage button does: the texts of its success and the request to AFM.
 type stageCommand struct {
 	verb, mark string
 	post       func(context.Context) error
 }
 
-// planStageCommand picks the command of button in for stage; refusal tells the user why the stage cannot take it now.
 func planStageCommand(run *afmsdk.Run, stage afmsdk.StageView, in Intent, comp *ComposerContext) (cmd stageCommand, refusal string) {
 	switch in.Kind {
 	case IntentApprovePlan:
@@ -541,8 +538,7 @@ func (s *Service) deliverAndShow(ctx context.Context, user int64, id string) err
 	return s.sendReceipt(ctx, user, out)
 }
 
-// sendReceipt shows the delivery as a reaction on the user's message. A card is sent only for a failure
-// or when there is no message to react to.
+// The delivery is shown as a reaction; a card is sent only for a failure or without a message to react to.
 func (s *Service) sendReceipt(ctx context.Context, user int64, out Outbound) error {
 	markNotified := func() error {
 		return s.setOutbound(out.ID, func(o *Outbound) { o.NotifiedState = receiptState(*o) })

@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isEditableElement, useIsEditing } from './use-is-editing'
 
-// Собрать INPUT с заданным type (пустой аргумент — атрибут не ставим вовсе).
+// Без аргумента атрибут type не ставим.
 function input(type?: string): HTMLInputElement {
   const el = document.createElement('input')
   if (type !== undefined) el.setAttribute('type', type)
@@ -11,7 +11,6 @@ function input(type?: string): HTMLInputElement {
 }
 
 describe('isEditableElement (чистый предикат, DENYLIST)', () => {
-  // Редактируемые: textarea, contenteditable и всё, что НЕ click-control input.
   const editableCases: Array<[string, Element]> = [
     ['textarea', document.createElement('textarea')],
     ['contenteditable="true"', (() => { const d = document.createElement('div'); d.setAttribute('contenteditable', 'true'); return d })()],
@@ -36,7 +35,6 @@ describe('isEditableElement (чистый предикат, DENYLIST)', () => {
     expect(isEditableElement(el)).toBe(true)
   })
 
-  // Click-control input'ы, select, null — не редактирование.
   const nonEditableCases: Array<[string, Element | null]> = [
     ['input checkbox', input('checkbox')],
     ['input radio', input('radio')],
@@ -78,7 +76,7 @@ describe('useIsEditing (реальный document.activeElement)', () => {
     const { result } = renderHook(() => useIsEditing())
 
     act(() => cb.focus())
-    // В jsdom клик не гарантирует фокус — проверяем, что фокус реально наступил.
+    // В jsdom клик не гарантирует фокус.
     expect(document.activeElement).toBe(cb)
     expect(result.current).toBe(false)
   })
@@ -90,8 +88,7 @@ describe('useIsEditing (реальный document.activeElement)', () => {
     expect(document.activeElement).toBe(ta)
 
     const { result } = renderHook(() => useIsEditing())
-    // true на первом же рендере — отличает lazy-init от useState(false),
-    // который дал бы true только после focusin.
+    // Отличает lazy-init от useState(false).
     expect(result.current).toBe(true)
   })
 
@@ -114,7 +111,6 @@ describe('useIsEditing (реальный document.activeElement)', () => {
   })
 
   it('reconcile-after-unmount: удаление сфокусированного textarea → false без blur', () => {
-    // Компонент, который сам использует хук и условно рендерит focusable textarea.
     function Harness({ show }: { show: boolean }) {
       const editing = useIsEditing()
       return createElement(
@@ -131,8 +127,7 @@ describe('useIsEditing (реальный document.activeElement)', () => {
     act(() => ta.focus())
     expect(getByTestId('editing').textContent).toBe('true')
 
-    // Убираем textarea из DOM БЕЗ ручного .blur() — focusout может не выстрелить,
-    // но reconcile-эффект после commit сверится с фактическим activeElement.
+    // Без .blur(): focusout может не выстрелить, сверяет reconcile-эффект.
     rerender(createElement(Harness, { show: false }))
     expect(getByTestId('editing').textContent).toBe('false')
   })

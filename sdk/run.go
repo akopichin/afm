@@ -32,7 +32,7 @@ type Run struct {
 	killedByStop  bool       // written before exited is closed
 }
 
-// Dir returns the isolated directory (--dir) this run's afm state lives in.
+// Dir returns the isolated directory (--dir) of this run.
 func (r *Run) Dir() string {
 	return r.dir
 }
@@ -47,17 +47,14 @@ func (r *Run) PID() int {
 	return r.pid
 }
 
-// InstanceID returns the process id the run's /api/runtime reports, which tells this afm process from another one
-// that later listens on the same port. It is empty for an afm that does not report one.
+// InstanceID tells this afm process from a later one on the same port; empty if afm does not report it.
 func (r *Run) InstanceID() string {
 	return r.instanceID
 }
 
-// readyTimeout is a variable so unit tests can shorten it.
 var readyTimeout = 30 * time.Second
 
-// waitReady polls until the run is controllable, so Client.Start returns only a usable handle. On any
-// failure the process is stopped and reaped before returning.
+// On any failure the process is stopped and reaped before returning.
 func (r *Run) waitReady(ctx context.Context) error {
 	timeout := time.NewTimer(readyTimeout)
 	defer timeout.Stop()
@@ -87,7 +84,7 @@ func (r *Run) waitReady(ctx context.Context) error {
 	}
 }
 
-// abortStart stops the process and reaps it so the MaxConcurrent slot is free when Start returns.
+// Reaping frees the MaxConcurrent slot before Start returns.
 func (r *Run) abortStart(cause error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), waitInterruptGrace)
 	defer cancel()
@@ -98,8 +95,7 @@ func (r *Run) abortStart(cause error) error {
 	return cause
 }
 
-// probeReady reports whether the API is usable. Only a runtime this SDK cannot drive is fatal; anything else
-// may still resolve while afm starts, and is recorded in problem for the timeout message.
+// Only a runtime this SDK cannot drive is fatal; anything else may still resolve while afm starts.
 func (r *Run) probeReady(ctx context.Context, problem *string) (ready bool, fatal error) {
 	if r.mode != ModeCore {
 		_, err := r.request(ctx, http.MethodGet, "/api/status", nil, maxJSONBytes)

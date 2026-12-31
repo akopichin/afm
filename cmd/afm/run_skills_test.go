@@ -9,8 +9,7 @@ import (
 	"github.com/akopichin/afm/contracts/skills"
 )
 
-// executeFlow settles skills_dir before it starts any stage: the registry freezes the absolute library, and a
-// missing one stops the run with no stage started.
+// Before any stage: the registry freezes the absolute library, and a missing one stops the run.
 func TestExecuteFlow_SettlesAndChecksSkillLibraries(t *testing.T) {
 	t.Run("a library is frozen as an absolute path", func(t *testing.T) {
 		fx := newCycleFixture(t)

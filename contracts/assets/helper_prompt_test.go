@@ -11,8 +11,7 @@ import (
 
 var jsonFenceRe = regexp.MustCompile("(?s)```json\\s*\\n(.*?)\\n```")
 
-// TestHelperPromptExamplesDecode pins that a ```json fence in these templates MUST be a complete, valid,
-// decodable example — annotated or placeholder schemas belong in a ```text fence instead.
+// A ```json fence must decode; annotated or placeholder schemas go in ```text.
 func TestHelperPromptExamplesDecode(t *testing.T) {
 	for _, name := range []string{"helper-result.md", "helper-delegate.md"} {
 		t.Run(name, func(t *testing.T) {

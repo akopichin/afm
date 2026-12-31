@@ -1,4 +1,4 @@
-// Package executor defines the values exchanged with the execution engine.
+// Package agent defines the values exchanged with the execution engine.
 package agent
 
 import (

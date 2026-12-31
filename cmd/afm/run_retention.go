@@ -14,16 +14,11 @@ import (
 	"github.com/akopichin/afm/pkg/pipeline"
 )
 
-// removeRunStorage — удаление хранилища рана движком; тесты подменяют его, чтобы сорвать удаление после переноса.
+// Тесты подменяют, чтобы сорвать удаление после переноса.
 var removeRunStorage = engine.RemoveRunStorage
 
-// pruneRuns удаляет из base самые старые успешные раны сверх keep. created — ID ранов, созданных этим
-// процессом, в порядке создания: чужие, failed, interrupted и продолжающиеся раны не входят ни в удаление, ни в
-// счёт keep. keep <= 0 ничего не удаляет. Ран с нечитаемым журналом не удаляется. unfinished — раны, которые
-// прошлая очистка выбрала, а их удаление упало после переноса каталога: их удаление повторяется, и только их, и
-// только пока каталога рана нет. Если он появился снова (восстановлен), ран проходит обычный отбор по журналу и keep;
-// каталог, которого нет у остальных ранов, — не повод что-либо удалять. Возвращает удалённые раны и те, чьё
-// удаление осталось незаконченным. Ошибки называют run ID.
+// Удаляет старые успешные раны из created сверх keep; keep <= 0 ничего. Нечитаемый журнал не удаляется.
+// unfinished, удаления, упавшие после переноса: повторяются, только пока каталога рана нет.
 func pruneRuns(base string, created, unfinished []string, keep int) (removed, stillUnfinished []string, err error) {
 	if keep <= 0 {
 		return nil, unfinished, nil
@@ -31,7 +26,7 @@ func pruneRuns(base string, created, unfinished []string, keep int) (removed, st
 	paths := engine.Paths{AfmDir: filepath.Dir(base), RunsDir: base}
 	var errs []error
 	remove := func(id string) {
-		// Движок удаляет каталог рана и то, что хранит для него вне каталога.
+		// Вместе с тем, что движок хранит для рана вне его каталога.
 		if rmErr := removeRunStorage(paths, id); rmErr != nil {
 			errs = append(errs, fmt.Errorf("run %s: remove: %w", id, rmErr))
 			if runDirIsGone(base, id) {
@@ -60,12 +55,11 @@ func pruneRuns(base string, created, unfinished []string, keep int) (removed, st
 	return removed, stillUnfinished, errors.Join(errs...)
 }
 
-// isRunDirName: ID годится как имя каталога в base, а не путь и не служебное имя.
+// Имя каталога в base, а не путь и не служебное имя.
 func isRunDirName(id string) bool {
 	return id != "" && id != "." && id != ".." && filepath.Base(id) == id
 }
 
-// runDirIsGone: у ID есть вид имени каталога рана, а каталога в base нет.
 func runDirIsGone(base, id string) bool {
 	if !isRunDirName(id) {
 		return false
@@ -74,7 +68,7 @@ func runDirIsGone(base, id string) bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
-// isSuccessfulRun читает решение из events.jsonl: ран записал run_finished и все его стадии done.
+// Решает events.jsonl: run_finished и все стадии done.
 func isSuccessfulRun(base, id string) (bool, error) {
 	if !isRunDirName(id) {
 		return false, errors.New("not a run directory name")
@@ -86,10 +80,7 @@ func isSuccessfulRun(base, id string) (bool, error) {
 	return rs.RunStatus == state.RunStatusFinished && len(rs.Stages) > 0 && rs.AllDone(), nil
 }
 
-// prune применяет pruneRuns к ранам этого процесса и возвращает created без удалённых: в allowlist остаются
-// только существующие раны, иначе следующая очистка предупреждала бы о «нечитаемом журнале» намеренно
-// удалённого рана. Раны с незаконченным удалением возвращаются отдельно и в следующий раз удаляются заново. Сбой
-// очистки только печатается: он не должен ни останавливать повторяющийся флоу, ни подменять результат рана.
+// Удалённые выходят из allowlist, иначе следующая очистка предупреждала бы о них. Сбой только печатается.
 func prune(created, unfinished []string, keep int) ([]string, []string) {
 	base, err := filepath.Abs(runsDir())
 	if err != nil {
@@ -99,7 +90,6 @@ func prune(created, unfinished []string, keep int) ([]string, []string) {
 	removed, unfinished, err := pruneRuns(base, created, unfinished, keep)
 	for _, id := range removed {
 		fmt.Printf("afm: removed old run %s\n", id)
-		// The binding exists only for pipeline runs; deleting a missing one is a no-op.
 		if err := pipeline.DeleteBinding(pipeline.BindingsDir(absRootDir()), id); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: repeat cleanup: %v\n", err)
 		}

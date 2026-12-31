@@ -12,36 +12,28 @@ export type ConversationMessageProps = {
   message: MeshMessage
   previousCreatedAt?: string
   participants: MeshParticipant[]
-  // answered — the message this one replies to, quoted at the top of the bubble.
   answered?: MeshMessage
-  // onJumpToQuote — the quote becomes a link to the quoted message (the stage feed scrolls to it).
   onJumpToQuote?: (messageId: string) => void
-  // onReply — shows "↩ Reply in conversation" under the bubble (the stage feed's composer answers in the thread).
   onReply?: () => void
-  // replyActive — this is the message the composer is answering now.
   replyActive?: boolean
-  // notAnswered — your post to a stage that finished without anyone answering it.
   notAnswered?: boolean
-  // markdown — render the text as Markdown (the stage feed, where the stage conversation always did).
   markdown?: boolean
-  // role, evidence — a post from an older run's stage conversation log: its author's role and the ids it cited.
+  // A post from an older run's stage conversation log.
   role?: string
   evidence?: string[]
   sideOutcome?: 'answered' | 'could_not_answer' | null
-  // isNew — an agent message to the human that has just arrived: the bubble is briefly bright.
+  // An agent message to the human that just arrived.
   isNew?: boolean
   presentation?: 'feed'
   delivery?: string
   waitingForYou?: boolean
-  // rootTag — the bubble is an <li> of its own list by default; a virtualized feed row is already the list item.
   rootTag?: 'li' | 'div'
-  // raw — the open state of the body's "Raw" section, kept by the caller (see AgentMessageBody).
   raw?: { open: boolean; onToggle: (open: boolean) => void }
-  // jumpTarget — the reader has just jumped here from a quote: the message is outlined once.
+  // Jumped here from a quote: outlined once.
   jumpTarget?: boolean
 }
 
-// roleLabel — a log post author's role in words; wire values (main_agent, assistant, a mesh kind) are not for people.
+// Wire values (main_agent, a mesh kind) are not for people.
 function roleLabel(role: string): string {
   switch (role) {
     case 'main_agent':
@@ -53,9 +45,7 @@ function roleLabel(role: string): string {
   }
 }
 
-// ConversationMessage — the ONE bubble of a conversation message, in Team and in the stage feed: avatar,
-// author, the agent's command, "→ recipients", time, then the text; a reply quotes the start of the message it
-// answers ("Replying to …").
+// The one bubble for both Team and the stage feed.
 export function ConversationMessage({ message, previousCreatedAt, participants, answered, onJumpToQuote, onReply, replyActive = false, notAnswered = false, markdown = false, role, evidence, sideOutcome = null, isNew = false, presentation, delivery, waitingForYou = false, rootTag: Root = 'li', raw, jumpTarget = false }: ConversationMessageProps): ReactElement {
   const author = senderLabel(message.sender_id, participants)
   const sender = participants.find((p) => p.id === message.sender_id)

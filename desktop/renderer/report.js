@@ -1,9 +1,8 @@
 'use strict';
-// The summary dialog and the small markdown subset reports use. Everything is escaped first, so report text can never add markup.
+// Everything is escaped first, so report text can never add markup.
 const runLink=/^afm:\/\/run\/([\w.-]+)\/([\w.-]+)(?:\/([\w.-]+))?$/;
 
-// Inline text: `code`, **bold**, and links to runs or stages (afm://run/<instance>/<run>[/<stage>]).
-// Any other link shows its address as plain text, because a report must not open arbitrary pages.
+// Only run links are followed: a report must not open arbitrary pages.
 function inlineMarkdown(text){
   return text.split(/(`[^`\n]+`)/).map(part=>{
     if(/^`[^`\n]+`$/.test(part))return `<code>${esc(part.slice(1,-1))}</code>`;
@@ -13,7 +12,6 @@ function inlineMarkdown(text){
     });
   }).join('');
 }
-// Block structure: headings, bullet lists, fenced code (a diagram is shown as its text) and <details> on lines of their own.
 function renderMarkdown(source){
   const lines=String(source).replace(/\r\n?/g,'\n').split('\n'),out=[];
   let list=false,fence=null,paragraph=[];
@@ -44,21 +42,19 @@ function renderMarkdown(source){
   return out.join('\n')+'</details>'.repeat(Math.max(0,opened));
 }
 
-// The report text and the events Desktop added at `eventsOffset`, cut before line endings are cleaned up so the cut lands
-// where it was stored. A report without a valid offset, as older ones are, stays one part.
+// Cut at eventsOffset before line endings are cleaned, so it lands where stored; without it, one part.
 function reportParts({markdown,eventsOffset}){
   const valid=typeof markdown==='string'&&Number.isInteger(eventsOffset)&&eventsOffset>=0&&eventsOffset<=markdown.length;
   return valid?[markdown.slice(0,eventsOffset),markdown.slice(eventsOffset)]:[markdown];
 }
-// Each part is parsed into an element of its own, so a block the model text left open cannot hide the event links.
+// Each part is parsed separately, so a block left open by the model cannot hide event links.
 function renderReport(report){
   return reportParts(report).map(part=>{const block=document.createElement('div');block.innerHTML=renderMarkdown(part);return block});
 }
 
 let reportOpener=null,reportNavigating=false;
 const reportDialog=()=>$('watch-report');
-// Opens a stored report. The opener gets the focus back when the dialog closes, unless the user navigated away.
-// Registered after showModal so it runs after the shell's generic restore and has the last word on focus.
+// Registered after showModal so it runs after the shell's focus restore and wins.
 function restoreReportFocus(){
   const opener=reportOpener;reportOpener=null;
   if(reportNavigating){reportNavigating=false;return}
@@ -79,7 +75,6 @@ function openReport(task,report){
   $('watch-report-title').focus({preventScroll:true});
   nativeAFM.watch.markRead(task.id).catch(showNativeError);
 }
-// Closes the report for a navigation shortcut, which then runs normally.
 function closeReportForNavigation(){
   if(!reportDialog().open)return false;
   reportNavigating=true;

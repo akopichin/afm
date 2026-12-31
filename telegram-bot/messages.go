@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-// Kinds of cards. A button updates its own message only when the new view is the same kind of card.
+// A button updates its own message only when the new view is the same kind of card.
 const (
 	CardHome     = "home"
 	CardRuns     = "runs"
@@ -35,13 +35,10 @@ const (
 // kindDiscussion is a message to the discussion of a stage, not to an agent's own thread.
 const kindDiscussion = "discussion"
 
-// maxMessageRefs bounds how many sent messages the bot remembers.
 const maxMessageRefs = 2000
 
-// maxToast is the longest text Telegram shows as a pop-up after a button press.
 const maxToast = 200
 
-// MessageRef remembers what a sent message holds: which card it is and where a reply to it goes.
 type MessageRef struct {
 	Card   string    `json:"card,omitempty"`
 	Reply  Intent    `json:"reply"`
@@ -79,7 +76,6 @@ func (s *Service) rememberMessage(user, messageID int64, card string, reply Inte
 	})
 }
 
-// inbound is the Telegram update being handled: a text message or a press on a card's button.
 type inbound struct {
 	textMessageID int64
 	cardMessageID int64
@@ -100,7 +96,6 @@ func inboundFrom(ctx context.Context) *inbound {
 	return &inbound{}
 }
 
-// notice answers a button press with a pop-up and everything else with a message.
 func (s *Service) notice(ctx context.Context, user int64, text string) error {
 	in := inboundFrom(ctx)
 	if in.isCallback && in.toast == "" && utf8.RuneCountInString(text) <= maxToast {
@@ -110,7 +105,6 @@ func (s *Service) notice(ctx context.Context, user int64, text string) error {
 	return s.sendText(ctx, user, text)
 }
 
-// rejected tells that the user's text went nowhere.
 func (s *Service) rejected(ctx context.Context, user int64, text string) error {
 	if in := inboundFrom(ctx); in.textMessageID != 0 {
 		_ = s.Telegram.React(ctx, user, in.textMessageID, reactionFailed)
@@ -118,7 +112,6 @@ func (s *Service) rejected(ctx context.Context, user int64, text string) error {
 	return s.sendText(ctx, user, text)
 }
 
-// succeeded marks a finished action where the user made it: a reaction on their text or a mark on the pressed card.
 func (s *Service) succeeded(ctx context.Context, user int64, mark, text string) error {
 	in := inboundFrom(ctx)
 	if in.textMessageID != 0 && s.Telegram.React(ctx, user, in.textMessageID, reactionAccepted) == nil {
@@ -131,7 +124,6 @@ func (s *Service) succeeded(ctx context.Context, user int64, mark, text string) 
 	return s.sendText(ctx, user, text)
 }
 
-// closeCard replaces the buttons of a message with one mark that shows the outcome.
 func (s *Service) closeCard(ctx context.Context, user, messageID int64, mark string) error {
 	rows, err := s.telegramButtons(user, [][]Button{{btn(shortLabel(mark, 48), Intent{Kind: IntentDone})}})
 	if err != nil {
@@ -150,7 +142,7 @@ func (s *Service) closeCard(ctx context.Context, user, messageID int64, mark str
 	})
 }
 
-// closeQuestion marks every card of an answered question, also when the answer came from the dashboard.
+// Also when the answer came from the dashboard.
 func (s *Service) closeQuestion(ctx context.Context, key RunKey, stageID, phase, questionID, digest, answer string) error {
 	type card struct{ user, messageID int64 }
 	var cards []card
@@ -170,7 +162,7 @@ func (s *Service) closeQuestion(ctx context.Context, key RunKey, stageID, phase,
 	for _, c := range cards {
 		err := s.closeCard(ctx, c.user, c.messageID, "✅ "+answer)
 		if refusedForGood(err) {
-			// The message is gone or too old to edit: there is nothing left to mark.
+			// The message is gone or too old to edit.
 			err = s.Store.Update(func(st *State) error { delete(st.Messages, messageKey(c.user, c.messageID)); return nil })
 		}
 		allErr = errors.Join(allErr, err)
@@ -178,7 +170,7 @@ func (s *Service) closeQuestion(ctx context.Context, key RunKey, stageID, phase,
 	return allErr
 }
 
-// oneShot reports a button that changes AFM or a selection, so a second press must not repeat it.
+// These buttons change AFM or a selection, so a second press must not repeat it.
 func oneShot(kind IntentKind) bool {
 	switch kind {
 	case IntentAnswerQuestion, IntentApprovePlan, IntentConfirmRevision, IntentPause, IntentContinue, IntentResetLimit, IntentConfirmAddAgent, IntentToggleRecipient:
@@ -187,7 +179,7 @@ func oneShot(kind IntentKind) bool {
 	return false
 }
 
-// callbackID is stable for navigation buttons, so a card drawn again and again adds no records.
+// Stable for navigation buttons, so a redrawn card adds no records.
 func callbackID(user int64, in Intent) (string, error) {
 	if oneShot(in.Kind) {
 		return randomID()
@@ -268,7 +260,7 @@ func (s *Service) editView(ctx context.Context, user, messageID int64, v View) e
 	return s.rememberMessage(user, messageID, v.Card, v.Reply)
 }
 
-// sendNewView returns the ID of the last sent part, the one that carries the actions.
+// Returns the ID of the last part, the one that carries the actions.
 func (s *Service) sendNewView(ctx context.Context, user int64, v View) (int64, error) {
 	var last int64
 	for _, part := range v.Parts {
@@ -288,8 +280,7 @@ func (s *Service) sendNewView(ctx context.Context, user int64, v View) (int64, e
 	return last, nil
 }
 
-// handleReply sends a Telegram reply to the question, agent or plan behind the message it answers.
-// It reports false when the text belongs to the input that is open now.
+// Reports false when the text belongs to the input that is open now.
 func (s *Service) handleReply(ctx context.Context, user, repliedTo int64, text string) (bool, error) {
 	ref, ok := s.messageRef(user, repliedTo)
 	if ref.Closed {

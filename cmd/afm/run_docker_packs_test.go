@@ -15,8 +15,7 @@ import (
 	"github.com/akopichin/afm/pkg/stagepack"
 )
 
-// skilledGateManifest is a script stage pack with a skill library: under Docker the library passes the host's check
-// only once the pack's snapshot is a mount.
+// Under Docker the library passes the host's check only once the pack's snapshot is a mount.
 const skilledGateManifest = `schema_version: 2
 kind: stage
 name: gate
@@ -30,8 +29,7 @@ stage:
   script: sh ${pack.dir}/scripts/gate.sh >> ${params.log}
 `
 
-// newPackDockerHarness is the Docker harness with a home and temporary files of the container's own: a pack the container
-// resolved itself would be another snapshot than the host's.
+// Own HOME and temp dir: a pack resolved in the container would be another snapshot than the host's.
 func newPackDockerHarness(t *testing.T) *dockerHarness {
 	t.Helper()
 	h := newScriptDockerHarness(t)
@@ -41,7 +39,6 @@ func newPackDockerHarness(t *testing.T) *dockerHarness {
 	return h
 }
 
-// runRecord is the stage-packs.json of the harness's only run.
 func (h *dockerHarness) runRecord() string {
 	h.t.Helper()
 	runs := h.runDirs()
@@ -55,7 +52,6 @@ func (h *dockerHarness) runRecord() string {
 	return string(data)
 }
 
-// onlySnapshot is the one pack snapshot in the host's cache.
 func (h *dockerHarness) onlySnapshot() string {
 	h.t.Helper()
 	entries, err := os.ReadDir(h.snapshotsRoot())
@@ -67,8 +63,7 @@ func (h *dockerHarness) onlySnapshot() string {
 
 func readOnlyMount(dir string) string { return dir + ":" + dir + ":ro" }
 
-// The host mounts each pack snapshot read-only at its own path and hands the container the flow it expanded, through a
-// launch record it removes once docker returns.
+// The launch record is removed once docker returns.
 func TestDockerRunMountsThePackSnapshotsAndHandsOverTheExpandedFlow(t *testing.T) {
 	h := newPackDockerHarness(t)
 	pack := filepath.Join(h.root, "packs", "gate")
@@ -105,8 +100,7 @@ func TestDockerRunMountsThePackSnapshotsAndHandsOverTheExpandedFlow(t *testing.T
 	}
 }
 
-// The container runs the flow the host expanded, on the host's snapshot, without reaching the pack's repository (gone
-// by the time it starts) and without a snapshot of its own (its home is another).
+// The pack repository is gone by container start and its home differs.
 func TestDockerContainerRunsTheHostsExpansionWithoutThePackSource(t *testing.T) {
 	h := newPackDockerHarness(t)
 	g := newGitGate(t)
@@ -130,7 +124,6 @@ func TestDockerContainerRunsTheHostsExpansionWithoutThePackSource(t *testing.T) 
 	}
 }
 
-// A pipeline's flow is handed over the same way: its local pack runs from the host's snapshot of it.
 func TestDockerPipelineRunsTheHostsExpansionOfItsFlow(t *testing.T) {
 	h := newPackDockerHarness(t)
 	manifest := "schema_version: 2\nname: tpkg\nversion: 1.0.0\nentrypoint: flow.yaml\nresources: [packs]\n"
@@ -154,8 +147,7 @@ func TestDockerPipelineRunsTheHostsExpansionOfItsFlow(t *testing.T) {
 	}
 }
 
-// A Docker run continued after the pack's tag moved mounts the snapshot the run recorded, not the moved tag's, runs
-// on it, and warns once about the move the host found: the container cannot reach the repository to find it.
+// The container cannot reach the repository, so the host finds the tag move and warns once.
 func TestDockerContinuedRunMountsTheRecordedSnapshot(t *testing.T) {
 	h := newPackDockerHarness(t)
 	g := newGitGate(t)
@@ -192,7 +184,7 @@ func TestDockerContinuedRunMountsTheRecordedSnapshot(t *testing.T) {
 	h.wantOneWarning(warningLines(h.output.String()), moved[:12])
 }
 
-// warningLines are afm's warnings in the container's output, which also holds the engine's log about the same stages.
+// The output also holds the engine's log about the same stages.
 func warningLines(out string) string {
 	var lines []string
 	for _, line := range strings.Split(out, "\n") {
@@ -203,7 +195,7 @@ func warningLines(out string) string {
 	return strings.Join(lines, "\n")
 }
 
-// The launch record and the chosen run are the host's hand-over to its own container: a run on the host refuses them.
+// Both are the host's hand-over to its own container: a run on the host refuses them.
 func TestHandOverIsRefusedOutsideTheContainer(t *testing.T) {
 	pf := newPackFixture(t)
 	flowPath := pf.write("flow.yaml", pf.packageFlow("plain"))
@@ -218,8 +210,7 @@ func TestHandOverIsRefusedOutsideTheContainer(t *testing.T) {
 	}
 }
 
-// A "--" before or after the flow path keeps the host's expansion: the launch record's flag goes before the "--",
-// where the container reads it as a flag, so the container never looks for the pack's repository (gone by then).
+// The launch record's flag must go before "--", or the container would look for the pack's repository.
 func TestDockerRunOfAFlowAfterTheEndOfFlagsRunsTheHostsExpansion(t *testing.T) {
 	for name, args := range map[string]func(flowPath string) []string{
 		"-- flow.yaml": func(flowPath string) []string { return []string{"--", flowPath} },
@@ -247,8 +238,7 @@ func TestDockerRunOfAFlowAfterTheEndOfFlagsRunsTheHostsExpansion(t *testing.T) {
 	}
 }
 
-// A pipeline whose flow uses stage packs is handed over in a launch record of a newer version: an image whose afm
-// predates the hand-over refuses it instead of reading the flow without its packs. Other pipelines keep version 1.
+// A newer record version makes an older image refuse instead of reading the flow without packs.
 func TestPipelineLaunchRecordOfAFlowWithPacksHasANewerVersion(t *testing.T) {
 	h := newPackDockerHarness(t)
 	manifest := "schema_version: 2\nname: packed\nversion: 1.0.0\nentrypoint: flow.yaml\nresources: [packs]\n"
@@ -281,8 +271,7 @@ func TestPipelineLaunchRecordOfAFlowWithPacksHasANewerVersion(t *testing.T) {
 	}
 }
 
-// A pack under ~ is the host's home; the container has another. Its second repeat cycle reads the flow again on the
-// host's snapshot, as the first cycle did.
+// "~" differs in the container; the second repeat cycle still uses the host's snapshot.
 func TestDockerRepeatOfAPackUnderHomeKeepsTheHostsSnapshot(t *testing.T) {
 	h := newPackDockerHarness(t)
 	writeOpenableGate(t, filepath.Join(h.home, "packs", "gate"), "v1")

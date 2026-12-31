@@ -35,7 +35,6 @@ function Completeness({ data, hasTokens, hasMoney }: { data: UsageAnalytics; has
   )
 }
 
-// UsageSummary — итоги отфильтрованного набора, раскрытие состава токенов и подписи неполноты.
 export function UsageSummary({ data, hasTokens, hasMoney, sinceAsOfMs }: UsageSummaryProps): ReactElement {
   const [mixOpen, setMixOpen] = useState(false)
   const mixId = useId()

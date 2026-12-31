@@ -11,28 +11,22 @@ import type { RunTeamListStage } from './RunTeamList'
 const STATUSES: BoardTaskStatus[] = ['todo', 'in_progress', 'done']
 
 export type BoardPanelProps = {
-  // board — the shared board, polled by the Team view (which also counts its tasks on the tab).
   board: MeshBoard
-  // participants — to show who published an entry by name.
   participants: MeshParticipant[]
-  // stages — live stage statuses: only agents of working stages are offered for notification.
   stages: RunTeamListStage[]
-  // active — the panel is visible; a hidden panel's open task details keep their state but not focus or keys.
+  // Hidden: task details keep state but not focus or keys.
   active?: boolean
 }
 
-// BoardPanel — the Team view's "Board" tab: the shared board. The operator posts tasks for the agents here;
-// tasks are cards coloured by status (Todo, In progress, Done) in ONE mixed grid with the agents' facts — the
-// grouped columns are the Board tab's. Agents report on a task under "<task key>/<alias>"; reports stay inside the
-// task's card and details and never become cards of their own.
+// Reports under "<task key>/<alias>" stay inside the task's card, never cards of their own.
 export function BoardPanel({ board, participants, stages, active = true }: BoardPanelProps): ReactElement {
   const { entries } = board
   const tasks = boardTasksOf(board, participants)
   const taskByKey = new Map(tasks.map((t) => [t.key, t]))
-  // Only the key is kept: the dialog reads the task from the latest poll, and closes if the task is gone.
+  // Only the key: the dialog reads the latest poll and closes if the task is gone.
   const [openKey, setOpenKey] = useState<string | null>(null)
   const openTask = openKey === null ? undefined : taskByKey.get(openKey)
-  // A legacy task is one of the top-level entries; typed tasks are kept apart and lead the grid.
+  // Legacy tasks are top-level entries; typed tasks are separate and lead the grid.
   const topLevel = boardTopLevelOf(board)
   const typedTasks = board.typedTasks ? tasks : []
 

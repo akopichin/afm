@@ -15,15 +15,13 @@ import (
 	"github.com/akopichin/afm/contracts/gitcmd"
 )
 
-// nameStatusRec is one record of `git diff --name-status -z` (rename/copy
-// detection is disabled, so there are never old+new path triples).
+// Rename/copy detection is disabled, so there are no old+new path triples.
 type nameStatusRec struct {
 	status byte
 	path   string
 }
 
-// mapStatus maps a git single-letter status to a ChangeStatus. ok=false for any
-// status this feature does not expect (with --no-renames, R/C never appear).
+// R/C never appear with --no-renames.
 func mapStatus(s byte) (ChangeStatus, bool) {
 	switch s {
 	case 'A':
@@ -37,8 +35,6 @@ func mapStatus(s byte) (ChangeStatus, bool) {
 	}
 }
 
-// parseNameStatusZ parses `git diff --name-status -z` output: NUL-separated fields alternating
-// status,path,status,path,…. An unknown/unmapped status is an error.
 func parseNameStatusZ(data []byte, truncated bool) ([]nameStatusRec, error) {
 	fields := splitZ(data)
 	// git -z terminates every field with NUL, so complete output ends in NUL.
@@ -61,18 +57,16 @@ func parseNameStatusZ(data []byte, truncated bool) ([]nameStatusRec, error) {
 		}
 		recs = append(recs, nameStatusRec{status: st[0], path: string(fields[i+1])})
 	}
-	// An odd leftover field (a status with no following path) is malformed
-	// unless the byte-cap fired.
+	// A status without a path is malformed unless the byte cap fired.
 	if len(fields)%2 != 0 && !truncated {
 		return nil, ErrReadFailed
 	}
 	return recs, nil
 }
 
-// parseUntrackedZ parses `git ls-files -z` output: NUL-separated paths.
 func parseUntrackedZ(data []byte) []string {
 	fields := splitZ(data)
-	// A final field not terminated by NUL is a byte-cap fragment — drop it.
+	// A field without a NUL is a byte-cap fragment.
 	if len(data) > 0 && data[len(data)-1] != 0 && len(fields) > 0 {
 		fields = fields[:len(fields)-1]
 	}
@@ -83,8 +77,6 @@ func parseUntrackedZ(data []byte) []string {
 	return out
 }
 
-// splitZ splits on NUL and drops the trailing empty element that a NUL-terminated stream always produces.
-// Empty fields elsewhere are impossible (git never emits an empty path/status).
 func splitZ(data []byte) [][]byte {
 	parts := bytes.Split(data, []byte{0})
 	if n := len(parts); n > 0 && len(parts[n-1]) == 0 {
@@ -93,16 +85,13 @@ func splitZ(data []byte) [][]byte {
 	return parts
 }
 
-// maxChangesOutputBytes caps stdout captured from one git process; the rest is drained and discarded and
-// the result is flagged truncated. A var so tests can shrink it.
+// Per git process; the rest is discarded and the result flagged truncated. A var for tests.
 var maxChangesOutputBytes = 4 << 20
 
-// maxChangesEntries caps how many Change entries Changes returns; exceeding it
-// sets ChangeList.Truncated. A var so tests can shrink it.
+// Exceeding it sets Truncated. A var for tests.
 var maxChangesEntries = 5000
 
-// cappedBuffer captures up to cap bytes and records whether more arrived. It keeps draining (returns
-// len(p), nil) past the cap so the child process is never blocked on a full pipe.
+// Keeps draining past the cap so the child is never blocked on a full pipe.
 type cappedBuffer struct {
 	buf      bytes.Buffer
 	cap      int
@@ -123,8 +112,7 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// gitCmd builds a hardened git *exec.Cmd: no shell, verified --git-dir, allowlisted --work-tree, no pager,
-// no repo-configured fsmonitor, optional index locks disabled.
+// Hardened: no shell, pager or repo fsmonitor, verified --git-dir, allowlisted --work-tree.
 func gitCmd(ctx context.Context, gitDir, workTree string, args ...string) *exec.Cmd {
 	full := append([]string{
 		"--no-pager",
@@ -133,28 +121,26 @@ func gitCmd(ctx context.Context, gitDir, workTree string, args ...string) *exec.
 		"--work-tree=" + workTree,
 	}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
-	// Strip ambient GIT_* selectors: --git-dir/--work-tree do not override external index/object/config paths
-	// from env.
+	// --git-dir/--work-tree do not override index/object/config paths from GIT_* env.
 	cmd.Env = append(gitcmd.SanitizeEnv(cmd.Environ()), "GIT_OPTIONAL_LOCKS=0")
 	return cmd
 }
 
-// runGitChanges runs a git command that MUST succeed. stdout is byte-capped; stderr is discarded (never
-// returned to the client).
+// stderr is never returned to the client.
 func runGitChanges(ctx context.Context, gitDir, workTree string, args ...string) ([]byte, bool, error) {
 	cctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	cmd := gitCmd(cctx, gitDir, workTree, args...)
 	out := &cappedBuffer{cap: maxChangesOutputBytes}
 	cmd.Stdout = out
-	cmd.Stderr = nil // discard git diagnostics
+	cmd.Stderr = nil
 	if err := cmd.Run(); err != nil {
 		return nil, false, ErrReadFailed
 	}
 	return out.buf.Bytes(), out.overflow, nil
 }
 
-// gitProbe runs a git command whose non-zero exit is a meaningful, benign signal rather than a failure.
+// A non-zero exit is a benign signal here.
 func gitProbe(ctx context.Context, gitDir, workTree string, args ...string) (exitZero bool, stdout []byte, err error) {
 	cctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
@@ -167,12 +153,12 @@ func gitProbe(ctx context.Context, gitDir, workTree string, args ...string) (exi
 	}
 	var exitErr *exec.ExitError
 	if errors.As(rerr, &exitErr) {
-		return false, nil, nil // clean non-zero exit → benign signal
+		return false, nil, nil
 	}
-	return false, nil, ErrReadFailed // could not start git
+	return false, nil, ErrReadFailed
 }
 
-// headState reports whether the repo has a resolvable HEAD commit. - (true, nil) HEAD peels to a commit.
+// (true, nil): HEAD peels to a commit.
 func headState(ctx context.Context, gitDir, workTree string) (bool, error) {
 	ok, _, err := gitProbe(ctx, gitDir, workTree, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil {
@@ -181,29 +167,26 @@ func headState(ctx context.Context, gitDir, workTree string) (bool, error) {
 	if ok {
 		return true, nil
 	}
-	// The peel failed cleanly: unborn or corrupt. A genuinely unborn repo has
-	// HEAD as a symbolic ref pointing at a branch that does not exist yet.
+	// A genuinely unborn repo has a symbolic HEAD to a branch that does not exist yet.
 	symOK, refBytes, err := gitProbe(ctx, gitDir, workTree, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
 		return false, err
 	}
 	ref := strings.TrimSpace(string(refBytes))
 	if !symOK || ref == "" {
-		return false, ErrReadFailed // detached / unreadable HEAD that won't peel → corrupt
+		return false, ErrReadFailed // a detached HEAD that won't peel is corrupt
 	}
-	// Does the target branch hold a stored object id?
 	_, oidBytes, err := gitProbe(ctx, gitDir, workTree, "for-each-ref", "--format=%(objectname)", ref)
 	if err != nil {
 		return false, err
 	}
 	if strings.TrimSpace(string(oidBytes)) != "" {
-		return false, ErrReadFailed // branch ref has an oid but HEAD won't peel → corrupt object
+		return false, ErrReadFailed // an oid that HEAD can't peel is a corrupt object
 	}
-	return false, nil // symbolic HEAD → branch with no commit → genuinely unborn
+	return false, nil
 }
 
-// aggregateChanges merges tracked and untracked entries into the final listing. Selectable is not set
-// here; the caller resolves it on the capped survivors.
+// Selectable is resolved by the caller on the capped survivors.
 func aggregateChanges(tracked, untracked []Change) (entries []Change, truncated bool) {
 	byPath := make(map[string]Change, len(tracked)+len(untracked))
 	for _, c := range tracked {
@@ -215,11 +198,9 @@ func aggregateChanges(tracked, untracked []Change) (entries []Change, truncated 
 		case !ok:
 			byPath[u.Path] = u
 		case existing.Status == ChangeDeleted:
-			// A path deleted from the index but re-created untracked is a
-			// modification, not a deletion. Selectable is resolved later.
+			// Deleted from the index but re-created untracked is a modification.
 			byPath[u.Path] = Change{Name: u.Name, Path: u.Path, Status: ChangeModified}
 		default:
-			// tracked wins — keep existing
 		}
 	}
 
@@ -240,10 +221,7 @@ func aggregateChanges(tracked, untracked []Change) (entries []Change, truncated 
 	return entries, truncated
 }
 
-// Changes lists files that differ from the chosen baseline in rootID. For index/head modes that is the
-// root's own work tree vs the index/HEAD, plus untracked files. The base mode delegates to changesBase
-// (committed branch work of linked worktrees vs their fork point, no untracked). It works only when rootID
-// is itself a git repo root (findGitDir does not walk above the root).
+// base mode: committed branch work of linked worktrees, no untracked. rootID must itself be a git repo root.
 func (fs *fsImpl) Changes(ctx context.Context, rootID string, mode ChangeMode) (ChangeList, error) {
 	if err := ctx.Err(); err != nil {
 		return ChangeList{}, err
@@ -279,8 +257,7 @@ func (fs *fsImpl) Changes(ctx context.Context, rootID string, mode ChangeMode) (
 		}
 		useDiff = has
 		if !has {
-			// Unborn repo: no HEAD to diff against. Everything currently on disk (cached + untracked) is "added" vs
-			// the empty baseline.
+			// Unborn repo: everything on disk is "added".
 			unbornHead = true
 			untrackedArgs = []string{"ls-files", "--cached", "--others", "--exclude-standard", "-z", "--"}
 		}
@@ -317,7 +294,7 @@ func (fs *fsImpl) Changes(ctx context.Context, rootID string, mode ChangeMode) (
 		return ChangeList{}, err
 	}
 
-	// Sort and cap before secure per-file opens so syscall count is bounded by maxChangesEntries.
+	// Cap before per-file opens so syscalls are bounded by maxChangesEntries.
 	entries, capTrun := aggregateChanges(tracked, untracked)
 	if err := fs.resolveSelectable(ctx, rh, entries); err != nil {
 		return ChangeList{}, err
@@ -325,11 +302,8 @@ func (fs *fsImpl) Changes(ctx context.Context, rootID string, mode ChangeMode) (
 	return ChangeList{Entries: entries, Truncated: byteTrun || capTrun}, nil
 }
 
-// changesBase lists, for every linked git worktree under the root, the files its branch changed since the
-// fork point (merge-base of the worktree's committed HEAD with the main worktree's HEAD). Paths are rendered
-// under the worktree's RelDir (e.g. ".worktrees/myflow/pkg/foo.go") so they open the per-file diff, which
-// independently resolves the same fork baseline. Diffing by the captured HEAD sha (not a branch name) avoids
-// a concurrent commit/reset desyncing the listing; a worktree with no merge-base contributes nothing.
+// Paths are under the worktree's RelDir so the per-file diff opens them with the same fork base.
+// Diffs the captured HEAD sha, so a concurrent commit or reset cannot desync the listing.
 func (fs *fsImpl) changesBase(ctx context.Context, rootID string) (ChangeList, error) {
 	rh, _, err := fs.resolve(rootID, ".")
 	if err != nil {
@@ -346,7 +320,7 @@ func (fs *fsImpl) changesBase(ctx context.Context, rootID string) (ChangeList, e
 		return ChangeList{}, ErrReadFailed
 	}
 	if !mainOK {
-		return ChangeList{}, nil // unborn main HEAD → no base
+		return ChangeList{}, nil // unborn main HEAD: no base
 	}
 	mainRef := firstLine(string(mainOut))
 
@@ -357,8 +331,7 @@ func (fs *fsImpl) changesBase(ctx context.Context, rootID string) (ChangeList, e
 
 	var recs []nameStatusRec
 	for _, w := range wts {
-		// Bound total work across all worktrees: once the entry cap is reached, stop spawning git and flag
-		// truncation (aggregateChanges would cap the output anyway; this caps memory and process count too).
+		// Stop spawning git at the entry cap: bounds memory and process count.
 		if len(recs) >= maxChangesEntries {
 			byteTrun = true
 			break
@@ -368,7 +341,7 @@ func (fs *fsImpl) changesBase(ctx context.Context, rootID string) (ChangeList, e
 			return ChangeList{}, ErrReadFailed
 		}
 		if fork == "" {
-			continue // no common ancestor → no base for this worktree
+			continue // no common ancestor
 		}
 		out, trun, derr := runGitChanges(ctx, gitDir, workTree,
 			"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-status", "-z", fork, w.Head, "--")
@@ -397,8 +370,7 @@ func (fs *fsImpl) changesBase(ctx context.Context, rootID string) (ChangeList, e
 	return ChangeList{Entries: entries, Truncated: byteTrun || capTrun}, nil
 }
 
-// recsToChanges drops invalid paths/statuses and checks ctx per record; Selectable resolution happens
-// after capping.
+// Selectable is resolved after capping.
 func (fs *fsImpl) recsToChanges(ctx context.Context, recs []nameStatusRec) ([]Change, error) {
 	out := make([]Change, 0, len(recs))
 	for _, r := range recs {
@@ -418,8 +390,7 @@ func (fs *fsImpl) recsToChanges(ctx context.Context, recs []nameStatusRec) ([]Ch
 	return out, nil
 }
 
-// pathsToChanges builds "added" Changes for untracked paths, dropping any path that fails validation. The
-// existence probe must run here (pre-cap) so a missing path never occupies a cap slot.
+// Existence is probed before the cap so a missing path never takes a slot.
 func (fs *fsImpl) pathsToChanges(ctx context.Context, rh *rootHandle, paths []string, dropMissing bool) ([]Change, error) {
 	out := make([]Change, 0, len(paths))
 	for _, p := range paths {
@@ -438,8 +409,7 @@ func (fs *fsImpl) pathsToChanges(ctx context.Context, rh *rootHandle, paths []st
 	return out, nil
 }
 
-// resolveSelectable fills Selectable for the final, already-capped entries with one secure openat+fstat
-// per non-deleted path. ctx is checked each iteration.
+// One openat+fstat per non-deleted path.
 func (fs *fsImpl) resolveSelectable(ctx context.Context, rh *rootHandle, entries []Change) error {
 	for i := range entries {
 		if err := ctx.Err(); err != nil {
@@ -453,8 +423,7 @@ func (fs *fsImpl) resolveSelectable(ctx context.Context, rh *rootHandle, entries
 	return nil
 }
 
-// validGitPath requires valid UTF-8 and passes the path through validateRelPath (rejecting absolute/..
-// /NUL and hidden .git/.afm). It returns the cleaned path, or ok=false to drop it.
+// Also rejects hidden .git/.afm; ok=false drops the path.
 func (fs *fsImpl) validGitPath(p string) (string, bool) {
 	if !utf8.ValidString(p) {
 		return "", false
@@ -466,8 +435,7 @@ func (fs *fsImpl) validGitPath(p string) (string, bool) {
 	return clean, true
 }
 
-// isSelectable reports whether clean is currently a regular file, decided by a real secure open + fstat —
-// not by trusting git's name. A symlink/dir/special/vanished path is not selectable.
+// Decided by a real open + fstat, not by trusting git's name.
 func (fs *fsImpl) isSelectable(rh *rootHandle, clean string) bool {
 	fd, err := rh.openat(clean, openFileReadNonblock)
 	if err != nil {
@@ -479,8 +447,7 @@ func (fs *fsImpl) isSelectable(rh *rootHandle, clean string) bool {
 	return serr == nil && st.Mode().IsRegular()
 }
 
-// existsInWorktree reports whether clean currently exists on disk at all — unlike isSelectable, it does
-// not care about the file's type.
+// Unlike isSelectable, any file type counts.
 func (fs *fsImpl) existsInWorktree(rh *rootHandle, clean string) bool {
 	fd, err := rh.openat(clean, openFileReadNonblock)
 	if err == nil {

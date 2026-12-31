@@ -42,8 +42,7 @@ describe('AddStageDialog', () => {
     vi.restoreAllMocks()
   })
 
-  // TestDialog_ShowsDependencyDiffNotJustPosition — dev-plan.md §11.3: inserting before an existing stage must
-  // surface the actual dependency DIFF of the target (before vs. after), not merely "a new row will appear".
+  // Must show the target's dependency diff, not just that a row appears.
   test('TestDialog_ShowsDependencyDiffNotJustPosition', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       okResponse({
@@ -65,7 +64,7 @@ describe('AddStageDialog', () => {
     expect(after).toHaveTextContent('lint')
   })
 
-  // The commit names only the target: the server takes the real dependencies of the target itself.
+  // The commit names only the target: the server takes its real dependencies itself.
   test('a hidden insertion point shows as the stages it still has to add, and goes away once they are there', async () => {
     const preview = (dependsOn: string[], plannedIn: Record<string, string>, revision: number) => okResponse({
       stage: { id: 'lint', command: 'claude', prompt: 'lint it', depends_on: dependsOn, planned_in: plannedIn, extra_deps: { deploy: ['lint'] } },
@@ -117,12 +116,9 @@ describe('AddStageDialog', () => {
     expect(await screen.findByText('Codex Reviewer')).toHaveAttribute('title', 'Codex Reviewer\nCommand: codex-as-claude')
     const [, init] = fetchSpy.mock.calls[0]!
     expect(JSON.parse(String((init as RequestInit).body))).toMatchObject({ command: 'codex-as-claude' })
-    // The input still holds what the user typed.
     expect(screen.getByLabelText(/^command$/i)).toHaveValue('codex-as-claude')
   })
 
-  // TestDialog_ShowsWhatNewStageWillWaitFor — appending to the end must name the actual dependency ids the
-  // new stage will wait for, with any warning (e.g. a failed dependency) visibly flagged, not buried in prose.
   test('TestDialog_ShowsWhatNewStageWillWaitFor', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       okResponse({
@@ -145,8 +141,7 @@ describe('AddStageDialog', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/review.*currently failed/i)
   })
 
-  // TestDialog_DisabledWhenCapabilityOff — when the server reports capabilities.add_stage === false, the
-  // dialog must not let the user submit anything, and must never even attempt a preview round trip.
+  // Capability off: not even a preview request.
   test('TestDialog_DisabledWhenCapabilityOff', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     renderDialog({ capabilityEnabled: false })
@@ -157,8 +152,6 @@ describe('AddStageDialog', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  // TestDialog_StaleRevisionShowsFreshPreview — a stale_revision rejection must trigger an automatic re-fetch
-  // of a fresh preview instead of leaving the user staring at a dead error.
   test('TestDialog_StaleRevisionShowsFreshPreview', async () => {
     let call = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
@@ -178,8 +171,6 @@ describe('AddStageDialog', () => {
     expect(screen.queryByText(/preview failed/i)).not.toBeInTheDocument()
   })
 
-  // TestDialog_ThemesAndKeyboard — shares the same theme-agnostic modal-overlay/modal-content classes and
-  // focus-trap mechanics as AttachAssistantDialog: initial focus lands inside the dialog, Escape cancels.
   test('TestDialog_ThemesAndKeyboard', () => {
     const { onCancel } = renderDialog()
 

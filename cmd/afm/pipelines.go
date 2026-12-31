@@ -51,7 +51,7 @@ func newPipelinesCatalogCmd() *cobra.Command {
 	}
 }
 
-// inspectReport is the stable JSON shape of `afm pipelines inspect --json`.
+// The stable JSON shape of `afm pipelines inspect --json`.
 type inspectReport struct {
 	Source       pipeline.Source       `json:"source"`
 	Package      inspectPackage        `json:"package"`
@@ -98,8 +98,7 @@ func newPipelinesInspectCmd() *cobra.Command {
 	return cmd
 }
 
-// inspectPipeline loads and assembles a package with the same code `afm run --pipeline` uses, but only reads
-// configuration, so nothing about the project or the user's config changes.
+// The same assembly code as `afm run --pipeline`, but read-only.
 func inspectPipeline(cmd *cobra.Command, arg, optionsPath string) (inspectReport, error) {
 	cwd, err := os.Getwd()
 	if err != nil {

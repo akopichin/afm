@@ -13,15 +13,13 @@ import (
 
 const resourcePrefix = "afm://runs/"
 
-// registerResources offers the resource templates of a single run's endpoint for every run: the run_id inside
-// the URI selects it.
+// The run_id inside the URI selects the run.
 func (g *Gateway) registerResources() {
 	for _, tmpl := range mcpserver.ResourceTemplates() {
 		g.server.AddResourceTemplate(tmpl, g.readResource)
 	}
 }
 
-// runOfURI extracts the run_id from afm://runs/<run_id>/...
 func runOfURI(uri string) (string, bool) {
 	rest, ok := strings.CutPrefix(uri, resourcePrefix)
 	if !ok {
@@ -67,11 +65,10 @@ func (g *Gateway) subscribe(ctx context.Context, req *sdkmcp.SubscribeRequest) e
 	return nil
 }
 
-// unrecordedSubscriber is a subscribe the SDK has not recorded yet; missed says an update was sent meanwhile.
+// missed: an update was sent before the SDK recorded the subscriber.
 type unrecordedSubscriber struct{ missed bool }
 
-// resourceUpdated tells uri's subscribers that it may have changed. A subscribe still unrecorded is not among them,
-// so it is marked first and told once it is recorded.
+// An unrecorded subscribe is marked and told once recorded.
 func (g *Gateway) resourceUpdated(uri string) {
 	g.mu.Lock()
 	for sub := range g.unrecorded[uri] {
@@ -81,15 +78,12 @@ func (g *Gateway) resourceUpdated(uri string) {
 	_ = g.server.ResourceUpdated(context.Background(), &sdkmcp.ResourceUpdatedNotificationParams{URI: uri})
 }
 
-// subscriptionKey is one host client's subscription to one URI.
 type subscriptionKey struct {
 	session *sdkmcp.ServerSession
 	uri     string
 }
 
-// recordSubscribers runs subscribe and unsubscribe of one client and URI one at a time through the SDK's record of
-// the subscriber, so an unsubscribe cannot overtake a subscribe that reached the run. An update sent before that
-// record, a lost session's notice among them, is repeated once the subscriber is recorded.
+// Serializes per client and URI, so an unsubscribe can't overtake a subscribe; missed updates are repeated.
 func (g *Gateway) recordSubscribers(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 	return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
 		var key subscriptionKey
@@ -124,8 +118,6 @@ func (g *Gateway) recordSubscribers(next sdkmcp.MethodHandler) sdkmcp.MethodHand
 	}
 }
 
-// lockSubscription waits until no other subscribe or unsubscribe of the same client and URI is in flight; the wait
-// ends with ctx.
 func (g *Gateway) lockSubscription(ctx context.Context, key subscriptionKey) (unlock func(), err error) {
 	for {
 		g.mu.Lock()
@@ -167,7 +159,6 @@ func (g *Gateway) beginSubscribe(uri string) *unrecordedSubscriber {
 	return sub
 }
 
-// endSubscribe forgets sub and reports whether an update was sent while it was unrecorded.
 func (g *Gateway) endSubscribe(uri string, sub *unrecordedSubscriber) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -178,7 +169,6 @@ func (g *Gateway) endSubscribe(uri string, sub *unrecordedSubscriber) bool {
 	return sub.missed
 }
 
-// watchHost frees a host session's subscriptions when it disconnects, once per session.
 func (g *Gateway) watchHost(ss *sdkmcp.ServerSession) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

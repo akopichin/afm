@@ -9,15 +9,13 @@ import (
 	"time"
 )
 
-// FlushTimeout — bounded-ожидание опустошения очередей при завершении рана.
+// FlushTimeout: ожидание опустошения очередей при завершении рана.
 const FlushTimeout = 10 * time.Second
 
-// hookQueueSize — буфер очереди одного хука. Живой хук, не успевающий за
-// потоком событий, начинает терять доставки (best-effort контракт Phase 1).
+// Отстающий хук при полной очереди теряет доставки: они best-effort.
 const hookQueueSize = 256
 
-// DispatcherOptions собирают dispatcher. RunFunc/OnError — seams: тесты подменяют RunFunc фейком; OnError
-// получает финальные сбои доставки и переполнения очереди (для dashboard-warning).
+// DispatcherOptions: OnError получает финальные сбои доставки и переполнения очереди.
 type DispatcherOptions struct {
 	Config  DispatcherConfig
 	Hooks   []RegisteredHook
@@ -31,7 +29,7 @@ type delivery struct {
 	payload Payload
 }
 
-// Dispatcher маршрутизирует события хукам: по одному воркеру на хук, параллельно между разными хуками.
+// Dispatcher: по воркеру на хук: разные хуки работают параллельно.
 type Dispatcher struct {
 	cfg     DispatcherConfig
 	hooks   []RegisteredHook
@@ -46,13 +44,12 @@ type Dispatcher struct {
 	sent   atomic.Int64
 	done   atomic.Int64
 
-	// mu/stopped закрывают гонку Emit-vs-Stop: Emit шлёт под RLock, Stop закрывает каналы под Lock —
-	// пересечение невозможно; Emit после Stop — тихий no-op.
+	// Emit шлёт под RLock, Stop закрывает каналы под Lock; Emit после Stop: no-op.
 	mu      sync.RWMutex
 	stopped bool
 }
 
-// New создаёт dispatcher (воркеры ещё не запущены — см. Start).
+// New создаёт dispatcher; воркеры запускает Start.
 func New(opts DispatcherOptions) *Dispatcher {
 	runFn := opts.RunFunc
 	if runFn == nil {
@@ -67,7 +64,7 @@ func New(opts DispatcherOptions) *Dispatcher {
 	}
 }
 
-// Start запускает воркеров. Вызывается один раз.
+// Start запускает воркеров; вызывать один раз.
 func (d *Dispatcher) Start() {
 	d.ctx, d.cancel = context.WithCancel(context.Background())
 	d.queues = make([]chan delivery, len(d.hooks))
@@ -78,8 +75,7 @@ func (d *Dispatcher) Start() {
 	}
 }
 
-// Emit рассылает событие подходящим хукам. Неблокирующий: полная очередь одного хука не задерживает
-// эмиттера (оркестратор) — доставка дропается с отчётом в OnError.
+// Emit не блокирует: при полной очереди хука доставка дропается с отчётом в OnError.
 func (d *Dispatcher) Emit(ev Event) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
@@ -94,7 +90,7 @@ func (d *Dispatcher) Emit(ev Event) {
 		if !rh.MatchesEvent(ev) {
 			continue
 		}
-		// Payload строится на каждую доставку: Data и Stage — ссылочные, общий экземпляр делили бы воркеры.
+		// Data и Stage ссылочные: общий payload делили бы воркеры.
 		dl := delivery{eventID: eventID, payload: BuildPayload(d.cfg, ev, eventID)}
 		select {
 		case d.queues[i] <- dl:
@@ -105,8 +101,7 @@ func (d *Dispatcher) Emit(ev Event) {
 	}
 }
 
-// eventID — стабильный идентификатор по спеке: FSM-переходы несут durable seq, flow-события уникальны в
-// пределах рана, прочие stage-события — best-effort.
+// FSM-переходы несут durable seq, flow-события уникальны в ране, прочие stage-события best-effort.
 func (d *Dispatcher) eventID(ev Event) string {
 	switch {
 	case ev.Seq > 0:
@@ -131,8 +126,7 @@ func (d *Dispatcher) worker(ctx context.Context, rh RegisteredHook, q <-chan del
 	}
 }
 
-// Flush ждёт, пока все поставленные в очередь доставки завершатся, не дольше
-// timeout. true — очереди пусты.
+// Flush ждёт доставки не дольше timeout; true: очереди пусты.
 func (d *Dispatcher) Flush(timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for d.sent.Load() != d.done.Load() {
@@ -144,7 +138,7 @@ func (d *Dispatcher) Flush(timeout time.Duration) bool {
 	return true
 }
 
-// Stop закрывает очереди и воркеров; идемпотентен (повторный вызов — no-op).
+// Stop идемпотентен.
 func (d *Dispatcher) Stop() {
 	d.mu.Lock()
 	if d.stopped || d.cancel == nil {

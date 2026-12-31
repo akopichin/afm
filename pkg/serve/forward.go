@@ -27,55 +27,47 @@ const (
 	closeGrace        = 2 * time.Second
 )
 
-// OutcomeUnknownError means a control call may or may not have been applied: the connection broke after the
-// request was sent. It is never retried, because a second apply could be a second action.
+// The connection broke after sending: never retried, a second apply could be a second action.
 type OutcomeUnknownError struct{ Tool string }
 
 func (e *OutcomeUnknownError) Error() string {
 	return fmt.Sprintf("the connection broke during %s; read the run's status to see whether it was applied", e.Tool)
 }
 
-// WaitCapacityError means too many waits are already parked on one run.
 type WaitCapacityError struct{ RunID string }
 
 func (e *WaitCapacityError) Error() string {
 	return fmt.Sprintf("run %s already has %d waits in flight", e.RunID, maxForwardedWaits)
 }
 
-// ChildStatus is the part of a run's own afm_run_status the host reads itself.
+// The part of afm_run_status the host reads itself.
 type ChildStatus struct {
 	RunID             string `json:"run_id"`
 	RunStatus         string `json:"run_status"`
 	AttentionRequired bool   `json:"attention_required"`
 }
 
-// Sessions keeps one MCP client session per child process and speaks to the run through it. A session is
-// accepted only after the run's own status names the run the caller asked for, so a session never answers for
-// another run than the one it was verified against.
+// One MCP session per child, accepted only after the run's own status names the requested run.
 type Sessions struct {
-	// Updated is called when a resource the host's clients subscribed to may have changed.
 	Updated func(uri string)
-	// Probe asks an endpoint for its identity when a session is established; nil means ProbeRuntime.
+	// nil means ProbeRuntime.
 	Probe func(ctx context.Context, endpoint string) (Runtime, error)
-	// KeepAlive spaces the pings that keep each run's session past the run's idle timeout; zero means
-	// mcpserver.KeepAliveEvery.
+	// Pings past the run's idle timeout; zero means mcpserver.KeepAliveEvery.
 	KeepAlive time.Duration
 
 	mu sync.Mutex
-	// connecting holds one lock per session key, kept for the host's life: one connect at a time keeps the cache of
-	// that key free of duplicates, and a run whose connect hangs holds up only its own callers.
+	// One lock per session key, kept for life: no duplicate sessions, and a hung connect holds up only its own callers.
 	connecting map[string]*contextLock
-	// transitions orders subscription changes with the run's answers and a new session's replay, so an unsubscribe in
-	// flight cannot undo a newer subscribe. Taken after a connect lock, never before it, never across a dial.
+	// Orders subscription changes with answers and replay. Take after a connect lock, never before it or across a dial.
 	transitions contextLock
 	sessions    map[string]*childSession
 	subs        map[string]map[string]map[any]struct{} // session key -> resource URI -> subscribed host sessions
 	closed      bool
-	// root is cancelled by Close, which ends the forwarded calls still parked on a run.
+	// Cancelled by Close, ending forwarded calls parked on a run.
 	root       context.Context
 	cancelRoot context.CancelFunc
-	calls      sync.WaitGroup // forwarded calls in flight; Close waits for the cancelled ones to return
-	// background is what runs outside every lock: closing retired sessions and telling subscribers of a loss.
+	calls      sync.WaitGroup // forwarded calls in flight; Close waits for them
+	// Runs outside every lock: closing retired sessions and reporting losses.
 	background sync.WaitGroup
 }
 
@@ -86,11 +78,10 @@ type childSession struct {
 	cs       *sdkmcp.ClientSession
 	waits    chan struct{}
 	gone     chan struct{}
-	retired  bool // guarded by Sessions.mu: no longer offered, and its loss was handled once
+	retired  bool // guarded by Sessions.mu: no longer offered, its loss was handled once
 }
 
-// contextLock is a mutex whose waiters give up with their context, so a call that waits for another one stays
-// within its own deadline.
+// Waiters give up with their context, so waiting stays within a call's deadline.
 type contextLock struct {
 	once sync.Once
 	ch   chan struct{}
@@ -108,7 +99,7 @@ func (l *contextLock) lock(ctx context.Context) error {
 
 func (l *contextLock) unlock() { <-l.ch }
 
-// noTimeoutClient serves streaming responses, so it has no overall timeout, and never follows redirects.
+// Streaming: no overall timeout; never follows redirects.
 var noTimeoutClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func sessionKey(v RunView) string {
@@ -118,7 +109,6 @@ func sessionKey(v RunView) string {
 	return v.Endpoint
 }
 
-// Close ends every session. The runs behind them are not touched.
 func (s *Sessions) Close() {
 	s.rootContext() // so a Close before any call still leaves later calls cancelled
 	s.mu.Lock()
@@ -132,8 +122,7 @@ func (s *Sessions) Close() {
 	s.sessions = nil
 	s.mu.Unlock()
 	s.calls.Wait() // a session closes gracefully only once the calls on it have returned
-	// A run that is slow to end its session must not hold up the host's shutdown: close them side by side and
-	// stop waiting after closeGrace.
+	// A run slow to end its session must not hold up shutdown: close in parallel, wait at most closeGrace.
 	for _, sess := range all {
 		s.background.Go(func() { _ = sess.cs.Close() })
 	}
@@ -145,7 +134,6 @@ func (s *Sessions) Close() {
 	}
 }
 
-// rootContext is cancelled when Close starts.
 func (s *Sessions) rootContext() context.Context {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -157,7 +145,6 @@ func (s *Sessions) rootContext() context.Context {
 
 var errShuttingDown = errors.New("the host is shutting down")
 
-// enter registers a forwarded call; it fails once Close has started.
 func (s *Sessions) enter() (leave func(), err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -168,8 +155,7 @@ func (s *Sessions) enter() (leave func(), err error) {
 	return s.calls.Done, nil
 }
 
-// lifetime registers a call that Close cancels and then waits for: a call parked on a run must not hold up the
-// host's shutdown.
+// Close cancels and waits: a call parked on a run must not hold up shutdown.
 func (s *Sessions) lifetime(caller context.Context) (context.Context, func(), error) {
 	leave, err := s.enter()
 	if err != nil {
@@ -180,7 +166,6 @@ func (s *Sessions) lifetime(caller context.Context) (context.Context, func(), er
 	return ctx, func() { stop(); cancel(); leave() }, nil
 }
 
-// session returns the live session verified for v.RunID, connecting when there is none.
 func (s *Sessions) session(ctx context.Context, v RunView) (*childSession, error) {
 	if sess := s.cached(v); sess != nil {
 		return sess, nil
@@ -233,7 +218,7 @@ func (s *Sessions) dial(ctx context.Context, v RunView) (*childSession, error) {
 				s.Updated(req.Params.URI)
 			}
 		},
-		// The run would close a session that only carries its notifications, and their updates would be lost.
+		// Otherwise the run closes a session that only carries notifications, losing their updates.
 		KeepAlive: cmp.Or(s.KeepAlive, mcpserver.KeepAliveEvery),
 	})
 	client.AddSendingMiddleware(endWith(s.rootContext()))
@@ -261,8 +246,7 @@ func (s *Sessions) dial(ctx context.Context, v RunView) (*childSession, error) {
 	return sess, nil
 }
 
-// publish makes a verified session the one for its key once its run's subscriptions are replayed on it. A broken
-// transport fails the session; a refused subscription is dropped and its subscribers told, so none stays without it.
+// Replays subscriptions before publishing; a refused one is dropped and its subscribers told.
 func (s *Sessions) publish(ctx context.Context, runID string, sess *childSession) error {
 	if err := s.transitions.lock(ctx); err != nil {
 		return err
@@ -271,7 +255,7 @@ func (s *Sessions) publish(ctx context.Context, runID string, sess *childSession
 	s.mu.Lock()
 	var replay []string
 	for uri := range s.subs[sess.key] {
-		// A repeat cycle is another run: subscriptions to the old run's resources are not moved to it.
+		// A repeat cycle is another run: old subscriptions are not moved to it.
 		if owner, ok := runOfURI(uri); ok && owner == runID {
 			replay = append(replay, uri)
 		}
@@ -308,8 +292,7 @@ func (s *Sessions) publish(ctx context.Context, runID string, sess *childSession
 	return nil
 }
 
-// verifyInstance proves that the process behind the new session is the instance the caller resolved: a run id
-// alone does not, because another process can resume the same run on the same port.
+// A run id is not enough: another process can resume the same run on the same port.
 func (s *Sessions) verifyInstance(ctx context.Context, v RunView) error {
 	if v.InstanceID == "" {
 		return nil // an afm that predates instance ids can only be told apart by its run id
@@ -328,15 +311,14 @@ func (s *Sessions) verifyInstance(ctx context.Context, v RunView) error {
 	return nil
 }
 
-// watchSession notices a session that ended on its own (the run moved to a new cycle, or the process exited).
+// Notices a session that ended on its own (new cycle or process exit).
 func (s *Sessions) watchSession(sess *childSession) {
 	_ = sess.cs.Wait()
 	close(sess.gone)
 	s.retire(sess)
 }
 
-// retire stops offering a failed or ended session and tells its subscribers once, unless the host is shutting down.
-// It is closed in the background: closing waits for every call on it, and no caller or lock may wait for those.
+// Closed in the background: closing waits for every call on it, which no caller or lock may wait for.
 func (s *Sessions) retire(sess *childSession) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -355,8 +337,7 @@ func (s *Sessions) retireLocked(sess *childSession) {
 	s.notifyLocked(slices.Collect(maps.Keys(s.subs[sess.key])))
 }
 
-// notifyLocked tells the subscribers of uris that the resources may have changed, outside every lock: a host
-// client may take seconds to accept a notification.
+// Outside every lock: a host client may take seconds to accept a notification.
 func (s *Sessions) notifyLocked(uris []string) {
 	if len(uris) == 0 || s.closed || s.Updated == nil {
 		return
@@ -368,8 +349,7 @@ func (s *Sessions) notifyLocked(uris []string) {
 	})
 }
 
-// goLocked runs fn in the background; Close waits for it, up to closeGrace. Once Close started, fn is not tracked:
-// Close is already waiting.
+// Close waits for fn up to closeGrace; after Close started fn is not tracked.
 func (s *Sessions) goLocked(fn func()) {
 	if s.closed {
 		go fn()
@@ -394,7 +374,6 @@ func callStatus(ctx context.Context, cs *sdkmcp.ClientSession) (ChildStatus, jso
 	return st, raw, nil
 }
 
-// resultJSON returns the structured body of a successful tool result.
 func resultJSON(res *sdkmcp.CallToolResult) (json.RawMessage, error) {
 	if res.IsError {
 		return nil, errors.New("the run refused the call")
@@ -410,7 +389,6 @@ func resultJSON(res *sdkmcp.CallToolResult) (json.RawMessage, error) {
 	return nil, errors.New("the run returned no content")
 }
 
-// Status reads the run's own status through its verified session.
 func (s *Sessions) Status(ctx context.Context, v RunView) (ChildStatus, json.RawMessage, error) {
 	var (
 		st  ChildStatus
@@ -424,9 +402,8 @@ func (s *Sessions) Status(ctx context.Context, v RunView) (ChildStatus, json.Raw
 	return st, raw, err
 }
 
-// CallTool forwards one tool call. A session the child no longer knows (404) was not applied, so the call is
-// re-sent on a fresh, re-verified session. Any other transport failure is retried only for read-only tools: a
-// control call that may have been applied is reported as outcome unknown, never sent twice.
+// A 404 session was not applied, so it is re-sent. Other transport failures are retried only for read-only tools:
+// a control call that may have been applied is reported as outcome unknown, never sent twice.
 func (s *Sessions) CallTool(ctx context.Context, v RunView, name string, args json.RawMessage, readOnly bool) (*sdkmcp.CallToolResult, error) {
 	var res *sdkmcp.CallToolResult
 	err := s.withSession(ctx, v, name, readOnly, func(ctx context.Context, sess *childSession) error {
@@ -445,7 +422,6 @@ func (s *Sessions) CallTool(ctx context.Context, v RunView, name string, args js
 	return res, err
 }
 
-// ReadResource reads a resource of the run through its verified session.
 func (s *Sessions) ReadResource(ctx context.Context, v RunView, uri string) (*sdkmcp.ReadResourceResult, error) {
 	var res *sdkmcp.ReadResourceResult
 	err := s.withSession(ctx, v, "resources/read", true, func(ctx context.Context, sess *childSession) error {
@@ -456,10 +432,9 @@ func (s *Sessions) ReadResource(ctx context.Context, v RunView, uri string) (*sd
 	return res, err
 }
 
-// withSession runs fn on a verified session and applies the retry rules above. A failure of the transport is
-// reported as a *RemoteError, never with the transport's own words.
+// Transport failures are reported as *RemoteError, never in the transport's words.
 func (s *Sessions) withSession(caller context.Context, v RunView, what string, readOnly bool, fn func(context.Context, *childSession) error) error {
-	// Closing the host ends every call parked on a run: closing a session waits for the calls running on it.
+	// Closing a session waits for its calls, so closing the host must end them.
 	ctx, done, err := s.lifetime(caller)
 	if err != nil {
 		return err
@@ -495,15 +470,14 @@ func (s *Sessions) withSession(caller context.Context, v RunView, what string, r
 	}
 }
 
-// Codes the SDK gives to failures of its own connection, which the run never answered.
+// SDK codes for its own connection failures, which the run never answered.
 const (
 	codeUnknown        = -32001
 	codeClientClosing  = -32003
 	codeRejectedByConn = -32005
 )
 
-// answeredByRun tells an error response of the run (invalid params, unknown resource) from a broken connection,
-// which the SDK reports as a JSON-RPC error too.
+// The SDK reports a broken connection as a JSON-RPC error too.
 func answeredByRun(err error) bool {
 	var rpcErr *jsonrpc.Error
 	if !errors.As(err, &rpcErr) {
@@ -512,9 +486,7 @@ func answeredByRun(err error) bool {
 	return rpcErr.Code != codeUnknown && rpcErr.Code != codeClientClosing && rpcErr.Code != codeRejectedByConn
 }
 
-// Subscribe asks the run to notify about uri on behalf of one host session. The run is asked once per URI
-// however many host sessions subscribed, and the same session subscribing again changes nothing. A host session
-// is told it subscribed only once the run's subscription exists.
+// The run is asked once per URI; a host session is told it subscribed only once the run's subscription exists.
 func (s *Sessions) Subscribe(caller context.Context, v RunView, uri string, host any) error {
 	ctx, done, err := s.lifetime(caller)
 	if err != nil {
@@ -536,9 +508,7 @@ func (s *Sessions) Subscribe(caller context.Context, v RunView, uri string, host
 	}
 }
 
-// subscribeOn joins host to uri's subscribers on sess and asks the run for the first of them. A host session is
-// told it subscribed only while sess, which holds the run's subscription, is the run's session: one that is lost
-// later tells its subscribers. replaced means sess stopped being the run's session; the caller takes the new one.
+// Succeeds only while sess is still the run's session; replaced means the caller takes the new one.
 func (s *Sessions) subscribeOn(ctx context.Context, sess *childSession, uri string, host any) (replaced bool, err error) {
 	if err := s.transitions.lock(ctx); err != nil {
 		return false, remoteFailure("subscribe", err)
@@ -567,7 +537,6 @@ func (s *Sessions) subscribeOn(ctx context.Context, sess *childSession, uri stri
 
 var errSessionReplaced = errors.New("the run's session was replaced; try again")
 
-// isCurrent reports whether sess is still the live session of its key.
 func (s *Sessions) isCurrent(sess *childSession) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -583,8 +552,7 @@ func (s *Sessions) isCurrentLocked(sess *childSession) bool {
 	}
 }
 
-// joinCurrent adds host to uri's subscribers if sess is still the run's session, and reports whether it is the
-// first one. Both happen under one lock, so a session lost right after it still counts host among its subscribers.
+// Join and check under one lock, so a session lost right after still counts host among its subscribers.
 func (s *Sessions) joinCurrent(sess *childSession, uri string, host any) (first, current bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -608,7 +576,6 @@ func (s *Sessions) joinCurrent(sess *childSession, uri string, host any) (first,
 	return first, true
 }
 
-// Unsubscribe removes one host session; the run is told when the last one leaves.
 func (s *Sessions) Unsubscribe(caller context.Context, v RunView, uri string, host any) error {
 	ctx, done, err := s.lifetime(caller)
 	if err != nil {
@@ -631,16 +598,13 @@ func (s *Sessions) Unsubscribe(caller context.Context, v RunView, uri string, ho
 	return nil
 }
 
-// unsubscribeOn tells the run that nobody listens to uri anymore. When the run's answer is lost its side is
-// unknown, so the session is retired: the next one subscribes only what is still wanted.
+// If the answer is lost the run's side is unknown: retire, and the next session subscribes only what is wanted.
 func (s *Sessions) unsubscribeOn(ctx context.Context, sess *childSession, uri string) {
 	if err := sess.cs.Unsubscribe(ctx, &sdkmcp.UnsubscribeParams{URI: uri}); err != nil && !answeredByRun(err) {
 		s.retire(sess)
 	}
 }
 
-// ReleaseHost removes a host session that disconnected from every subscription, telling the runs that nobody
-// listens to anymore.
 func (s *Sessions) ReleaseHost(host any) {
 	ctx, done, err := s.lifetime(context.Background())
 	if err != nil {
@@ -667,8 +631,7 @@ type orphanSubscription struct {
 	sess *childSession
 }
 
-// leaveAll removes host from every subscription and returns those it was the last member of, with the live
-// session each one was made on.
+// Returns the subscriptions host was the last member of, with their live sessions.
 func (s *Sessions) leaveAll(host any) []orphanSubscription {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -683,7 +646,6 @@ func (s *Sessions) leaveAll(host any) []orphanSubscription {
 	return orphans
 }
 
-// leave removes host from a URI's subscribers and reports whether it was the last one.
 func (s *Sessions) leave(key, uri string, host any) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

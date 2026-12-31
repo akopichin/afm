@@ -21,7 +21,6 @@ const (
 	testAgentToken = "agent-token-for-stage-s1"
 )
 
-// fakeOwnerWaits records every call: an unauthenticated request must leave both counters at zero.
 type fakeOwnerWaits struct {
 	mu          sync.Mutex
 	listCalls   int
@@ -73,7 +72,7 @@ func newOwnerFixture(t *testing.T) *ownerFixture {
 	return f
 }
 
-// do sends a request; headers are applied after the defaults so a test can drop or replace one.
+// Headers are applied after the defaults so a test can drop or replace one.
 func (f *ownerFixture) do(method, path string, body any, headers map[string]string) *httptest.ResponseRecorder {
 	var reader *bytes.Reader
 	if body != nil {
@@ -109,8 +108,7 @@ func cancelBody() map[string]any {
 	return map[string]any{"request_id": "req-1", "wait_ids": []string{"mw-1"}, "reason": "stale after a callback"}
 }
 
-// Missing, malformed, wrong and agent credentials get 401 before the Service is touched; no other signal — an
-// Origin, a loopback caller, the dashboard's mesh trust, a token in the URL or the body — stands in for it.
+// No other signal (Origin, loopback, mesh trust, token in URL or body) stands in for the credential.
 func TestOwnerWaits_UnauthenticatedCallersGet401WithoutTouchingTheService(t *testing.T) {
 	cases := map[string]map[string]string{
 		"no credentials":     nil,
@@ -121,7 +119,7 @@ func TestOwnerWaits_UnauthenticatedCallersGet401WithoutTouchingTheService(t *tes
 		"prefix of token":    {"Authorization": "Bearer " + testOwnerToken[:10]},
 		"agent mesh token":   {"Authorization": "Bearer " + testAgentToken},
 		"same-origin only":   {"Origin": "http://example.com"},
-		"owner token in url": nil, // the URL case adds the query below
+		"owner token in url": nil,
 	}
 	for name, headers := range cases {
 		for _, route := range []struct{ method, path string }{{http.MethodGet, listPath}, {http.MethodPost, cancelPath}} {
@@ -154,8 +152,7 @@ func TestOwnerWaits_UnauthenticatedCallersGet401WithoutTouchingTheService(t *tes
 	}
 }
 
-// Authentication is the route's first check: a caller without the token learns nothing about the body rule, and no
-// body is parsed for them. Only the API-wide Origin rule comes before it.
+// A caller without the token learns nothing about the body rule; only the Origin rule comes first.
 func TestOwnerWaits_AuthenticationComesBeforeBodyChecks(t *testing.T) {
 	cases := map[string][]byte{
 		"valid body":          mustJSON(t, cancelBody()),
@@ -182,14 +179,13 @@ func TestOwnerWaits_AuthenticationComesBeforeBodyChecks(t *testing.T) {
 			}
 		})
 	}
-	// The same holds for reads of a malformed stage segment.
 	f := newOwnerFixture(t)
 	if w := f.do(http.MethodGet, "/api/mesh/stages/bad%20id/waits", nil, nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("GET with an invalid stage id and no token: HTTP %d, want 401", w.Code)
 	}
 }
 
-// RFC 7235: the authentication scheme name is case-insensitive.
+// RFC 7235: the scheme name is case-insensitive.
 func TestOwnerWaits_BearerSchemeIsCaseInsensitive(t *testing.T) {
 	for _, scheme := range []string{"Bearer", "bearer", "BEARER", "bEaReR"} {
 		f := newOwnerFixture(t)
@@ -215,7 +211,7 @@ func mergeHeaders(a, b map[string]string) map[string]string {
 	return out
 }
 
-// Without the credential configured the routes do not exist: no fallback to unauthenticated access.
+// No fallback to unauthenticated access.
 func TestOwnerWaits_UnavailableWithoutTokenOrActions(t *testing.T) {
 	owner := &fakeOwnerWaits{}
 	for name, cfg := range map[string]Config{
@@ -319,7 +315,7 @@ func mustJSON(t *testing.T, v any) []byte {
 	return raw
 }
 
-// The same request id repeated reaches the Service each time (it owns idempotency) and is answered the same.
+// The Service owns idempotency.
 func TestOwnerWaits_RepeatedCancelIsAnsweredFromTheService(t *testing.T) {
 	f := newOwnerFixture(t)
 	post := func() *httptest.ResponseRecorder {
@@ -388,7 +384,6 @@ func TestOwnerWaits_ServiceRejectionsKeepTheirStatus(t *testing.T) {
 	}
 }
 
-// Other methods on the two paths are not routes.
 func TestOwnerWaits_OtherMethodsAreNotRoutes(t *testing.T) {
 	f := newOwnerFixture(t)
 	for _, c := range []struct{ method, path string }{

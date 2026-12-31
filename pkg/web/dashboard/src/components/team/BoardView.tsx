@@ -16,15 +16,11 @@ const ALL_ASSIGNEES = 'all'
 const UNASSIGNED = 'unassigned'
 
 export type BoardViewProps = {
-  // board — the shared board, polled by App; a report that moves a task between lanes arrives as new entries.
   board: MeshBoard
-  // participants — the live roster: it names the agents on the cards and fills the assignee filter.
   participants: MeshParticipant[]
-  // stages — live stage statuses: only agents of working stages are offered for notification.
   stages: RunTeamListStage[]
 }
 
-// searchText — what a search looks in: the key, the task's own fields and its latest note.
 function searchText(task: BoardTask): string {
   return [task.key, task.title, task.description, task.note ?? ''].join('\n')
 }
@@ -39,26 +35,25 @@ function matchesAssignee(task: BoardTask, assignee: string): boolean {
   return task.assignees.some((a) => a.id === assignee)
 }
 
-// Lanes follow the live task projection; assignment actions stay in the shared details dialog.
 export function BoardView({ board, participants, stages }: BoardViewProps): ReactElement {
   const [search, setSearch] = useState('')
   const [assignee, setAssignee] = useState(ALL_ASSIGNEES)
   const [newTaskOpen, setNewTaskOpen] = useState(false)
-  // Only the key is kept: the dialog reads the task from the latest poll, and closes if the task is gone.
+  // Only the key: the dialog reads the latest poll and closes if the task is gone.
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
 
   const tasks = boardTasksOf(board, participants)
   const taskByKey = new Map(tasks.map((t) => [t.key, t]))
   const openTask = openKey === null ? undefined : taskByKey.get(openKey)
-  // Facts are the top-level entries that are not tasks (legacy tasks are top-level entries too); filters concern tasks only.
+  // Legacy tasks are top-level entries too; filters concern tasks only.
   const facts = boardTopLevelOf(board).filter((e) => !taskByKey.has(e.key))
 
   const query = search.trim().toLowerCase()
   const filtering = query !== '' || assignee !== ALL_ASSIGNEES
   const shown = tasks.filter((t) => matchesSearch(t, query) && matchesAssignee(t, assignee))
   const doneCount = tasks.filter((t) => t.status === 'done').length
-  // An assignee that left the roster (or never was in it) can still be filtered by.
+  // An assignee outside the roster can still be filtered by.
   const outsideRoster = [...new Set(tasks.flatMap((t) => t.assignees.map((a) => a.id)))].filter((id) => !participants.some((p) => p.id === id))
 
   function openNewTask(): void {
@@ -66,9 +61,7 @@ export function BoardView({ board, participants, stages }: BoardViewProps): Reac
     setNewTaskOpen(true)
   }
 
-  // A new task is always Todo, so the filters that could hide it are cleared and the post is announced. The
-  // dialog closes (focus goes back to New task) unless text typed while posting is still in the form. The new
-  // card never takes focus when it arrives: by then the operator may be typing or in another dialog.
+  // Filters that could hide the new Todo task are cleared. The new card never takes focus: the operator may be typing.
   function handlePosted(draftRemains: boolean): void {
     setSearch('')
     setAssignee(ALL_ASSIGNEES)
@@ -185,8 +178,6 @@ type NewTaskDialogProps = {
   onClose: () => void
 }
 
-// NewTaskDialog — the task form in a modal: focus moves into it, Tab stays inside, Escape closes it and focus
-// goes back to the button that opened it (the shared useModalDialog, like BoardTaskDetails).
 function NewTaskDialog({ participants, stages, mode, onPosted, onClose }: NewTaskDialogProps): ReactElement {
   const modalRef = useRef<HTMLDivElement | null>(null)
   useModalDialog(modalRef, onClose)

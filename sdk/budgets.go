@@ -9,8 +9,7 @@ import (
 	"net/url"
 )
 
-// ErrBudgetsUnavailable means the afm behind the run has no budgets API: an older version, or one that serves
-// the dashboard without it.
+// ErrBudgetsUnavailable means the afm behind the run has no budgets API.
 var ErrBudgetsUnavailable = errors.New("afmsdk: budgets are not available in this afm")
 
 // Stop policies of a budget limit; an empty policy means hard.
@@ -20,29 +19,27 @@ const (
 	BudgetPolicyInfo   = "info"
 )
 
-// Kinds of BudgetOverride.
 const (
 	BudgetOverrideNone      = "none"
 	BudgetOverrideLimit     = "limit"
 	BudgetOverrideUnlimited = "unlimited"
 )
 
-// Actions a BudgetView offers right now.
 const (
 	BudgetActionUpdate     = "update"
 	BudgetActionResume     = "resume"
 	BudgetActionSaveToYAML = "save_to_yaml"
 )
 
-// BudgetSpec is one limit; a zero metric is not set. The DTOs below mirror afm's JSON on pointers with omitempty:
-// this module builds with Go 1.22, which ignores omitzero, and an empty {"spec":{}} would be rejected.
+// BudgetSpec is one limit; a zero metric is not set.
+// The DTOs use pointers with omitempty: Go 1.22 ignores omitzero, and afm rejects an empty {"spec":{}}.
 type BudgetSpec struct {
 	Tokens     uint64  `json:"tokens,omitempty"`
 	MoneyUSD   float64 `json:"money_usd,omitempty"`
 	StopPolicy string  `json:"stop_policy,omitempty"`
 }
 
-// BudgetSpend is what a scope has spent; the counters say how many records could not contribute to a figure.
+// BudgetSpend is what a scope has spent; the counters are records that could not contribute to a figure.
 type BudgetSpend struct {
 	Tokens       uint64 `json:"tokens"`
 	MoneyNanoUSD int64  `json:"money_nano_usd"`
@@ -52,8 +49,7 @@ type BudgetSpend struct {
 	NotExplicit  int    `json:"not_explicit,omitempty"`
 }
 
-// BudgetEvaluation is the level of each limited metric: "ok", "warning" (from 80%) or "reached"; empty without
-// a limit on that metric.
+// BudgetEvaluation is the level of each limited metric: "ok", "warning" (from 80%) or "reached"; empty without a limit.
 type BudgetEvaluation struct {
 	Tokens string `json:"tokens,omitempty"`
 	Money  string `json:"money,omitempty"`
@@ -88,7 +84,7 @@ type BudgetParentLimit struct {
 	Evaluation BudgetEvaluation `json:"evaluation"`
 }
 
-// BudgetView is the engine's decision about one scope: clients display it and never recompute admission.
+// BudgetView is the engine's decision about one scope: display it, never recompute admission.
 type BudgetView struct {
 	Scope        string              `json:"scope"`
 	Kind         string              `json:"kind"`
@@ -106,8 +102,7 @@ type BudgetView struct {
 	Actions      []string            `json:"actions,omitempty"`
 }
 
-// BudgetYAML says whether the limit of a scope can be saved to the flow file. Declared is the budget the file
-// holds now; it differs from the view's base after a restart-less change of the file.
+// BudgetYAML says whether a scope's limit can be saved to the flow file; Declared is the budget the file holds now.
 type BudgetYAML struct {
 	Available bool        `json:"available"`
 	Reason    string      `json:"reason,omitempty"`
@@ -121,8 +116,7 @@ type BudgetDetail struct {
 	YAML *BudgetYAML `json:"yaml,omitempty"`
 }
 
-// BudgetUpdate changes the override of one scope. ExpectedRevision is the revision of the view the change is
-// based on; 0 is a valid revision.
+// BudgetUpdate changes the override of one scope; ExpectedRevision comes from the view it is based on, 0 is valid.
 type BudgetUpdate struct {
 	Scope            string         `json:"scope"`
 	ExpectedRevision int64          `json:"expected_revision"`
@@ -144,8 +138,8 @@ type BudgetUpdateResult struct {
 	Export *BudgetExportResult `json:"export,omitempty"`
 }
 
-// BudgetError is a refusal of a budget command. Branch on Code, which is stable: budget_invalid,
-// budget_unknown_scope, budget_revision_conflict, budget_still_limited, budget_rates_missing, budget_closed.
+// BudgetError is a refusal of a budget command. Branch on Code, which is stable: budget_invalid, budget_unknown_scope,
+// budget_revision_conflict, budget_still_limited, budget_rates_missing, budget_closed.
 type BudgetError struct {
 	Status  int
 	Code    string
@@ -159,7 +153,7 @@ func (e *BudgetError) Error() string {
 	return fmt.Sprintf("afmsdk: budget: %s: %s", e.Code, e.Message)
 }
 
-// Budgets lists the budget view of every scope of the run (GET /api/budgets).
+// Budgets lists the budget view of every scope of the run.
 func (r *Run) Budgets(ctx context.Context) ([]BudgetView, error) {
 	var out struct {
 		Budgets []BudgetView `json:"budgets"`
@@ -170,14 +164,13 @@ func (r *Run) Budgets(ctx context.Context) ([]BudgetView, error) {
 	return out.Budgets, nil
 }
 
-// Budget reads one scope: "run", "stage:<id>" or "task:<id>" (GET /api/budgets/view).
+// Budget reads one scope: "run", "stage:<id>" or "task:<id>".
 func (r *Run) Budget(ctx context.Context, scope string) (BudgetDetail, error) {
 	var out BudgetDetail
 	err := budgetError(r.getJSON(ctx, "/api/budgets/view?scope="+url.QueryEscape(scope), &out))
 	return out, err
 }
 
-// budgetUpdateWire is the update response: the result plus the refusal of the optional continue.
 type budgetUpdateWire struct {
 	BudgetUpdateResult
 	ResumeError *budgetResumeErrorWire `json:"resume_error"`
@@ -188,9 +181,8 @@ type budgetResumeErrorWire struct {
 	Message string `json:"message"`
 }
 
-// UpdateBudget saves a new override and, with Resume, continues the scope. When the override was saved but the
-// continue was refused (the limit still holds the scope), it returns the saved result together with a
-// *BudgetError, so the caller can rebase on the new revision.
+// UpdateBudget saves a new override and, with Resume, continues the scope.
+// If only the continue was refused, it returns both the saved result and a *BudgetError.
 func (r *Run) UpdateBudget(ctx context.Context, req BudgetUpdate) (BudgetUpdateResult, error) {
 	var out budgetUpdateWire
 	if err := budgetError(r.postJSON(ctx, "/api/budgets/update", req, &out)); err != nil {
@@ -202,7 +194,7 @@ func (r *Run) UpdateBudget(ctx context.Context, req BudgetUpdate) (BudgetUpdateR
 	return out.BudgetUpdateResult, nil
 }
 
-// ResumeBudget continues a held scope without changing its limit (POST /api/budgets/resume).
+// ResumeBudget continues a held scope without changing its limit.
 func (r *Run) ResumeBudget(ctx context.Context, scope string, expectedRevision int64) (BudgetView, error) {
 	var out struct {
 		View BudgetView `json:"view"`
@@ -215,8 +207,6 @@ func (r *Run) ResumeBudget(ctx context.Context, scope string, expectedRevision i
 	return out.View, err
 }
 
-// budgetError turns a rejected request into *BudgetError when its body is a budget error, and into
-// ErrBudgetsUnavailable when the route does not exist; other errors pass through.
 func budgetError(err error) error {
 	var httpErr *HTTPError
 	if !errors.As(err, &httpErr) {

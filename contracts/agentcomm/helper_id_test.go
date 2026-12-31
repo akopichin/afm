@@ -13,8 +13,6 @@ func TestHelperParticipantID_RoundTrip(t *testing.T) {
 	}
 }
 
-// Only a "helper:<task>" id names a helper task: a run agent keyed by the same task id, another kind of
-// participant or a bare prefix does not.
 func TestHelperTaskID_RejectsOtherParticipants(t *testing.T) {
 	for _, id := range []ParticipantID{"run:t-1", "stage:impl", UserParticipantID, "side:run1", "helper:", "t-1", ""} {
 		if taskID, ok := HelperTaskID(id); ok {

@@ -6,10 +6,7 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 )
 
-// TestReadonlyEnforcement_WeakerThan — Этап 10 (T10.2, "no self elevation"): "os" (a verifiable OS sandbox)
-// is the only strictly STRONGER guarantee than "none" (no OS guarantee). Every other comparison, including
-// equal values, must report false — admitChildren's self-elevation check (assistants_delegate.go) rejects a
-// delegation ONLY on a genuine downgrade, never on a lateral or upgrading profile choice.
+// Only "os" over "none" is stronger: delegation is rejected only on a real downgrade.
 func TestReadonlyEnforcement_WeakerThan(t *testing.T) {
 	cases := []struct {
 		name        string

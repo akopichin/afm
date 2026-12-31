@@ -19,7 +19,7 @@ const (
 	reportFormatJSON     = "json"
 )
 
-// reportNow is the report's clock; tests replace it to get a stable as_of.
+// Tests replace it to get a stable as_of.
 var reportNow = time.Now
 
 func newReportCmd() *cobra.Command {
@@ -60,7 +60,7 @@ func newReportCmd() *cobra.Command {
 				return err
 			}
 
-			// Rendered into a buffer so a failure never leaves half a document on stdout.
+			// Buffered so a failure never leaves half a document on stdout.
 			var out bytes.Buffer
 			if format == reportFormatJSON {
 				enc := json.NewEncoder(&out)
@@ -88,7 +88,6 @@ func newReportCmd() *cobra.Command {
 	return cmd
 }
 
-// resolveReportRunDir resolves the `afm report [run]` positional argument to a run directory.
 func resolveReportRunDir(base, arg string) (string, error) {
 	if arg == "" {
 		return latestRunDir(base)

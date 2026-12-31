@@ -89,7 +89,7 @@ func TestViewDrainingRoundTrips(t *testing.T) {
 	}
 }
 
-// RejectNullField sees every member, so neither a repeat nor malformed input can hide a null budget.
+// neither a repeat nor malformed input can hide a null budget
 func TestRejectNullField(t *testing.T) {
 	bad := []string{
 		`{"Budget":null}`, `{"budget":null}`, `{"Budget":{"tokens":1},"Budget":null}`,
@@ -109,8 +109,7 @@ func TestRejectNullField(t *testing.T) {
 	}
 }
 
-// The budget DTOs take only their exact keys: encoding/json would fold another spelling onto a field
-// whose presence and value were already checked.
+// exact keys only: encoding/json would fold another spelling onto a checked field
 func TestBudgetDTOsRequireExactKeys(t *testing.T) {
 	bad := []struct {
 		body   string
@@ -162,7 +161,7 @@ func TestBudgetDTOsAcceptExplicitValues(t *testing.T) {
 	}
 }
 
-// A JSON escape spells the same key as its decoded name: it is accepted alone and repeats the plain spelling.
+// an escaped key equals its decoded name
 func TestBudgetDTOsDecodeEscapedKeys(t *testing.T) {
 	bad := []struct {
 		body   string

@@ -9,8 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// openComponent opens the single path element name inside dir without following a symlink. O_NONBLOCK keeps a FIFO
-// put in place of a package file from blocking the open; callers check the type of what they opened.
+// No symlinks; O_NONBLOCK keeps a FIFO from blocking the open, callers check the type.
 func openComponent(dir *os.File, name string) (*os.File, error) {
 	for {
 		fd, err := unix.Openat(int(dir.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)

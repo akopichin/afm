@@ -1,8 +1,6 @@
 import type { CSSProperties } from 'react'
 
-// Цвет модели — чистая функция её порядкового номера в ране (color_ordinal с сервера), поэтому он не меняется
-// от фильтров, сортировок и перезагрузки. Первые 12 цветов — токены skins/base/tokens.css, дальше хью идёт
-// золотым углом: соседние номера далеко друг от друга, а цвета первых моделей не повторяются.
+// По color_ordinal с сервера, не меняется от фильтров и перезагрузки. После 12 токенов хью идёт золотым углом.
 export const PALETTE_SIZE = 12
 export const EXTENDED_FIRST_ORDINAL = PALETTE_SIZE
 
@@ -19,7 +17,7 @@ export function modelColor(ordinal: number | null): string {
   return `oklch(var(--model-extra-lightness) var(--model-extra-chroma) ${extendedHue(ordinal).toFixed(1)})`
 }
 
-// Каждая метка модели (точка, полоса, отрезок на шкале, легенда) рисуется из одного свойства --model-color.
+// Все метки модели рисуются из --model-color.
 export function modelColorStyle(ordinal: number | null): CSSProperties {
   return { '--model-color': modelColor(ordinal) } as CSSProperties
 }

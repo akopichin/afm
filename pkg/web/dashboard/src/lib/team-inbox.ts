@@ -1,7 +1,6 @@
 import type { MeshThread, MeshThreadSummaries } from '../api/mesh-client'
 
-// Preserve the API's thread-open order for equal seqs and empty conversations. Timestamps are display-only:
-// clocks can move backward while the journal seq remains monotonic.
+// Ties keep API order. Timestamps are display-only: clocks can go backward, journal seq cannot.
 export function orderInboxThreads(threads: MeshThread[], summaries: MeshThreadSummaries): MeshThread[] {
   const openOrder = new Map(threads.map((thread, index) => [thread.id, index]))
   return [...threads].sort((a, b) => {

@@ -1,4 +1,3 @@
-// Regressions for the independent review findings (runtime, interface, assistant and stage browser).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -28,7 +27,7 @@ async function open(t, { home, env }) {
   return desktop;
 }
 
-// ---- RR-06: a host log that cannot be opened is an ordinary failure ----
+// ---- host log that cannot be opened ----
 
 test('a host log that cannot be opened fails the connection instead of crashing the app', async t => {
   const { home } = await tempHome(t);
@@ -37,7 +36,7 @@ test('a host log that cannot be opened fails the connection instead of crashing 
   await assert.rejects(host.connect(), error => error.code === 'host_unreachable' && /EISDIR/.test(error.message));
 });
 
-// ---- RR-03/05: request ids ----
+// ---- request ids ----
 
 test('different launches racing on one request id never merge', fast, async t => {
   const ctx = await tempHome(t);
@@ -75,7 +74,7 @@ test('a retry of an accepted request sends what was accepted, whatever changed s
   assert.equal((await reopened.runs.start(c)).launch_id, second.launch_id, 'also from a new Desktop on the same home');
 });
 
-// ---- RR-04: the selected project's own configuration decides the preview ----
+// ---- the selected project's config decides the preview ----
 
 test('a pipeline preview follows the selected project config, AFM_WORKTREES and the flow', fast, async t => {
   const ctx = await tempHome(t);
@@ -103,7 +102,7 @@ test('a pipeline preview follows the selected project config, AFM_WORKTREES and 
   } finally { if (saved === undefined) delete process.env.AFM_WORKTREES; else process.env.AFM_WORKTREES = saved; }
 });
 
-// ---- RR-02: a host Desktop did not start needs the user's consent, then the same request repeats ----
+// ---- an external host needs consent, then the same request repeats ----
 
 test('the launcher asks before restarting a foreign host and repeats the same request on consent', async t => {
   const starts = [];
@@ -137,7 +136,7 @@ test('the launcher asks before restarting a foreign host and repeats the same re
   assert.equal(native && get('launch').open, false);
 });
 
-// ---- UI findings ----
+// ---- UI ----
 
 test('the Alt+L shortcut hands the keyboard to the native Live view, and native views report it too', async t => {
   assert.equal(shortcutAction({ type: 'keyDown', alt: true, code: 'KeyL' }), 'live');
@@ -207,7 +206,7 @@ test('the Live view steps aside while the assistant grip is dragged', async t =>
   assert.ok(layouts.at(-1)[0], 'and returns after it');
 });
 
-// ---- R2/R1: assistant credentials ----
+// ---- assistant credentials ----
 
 const SECRET = 'file-credential-secret-12345';
 
@@ -232,7 +231,7 @@ test('a key read from a file or a custom environment name is passed to the CLI, 
   assert.equal((await readFile(path.join(ctx.home, '.afm/desktop/assistant-history.json'), 'utf8')).includes(SECRET), false);
 });
 
-// ---- R3: a stage page cannot reach AFM ----
+// ---- a stage page cannot reach AFM ----
 
 test('a stage page may open web pages but never an AFM server', () => {
   const blocked = ['http://127.0.0.1:8020/mcp', 'http://localhost:8013', 'http://[::1]:8013/api/status'];
@@ -260,7 +259,7 @@ test('the Electron stage session applies the AFM server block to every request',
   backend.dispose();
 });
 
-// ---- R4: an incomplete answer never ties a stage ----
+// ---- an incomplete answer never ties a stage ----
 
 test('a run that cannot answer, or too many candidates, leave a stage unbound', async () => {
   const run = (id, pid) => ({ key: `i${id}:r${id}`, runId: `r${id}`, instanceId: `i${id}`, apiUrl: `http://127.0.0.1:400${id}`, projectRoot: '/work/shared', state: 'running', pid });
@@ -276,7 +275,7 @@ test('a run that cannot answer, or too many candidates, leave a stage unbound', 
   assert.equal(await inspect(entry, Array.from({ length: 8 }, (_, i) => run(i + 2))), null, 'more candidates than can be checked');
 });
 
-// ---- R5/R6: the page session obeys the same rules, and an old client's answers are dropped ----
+// ---- page session rules; an old client's answers are dropped ----
 
 test('browser-wide commands are refused on a page session and a replaced client gets no late answer', async () => {
   const sent = [], page = new FakePage('about:blank');
@@ -303,7 +302,7 @@ test('browser-wide commands are refused on a page session and a replaced client 
   router.dispose();
 });
 
-// ---- R7: a hidden window still releases finished stages ----
+// ---- a hidden window still releases finished stages ----
 
 test('a finished stage frees its page while the window is hidden, and idle work stays zero without stages', async t => {
   let ended = false, inspections = 0;
@@ -328,7 +327,7 @@ test('a finished stage frees its page while the window is hidden, and idle work 
   assert.equal(workspace.timer, null);
 });
 
-// ---- R8: quit waits for the provider to stop ----
+// ---- quit waits for the provider to stop ----
 
 test('closing the assistant waits until a provider that ignores SIGTERM is killed', async t => {
   const ctx = await providerHome(t, { FAKE_SCENARIO: 'hang' });
@@ -341,7 +340,7 @@ test('closing the assistant waits until a provider that ignores SIGTERM is kille
   assert.equal(assistant.active.size, 0);
 });
 
-// ---- verify round: explicit Git mode, process identity, Alt+L from the dashboard, one AFM, bundled MCP ----
+// ---- Git mode, process identity, Alt+L, one AFM, bundled MCP ----
 
 test('an explicit current or branch launch of a worktrees: true flow tells AFM to run in the checkout', fast, async t => {
   const ctx = await tempHome(t);

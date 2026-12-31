@@ -12,14 +12,12 @@ const (
 	maxEventLimit     = 500
 )
 
-// eventsReadInput is the argument of afm_events_read.
 type eventsReadInput struct {
 	AfterSeq uint64 `json:"after_seq,omitempty" jsonschema:"return events with a higher seq; 0 starts at the beginning"`
 	Limit    int    `json:"limit,omitempty" jsonschema:"page size, default 100, at most 500"`
 	StageID  string `json:"stage_id,omitempty" jsonschema:"only this stage's events"`
 }
 
-// eventView is one stage transition of the run journal.
 type eventView struct {
 	Seq     uint64    `json:"seq"`
 	Time    time.Time `json:"time"`
@@ -32,12 +30,12 @@ type eventView struct {
 
 type eventsPage struct {
 	Events []eventView `json:"events"`
-	// NextSeq is the after_seq of the next page; it equals the request's after_seq when nothing new arrived.
+	// Equals the request's after_seq when nothing new arrived.
 	NextSeq uint64 `json:"next_seq"`
 	HasMore bool   `json:"has_more"`
 }
 
-// readEvents pages the journal by seq. Seq is the only cursor here; it says nothing about attention.
+// Seq says nothing about attention.
 func (s *Service) readEvents(in eventsReadInput) (eventsPage, error) {
 	if in.StageID != "" && !validStage(in.StageID) {
 		return eventsPage{}, &ToolError{Code: codeInvalid, Kind: codeInvalid, Message: "invalid stage_id"}

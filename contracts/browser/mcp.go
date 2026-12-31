@@ -9,16 +9,13 @@ import (
 	"path/filepath"
 )
 
-// mcpExecutable is the pinned Chrome DevTools MCP binary name, resolved on PATH in both modes. Never npx,
-// never an install.
+// resolved on PATH; never npx or an install
 const mcpExecutable = "chrome-devtools-mcp"
 
-// PinnedChromeDevtoolsMCPVersion is the exact Chrome DevTools MCP version afm supports. Never @latest,
-// never a runtime install.
+// The only supported Chrome DevTools MCP version; never @latest or a runtime install.
 const PinnedChromeDevtoolsMCPVersion = "1.12.0"
 
-// InvocationDescriptor is the per-invocation 0600 file the executor writes and `afm browser mcp
-// --descriptor <path>` reads.
+// InvocationDescriptor is the per-invocation 0600 file read by `afm browser mcp --descriptor`.
 type InvocationDescriptor struct {
 	WSEndpoint string   `json:"wsEndpoint"` // full per-stage ws:// URL (Descriptor.StageEndpoint)
 	Token      string   `json:"token"`
@@ -26,7 +23,6 @@ type InvocationDescriptor struct {
 	Roots      []string `json:"roots"`
 }
 
-// mcpPrivateConfig is the Chrome-DevTools-MCP --config file.
 type mcpPrivateConfig struct {
 	WSEndpoint     string   `json:"wsEndpoint"`
 	WSHeaders      string   `json:"wsHeaders"`
@@ -55,7 +51,7 @@ func ReadInvocationDescriptor(path string) (*InvocationDescriptor, error) {
 	return &d, nil
 }
 
-// ResolveMCP resolves the pinned Chrome DevTools MCP executable.
+// ResolveMCP resolves the pinned MCP executable.
 func ResolveMCP(mode BrowserMode) (cmd string, args []string, err error) {
 	_ = mode
 	path, lerr := exec.LookPath(mcpExecutable)
@@ -65,8 +61,7 @@ func ResolveMCP(mode BrowserMode) (cmd string, args []string, err error) {
 	return path, nil, nil
 }
 
-// WriteMCPConfig writes a private 0600 Chrome-DevTools-MCP config in a fresh 0700
-// temp dir and returns its path plus a cleanup that removes the dir.
+// WriteMCPConfig writes a 0600 config in a fresh 0700 dir; cleanup removes the dir.
 func WriteMCPConfig(d *InvocationDescriptor) (string, func(), error) {
 	dir, err := os.MkdirTemp("", "afm-browser-mcp-")
 	if err != nil {
@@ -90,7 +85,6 @@ func WriteMCPConfig(d *InvocationDescriptor) (string, func(), error) {
 	return path, func() { _ = os.RemoveAll(dir) }, nil
 }
 
-// mcpSeams injects the resolver, child factory, and a config-written hook for tests.
 type mcpSeams struct {
 	resolve         func(BrowserMode) (string, []string, error)
 	child           func(ctx context.Context, name string, args []string) *exec.Cmd
@@ -101,8 +95,7 @@ func defaultMCPChild(ctx context.Context, name string, args []string) *exec.Cmd 
 	return exec.CommandContext(ctx, name, args...)
 }
 
-// RunMCP reads the descriptor, launches the pinned MCP as a stdio child with a
-// private config, and removes BOTH the private config and the descriptor on exit.
+// RunMCP runs the pinned MCP and removes both the config and the descriptor on exit.
 func RunMCP(ctx context.Context, descriptorPath string, mode BrowserMode) error {
 	return runMCPSeamed(ctx, descriptorPath, mode, mcpSeams{resolve: ResolveMCP, child: defaultMCPChild})
 }

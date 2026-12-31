@@ -67,7 +67,7 @@ describe('a run change', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('boom')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
     expect(screen.getByLabelText('Stage')).toHaveValue('stage:review')
-    // All-stages totals under the selected Review stage would read as the Review totals.
+    // All-stages totals would read as the Review totals.
     expect(screen.queryByLabelText('Filtered usage totals')).toBeNull()
     expect(screen.queryByText('$1.92')).toBeNull()
 
@@ -80,7 +80,7 @@ describe('a run change', () => {
     await loadRunA()
     expect(screen.getByRole('table', { name: 'Usage by agent' })).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Stage'), { target: { value: 'stage:review' } })
-    // While the Review answer is awaited the All-stages table stays, so the sort button keeps focus.
+    // The old table stays while loading, so the sort button keeps focus.
     expect(screen.getByRole('table', { name: 'Usage by agent' })).toBeInTheDocument()
     await act(async () => calls.at(-1)?.reject(new Error('boom')))
     expect(screen.getByRole('alert')).toHaveTextContent('boom')
@@ -90,7 +90,7 @@ describe('a run change', () => {
   })
 })
 
-// Enter/Space on a focused button is a click; the test gives it focus first, as Tab would.
+// Focus first, as Tab would.
 function activate(button: HTMLElement): void {
   act(() => button.focus())
   fireEvent.click(button)
@@ -111,7 +111,6 @@ const contentBusy = (): string | null => document.querySelector('.usage-content'
 
 const sortOf = (header: string): string | null => screen.getByRole('columnheader', { name: header }).getAttribute('aria-sort')
 
-// The focused control is the same node before, while the reload is in flight, and after it resolves.
 describe('a control the user activated survives the reload it triggers', () => {
   test.each([
     ['Agent jobs', 'Duration', 'full-jobs'],

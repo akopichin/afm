@@ -6,26 +6,20 @@ import { highlightMentions } from './render-mentions'
 
 type AgentMessageBodyProps = {
   body: string
-  // fromAgent — the message was written by an agent. Only an agent's body is ever read as a result object: a
-  // human pasting JSON into a conversation sees exactly what they wrote.
+  // Only an agent's body is read as a result object; a human's pasted JSON is shown as written.
   fromAgent: boolean
-  // markdown — render the text through the shared safe Markdown renderer (the stage feed); plain text otherwise.
   markdown?: boolean
-  // autoResult — afm posted this message as the agent's turn result (auto_result); it woke nobody.
+  // afm posted this as the agent's turn result; it woke nobody.
   autoResult?: boolean
   mentionHandles?: readonly string[]
-  // raw — the "Raw" section opened and closed by the caller, so it survives the row being unmounted (the
-  // virtualized feed). Without it the section keeps its own state.
+  // Controlled by the caller so it survives row unmounting in the virtualized feed.
   raw?: { open: boolean; onToggle: (open: boolean) => void }
 }
 
 export const TURN_RESULT_TOOLTIP = "afm posted the agent's turn result as a reply; it does not wake the recipient"
 
 
-// AgentMessageBody — the ONE renderer of a mesh/discussion message text for Team and the stage feed's
-// conversations. An agent's body that is its pasted v1 JSON result object shows as its
-// summary with a small verdict chip; the original text stays one click away ("Raw"). A turn result afm posted
-// for the agent carries a small "turn result" tag.
+// The one renderer of mesh/discussion message text for Team and the stage feed.
 export function AgentMessageBody({ body, fromAgent, markdown = false, autoResult = false, mentionHandles, raw }: AgentMessageBodyProps): ReactElement {
   const [ownRawOpen, setOwnRawOpen] = useState(false)
   const rawOpen = raw?.open ?? ownRawOpen

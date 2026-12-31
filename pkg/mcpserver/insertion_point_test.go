@@ -8,7 +8,6 @@ import (
 	"github.com/akopichin/afm/pkg/server"
 )
 
-// A client counts and waits for work, so a point that only adds stages is in no list, count or cursor.
 func TestStatusLeavesOutAHiddenInsertionPoint(t *testing.T) {
 	h := newHarness(t, "stages", withInsertionPoint)
 	h.run.setStatus("plan", state.StatusRunning)
@@ -31,7 +30,7 @@ func TestStatusLeavesOutAHiddenInsertionPoint(t *testing.T) {
 	}
 }
 
-// The stages of a plan stay together, whatever other branch waits for the same stage.
+// Stages of a plan stay together, whatever other branch waits for the same stage.
 func TestStatusListsAddedStagesAtTheirPoint(t *testing.T) {
 	order := []string{"plan", "tasks", "first", "second", "side"}
 	h := newHarness(t, "stages", func(c *Config) {

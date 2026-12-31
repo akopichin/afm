@@ -8,7 +8,6 @@ import (
 	"github.com/akopichin/afm/contracts/assistants"
 )
 
-// discussionOnly serves the two discussion reads collaborationDiscussion.Messages makes.
 type discussionOnly struct {
 	engine.CollaborationAPI
 	messages []assistants.DiscussionMessage

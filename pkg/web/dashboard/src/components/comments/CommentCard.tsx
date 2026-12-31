@@ -2,12 +2,12 @@ import type { ReactElement, ReactNode } from 'react'
 
 export type CommentContext = 'plan' | 'question' | 'file' | 'review'
 
-// subjectOf — подпись для aria-label кнопок ("Remove comment on line 3"): явный label либо заголовок в нижнем регистре.
+// Для aria-label кнопок: label либо заголовок в нижнем регистре.
 export function subjectOf(title: string, label?: string): string {
   return label ?? title.charAt(0).toLowerCase() + title.slice(1)
 }
 
-// CommentQuote — цитата строки-источника; всегда текст, не Markdown. Пустая цитата (пустая/hr-строка) ничего не рендерит.
+// Всегда текст, не Markdown.
 export function CommentQuote({ quote }: { quote: string }): ReactElement | null {
   if (quote === '') return null
   return (
@@ -25,15 +25,14 @@ export type CommentCardProps = {
   quote: string
   text: string
   draft?: boolean
-  // status — подпись сохранённого комментария рядом с заголовком («Saved · not sent»); у черновика её заменяет Draft.
+  // У черновика вместо неё Draft.
   status?: string
   onEdit?: () => void
-  // onRemove — ✕ в шапке; без него (как у серверных review-заметок) удаление идёт только явной кнопкой в actions.
+  // Без него удаление только кнопкой в actions.
   onRemove?: () => void
   actions?: ReactNode
 }
 
-// CommentCard — сохранённый комментарий во всех контекстах: полный текст, цитата и явные действия.
 export function CommentCard({
   title,
   label,

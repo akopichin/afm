@@ -19,8 +19,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// MCP on the real engine: `afm run --mcp` as a child process with fake agents (no LLM), a go-sdk client over
-// HTTP. The flows and agents are those of testdata/core-mode.
+// Real engine, `afm run --mcp` as a child with fake agents (no LLM) from testdata/core-mode.
 
 const (
 	mcpFlows           = "testdata/mcp/flows"
@@ -87,7 +86,6 @@ type mcpFailure struct {
 	Code string `json:"code"`
 }
 
-// mcpFixture is a core-mode fixture started with --mcp.
 type mcpFixture struct {
 	*modeFixture
 	ctx context.Context
@@ -105,8 +103,7 @@ func withMCP(t *testing.T, fx *modeFixture) *mcpFixture {
 	return &mcpFixture{modeFixture: fx, ctx: ctx}
 }
 
-// startMCP starts the run with the MCP endpoint and the named permission groups (none: read-only) and waits
-// until it serves.
+// No allow groups means read-only.
 func (fx *mcpFixture) startMCP(allow string, extra ...string) (*afmChild, string) {
 	fx.t.Helper()
 	if allow == "" {
@@ -119,7 +116,6 @@ func (fx *mcpFixture) startMCP(allow string, extra ...string) (*afmChild, string
 
 func (fx *mcpFixture) endpoint() string { return fx.base() + "/mcp" }
 
-// connect opens a client session that is closed with the test.
 func (fx *mcpFixture) connect() *sdkmcp.ClientSession {
 	fx.t.Helper()
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "mcp-integration", Version: "0"}, nil)
@@ -131,7 +127,7 @@ func (fx *mcpFixture) connect() *sdkmcp.ClientSession {
 	return session
 }
 
-// tryCall calls a tool and returns the transport error, if any; a tool failure is a result with IsError.
+// A tool failure is a result with IsError, not the returned error.
 func tryCall(ctx context.Context, session *sdkmcp.ClientSession, name string, args map[string]any) (*sdkmcp.CallToolResult, error) {
 	return session.CallTool(ctx, &sdkmcp.CallToolParams{Name: name, Arguments: args})
 }
@@ -167,7 +163,6 @@ func (fx *mcpFixture) status(session *sdkmcp.ClientSession) mcpStatus {
 	return st
 }
 
-// waitAction polls afm_run_status until the stage has a pending action of the given type.
 func (fx *mcpFixture) waitAction(session *sdkmcp.ClientSession, stageID, kind string) mcpAction {
 	fx.t.Helper()
 	var action mcpAction
@@ -179,7 +174,6 @@ func (fx *mcpFixture) waitAction(session *sdkmcp.ClientSession, stageID, kind st
 	return action
 }
 
-// control calls a control tool that must apply.
 func (fx *mcpFixture) control(session *sdkmcp.ClientSession, name string, args map[string]any) mcpControlResult {
 	fx.t.Helper()
 	res := fx.call(session, name, args)
@@ -191,7 +185,6 @@ func (fx *mcpFixture) control(session *sdkmcp.ClientSession, name string, args m
 	return out
 }
 
-// failureCode calls a control tool that must be refused and returns the code of the refusal.
 func (fx *mcpFixture) failureCode(session *sdkmcp.ClientSession, name string, args map[string]any) string {
 	fx.t.Helper()
 	res := fx.call(session, name, args)
@@ -230,7 +223,6 @@ func mcpToolList(ctx context.Context, t *testing.T, session *sdkmcp.ClientSessio
 	return names
 }
 
-// The same read-only endpoint in both modes, next to the API (and the UI in dashboard mode) on one port.
 func TestMCPIntegrationServesBesideAPIInBothModes(t *testing.T) {
 	for _, mode := range bothModes {
 		t.Run(mode, func(t *testing.T) {
@@ -271,14 +263,12 @@ func TestMCPIntegrationServesBesideAPIInBothModes(t *testing.T) {
 	}
 }
 
-// get is a request without a body against the fixture's HTTP server.
 func (fx *mcpFixture) get(method, path string) (int, string, http.Header) {
 	fx.t.Helper()
 	return fx.modeFixture.call(method, path, "", nil)
 }
 
-// Two clients approve the same revision at once: one applies, the other is told the revision is stale, and the
-// implementation starts once. A repeated approve of the applied revision is stale too.
+// Only one of two concurrent approves applies; the other sees a stale revision.
 func TestMCPIntegrationConcurrentApproveAppliesOnce(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "manual.yaml")
 	_, runID := fx.startMCP(mcpApprovalAllowed)
@@ -335,8 +325,7 @@ func TestMCPIntegrationConcurrentApproveAppliesOnce(t *testing.T) {
 	}
 }
 
-// A revise makes a new revision: approving the old one is stale, the new one applies. The plan resource serves
-// the snapshot the revision names.
+// The plan resource serves the snapshot the revision names.
 func TestMCPIntegrationReviseInvalidatesEarlierRevision(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "manual.yaml")
 	_, runID := fx.startMCP(mcpApprovalAllowed)
@@ -381,7 +370,6 @@ func TestMCPIntegrationReviseInvalidatesEarlierRevision(t *testing.T) {
 	}
 }
 
-// The plan changes on disk after the client read it: the revision it holds is stale, the fresh one applies.
 func TestMCPIntegrationPlanEditedAfterReadIsStale(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "manual.yaml")
 	_, runID := fx.startMCP(mcpApprovalAllowed)
@@ -409,8 +397,6 @@ func TestMCPIntegrationPlanEditedAfterReadIsStale(t *testing.T) {
 	fx.waitRunStatus("finished")
 }
 
-// Questions of two stages are two pending actions; answering one leaves the other, and an answer is not
-// applied twice.
 func TestMCPIntegrationQuestionsInTwoStages(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "question.yaml")
 	flow := strings.ReplaceAll(mustRead(t, filepath.Join(mcpFlows, "two-questions.yaml")), "__ASK_AGENT__", testdataAbs(t, "agents/ask_agent.sh"))
@@ -455,8 +441,7 @@ func TestMCPIntegrationQuestionsInTwoStages(t *testing.T) {
 	}
 }
 
-// A held budget scope: adjust raises the limit but does not release the work, resume does. A stale revision is
-// a conflict.
+// adjust raises the limit but does not release the work, resume does.
 func TestMCPIntegrationBudgetAdjustThenResume(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
 	mfx := withMCP(t, fx.modeFixture)
@@ -499,7 +484,7 @@ func TestMCPIntegrationBudgetAdjustThenResume(t *testing.T) {
 	}
 }
 
-// A manual Continue of a stage its budget holds is refused with the code REST gives it, not as an internal failure.
+// Refused with the code REST gives, not as an internal failure.
 func TestMCPIntegrationContinueOfAHeldStageIsBudgetHeld(t *testing.T) {
 	fx := newBudgetFixture(t, "budget.yaml", budgetScript, 3)
 	mfx := withMCP(t, fx.modeFixture)
@@ -513,7 +498,6 @@ func TestMCPIntegrationContinueOfAHeldStageIsBudgetHeld(t *testing.T) {
 	}
 }
 
-// Tokens are reported and money is not while accounting.show_money is off.
 func TestMCPIntegrationCostWithoutMoney(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "auto.yaml")
 	fx.env = append(fx.env, "AFM_ACCOUNTING_SHOW_MONEY=0")
@@ -538,8 +522,7 @@ func TestMCPIntegrationCostWithoutMoney(t *testing.T) {
 	}
 }
 
-// A new repeat cycle is a new run: the old session is gone, and the old run_id is refused by a control call
-// without reaching the engine.
+// The old run_id is refused without reaching the engine.
 func TestMCPIntegrationRepeatCycleChangesRun(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "repeat.yaml")
 	fx.gateImplementation()
@@ -573,7 +556,7 @@ func TestMCPIntegrationRepeatCycleChangesRun(t *testing.T) {
 	if _, err := tryCall(fx.ctx, old, "afm_run_status", nil); err == nil {
 		t.Error("the session of the first cycle still answers")
 	}
-	// The SDK may fail locally; a raw request with the old session id shows what the new server answers.
+	// The SDK may fail locally; a raw request shows what the new server answers.
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
 	if code, _, _ := fx.modeFixture.call(http.MethodPost, "/mcp", body, map[string]string{"Mcp-Session-Id": oldSessionID, "Accept": "application/json, text/event-stream"}); code != http.StatusNotFound {
 		t.Errorf("old session id on the new server = HTTP %d, want 404", code)
@@ -591,7 +574,6 @@ func TestMCPIntegrationRepeatCycleChangesRun(t *testing.T) {
 	}
 }
 
-// Closing a client and abandoning its wait changes nothing for the agent.
 func TestMCPIntegrationClientCloseKeepsAgentRunning(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "auto.yaml")
 	fx.gateImplementation()
@@ -622,7 +604,7 @@ func TestMCPIntegrationClientCloseKeepsAgentRunning(t *testing.T) {
 	}
 }
 
-// Ctrl+C with a wait and an SSE stream open ends the process through the clean path.
+// Must end through the clean path.
 func TestMCPIntegrationShutdownWithActiveWait(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "auto.yaml")
 	fx.gateImplementation()
@@ -646,7 +628,7 @@ func TestMCPIntegrationShutdownWithActiveWait(t *testing.T) {
 	}
 	select {
 	case res := <-waited:
-		// The close races the transport teardown: the wait ends with a transport error or the mcp_closed failure.
+		// The close races the transport teardown, so either outcome is valid.
 		if res != nil {
 			var f mcpFailure
 			if !res.IsError {
@@ -666,14 +648,12 @@ func TestMCPIntegrationShutdownWithActiveWait(t *testing.T) {
 	}
 }
 
-// mcpWaitSlots mirrors the server's limit of simultaneous afm_run_wait calls.
+// Mirrors the server's limit of simultaneous afm_run_wait calls.
 const mcpWaitSlots = 8
 
 const codeWaitCapacity = "wait_capacity"
 
-// waitParkedWait returns once the server holds the caller's wait: with the other slots filled, only that wait
-// makes a further one fail with wait_capacity. The caller's wait must use callAdmittedWait, as the fillers and
-// the probe may hold every slot when it first arrives.
+// Fills the other slots to detect the parked wait; the waiter must use callAdmittedWait, as fillers may win first.
 func (fx *mcpFixture) waitParkedWait(ctx context.Context, session *sdkmcp.ClientSession, st mcpStatus) {
 	fx.t.Helper()
 	fillCtx, stopFill := context.WithCancel(ctx)
@@ -692,15 +672,13 @@ func (fx *mcpFixture) waitParkedWait(ctx context.Context, session *sdkmcp.Client
 	})
 }
 
-// runWaitCall is one afm_run_wait of the given length on the status st.
 func runWaitCall(session *sdkmcp.ClientSession, st mcpStatus, timeoutSeconds int) func(context.Context) (*sdkmcp.CallToolResult, error) {
 	return func(ctx context.Context) (*sdkmcp.CallToolResult, error) {
 		return tryCall(ctx, session, "afm_run_wait", map[string]any{"run_id": st.RunID, "cursor": st.Cursor, "timeout_seconds": timeoutSeconds})
 	}
 }
 
-// callAdmittedWait repeats call while the server refuses it for wait capacity and returns the first other
-// outcome unchanged: a transport error, any other failure or a result. pause runs between attempts.
+// Retries only a wait-capacity refusal; any other outcome is returned unchanged.
 func callAdmittedWait(ctx context.Context, call func(context.Context) (*sdkmcp.CallToolResult, error), pause func(context.Context) error) (*sdkmcp.CallToolResult, error) {
 	for {
 		res, err := call(ctx)
@@ -713,7 +691,6 @@ func callAdmittedWait(ctx context.Context, call func(context.Context) (*sdkmcp.C
 	}
 }
 
-// retryPause waits briefly before the next attempt, or returns the context's error once it ends.
 func retryPause(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
@@ -723,7 +700,6 @@ func retryPause(ctx context.Context) error {
 	}
 }
 
-// failureCode is the code of a failed tool result, empty for a success.
 func failureCode(res *sdkmcp.CallToolResult) string {
 	if res == nil || !res.IsError {
 		return ""
@@ -750,8 +726,7 @@ func toolFailure(code string) *sdkmcp.CallToolResult {
 	return &sdkmcp.CallToolResult{IsError: true, StructuredContent: map[string]any{"code": code}}
 }
 
-// The integration targets retry only a capacity refusal; every other outcome reaches the caller's assertions
-// unchanged. Attempts and pauses are scripted, so no ordering depends on time.
+// Attempts and pauses are scripted, so no ordering depends on time.
 func TestCallAdmittedWaitRetriesOnlyCapacity(t *testing.T) {
 	type outcome struct {
 		res *sdkmcp.CallToolResult
@@ -823,8 +798,7 @@ func TestCallAdmittedWaitEndsWhenCancelledWhileRetrying(t *testing.T) {
 	}
 }
 
-// On one real run /api/status and afm_run_status list the same stages in the same order with the same shared
-// facts; each response keeps only its own extra fields.
+// Each response keeps only its own extra fields.
 func TestMCPIntegrationStatusMatchesHTTP(t *testing.T) {
 	fx := newMCPFixture(t, modeCore, "question.yaml")
 	flow := strings.ReplaceAll(mustRead(t, filepath.Join(mcpFlows, "two-questions.yaml")), "__ASK_AGENT__", testdataAbs(t, "agents/ask_agent.sh"))

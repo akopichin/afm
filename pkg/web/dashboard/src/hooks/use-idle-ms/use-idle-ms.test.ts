@@ -40,14 +40,13 @@ describe('useIdleMs', () => {
     act(() => {
       vi.advanceTimersByTime(5000)
     })
-    // Отключено — тик не идёт, значение держится на последнем вычисленном.
+    // Отключено: значение замирает.
     expect(result.current).toBe(7000)
 
     rerender({ statusLive: true })
     act(() => {
       vi.advanceTimersByTime(1000)
     })
-    // Опрос восстановился — тик продолжается от той же точки.
     expect(result.current).toBe(13000)
   })
 })

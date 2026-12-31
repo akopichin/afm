@@ -15,7 +15,6 @@ const frames = w => new Promise(resolve => w.requestAnimationFrame(() => resolve
 const result = (id, extra = {}) => ({ id, key: id, kind: 'question', at: '2026-06-01T08:30:00.000Z', runKey: ra.key, runId: 'ra', instanceId: 'i-ra',
   runName: 'flow-ra', projectId: 'a', stageId: 'ask', stageName: 'ASK', ...extra });
 const report = (id, markdown, extra = {}) => ({ id, at: '2026-06-01T09:00:00.000Z', title: 'Morning', markdown, source: 'model', ...extra });
-// A report as Desktop writes it: the markdown together with where its linked events start.
 const written = (id, { markdown, eventsOffset }) => report(id, markdown, { eventsOffset });
 
 async function openShell(t, tasks) {
@@ -182,7 +181,7 @@ test('Command/Control H, J and K close the summary and then run their normal nav
   await tick(30);
   assert.equal(get('watch-report').open, false);
   assert.match(w.location.hash, /i-ra/, 'Primary+J went to the next waiting request');
-  // From the native Live view the shortcut is a command, not a key event; the summary gives way the same way.
+  // From the native Live view the shortcut is a command, not a key event.
   w.shell.openProject(w.shell.projects[0], w.shell.projects[0].runs[0]);
   await tick();
   open();
@@ -338,7 +337,7 @@ test('Desktop-written reports render their events as links, also after an unfini
   assert.deepEqual(buttons('p2'), [['i-ra', 'ra', 'ask']], 'the events section is not swallowed by the model\'s open fence or details');
 });
 
-// Model texts that leave a block open, close one or only look like one, in each line ending the renderer reads.
+// Model texts that open, close or imitate a block, in each line ending the renderer reads.
 const MODEL_TEXTS = {
   'LF open fence': 'Intro\n```text\nWaiting',
   'CRLF open fence': 'Intro\r\n```text\r\nWaiting',
@@ -366,7 +365,7 @@ const MODEL_TEXTS = {
   'astral prefix': '😀 Intro\r```text\rWaiting 😀',
   'empty': '',
 };
-// One event with valid ids and one per id the link alphabet rejects, all with names that try to add markup or a link.
+// The last events use ids the link alphabet rejects; all names try to add markup or a link.
 const HOSTILE_NAMES = { runName: '[Open another run](afm://run/i-other/other/ask) <img src=x onerror="window.pwned=1">', stageName: '`x` **y** </details>' };
 const hostileTask = { title: 'Morning', results: [result('r1', HOSTILE_NAMES),
   ...['instanceId', 'runId', 'stageId'].map(field => result('bad-' + field, { ...HOSTILE_NAMES, [field]: 'bad id' }))] };

@@ -34,7 +34,7 @@ const packAgents = `docker:
       model: gpt-6.2-astra
 `
 
-// writePack lays out a review pack at dir with one undeclared file that the snapshot must leave out.
+// The undeclared file must be left out of the snapshot.
 func writePack(t *testing.T, dir, version string) {
 	t.Helper()
 	writeFile(t, dir, ManifestFile, fmt.Sprintf(packManifest, version))
@@ -158,8 +158,7 @@ func TestLoadRejectsAPackCommandWithoutThePackPrefix(t *testing.T) {
 	}
 }
 
-// gitPacks is a bare repository with the review pack in packs/review: tag v1 on the first commit (version 1.0.0)
-// and a second commit on main (version 1.1.0).
+// Tag v1 is version 1.0.0; main is 1.1.0.
 type gitPacks struct {
 	url, bare, work string
 	first, second   string

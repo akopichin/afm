@@ -80,7 +80,7 @@ stages:
 	}
 }
 
-// writeValidateConfig points afm validate at an empty HOME and a project .afm/config.yaml with body.
+// Empty HOME.
 func writeValidateConfig(t *testing.T, body string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -155,8 +155,7 @@ func TestValidateFlowFile_TeamWithDisabledCollaborationWarns(t *testing.T) {
 	}
 }
 
-// validate builds the same profile registry as afm run: a malformed profile that would turn collaboration
-// off at run time fails validation even when the team's own profile is fine.
+// A malformed profile would turn collaboration off at run time, even with the team's own profile fine.
 func TestValidateFlowFile_TeamWithMalformedProfileRegistry(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  profiles:\n    rev-arch:\n      command: codex-as-claude\n    \"bad/id\":\n      command: codex-as-claude\n")
 	_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil)
@@ -165,7 +164,7 @@ func TestValidateFlowFile_TeamWithMalformedProfileRegistry(t *testing.T) {
 	}
 }
 
-// The builtin default needs no config, like in afm run: a team member and a stage assistant may name it.
+// As in afm run.
 func TestValidateFlowFile_BuiltinDefaultProfile(t *testing.T) {
 	t.Setenv("AFM_COLLABORATION", "1") // with collaboration off validate only warns and would prove nothing
 	writeValidateConfig(t, "")
@@ -191,7 +190,6 @@ stages:
     assistants: ghost
 `
 
-// A stage's assistants are checked as afm run's preflight checks them.
 func TestValidateFlowFile_StageAssistantUnknownProfile(t *testing.T) {
 	writeValidateConfig(t, "")
 	_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, validateStageAssistantFlow), nil)
@@ -214,7 +212,7 @@ func TestValidateFlowFile_StageAssistantWithDisabledCollaborationWarns(t *testin
 
 const validateLoopMarker = "PROMPT-MARKER-7f3a"
 
-// loopFlow declares one helper loop on stage build; trigger is the helper's trigger line, empty for none.
+// trigger is the helper's trigger line, empty for none.
 func loopFlow(trigger string) string {
 	return `name: loop-flow
 stages:
@@ -235,7 +233,7 @@ func TestValidateFlowFile_StageAssistantLoopReturnsOK(t *testing.T) {
 	}
 }
 
-// The message names the stage, the profile and the missing trigger, never the prompt.
+// Never the prompt.
 func TestValidateFlowFile_StageAssistantLoopWithoutTriggerNamesTheFix(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  profiles:\n    watcher:\n      command: codex-as-claude\n")
 	_, _, err := validateFlowFile(t.Context(), writeTestFlow(t, loopFlow("")), nil)
@@ -252,8 +250,7 @@ func TestValidateFlowFile_StageAssistantLoopWithoutTriggerNamesTheFix(t *testing
 	}
 }
 
-// budgetParityRecipes declares the agent command "bcmd" (model budget-m) and "vcmd" (model verify-m) so that
-// the rate check has a model to look at.
+// The rate check needs models to look at.
 const budgetParityRecipes = `docker:
   agents:
     bcmd:
@@ -272,7 +269,7 @@ const budgetParityRates = `pricing:
     verify-m: {input: 1, output: 2, cache_read: 0.1, cache_write: 1.5}
 `
 
-// openBudgetRun opens (without starting) the run the way afm run does and returns Open's error.
+// Opens without starting.
 func openBudgetRun(t *testing.T, flowPath string) error {
 	t.Helper()
 	f, err := flow.ParseFile(flowPath)
@@ -294,8 +291,7 @@ func openBudgetRun(t *testing.T, flowPath string) error {
 	return err
 }
 
-// The validate preflight and engine Open must refuse exactly the same flows: a stricter validate would reject
-// flows that run, a looser one would pass flows that fail at start.
+// Stricter would reject flows that run, looser would pass flows that fail at start.
 func TestValidateFlowFile_MoneyRatesMatchEngineOpen(t *testing.T) {
 	const money = "  money: 5\n  tokens: 100k\n"
 	cases := []struct {
@@ -363,7 +359,7 @@ func TestValidateFlowFile_MissingRatesNameScopeCommandModelAndCategories(t *test
 	}
 }
 
-// The trigger is named for every assistants: form contracts accept; any other error stays exactly the contracts one.
+// Any other error stays exactly the contracts one.
 func TestValidateFlowFile_PreCompletionHelperOnPlanningOnlyStageNamesTrigger(t *testing.T) {
 	planOnly := func(assistants string) string {
 		return "  - id: plan-only\n    agents: [planning]\n    assistants: " + assistants + "\n"
@@ -387,11 +383,11 @@ func TestValidateFlowFile_PreCompletionHelperOnPlanningOnlyStageNamesTrigger(t *
 		{"aliased object in a mixed list", build("&helper "+helper) + planOnly("[other, *helper]"), true},
 		{"aliased profile name in a mixed list", build("&name other") + planOnly("[*name, "+helper+"]"), true},
 		{"aliased trigger", planOnly("[{profile: qa, title: &trigger pre_completion, trigger: *trigger}]"), true},
-		// A bare name is a profile, not a trigger, even a profile called pre_completion.
+		// A bare name is a profile, not a trigger, even one called pre_completion.
 		{"profile name", planOnly("qa"), false},
 		{"profile named pre_completion", planOnly("pre_completion"), false},
 		{"list of profile names", planOnly("[qa, pre_completion]"), false},
-		// Only the rejected stage counts: a pre_completion helper on a valid stage is not the cause.
+		// A pre_completion helper on a valid stage is not the cause.
 		{"one_shot trigger", planOnly("[{profile: qa, trigger: one_shot}]") + build("["+helper+"]"), false},
 		{"on_message trigger", planOnly("[{profile: qa, trigger: on_message}]") + build("["+helper+"]"), false},
 		{"on_completion trigger", planOnly("[{profile: qa, trigger: on_completion}]") + build("["+helper+"]"), false},
@@ -433,7 +429,7 @@ func TestValidateFlowFile_PreCompletionHelperOnPlanningOnlyStageNamesTrigger(t *
 	}
 }
 
-// When the file is gone, no longer YAML or has no rejected stage, the contracts error is the best there is.
+// Nothing to explain it with, so the contracts error stays.
 func TestValidateFlowFile_PreCompletionNamingKeepsErrorItCannotExplain(t *testing.T) {
 	original := errors.New(`stage "plan-only": ` + planningOnlyAssistantsError)
 	flows := map[string]string{
@@ -471,7 +467,6 @@ const stageContextConfig = `collaboration:
       stage_context: {inputs: [prep.missing]}
 `
 
-// stageContextFlow runs prep → work; work declares helperProfile and has a team member backed by memberProfile.
 func stageContextFlow(helperProfile, memberProfile string) string {
 	return `name: ctx-flow
 team:

@@ -34,8 +34,7 @@ stages:
 }
 
 func TestParse_AutoApproveOnAutoStage_NoErrorNoOp(t *testing.T) {
-	// auto_approve is a documented no-op on agents:[auto] stages (they skip
-	// the approval gate entirely) — parsing must not reject the combination.
+	// auto_approve is a no-op on agents:[auto] stages but must still parse
 	f, err := writeFlow(t, `
 name: f
 stages:

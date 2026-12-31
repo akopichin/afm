@@ -13,7 +13,6 @@ import (
 	"github.com/akopichin/afm/contracts/config"
 )
 
-// embeddedSkillNames — скиллы, вшитые в бинарник.
 func embeddedSkillNames(t *testing.T) []string {
 	t.Helper()
 	entries, err := assets.SkillsFS.ReadDir("claude/skills")
@@ -27,8 +26,7 @@ func embeddedSkillNames(t *testing.T) []string {
 	return names
 }
 
-// skillsHome подменяет домашнюю папку ($HOME, на Windows %USERPROFILE%) временной и сбрасывает
-// CODEX_HOME, чтобы Codex-ссылки шли в ~/.codex.
+// Сбрасывает CODEX_HOME, чтобы Codex-ссылки шли в ~/.codex.
 func skillsHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -52,7 +50,6 @@ func runInstallSkills(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// assertSkillLinked проверяет: SKILL.md лежит в store, а папки скилла у Claude и Codex — ссылки на него.
 func assertSkillLinked(t *testing.T, home, name string) {
 	t.Helper()
 	storeDir := filepath.Join(home, ".afm", "skills", name)
@@ -153,7 +150,6 @@ func TestInstallSkillsRealDirKeptWithoutForce(t *testing.T) {
 	}
 }
 
-// Ошибка sync печатается одной строкой без справки по команде и завершает процесс с кодом 1.
 func TestInstallSkillsErrorWithoutUsage(t *testing.T) {
 	home := skillsHome(t)
 	if err := os.WriteFile(filepath.Join(home, ".afm"), nil, 0o644); err != nil {
@@ -172,7 +168,6 @@ func TestInstallSkillsErrorWithoutUsage(t *testing.T) {
 	}
 }
 
-// onHost делает процесс «хостом»: ни AFM_IN_DOCKER, ни marker-файла контейнера.
 func onHost(t *testing.T) {
 	t.Helper()
 	t.Setenv("AFM_IN_DOCKER", "")
@@ -230,7 +225,6 @@ func TestSyncSkillsForRunReportsSyncError(t *testing.T) {
 	}
 }
 
-// Несколько ошибок Sync печатаются одной строкой через «; ».
 func TestSyncSkillsForRunJoinsErrorsInOneLine(t *testing.T) {
 	home := skillsHome(t)
 	onHost(t)

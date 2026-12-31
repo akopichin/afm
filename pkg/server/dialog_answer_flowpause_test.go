@@ -25,7 +25,6 @@ func TestHandleDialogAnswer_RejectedWhileFlowPaused(t *testing.T) {
 	if err := os.MkdirAll(stageDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	// A real question the agent wrote and is polling an answer for.
 	questionPath := filepath.Join(stageDir, "planning."+testQuestionID+".question.json")
 	if err := os.WriteFile(questionPath, []byte(`{"id":"q1","question":"?","allow_custom":true}`), 0644); err != nil {
 		t.Fatal(err)
@@ -44,7 +43,6 @@ func TestHandleDialogAnswer_RejectedWhileFlowPaused(t *testing.T) {
 	srv := New(Config{
 		RedactSecrets: testenv.RedactSecrets,
 		Port:          0, RunDir: runDir, Store: store, UIBus: implbus.NewUIBus(),
-		// Flow is held for review.
 		ReviewState: func() (string, []string) { return "paused", []string{"other"} },
 	})
 	srv.useFakes(fakeStageActions{}, &fakeSecondaryActions{notifyAnswer: func(string, string, string, string, bool) error {
@@ -64,7 +62,6 @@ func TestHandleDialogAnswer_RejectedWhileFlowPaused(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp["error"] != "flow_paused" {
 		t.Fatalf("body = %s, want {\"error\":\"flow_paused\"}", w.Body.String())
 	}
-	// The durable mutation must NOT have happened.
 	answerPath := filepath.Join(stageDir, "planning."+testQuestionID+".answer.json")
 	if _, err := os.Stat(answerPath); !os.IsNotExist(err) {
 		t.Fatalf("answer.json must not be written while flow is paused, stat err=%v", err)
@@ -96,7 +93,7 @@ func TestHandleDialogAnswer_TOCTOURollsBackBothDurableWrites(t *testing.T) {
 	srv := New(Config{
 		RedactSecrets: testenv.RedactSecrets,
 		Port:          0, RunDir: runDir, Store: store, UIBus: implbus.NewUIBus(),
-		// Guard passes (reviewState "none"), but a pause races in before notify.
+		// A pause races in between the guard and notify.
 		ReviewState: func() (string, []string) { return "none", nil },
 	})
 	srv.useFakes(fakeStageActions{}, &fakeSecondaryActions{notifyAnswer: func(string, string, string, string, bool) error {
@@ -115,18 +112,14 @@ func TestHandleDialogAnswer_TOCTOURollsBackBothDurableWrites(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp["error"] != "flow_paused" {
 		t.Fatalf("body = %s, want flow_paused", w.Body.String())
 	}
-	// answer.json rolled back.
 	if _, err := os.Stat(filepath.Join(stageDir, "planning."+testQuestionID+".answer.json")); !os.IsNotExist(err) {
 		t.Fatalf("answer.json must be rolled back on the TOCTOU rejection, stat err=%v", err)
 	}
-	// dialog.jsonl must NOT exist — no durable history entry for a rejected answer.
 	if _, err := os.Stat(filepath.Join(stageDir, "planning.dialog.jsonl")); !os.IsNotExist(err) {
 		t.Fatalf("dialog.jsonl must not be written for a rejected answer, stat err=%v", err)
 	}
 }
 
-// TestHandleDialogAnswer_AllowedWhenNotPaused — контрольный кейс: без review-
-// паузы тот же запрос проходит, answer.json пишется, NotifyAnswer вызывается.
 func TestHandleDialogAnswer_AllowedWhenNotPaused(t *testing.T) {
 	runDir := t.TempDir()
 	stageDir := filepath.Join(runDir, testStageID)

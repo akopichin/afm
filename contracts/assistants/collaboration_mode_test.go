@@ -36,8 +36,6 @@ func TestParseCollaborationMode(t *testing.T) {
 	}
 }
 
-// TestParseCollaborationModeNode проверяет сырой YAML-узел: null, число, bool и mapping не должны
-// превращаться в строку или пропадать как «поле не задано».
 func TestParseCollaborationModeNode(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -64,7 +62,7 @@ func TestParseCollaborationModeNode(t *testing.T) {
 			if err := yaml.Unmarshal([]byte(tt.yaml), &doc); err != nil {
 				t.Fatal(err)
 			}
-			value := doc.Content[0].Content[1] // значение единственного ключа mode
+			value := doc.Content[0].Content[1]
 			got, err := ParseCollaborationModeNode(value)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
@@ -79,8 +77,6 @@ func TestParseCollaborationModeNode(t *testing.T) {
 	}
 }
 
-// TestParseCollaborationModeNode_Alias: алиас разворачивается до целевого узла — алиас на корректную
-// строку принимается, алиас на null/число/mapping отвергается так же, как сам узел.
 func TestParseCollaborationModeNode_Alias(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -100,7 +96,7 @@ func TestParseCollaborationModeNode_Alias(t *testing.T) {
 			if err := yaml.Unmarshal([]byte("src: &m "+tt.anchor+"\nmode: *m\n"), &doc); err != nil {
 				t.Fatal(err)
 			}
-			value := doc.Content[0].Content[3] // значение второго ключа (mode)
+			value := doc.Content[0].Content[3]
 			if value.Kind != yaml.AliasNode {
 				t.Fatalf("test setup: Kind = %v, want AliasNode", value.Kind)
 			}

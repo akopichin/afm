@@ -25,14 +25,14 @@ const plural = (count: number, word: string): string => `${count} ${word}${count
 
 type Checked = { entry: FileEntry; status: SourceStatus }
 
-// Расхождение источника требует решения пользователя, пока он его не подтвердил именно для этого состояния файла.
+// Подтверждение действует только для этого состояния файла.
 function needsConfirmation({ entry, status }: Checked, confirmed: ReadonlyMap<string, string>): boolean {
   return (status.kind === 'changed' || status.kind === 'missing') && confirmed.get(entry.key) !== confirmationToken(status)
 }
 
 type Readiness = { body: string; confirmCount: number; reason: string | null }
 
-// readiness — единственное место, решающее, можно ли отправлять: им пользуются и кнопка, и проверка перед запросом.
+// Единственное место, решающее, можно ли отправлять.
 function readiness(
   checked: Checked[],
   confirmed: ReadonlyMap<string, string>,
@@ -64,21 +64,20 @@ function readiness(
 }
 
 export type FileCommentSendDialogProps = {
-  // only — ключ одного комментария (Send на карточке); null — все неотправленные файловые комментарии (Send all).
+  // null — все неотправленные (Send all).
   only: string | null
   onClose: () => void
   onOpenSource: (target: SourceTarget) => void
   returnFocus?: () => HTMLElement | null | undefined
 }
 
-// FileCommentSendDialog — единый диалог Send / Send all: превью пакета, сверка источника, один адресат. Сам запрос
-// живёт в CommentProvider, поэтому закрытие диалога или Files его не отменяет.
+// Запрос живёт в CommentProvider: закрытие диалога его не отменяет.
 export function FileCommentSendDialog({ only, onClose, onOpenSource, returnFocus }: FileCommentSendDialogProps): ReactElement {
   const modalRef = useRef<HTMLDivElement | null>(null)
   useModalDialog(modalRef, onClose, returnFocus)
   const { send } = useComments()
 
-  // Принятый пакет закрывает диалог; ответ, уже бывший при открытии, не считается.
+  // Ответ, уже бывший при открытии, не считается.
   const acceptedAtOpen = useRef(send.accepted)
   useEffect(() => {
     if (send.accepted !== null && send.accepted !== acceptedAtOpen.current) onClose()
@@ -120,7 +119,7 @@ function SendCompose({ only, onClose, onOpenSource }: Pick<FileCommentSendDialog
   const state = readiness(checked, confirmed, { recipient, problem }, message, verifying)
   const canSend = state.reason === null
 
-  // Источник сверяется при открытии; ответ закрытого диалога игнорируется.
+  // Ответ закрытого диалога игнорируется.
   async function refresh(): Promise<Map<string, FileFetch>> {
     const result = await fetchSources(targets)
     if (aliveRef.current) setFetched(result)
@@ -139,9 +138,8 @@ function SendCompose({ only, onClose, onOpenSource }: Pick<FileCommentSendDialog
     void refresh()
   }
 
-  // Перед запросом источник читается заново: файл мог измениться, пока диалог был открыт. Отправляется ровно то, что
-  // пользователь подтвердил кликом (значения этого render), а форма на время проверки заблокирована; правка после
-  // клика поднимает ревизию комментария и поэтому переживает подтверждение.
+  // Источник перечитывается перед запросом. Отправляется подтверждённое кликом; правка после клика поднимает
+  // ревизию и переживает подтверждение.
   async function submit(): Promise<void> {
     if (verifyingRef.current || !canSend || recipient === null) return
     verifyingRef.current = true
@@ -228,7 +226,7 @@ function SendCompose({ only, onClose, onOpenSource }: Pick<FileCommentSendDialog
           <span>Send to</span>
           <CommentRecipientSelect recipientId={chosenId} onChange={setChosenId} />
         </div>
-        {/* Причину выбора адресата показывает сам селектор, пустой пакет — заголовок. */}
+        {/* Причину выбора адресата показывает селектор. */}
         {state.reason !== null && state.reason !== problem && targets.length > 0 && <p className="send-dialog-hint">{state.reason}</p>}
       </fieldset>
       <footer className="send-dialog-footer">
@@ -248,7 +246,7 @@ function sendLabel(count: number, confirmCount: number): string {
   return confirmCount > 0 ? `${base} (${confirmCount} need confirmation)` : base
 }
 
-// Группы — по (root, path): displayPath у разных корней с одной меткой совпадает и служит только подписью.
+// Ключ (root, path): displayPath у разных корней может совпасть.
 function groupByFile(checked: Checked[]): { key: string; displayPath: string; items: Checked[] }[] {
   const byFile = new Map<string, Checked[]>()
   for (const item of checked) {
@@ -320,7 +318,7 @@ function SourceControls({ entry, status, confirmed, onConfirm, onUseCurrent, onO
   }
 }
 
-// SendOperation — уже заморожённый пакет: повтор отправляет ровно его же под тем же ID, новый ввод остаётся следующей редакцией.
+// Повтор шлёт тот же замороженный пакет под тем же ID.
 function SendOperation({ onClose }: { onClose: () => void }): ReactElement | null {
   const { send } = useComments()
   const options = useCommentRecipients()
@@ -354,7 +352,6 @@ function SendOperation({ onClose }: { onClose: () => void }): ReactElement | nul
   )
 }
 
-// FileCommentSendStatus — состояние отправки вне диалога (в футере Files): идёт запрос, не ушло, принято.
 export function FileCommentSendStatus(): ReactElement | null {
   const { send } = useComments()
   const options = useCommentRecipients()

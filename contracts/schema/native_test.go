@@ -15,7 +15,7 @@ var nativeContracts = []Contract{VerifyResult, AssistantResultOnly, AssistantRes
 
 var nativeDialects = []Dialect{DialectClaude, DialectStrict}
 
-// validPayloads is the round-trip corpus: answers each original contract accepts.
+// Answers each original contract accepts.
 var validPayloads = map[Contract][]string{
 	VerifyResult: {
 		`{"schema_version":1,"verdict":"pass","summary":"ok"}`,
@@ -83,7 +83,6 @@ func decodeObject(t *testing.T, raw string) map[string]any {
 	return doc
 }
 
-// walkSchemaNodes calls visit for every schema node reachable through subschema positions.
 func walkSchemaNodes(node map[string]any, visit func(map[string]any)) {
 	visit(node)
 	if items, ok := node["items"].(map[string]any); ok {
@@ -159,7 +158,6 @@ func TestNativeJSON_StrictDialectKeepsOnlyAllowedKeywordsAndClosesObjects(t *tes
 	}
 }
 
-// A strict-mode model must send every property, so an optional one that cannot be null gets null as its "absent".
 func TestNativeJSON_StrictDialectMakesOptionalPropertiesNullable(t *testing.T) {
 	root := decodeObject(t, mustNative(t, AssistantResultOnlyRequired, DialectStrict))
 	properties := root["properties"].(map[string]any)
@@ -178,8 +176,7 @@ func TestNativeJSON_StrictDialectMakesOptionalPropertiesNullable(t *testing.T) {
 	}
 }
 
-// A model that sees a const or enum without a type may write the const 1 as the string "1"; the native mode then
-// rejects every try.
+// A model may write the untyped const 1 as "1"; the native mode then rejects every try.
 func TestNativeJSON_TypesEveryConstAndEnum(t *testing.T) {
 	wantTypes := map[Contract]map[string]string{
 		VerifyResult:                {"schema_version": "integer", "verdict": "string"},
@@ -236,7 +233,6 @@ func TestTypeConstAndEnum_TakesTheTypeTheValuesShare(t *testing.T) {
 	}
 }
 
-// The types only guide the model: the original contract, the acceptance gate, stays as written.
 func TestNativeJSON_LeavesTheContractAsWritten(t *testing.T) {
 	for _, contract := range append(slices.Clone(nativeContracts), AssistantResult) {
 		before := JSON(contract)
@@ -254,7 +250,7 @@ func TestNativeJSON_LeavesTheContractAsWritten(t *testing.T) {
 	}
 }
 
-// Delegation's root alternatives have no native form, so a delegating profile keeps the schema in the prompt.
+// Delegation's root alternatives have no native form, so the schema stays in the prompt.
 func TestNativeJSON_NoVariantForTheDelegatingContract(t *testing.T) {
 	for _, dialect := range nativeDialects {
 		if raw, ok := NativeJSON(AssistantResult, dialect); ok || raw != "" {
@@ -274,7 +270,6 @@ func TestNativeJSON_IsDeterministic(t *testing.T) {
 	}
 }
 
-// fillNulls gives every property the strict schema lists but value lacks a null, as a strict-mode model does.
 func fillNulls(value any, node map[string]any) any {
 	switch v := value.(type) {
 	case map[string]any:
@@ -293,12 +288,11 @@ func fillNulls(value any, node map[string]any) any {
 			}
 		}
 	default:
-		// A scalar has no properties to fill.
 	}
 	return value
 }
 
-// withoutNulls drops null-valued properties at any depth: for the decoders a null optional field is an absent one.
+// For the decoders a null optional field is an absent one.
 func withoutNulls(value any) any {
 	switch v := value.(type) {
 	case map[string]any:
@@ -314,7 +308,6 @@ func withoutNulls(value any) any {
 			v[i] = withoutNulls(item)
 		}
 	default:
-		// A scalar has no properties to drop.
 	}
 	return value
 }
@@ -330,8 +323,6 @@ func decodeValue(t *testing.T, raw string) any {
 	return v
 }
 
-// Every accepted answer fits the Claude variant; filled with nulls it fits the strict variant, and NormalizeNative
-// turns that back into an answer the original contract accepts, with the same content.
 func TestNativeJSON_RoundTripCorpus(t *testing.T) {
 	for _, contract := range nativeContracts {
 		claude := compileSchema(t, mustNative(t, contract, DialectClaude))
@@ -359,8 +350,7 @@ func TestNativeJSON_RoundTripCorpus(t *testing.T) {
 	}
 }
 
-// Rules that live only in dropped keywords (root combinators, if/then, contains, patterns) still reach the
-// original contract: a native answer breaking one is rejected there.
+// Rules in dropped keywords are still enforced by the original contract.
 func TestNativeJSON_DroppedRulesStayWithTheContract(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -9,8 +9,7 @@ import (
 
 const meshMessagesPath = "/api/mesh/messages"
 
-// Participant is a currently addressable run member, including unreachable
-// historical members kept in the roster.
+// Participant is an addressable run member, including unreachable ones kept in the roster.
 type Participant struct {
 	ID                  string `json:"id"`
 	Kind                string `json:"kind"`
@@ -112,8 +111,7 @@ func (r *Run) Participants(ctx context.Context) ([]Participant, error) {
 	return out.Participants, err
 }
 
-// Threads lists all human-visible team conversations, including those absent
-// from the user's addressed-message inbox.
+// Threads lists all human-visible team conversations, not only those in the user's inbox.
 func (r *Run) Threads(ctx context.Context) ([]Thread, error) {
 	var out struct {
 		Threads []Thread `json:"threads"`
@@ -140,8 +138,7 @@ func (r *Run) StageMessages(ctx context.Context, stageID string, cursor uint64, 
 	return out, err
 }
 
-// Send uses a caller-supplied stable request ID. The same request can be
-// retried after an ambiguous response without creating a second AFM message.
+// Send delivers a message; retrying with the same request ID never creates a second one.
 func (r *Run) Send(ctx context.Context, request MeshSendRequest) (MessageReceipt, error) {
 	path := meshMessagesPath
 	if request.ThreadID != "" {

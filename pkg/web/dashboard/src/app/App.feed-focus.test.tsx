@@ -18,8 +18,7 @@ const stageView = ([id, status]: StageRow) => ({
 const question = { id: 'q1', thread_id: 'mt-1', sender_id: 'run:qa', recipient_ids: ['user'], kind: 'request', body: 'Please decide', seq: 1, created_at: '2026-11-01T10:00:00Z' }
 const runThread = { id: 'mt-run', title: 'Run question', scope: 'run', members: ['user', 'run:qa'], status: 'open' }
 
-// A team-mode run with the mesh on: the stage Feed has its composer, conversations and the People panel.
-// The `assistants` mode replaces Team with the Run conversations panel, which lists the run's own thread.
+// `assistants` mode replaces Team with the Run conversations panel.
 function setup(stages: StageRow[] = [['s1', 'running'], ['s2', 'pending']], mode: 'team' | 'assistants' = 'team') {
   const state = { stages }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -46,7 +45,7 @@ async function refreshStatus() {
   await act(async () => Socket.last.onmessage?.({ data: JSON.stringify({ type: 'revised', stage_id: 's1' }) }))
 }
 
-// Pins the viewport for the 1180px drawers (People, Run conversations); the Stages rail stays beside the workspace.
+// 1180px is the drawer breakpoint.
 function stubDrawerViewport(narrow: boolean) {
   const listeners = new Set<() => void>()
   let isNarrow = narrow
@@ -66,7 +65,7 @@ const shell = () => document.querySelector('.dashboard-body') as HTMLElement
 const inFocus = () => shell().classList.contains('dashboard-body--feed-focus')
 const pressF = (target: Element = document.activeElement ?? document.body) => fireEvent.keyDown(target, { key: 'f', code: 'KeyF' })
 const pressEscape = (target: Element = document.activeElement ?? document.body) => fireEvent.keyDown(target, { key: 'Escape', code: 'Escape' })
-// focus — moving focus updates App state (useIsEditing), like any other user event.
+// Focus changes App state (useIsEditing).
 const focus = (el: HTMLElement) => act(() => el.focus())
 async function openStageFeed(): Promise<void> {
   await screen.findByRole('button', { name: '↩ Reply in conversation' })
@@ -248,7 +247,6 @@ it('entering focus mode closes the People drawer; it stays closed after exit and
   expect(screen.getByRole('dialog', { name: 'Stage people' })).toBeInTheDocument()
 })
 
-// Opens Run conversations on a wide screen, starts an answer in its conversation and enters focus mode.
 async function focusWithRunConversationsOpen(): Promise<{ panel: HTMLElement; draft: HTMLTextAreaElement }> {
   fireEvent.click(await screen.findByRole('button', { name: /^Run conversations/ }))
   const panel = document.getElementById('run-conversations') as HTMLElement
@@ -260,7 +258,6 @@ async function focusWithRunConversationsOpen(): Promise<{ panel: HTMLElement; dr
   return { panel, draft }
 }
 
-// After focus mode the panel is back as the same open drawer, with its conversation and draft.
 function expectRunConversationsDrawer(panel: HTMLElement, draft: HTMLTextAreaElement): void {
   expect(document.getElementById('run-conversations')).toBe(panel)
   expect(panel).toHaveClass('open')
@@ -325,7 +322,7 @@ it.each([
 ])('a waiting %s stays reachable from the stage toolbar in focus mode and its view keeps focus mode with a way back to the Feed', async (status, label, section) => {
   setup([['s1', 'running'], ['s3', status]])
   render(<App />)
-  // The waiting stage auto-opens first; the user returns to the Feed of the running stage.
+  // The waiting stage auto-opens first.
   await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s3'))
   fireEvent.click(tab('Feed'))
   fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row')!)
@@ -342,7 +339,6 @@ it.each([
   expect(header()).toHaveAttribute('hidden')
   expect(screen.getByRole('button', { name: 'Exit focus' })).toHaveAttribute('aria-pressed', 'true')
 
-  // The tab strip is hidden: the toolbar brings the Feed back, and focus mode stays on.
   fireEvent.click(screen.getByRole('button', { name: 'Feed' }))
   expect(document.getElementById(section)).toBeNull()
   expect(inFocus()).toBe(true)

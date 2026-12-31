@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { declared, media, rules } from './css-blocks'
 
-// Every shipped stylesheet, read as source (?raw), so one rule can be proven the only owner of checkbox colours.
+// Read as source (?raw) to prove one rule alone owns checkbox colours.
 const shipped = import.meta.glob(
   ['../../skins/base/*.css', '../../skins/*/index.css', '../../public/chat-composer.css', '../../public/side-agent.css'],
   { query: '?raw', import: 'default', eager: true },
@@ -62,7 +62,6 @@ describe('checkbox contract — the slider keeps its hidden input', () => {
     const body = hiding[0]?.body ?? ''
     expect(body).toContain('position: absolute')
     expect(body).toContain('height: 1px')
-    // The shared checkbox border would otherwise grow the 1px box to 2px.
     expect(body).toMatch(/border:\s*0\b/)
   })
 

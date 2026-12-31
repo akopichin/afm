@@ -15,9 +15,6 @@ func TestProtocolVersion_IsOne(t *testing.T) {
 	}
 }
 
-// TestTypes_ZeroValuesAreInvalid documents, type by type, what "zero value is invalid" means for
-// every Validate-able type in this package. T0.2's ValidateMessage and the pkg/state projection
-// both lean on these Valid() methods never accepting a zero/unset value by accident.
 func TestTypes_ZeroValuesAreInvalid(t *testing.T) {
 	if (ParticipantKind("")).Valid() {
 		t.Error("zero ParticipantKind must be invalid")
@@ -59,7 +56,6 @@ func TestTypes_ZeroValuesAreInvalid(t *testing.T) {
 		t.Error("zero BoardEntry must be invalid")
 	}
 
-	// Sanity: a fully-populated value of each type IS valid, so Valid() isn't just "always false".
 	if !KindUser.Valid() {
 		t.Error("KindUser must be valid")
 	}
@@ -132,12 +128,7 @@ func TestMessage_RoundTripsJSON(t *testing.T) {
 	}
 }
 
-// TestNoForbiddenImports fixes an architectural boundary: pkg/agentcomm is a neutral dictionary
-// that pkg/state and pkg/orchestrator both depend on. If it started importing any of the
-// packages that depend on it — directly or through a subpackage — that would be either a build
-// cycle or a hidden coupling that's easy to miss in a later refactor. Mirrors
-// pkg/assistants/types_test.go's TestNoForbiddenImports, extended with pkg/server and
-// pkg/executor per this package's own contract.
+// agentcomm is depended on by state and orchestrator: importing back would be a cycle or hidden coupling.
 func TestNoForbiddenImports(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", "github.com/akopichin/afm/contracts/agentcomm").CombinedOutput()
 	if err != nil {
