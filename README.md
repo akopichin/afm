@@ -21,6 +21,10 @@ point and resume later: AFM preserves the run's recorded progress.
 brew install --cask akopichin/afm/afm
 ```
 
+The primary stable cask follows the 4.x line; older major versions have separate
+[maintenance casks](docs/releases.md#install-a-release-channel-with-homebrew).
+[GitHub Releases](https://github.com/akopichin/afm/releases) lists published versions.
+
 [Linux and other setup](docs/getting-started.md#installation) · [Documentation ↓](#documentation)
 
 ![AFM playground: parallel agents, costs and a budget checkpoint](docs/assets/afm-playground.gif)
@@ -164,7 +168,8 @@ Complete examples: [`planned-research`](examples/planned-research/) and
 - **Checks before completion.** Gate a stage with
   [test commands and independent AI review](docs/verify.md). A failed check sends the
   work back for correction within a limit you set. Agents can also exercise the app in a
-  [managed browser](docs/browser.md).
+  [managed browser](docs/browser.md). The [report's Verification table](docs/accounting.md#verification)
+  shows each checked stage's outcome and correction rounds.
 - **Your decisions stay yours.** Approve or comment on a plan before the work starts,
   and answer agents' [questions](docs/interactive-stages.md) during it.
 - **Agents that work as a team.** Specialists exchange findings, share a board and wait
@@ -189,7 +194,7 @@ planning to merge. It shows orchestration at scale, not a typical runtime or cos
 - **[Budgets](docs/budgets.md):** limit a run, a stage or an agent. Choose a warning,
   finishing the active work, or a stop; raise the limit and continue.
 - **[`afm report`](docs/accounting.md#afm-report):** the same numbers as Markdown or JSON,
-  for a finished or a running run.
+  for a finished run or a snapshot of a running one. Use the dashboard for live state.
 
 Dollar figures require `accounting.show_money: true` and known prices. They are
 **list-price estimates**, including for subscription clients. A dollar budget needs
@@ -257,7 +262,7 @@ More flows live in [`examples/`](examples/), including an
 [flow.yaml reference](https://akopichin.github.io/afm/flow-reference/). To go further:
 
 - [run a flow in its own Git worktree](docs/flow-reference.md#per-flow-git-worktrees);
-- [repeat a successful flow](docs/flow-reference.md#repeat--run-successful-flows-again) or
+- [repeat a successful flow](docs/flow-reference.md#repeat-run-successful-flows-again) or
   schedule prompts with [`/loop`](docs/loops.md);
 - send events to notifications or metrics with [lifecycle hooks](docs/lifecycle-hooks.md).
 
@@ -307,8 +312,10 @@ make build        # build (bin/afm)
 make test         # tests (with -race)
 make lint         # linter
 make install      # go install
-make docker-build # build the Docker image
 ```
+
+`make docker-build` packages prebuilt `binaries/linux_amd64/afm` and
+`binaries/linux_arm64/afm` into a Docker image; it does not compile them.
 
 See [CONTRIBUTING](CONTRIBUTING.md) to get started,
 [Releases and prereleases](docs/releases.md) for release channels and maintenance
