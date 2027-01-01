@@ -119,5 +119,6 @@ A stage that is *not* marked `interactive: true` — including `agents: [auto]` 
 question). Rather than hanging forever, afm **answers on its own**: it picks the
 option marked `(recommended)`/`(default)` (or makes a best-effort autonomous
 decision when there are no options), writes the answer file, and records it in the
-dialog history with an "answered automatically" badge. The stage's status is never
-changed.
+dialog history with an "answered automatically" badge. The answer the agent reads is
+marked too, `"auto_answered": true`, so the agent does not report it as your decision;
+your own answers have no such field. The stage's status is never changed.

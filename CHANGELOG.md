@@ -3,6 +3,12 @@
 All notable changes to afm are documented here; newest releases are at the top,
 older ones further down. Dates follow the commits that shipped each change.
 
+## 2027-01-02
+
+### Fix:
+
+- Tell the agent when afm, not the user, answered its question. A stage that is not interactive gets its answers from afm, but the agent saw them like any other answer and could write "the user chose…" in its summary. Such an answer now carries `"auto_answered": true`, and the dialog rules explain it. Your own answers look as before. See [Non-interactive stages that ask questions](docs/interactive-stages.md#non-interactive-stages-that-ask-questions).
+
 ## 2026-12-31
 
 ### Improvement:

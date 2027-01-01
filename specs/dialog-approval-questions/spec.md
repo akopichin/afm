@@ -32,13 +32,13 @@ Evidence: engine:host/stage_test.go `TestStageAsk_CreatesQuestionAndPrintsWaitCo
 afm:contracts/mcp/ask_test.go `TestAskQuestion_ConcurrentAsksNeverOverwrite`, `TestAskQuestion_OrderIsNumericPastNine`
 
 ### DLG-R21 Waiting for the answer
-`afm stage wait-answer [qN]` (default: the phase's latest question) exits 0 with `{id, answer, from_options}`, or
-75 with a retry hint after the timeout: `--timeout`, else `AFM_WAIT_ANSWER_TIMEOUT`, else 100 s, clamped to
+`afm stage wait-answer [qN]` (default: the phase's latest question) exits 0 with `{id, answer, from_options}`
+(plus `auto_answered: true` when afm itself answered), or 75 with a retry hint after the timeout: `--timeout`, else `AFM_WAIT_ANSWER_TIMEOUT`, else 100 s, clamped to
 1–600. A partial or invalid answer file counts as not yet answered.
 
 Evidence: engine:host/stage_test.go `TestStageWaitAnswer_TimeoutExits75WithRetryHint`,
 `TestStageWaitAnswer_WithoutArgWaitsForQ10`, `TestStageWaitAnswer_PartialAnswerKeepsWaiting`, `TestWaitAnswerTimeout`;
-afm:contracts/mcp/ask_test.go `TestReadAnswer_PartialInvalidOrMissingMeansNotYet`
+afm:contracts/mcp/ask_test.go `TestReadAnswer_PartialInvalidOrMissingMeansNotYet`, `TestReadAnswer_KeepsTheAutoAnsweredMark`
 
 ### DLG-R22 An interactive question moves the stage to the user
 For an interactive stage the poller surfaces only the oldest open question: it commits `ask_user` (from
