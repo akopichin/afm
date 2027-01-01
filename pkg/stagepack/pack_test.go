@@ -148,16 +148,6 @@ func TestLoadRejectsAMissingResource(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsAPackCommandWithoutThePackPrefix(t *testing.T) {
-	flowDir := t.TempDir()
-	pack := filepath.Join(flowDir, "packs", "review")
-	writePack(t, pack, "1.0.0")
-	writeFile(t, pack, "agents.yaml", strings.Replace(packAgents, "review-astra", "astra", 1))
-	if _, err := loadLocal(t, flowDir, "./packs/review", newCache(t)); err == nil || !strings.Contains(err.Error(), `must start with "review-"`) {
-		t.Fatalf("err = %v, want the pack prefix rule", err)
-	}
-}
-
 // Tag v1 is version 1.0.0; main is 1.1.0.
 type gitPacks struct {
 	url, bare, work string

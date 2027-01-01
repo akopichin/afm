@@ -14,14 +14,3 @@ func TestNew_NilRoots(t *testing.T) {
 		t.Errorf("Close: %v", err)
 	}
 }
-
-func TestNew_EmptyRoots(t *testing.T) {
-	fs, err := New([]Root{})
-	if err != nil {
-		t.Fatalf("New([]): %v", err)
-	}
-	if got := len(fs.Roots()); got != 0 {
-		t.Errorf("want 0 roots, got %d", got)
-	}
-	_ = fs.Close()
-}

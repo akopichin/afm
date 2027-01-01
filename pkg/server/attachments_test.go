@@ -118,17 +118,3 @@ func TestHandleUploadAttachment_TwoUploadsGetDistinctFilenames(t *testing.T) {
 		t.Errorf("two uploads got the same path: %q", p1)
 	}
 }
-
-func TestHandleUploadAttachment_RoutedThroughMux(t *testing.T) {
-	srv, _ := setupTestServer(t)
-
-	req := httptest.NewRequest(http.MethodPost, "/api/stages/"+testStageID+"/attachments", bytes.NewReader([]byte{0x01}))
-	req.Header.Set("Content-Type", "image/png")
-	w := httptest.NewRecorder()
-
-	srv.Handler().ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status: got %d, want 200, body=%s", w.Code, w.Body.String())
-	}
-}

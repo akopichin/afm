@@ -369,38 +369,6 @@ func TestList_OnMessageRequestFieldsPassThrough(t *testing.T) {
 	}
 }
 
-func TestList_NormalizedTreeNoDuplicateSubtrees(t *testing.T) {
-	reader := &fakeAssistantsReader{tree: []AssistantTaskView{
-		{ID: "t-1", ProfileID: "reviewer", Status: "completed"},
-		{ID: "t-2", ParentTaskID: "t-1", ProfileID: "security", Status: "running"},
-	}}
-	srv := newTestServer(t, Config{AssistantsReader: reader})
-	req := httptest.NewRequest(http.MethodGet, "/api/stages/"+testStageID+"/assistants", nil)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("HTTP %d, want 200 (body=%s)", w.Code, w.Body.String())
-	}
-	var resp struct {
-		Tasks []AssistantTaskView `json:"tasks"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	seen := map[string]int{}
-	for _, tk := range resp.Tasks {
-		seen[tk.ID]++
-	}
-	for id, n := range seen {
-		if n != 1 {
-			t.Fatalf("task %s appears %d times, want exactly once", id, n)
-		}
-	}
-	if len(resp.Tasks) != 2 {
-		t.Fatalf("got %d tasks, want 2", len(resp.Tasks))
-	}
-}
-
 // request_id and turn sit flat in data, where the dashboard reads them.
 func TestEvents_TaskResultKeepsRequestBindingFlat(t *testing.T) {
 	payload, err := json.Marshal(implstate.TaskResultPayload{

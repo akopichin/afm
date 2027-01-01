@@ -38,7 +38,7 @@ Valid triggers are `one_shot`, `checkpoints`, `on_completion`, `on_message`; mod
 mode is `advisory`, an omitted trigger `one_shot`, an omitted title the profile title. Trigger (when it may run), mode
 (whether it gates the stage) and verdict (what it concluded) are independent.
 
-Evidence: `afm:contracts/flow/assistants_test.go` `TestStageAssistants_InvalidTriggerErrorListsEveryValue`,
+Evidence: `afm:contracts/flow/assistants_test.go` `TestStageAssistants_InvalidTrigger`,
 `TestStageAssistants_ObjectAllFields`; `engine:internal/orchestrator/assistants_optional_verdict_test.go`
 `TestHelperContract_FollowsModeAndDelegation`; `engine:internal/orchestrator/assistants_admission.go` `withDefaults`;
 `afm:contracts/assistants/types.go` `Trigger`, `Mode`.

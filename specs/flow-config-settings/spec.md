@@ -38,7 +38,7 @@ Evidence: `afm:contracts/config/config_test.go` `TestPricingConfig_NegativeRateR
 ### FLOW-R13 Environment switches beat config; flow beats both where it may override
 Feature switches read env first: `AFM_COLLABORATION`, `AFM_SIDEAGENT`, `AFM_ADD_STAGE`, `AFM_WORKTREES`, accounting and file-browser env (an empty env value does not override). Flow overrides exist only for `side_agent`, `worktrees`, `collaboration.max_depth` and `collaboration.mode`: side agent is flow > env > config > ON; collaboration enable is env > config > ON with no flow override; max_depth is flow > project > global > default.
 
-Evidence: `afm:contracts/config/collaboration_test.go` `TestCollaboration_EnvZeroOverridesConfigTrue`, `TestCollaboration_EmptyEnvDoesNotOverride`; `afm:contracts/config/config_test.go` `TestSideAgent_EnvOverridesConfig`, `TestWorktrees_EnvOverridesConfig`, `TestAddStage_Resolution`, `TestAccounting_EnvOverridesConfig`; `engine:internal/engine/assistant_test.go` `TestSideAgentEnabled_Precedence`; `engine:internal/engine/collaboration_policy.go` `ResolveCollaboration`, `ResolveCollaborationMode`
+Evidence: `afm:contracts/config/collaboration_test.go` `TestCollaboration_EnvZeroOverridesConfigTrue`, `TestCollaborationMode_DoesNotChangeIsEnabled`; `afm:contracts/config/config_test.go` `TestSideAgent_EnvOverridesConfig`, `TestWorktrees_EnvOverridesConfig`, `TestAddStage_Resolution`, `TestAccounting_EnvOverridesConfig`; `engine:internal/engine/assistant_test.go` `TestSideAgentEnabled_Precedence`; `engine:internal/engine/collaboration_policy.go` `ResolveCollaboration`, `ResolveCollaborationMode`
 
 ### FLOW-R14 Helper profiles must exist when collaboration is on
 `BuildProfileRegistry` builds the registry from the builtin default plus `collaboration.profiles` and is the single validation of those profiles. With collaboration on, `CheckStageAssistants` and `CheckTeamProfiles` return the first stage assistant / team member whose profile is missing. With collaboration off, both are skipped and a `warning:` says assistants/team will not be attached. Executor availability is not checked (PATH differs host vs container).
@@ -58,12 +58,12 @@ Evidence: `afm:cmd/afm/validate_test.go` `TestValidateFlowFile_TeamWithMalformed
 ### FLOW-R16 afm validate mirrors fresh-run preflight
 `afm validate <flow.yaml>` runs `ParseFile`, the helper-profile check (loading config only when helpers are declared) and the money-budget explicit-rate check (as engine `Open` does), prints `OK: "<name>" — N stage(s), valid`, and wraps failures as `invalid flow.yaml: …`. It starts no agent.
 
-Evidence: `afm:cmd/afm/validate_test.go` `TestValidateFlowFile_ValidFlowReturnsOK`, `TestValidateFlowFile_MoneyRatesMatchEngineOpen`, `TestValidateFlowFile_MissingRatesNameScopeCommandModelAndCategories`; `afm:cmd/afm/validate.go` `validateFlowFile`
+Evidence: `afm:cmd/afm/flow_load_test.go` `TestValidateReadsAFlowFromAPipe`; `afm:cmd/afm/validate_test.go` `TestValidateFlowFile_MoneyRatesMatchEngineOpen`, `TestValidateFlowFile_MissingRatesNameScopeCommandModelAndCategories`; `afm:cmd/afm/validate.go` `validateFlowFile`
 
 ### FLOW-R19 Published JSON Schemas are kept in sync with the parsers
 Canonical schemas live in `contracts/schema/`; `schema/` holds byte-identical published copies. `make schema-check` fails on copy drift (`scripts/sync-schemas.py --check`), on a Go field missing from the schema at its exact path or a schema property absent in Go, on a schema that does not compile as draft-7, on schema/parser disagreement for listed edge cases, and on repository examples that do not validate.
 
-Evidence: `afm:pkg/schemacheck/schemacheck_test.go` `TestFlowSchemaCoversStructAtCorrectPaths`, `TestConfigSchemaCoversStructAtCorrectPaths`, `TestSchemasCompileAsDraft7`, `TestFlowSchemaMatchesParserEdgeCases`, `TestFlowSchemaMatchesParserBudget`, `TestRepositoryYAMLExamplesMatchSchemas`; `afm:Makefile` `schema-check`; `afm:schema/README.md`
+Evidence: `afm:pkg/schemacheck/schemacheck_test.go` `TestFlowSchemaCoversStructAtCorrectPaths`, `TestConfigSchemaCoversStructAtCorrectPaths`, `TestFlowSchemaMatchesParserEdgeCases`, `TestFlowSchemaMatchesParserBudget`, `TestRepositoryYAMLExamplesMatchSchemas`; `afm:Makefile` `schema-check`; `afm:schema/README.md`
 
 #### FLOW-S07 New Go field without schema
 - GIVEN a field added to `flow.Stage` but not to `flow.schema.json`
@@ -73,7 +73,7 @@ Evidence: `afm:pkg/schemacheck/schemacheck_test.go` `TestFlowSchemaCoversStructA
 ### FLOW-R20 Strict decoding of model JSON answers
 `contracts/jsonstrict` is used for model-produced JSON (verify results, assistant results, MCP dialog), not for `flow.yaml`/`config.yaml`. It enforces a byte cap before parsing, rejects a markdown fence, unknown fields, trailing content and duplicate keys at any depth, and repairs only raw control bytes inside string literals.
 
-Evidence: `afm:contracts/jsonstrict/jsonstrict_test.go` `TestRejectFence`, `TestEnforceMaxBytes`, `TestDecodeDisallowUnknown_RejectsUnknownField`, `TestDecodeDisallowUnknown_RejectsTrailingContent`, `TestDecodeNoDuplicates_NestedSecondLevel`, `TestRepairRawNewlines_OnlyInsideStrings`; `afm:contracts/jsonstrict/jsonstrict.go`
+Evidence: `afm:contracts/jsonstrict/jsonstrict_test.go` `TestRejectFence`, `TestEnforceMaxBytes`, `TestDecodeDisallowUnknown_RejectsTrailingContent`, `TestDecodeNoDuplicates_NestedSecondLevel`, `TestRepairRawNewlines_OnlyInsideStrings`; `afm:contracts/jsonstrict/issue_test.go` `TestIssueClassification`; `afm:contracts/jsonstrict/jsonstrict.go`
 
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |

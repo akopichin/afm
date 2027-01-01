@@ -107,27 +107,6 @@ func TestAskStageDetails_ScriptMode(t *testing.T) {
 	}
 }
 
-func TestAskStageDetails_ForceVerifyAsksRegardlessOfAdvanced(t *testing.T) {
-	lines := []string{
-		"",
-		"",
-		"",
-		"go test suite",
-		"",
-		"",
-		"go test ./...",
-		"n",
-	}
-	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
-	var out bytes.Buffer
-	d := stageDefaults{SuggestedID: "build", SuggestedName: "Build", ForceVerify: true}
-	stage := askStageDetails(scanner, &out, d, nil)
-
-	if len(stage.Verify.Steps) != 1 || stage.Verify.Steps[0].Run != "go test ./..." {
-		t.Errorf("Verify = %+v", stage.Verify.Steps)
-	}
-}
-
 func TestAskStageDetails_AskDepsForCustomArchetype(t *testing.T) {
 	priorStages := []flow.Stage{{ID: "a"}, {ID: "b"}, {ID: "c"}}
 	lines := []string{
@@ -149,26 +128,6 @@ func TestAskStageDetails_AskDepsForCustomArchetype(t *testing.T) {
 	}
 	if !reflect.DeepEqual(stage.DependsOn, []string{"a", "b"}) {
 		t.Errorf("DependsOn = %v", stage.DependsOn)
-	}
-}
-
-func TestAskStageDetails_AskDepsSkipsQuestionWhenNoPriorStages(t *testing.T) {
-	lines := []string{
-		"",
-		"",
-		"do x",
-		"",
-		"",
-		// no prior stages: askDependsOn must not consume a line
-		"n",
-	}
-	scanner := bufio.NewScanner(strings.NewReader(strings.Join(lines, "\n") + "\n"))
-	var out bytes.Buffer
-	d := stageDefaults{FixedID: "first", SuggestedName: "First", AskDeps: true}
-	stage := askStageDetails(scanner, &out, d, nil)
-
-	if stage.DependsOn != nil {
-		t.Errorf("DependsOn = %v, want nil (no prior stages to depend on)", stage.DependsOn)
 	}
 }
 

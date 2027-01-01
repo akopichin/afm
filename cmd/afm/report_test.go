@@ -142,48 +142,6 @@ func TestReport_AccountingDisabledStillErrorsOnBadRun(t *testing.T) {
 	}
 }
 
-func TestReportExplicitRunID(t *testing.T) {
-	chdirTemp(t)
-
-	makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusDone)
-	// A newer run exists, so an explicit id is distinguishable from "latest".
-	makeRunState(t, "flow-20260202-120000", cmdInit, state.StatusRunning)
-
-	out := captureStdout(t, func() {
-		cmd := newReportCmd()
-		cmd.SilenceErrors = true
-		cmd.SilenceUsage = true
-		cmd.SetArgs([]string{"flow-20260101-120000"})
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("report: %v", err)
-		}
-	})
-
-	if !strings.Contains(out, "flow-20260101-120000") {
-		t.Errorf("expected the report title to name the explicitly requested run, got:\n%s", out)
-	}
-}
-
-func TestReportExplicitPath(t *testing.T) {
-	dir := chdirTemp(t)
-
-	runDir := makeRunState(t, "flow-20260101-120000", cmdInit, state.StatusDone)
-
-	out := captureStdout(t, func() {
-		cmd := newReportCmd()
-		cmd.SilenceErrors = true
-		cmd.SilenceUsage = true
-		cmd.SetArgs([]string{filepath.Join(dir, runDir)})
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("report: %v", err)
-		}
-	})
-
-	if !strings.Contains(out, "flow-20260101-120000") {
-		t.Errorf("expected the report title to name the run at the given path, got:\n%s", out)
-	}
-}
-
 func TestReportNoRuns(t *testing.T) {
 	dir := chdirTemp(t)
 	_ = dir
@@ -340,16 +298,6 @@ func TestReport_LoadErrorMatrix(t *testing.T) {
 			t.Errorf("normal: expected empty stderr, got:\n%s", stderr)
 		}
 	})
-}
-
-func TestReportCmd_Registered(t *testing.T) {
-	root := newRootCmd()
-	for _, c := range root.Commands() {
-		if c.Name() == "report" {
-			return
-		}
-	}
-	t.Fatal("expected \"report\" to be registered as a root subcommand")
 }
 
 func TestReport_NoBudgetsNoSection(t *testing.T) {

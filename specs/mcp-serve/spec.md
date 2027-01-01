@@ -25,7 +25,7 @@ disables it and cannot be combined with `--mcp`/`--mcp-allow`. Without an API, M
 `--mcp`/`--mcp-allow` are refused. All refusals happen before a run is created.
 
 Evidence: `afm:cmd/afm/run_mode_test.go` `TestParseMCPSettings`; `afm:cmd/afm/run_mcp_test.go` `TestRunMCPRefusedFlagsCreateNothing`,
-`TestRunMCPMountsByDefault`, `TestRunMCPReadOnlyKeyword`, `TestRunMCPAcceptsNamedGroups`, `TestRunMCPOff`;
+`TestRunMCPMountsByDefault`, `TestRunMCPReadOnlyKeyword`, `TestRunMCPOff`;
 `afm:pkg/mcpserver/groups_test.go` `TestGroupsDefaultIsReadOnly`, `TestGroupsRejectUnknownAndAll`, `TestGroupsReadKeywordCannotBeMixed`;
 `afm:cmd/afm/mcp_integration_test.go` `TestMCPIntegrationServesBesideAPIInBothModes`; `afm:cmd/afm/run_mode.go` `parseMCPSettings`
 
@@ -45,7 +45,7 @@ Evidence: `afm:pkg/server/mcp_route_test.go` `TestMCPRouteDisabledAnswersJSON404
 `Catalog()`/`ResourceTemplates()` define names, schemas, groups and `RunBound`. A tool is listed only when its
 group is enabled, and a call still checks the group (`not_allowed`).
 
-Evidence: `afm:pkg/mcpserver/catalog_test.go` `TestToolsListMatchesCatalog`, `TestToolsListFollowsCatalogGroups`,
+Evidence: `afm:pkg/mcpserver/catalog_test.go` `TestToolsListMatchesCatalog`,
 `TestCatalogGroupsAndRunBinding`, `TestResourceTemplatesMatchService`; `afm:pkg/mcpserver/tools_test.go`
 `TestToolsListFollowsGroups`, `TestToolsGroupsCannotBeCalledWhenAbsent`; `afm:pkg/mcpserver/control_test.go` `TestControlNotAllowedWithoutGroup`
 

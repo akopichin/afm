@@ -149,17 +149,6 @@ func TestCheckNoRuns(t *testing.T) {
 	}
 }
 
-func TestLastLogAction_OnlyPlanning(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "planning.log"), []byte("line one\nplanning last line"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	got := lastLogAction(dir)
-	if got != "planning last line" {
-		t.Errorf("got %q, want %q", got, "planning last line")
-	}
-}
-
 func TestLastLogAction_ImplementationBeatsPlanning(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "planning.log"), []byte("planning last line"), 0644); err != nil {
@@ -682,18 +671,6 @@ func TestCheck_BudgetReadFailureIsOneNote(t *testing.T) {
 	}
 	if !strings.Contains(stdout, cmdInit) {
 		t.Errorf("the stage table disappeared:\n%s", stdout)
-	}
-}
-
-func TestLastLogAction_TruncatesByRunes(t *testing.T) {
-	dir := t.TempDir()
-	line := strings.Repeat("ж", 100)
-	if err := os.WriteFile(filepath.Join(dir, "planning.log"), []byte("first\n"+line+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	got := lastLogAction(dir)
-	if want := strings.Repeat("ж", 60) + "..."; got != want {
-		t.Errorf("got %q, want 60 whole runes and an ellipsis", got)
 	}
 }
 

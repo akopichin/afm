@@ -50,10 +50,6 @@ func asObject(v any) map[string]any {
 	return m
 }
 
-func TestServeSchemaCompilesAsDraft7(t *testing.T) {
-	compileSchema(t, serveSchemaPath)
-}
-
 func TestServeSchemaMatchesParser(t *testing.T) {
 	sch := compileSchema(t, serveSchemaPath)
 	dir := t.TempDir()

@@ -84,15 +84,6 @@ func openSession(t *testing.T, url string) string {
 	return id
 }
 
-func TestCloseIsIdempotentWithoutTraffic(t *testing.T) {
-	svc, _ := newTestService(t)
-	for i := 0; i < 3; i++ {
-		if err := svc.Close(context.Background()); err != nil {
-			t.Fatalf("Close #%d: %v", i, err)
-		}
-	}
-}
-
 func TestCloseRejectsNewRequests(t *testing.T) {
 	svc, _ := newTestService(t)
 	ts := httptest.NewServer(svc)

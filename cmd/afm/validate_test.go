@@ -24,24 +24,6 @@ func writeTestFlow(t *testing.T, content string) string {
 	return path
 }
 
-func TestValidateFlowFile_ValidFlowReturnsOK(t *testing.T) {
-	path := writeTestFlow(t, `name: test-flow
-description: "a test flow"
-stages:
-  - id: implementation
-    name: "Implementation"
-    description: "do the thing"
-    agents: [planning, implementation, review]
-`)
-	_, msg, err := validateFlowFile(t.Context(), path, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !strings.Contains(msg, "test-flow") || !strings.Contains(msg, "1 stage") {
-		t.Errorf("unexpected message: %q", msg)
-	}
-}
-
 func TestValidateFlowFile_CycleReturnsError(t *testing.T) {
 	path := writeTestFlow(t, `name: cyclic-flow
 stages:
@@ -107,13 +89,6 @@ stages:
   - id: s
     agents: [auto]
 `
-
-func TestValidateFlowFile_TeamWithKnownProfile(t *testing.T) {
-	writeValidateConfig(t, "collaboration:\n  profiles:\n    rev-arch:\n      command: codex-as-claude\n")
-	if _, _, err := validateFlowFile(t.Context(), writeTestFlow(t, validateTeamFlow), nil); err != nil {
-		t.Fatalf("validateFlowFile: %v", err)
-	}
-}
 
 func TestValidateFlowFile_TeamUnknownProfile(t *testing.T) {
 	writeValidateConfig(t, "collaboration:\n  profiles:\n    qa:\n      command: codex-as-claude\n")

@@ -24,7 +24,7 @@
 non-positive port (`--port 0` / `server.port: 0`) is refused. Both refusals happen before a run
 directory, worktree or container is created.
 
-Evidence: `afm:cmd/afm/run_mode_test.go` `TestParseLaunchMode`, `TestLaunchModeValidate`,
+Evidence: `afm:cmd/afm/run_mode_test.go` `TestParseLaunchMode`,
 `TestRunMain_RefusedModeCreatesNothing`; `afm:cmd/afm/run_mode.go` `parseLaunchMode`, `launchMode.validate`; `afm:docs/core-mode.md`
 
 #### API-S01 core without a port
@@ -134,7 +134,8 @@ is advertised only with real history or awaiting input. `Buttons` keep YAML orde
 
 Evidence: `afm:pkg/server/stageview_test.go` `TestBuildStageViews_OrdersAndComputesCapabilities`,
 `TestTopoOrder_*`, `TestBuildStageViews_HidesPlanForPendingAndScriptStages`, `TestBuildStageViews_ShowDialogOnlyWithContent`,
-`TestBuildStageViews_IsScriptAndPausedFrom`, `TestBuildStageViews_IncludesButtons`, `TestBuildStageViews_NameFromRuntimeConfig`;
+`TestBuildStageViews_IsScriptAndPausedFrom`, `TestBuildStageViews_NameFromRuntimeConfig`;
+`afm:pkg/server/registry_provider_test.go` `TestStageView_BuiltFromRegistryProvider`; `afm:contracts/flow/flow_test.go` `TestParseButtons_LabelToPrompt`;
 `afm:pkg/server/stageview.go`
 
 ### API-R11 Buttons are sent by label; the prompt is resolved server-side

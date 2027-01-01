@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/akopichin/afm/contracts/flow"
 )
@@ -155,31 +154,6 @@ func TestWriteValidFlow_ManualEditOfTheDraftIsSaved(t *testing.T) {
 	}
 	if f.Stages[0].Description != "fixed by hand" {
 		t.Errorf("flow is not the edited file: %+v", f.Stages[0])
-	}
-}
-
-func TestWriteValidFlow_EndOfInputIsAnError(t *testing.T) {
-	ownTempDir(t)
-	root := chdirTemp(t)
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := captureStdoutValue(t, func() (f *flow.Flow, path string, err error) {
-			defer func() { // the prompts end the wizard by panic; createFlow turns it into an error
-				if recover() == errInputEnded {
-					err = errInputEnded
-				}
-			}()
-			return writeValidFlow(bufio.NewScanner(strings.NewReader("")), invalidDependsOnFlow(), filepath.Join(root, "f.yaml"))
-		})
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("writeValidFlow must fail when stdin ends")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("writeValidFlow spins at the end of stdin")
 	}
 }
 

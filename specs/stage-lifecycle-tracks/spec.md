@@ -72,9 +72,9 @@ Hooks run before/after any stage's own content and are retried with 1s/2s/3s wai
 proceeds to the content. A failing `script_after` raises the same Retry/Skip notice but the stage stays `done`; an
 owed after-hook resumes after restart. Pause during the before-hook prevents the main launch.
 
-Evidence: engine:internal/orchestrator/hooks_test.go `TestRunScriptWithRetry_ExhaustsAfterFourAttempts`,
-`TestRunScriptWithRetry_RespectsBackoffTiming`, `TestRunBeforeHook_BlocksThenRetrySucceeds`, `TestRunBeforeHook_BlocksThenSkip`,
-`TestRunAfterHook_FailsThenSkip_StageStaysDone`; engine:internal/orchestrator/bus/fsm_test.go `TestFSM_HookFailedTransitions`;
+Evidence: engine:internal/orchestrator/hooks_test.go
+`TestRunScriptWithRetry_RespectsBackoffTiming`, `TestRunBeforeHook_BlocksThenRetrySucceeds`, `TestRunBeforeHook_BlocksThenSkip`;
+engine:internal/orchestrator/integration_hooks_test.go `TestIntegration_ScriptAfter_FailsThenSkip_StageStaysDone`; engine:internal/orchestrator/bus/fsm_test.go `TestFSM_HookFailedTransitions`;
 engine:internal/orchestrator/hooks.go `runScriptWithRetry`
 
 #### STG-S21 Skip a failing before-hook
@@ -151,7 +151,7 @@ engine:internal/orchestrator/graph/dynamic.go `Materialize`; engine:internal/eng
 
 ## Coverage gaps and discrepancies
 - **STG-G20** (code≠doc): `script-stages.md` says hooks make "3 attempts with 1s/2s/3s backoff"; code runs the
-  hook up to 4 times (initial + 3 retries) — `TestRunScriptWithRetry_ExhaustsAfterFourAttempts`.
+  hook up to 4 times (initial + 3 retries) — `TestRunScriptWithRetry_RespectsBackoffTiming`.
 - **STG-G21** (code≠doc): `artifacts.md` says a missing required artifact "fails the consuming stage"; code only
   logs and drops the whole Artifacts section, also hiding inputs that exist. No test covers the stage outcome.
 - **STG-G22** (untested): E23 and E24 have no dedicated tests.

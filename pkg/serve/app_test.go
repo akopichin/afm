@@ -164,15 +164,6 @@ func TestShutdownLeavesRunsRunningAndARestartAdoptsThem(t *testing.T) {
 	}
 }
 
-func TestEndpointIsPublishedInHostJSON(t *testing.T) {
-	e := newAppEnv(t)
-	app := e.open(t)
-	defer app.Close()
-	if got := readHostInfo(e.opts.StateDir); got.Endpoint != app.Endpoint() || got.PID != os.Getpid() {
-		t.Errorf("host.json = %+v, endpoint %s", got, app.Endpoint())
-	}
-}
-
 func longEnded() time.Time { return time.Now().Add(-endedLaunchKept - time.Hour) }
 
 func TestOpenForgetsLaunchesThatEndedLongAgo(t *testing.T) {

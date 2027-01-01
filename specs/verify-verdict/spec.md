@@ -72,7 +72,7 @@ Evidence: engine:internal/orchestrator/native_schema_test.go `TestNativeSchemaFo
 exit (even after pass-looking text) is a `VerifyExecError`: the stage fails via
 `EvVerifyFail` with a diagnosis; the author is not rerun and no correction is spent.
 
-Evidence: engine:internal/orchestrator/verify_test.go `TestRunVerification_AgentInconclusive_ExecError`, `TestRunVerification_AgentProtocolError_ExecError`, `TestRunVerification_AgentNonZeroExitAfterPassText_NeverPasses`; engine:internal/orchestrator/verify_retry_test.go `TestRunWithRetry_VerifyExecError_NoRetryFailsImmediatelyWithDiagnosis`; engine:internal/executor/verify_agent_test.go `TestRunVerifyAgent_ProtocolErrOnEmptyFinalMessage`
+Evidence: engine:internal/verifyflow/observability_test.go `TestRunVerification_NonPassingVerdictObservations`; engine:internal/orchestrator/verify_test.go `TestRunVerification_AgentProtocolError_ExecError`, `TestRunVerification_AgentNonZeroExitAfterPassText_NeverPasses`; engine:internal/orchestrator/verify_retry_test.go `TestRunWithRetry_VerifyExecError_NoRetryFailsImmediatelyWithDiagnosis`; engine:internal/executor/verify_agent_test.go `TestRunVerifyAgent_ProtocolErrOnEmptyFinalMessage`
 
 #### VER-S33 Verifier says inconclusive
 - GIVEN an AI step returning `inconclusive` with a summary
@@ -110,7 +110,7 @@ Pause/Revise/cancel during verify propagates as a user interrupt; it never becom
 `needs_changes`. A late Pause/Revise after an exec failure or rejection keeps the
 stage paused/revising instead of being overwritten by fail/retry.
 
-Evidence: engine:internal/orchestrator/verify_test.go `TestRunVerification_Interrupted_PropagatesUserInterrupted`; engine:internal/orchestrator/verify_outcome_race_test.go `TestRunWithRetry_VerifyExecError_LateRevise_DoesNotOverrideRevising`, `TestRunWithRetry_NeedsChanges_LatePause_DoesNotOverridePaused`; engine:internal/orchestrator/verify_pause_integration_test.go `TestIntegration_PauseDuringVerifier_StopsSubprocessAndStaysPaused`
+Evidence: engine:internal/orchestrator/verify_execretry_test.go `TestVerifyExecRetry_InterruptedNoRetry`; engine:internal/orchestrator/verify_outcome_race_test.go `TestRunWithRetry_VerifyExecError_LateRevise_DoesNotOverrideRevising`, `TestRunWithRetry_NeedsChanges_LatePause_DoesNotOverridePaused`; engine:internal/orchestrator/verify_pause_integration_test.go `TestIntegration_PauseDuringVerifier_StopsSubprocessAndStaysPaused`
 
 #### VER-S35 Pause during verifier
 - GIVEN an AI verifier subprocess running

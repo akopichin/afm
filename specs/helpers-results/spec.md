@@ -24,8 +24,8 @@ parent's delegate thread, and cancellations of waits whose answer is dropped. St
 result; failure, cancel and requeue records carry no `task_result`. Wait conditions satisfied by this record
 (`reply_to` on the answered request, `task_result` on a now-terminal task) are resolved in the same record.
 
-Evidence: `engine:internal/orchestrator/assistants_test.go` `TestLifecycle_FailurePathHasNoResultEvent`,
-`TestCancel_HasNoResultEvent`; `engine:internal/orchestrator/output_recovery_test.go` `TestHelperOutputRecovery_WatcherAndSingleCommit`;
+Evidence: `engine:internal/orchestrator/assistants_test.go` `TestLifecycle_FailurePathHasNoResultEvent`;
+`engine:internal/orchestrator/assistants_lifecycle_outcomes_test.go` `TestHelperTurnOutcomes_CancelledByOtherWins`; `engine:internal/orchestrator/output_recovery_test.go` `TestHelperOutputRecovery_WatcherAndSingleCommit`;
 `engine:internal/orchestrator/agentcomm_spawn_test.go` `TestSpawnHelper_ResultRepliesOnceAndItsBatchItemBecomesReady`;
 code `commitHelperResult`, `finishTaskTurnRequest`, `AssistantsStateResolveTaskResultWaits`.
 

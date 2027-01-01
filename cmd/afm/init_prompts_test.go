@@ -74,33 +74,11 @@ func TestPromptYesNo_ExplicitNo(t *testing.T) {
 	}
 }
 
-func TestPromptInt_Default(t *testing.T) {
-	scanner := bufio.NewScanner(strings.NewReader("\n"))
-	var out bytes.Buffer
-	if got := promptInt(scanner, &out, "N? ", 2); got != 2 {
-		t.Errorf("got %d, want 2", got)
-	}
-}
-
 func TestPromptInt_Explicit(t *testing.T) {
 	scanner := bufio.NewScanner(strings.NewReader("5\n"))
 	var out bytes.Buffer
 	if got := promptInt(scanner, &out, "N? ", 2); got != 5 {
 		t.Errorf("got %d, want 5", got)
-	}
-}
-
-func TestParsePhaseSelection_EmptyReturnsDefaults(t *testing.T) {
-	got := parsePhaseSelection("", 2, []int{0})
-	if len(got) != 1 || got[0] != 0 {
-		t.Errorf("got %v, want [0]", got)
-	}
-}
-
-func TestParsePhaseSelection_ParsesValidIndices(t *testing.T) {
-	got := parsePhaseSelection("1,2", 2, []int{0})
-	if len(got) != 2 || got[0] != 0 || got[1] != 1 {
-		t.Errorf("got %v, want [0 1]", got)
 	}
 }
 

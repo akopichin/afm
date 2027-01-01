@@ -39,7 +39,7 @@ runners when a descriptor exists, the stage has not set `browser: false`, and th
 `<browser_tools>` prompt block uses the same policy. Verify, helper, JSON-fix and memory-pipeline runs never
 get it, whatever the stage says.
 
-Evidence: `engine:internal/orchestrator/browser_policy_test.go` `TestBrowserForStage_Policy`, `TestRunnerFor_InteractiveAndFallbackGetBrowser`, `TestRunnerForVerify_NoBrowser`; `engine:internal/executor/hardening_test.go` `TestHelperEnv_DropsBrowserTransport`; `engine:internal/prompts/builder_test.go` `TestBuild_BrowserRuntimeBlockPresent`, `TestBuild_NoBrowserBlockWhenNil`; `afm:contracts/browser/AGENTS.md`
+Evidence: `engine:internal/orchestrator/browser_policy_test.go` `TestBrowserForStage_Policy`, `TestRunnerFor_InteractiveAndFallbackGetBrowser`, `TestRunnerForVerify_NoBrowser`; `engine:internal/executor/hardening_test.go` `TestHelperEnv_DropsBrowserTransport`; `engine:internal/prompts/builder_test.go` `TestBuild_BrowserRuntimeBlockPresent`, `TestBuild_Golden_PlanningSimple`; `afm:contracts/browser/AGENTS.md`
 
 #### EXE-S71 Opt-out stage
 - GIVEN a descriptor and a `claude` stage with `browser: false`
@@ -68,7 +68,7 @@ the right token gets 401 and starts nothing. Concurrent first connects launch on
 cached; Close waits for an in-flight launch. CDP request IDs are remapped per connection; unknown responses
 are dropped. Profiles left by a dead owner are swept on the next start.
 
-Evidence: `afm:contracts/browser/manager_test.go` `TestManager_WSWithoutTokenIs401_NoChrome`, `TestManager_ConcurrentFirstConnect_SingleLaunch`, `TestManager_LaunchErrorNotCached`, `TestManager_CloseDuringLaunch`, `TestManager_SweepsStaleOwnedProfiles`; `afm:contracts/browser/proxy_test.go` `TestProxy_RemapsIDsAcrossReconnect`, `TestProxy_UnknownIDResponseIsDropped`
+Evidence: `afm:contracts/browser/manager_test.go` `TestManager_WSWithoutTokenIs401_NoChrome`, `TestManager_ConcurrentFirstConnect_SingleLaunch`, `TestManager_LaunchErrorNotCached`, `TestManager_CloseDuringLaunch`, `TestManager_SweepsStaleOwnedProfiles`; `afm:contracts/browser/proxy_test.go` `TestProxy_RemapsIDsAcrossReconnect`, `TestProxy_DropsPendingOnDisconnect`
 
 ### EXE-R55 App URL differs between native and Docker
 Native: endpoint `127.0.0.1:<manager port>`, app URL `http://127.0.0.1:<browser.app_port>`. Docker: endpoint

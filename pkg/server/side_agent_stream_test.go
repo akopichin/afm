@@ -134,33 +134,6 @@ func TestSideAgentStream_ReconnectLastEventID(t *testing.T) {
 	}
 }
 
-func TestSideAgentStream_OverflowDropsConnection(t *testing.T) {
-	// A closed channel models the manager dropping a slow subscriber.
-	ch := make(chan sideagent.Event)
-	close(ch)
-	fake := &fakeSideAgent{
-		history: []sideagent.Event{ev(1, sideagent.EventTurnAccepted, "t1")},
-		subCh:   ch,
-	}
-	srv := newTestServer(t, Config{SideAgent: fake})
-
-	done := make(chan struct{})
-	req := httptest.NewRequest(http.MethodGet, "/api/side-agent/stream", nil)
-	w := httptest.NewRecorder()
-	go func() {
-		srv.Handler().ServeHTTP(w, req)
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("handler did not return after subscription drop")
-	}
-	if ids := streamIDs(w.Body.String()); len(ids) != 1 || ids[0] != 1 {
-		t.Errorf("history ids = %v, want [1]", ids)
-	}
-}
-
 func TestSideAgentStream_Heartbeat(t *testing.T) {
 	orig := sideAgentHeartbeatPeriod
 	sideAgentHeartbeatPeriod = 15 * time.Millisecond

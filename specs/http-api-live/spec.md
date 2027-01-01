@@ -145,7 +145,7 @@ runtime `instance_id` (empty for older afm). `ApproveExpected` refusals are `*Ap
 
 Evidence: `afm:sdk/options_test.go` `TestStartWithOptions_TaskReachesAfmThroughStdin`, `TestRun_InstanceID`,
 `TestRun_InstanceIDEmptyForOlderAfm`; `afm:sdk/approval_test.go` `TestApproveExpected_AppliedAndStale`,
-`TestApproveExpected_RunChangedCode`, `TestApprovalError_NonCodeFailuresStayHTTPErrors`, `TestApprovalTypes_MatchContractGolden`;
+`TestApprovalError_NonCodeFailuresStayHTTPErrors`, `TestApprovalTypes_MatchContractGolden`;
 `afm:sdk/integration_core_test.go` `TestIntegration_CoreStartWithTask`, `TestIntegration_CoreConditionalApproval`
 
 ## Errors and rejections

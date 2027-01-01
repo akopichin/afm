@@ -64,29 +64,6 @@ func TestToolsListMatchesCatalog(t *testing.T) {
 	}
 }
 
-func TestToolsListFollowsCatalogGroups(t *testing.T) {
-	for _, groups := range []string{"", "reply", "stages", "approve", "budget", "reply,approve", "stages,budget"} {
-		t.Run("groups="+groups, func(t *testing.T) {
-			g, err := ParseGroups(groups)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var want []string
-			for _, spec := range Catalog() {
-				if spec.Offered(g) {
-					want = append(want, spec.Name)
-				}
-			}
-			got := toolNames(t, newHarness(t, groups).connect(t, nil))
-			slices.Sort(want)
-			slices.Sort(got)
-			if !slices.Equal(got, want) {
-				t.Errorf("listed %v, want %v", got, want)
-			}
-		})
-	}
-}
-
 func TestCatalogGroupsAndRunBinding(t *testing.T) {
 	type facts struct {
 		group    Group

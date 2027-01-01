@@ -26,7 +26,7 @@ prompts. It fails when `memory.path` is empty or when no non-script stage has wr
 (`memory.mode: w` alone is not enough).
 
 Evidence: afm:cmd/afm/memory_rebuild_test.go `TestRebuildHandler_MissingMemoryConfig`,
-`TestRebuildHandler_NoWritableTarget`, `TestMemoryRebuildCmd_Registered`;
+`TestRebuildHandler_NoWritableTarget`;
 afm:cmd/afm/memory_rebuild.go `rebuildHandler`, `hasWritableTarget`
 
 ### MEM-R31 Automatic run selection
@@ -138,7 +138,7 @@ dir, mode, max_rules, effective commit). The pipeline advances it through captur
 into `failed`, or `cancelled` when the context is cancelled.
 
 Evidence: engine:internal/memorypipeline/operation_test.go `TestWriteManifestLoadManifest_RoundTrip`,
-`TestNewRunningManifest_StatusAndMeta`, `TestMarkManifestCompleted`,
+`TestMarkManifestCompleted`,
 `TestFinalizeManifestOnExit_CancelledWhenCtxCancelled`, `TestFinalizeManifestOnExit_FailedWhenCtxLiveAndErrSet`,
 `TestFinalizeManifestOnExit_NonTerminalPromoting`;
 afm:cmd/afm/memory_rebuild_test.go `TestMaybeCommit_FailureMarksManifestFailed`

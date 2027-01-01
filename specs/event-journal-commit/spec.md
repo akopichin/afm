@@ -24,9 +24,9 @@
 `Store.Apply` commits only if the stage is in `From`; otherwise it returns `ErrConcurrentChange` and writes
 nothing (a stale `From` cannot leave `done`). `Seq` and `Time` are assigned by the commit itself.
 
-Evidence: `engine:internal/state/store_test.go` `TestApply_RejectsWrongFrom`,
-`TestApply_StaleFromAgainstDone_RejectedAndStaysDone`; `engine:internal/orchestrator/bus/fsm_test.go`
-`TestFSM_CasRejectsStaleTransition`; `engine:internal/state/store.go` `applyTransition`.
+Evidence: `engine:internal/state/store_test.go`
+`TestApply_StaleFromAgainstDone_RejectedAndStaysDone`;
+`engine:internal/state/store.go` `applyTransition`.
 
 ### LOG-R21 Fences are checked inside the commit
 Optional `ExpectEpoch`, `ExpectStageSeq`, `Fence` (a predicate over the projection) and the budget's
@@ -107,10 +107,11 @@ is rejected. While the run is finalizing, operations are rejected `run_finalizin
 admission share one lock. External work runs outside the Store lock; concurrent writers are serialized.
 
 Evidence: `engine:internal/state/operation_test.go` `TestOperation_AllEffectsCommittedTogether`,
-`TestIdempotency_SameIdSameContentReturnsPriorResult`, `TestIdempotency_SameIdDifferentContentRejected`,
-`TestIdempotency_SurvivesRestart`, `TestIdempotency_ReplayAfterEvictionAndRestart`,
+`TestIdempotency_DoubleClickFromTwoTabs`, `TestIdempotency_SameIdDifferentContentRejected`,
+`TestIdempotency_SurvivesRestart`,
 `TestOperation_RejectedWhenRunFinalizing`, `TestFinalizeIf_DecidesUnderTheAdmissionLock`,
 `TestOperation_DoesNotHoldLockDuringExternalWork`, `TestOperation_ConcurrentWritersSerialized`;
+`engine:internal/state/ref_plan1_replay_test.go` `TestRefPlan1Replay`;
 `engine:internal/state/operation.go` `ApplyRunOperation`.
 
 #### LOG-S22 Double click from two tabs
@@ -147,7 +148,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_messages_test.go` `TestMesh_Se
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
-| LOG-E20 | `From`/fence/epoch/generation mismatch | `ErrConcurrentChange`, nothing written | `TestApply_RejectsWrongFrom` |
+| LOG-E20 | `From`/fence/epoch/generation mismatch | `ErrConcurrentChange`, nothing written | `TestApply_StaleFromAgainstDone_RejectedAndStaysDone` |
 | LOG-E21 | Write/fsync failure | `*StorageError`, run cancelled with first fatal | `TestStorageFatalEndsRun` |
 | LOG-E22 | Write after `Close` | `ErrStoreClosed` (benign) | `TestApply_AfterClose_ReturnsErrStoreClosed` |
 | LOG-E23 | Same op id, different content | rejected (`ErrOperationIDConflict`) | `TestIdempotency_SameIdDifferentContentRejected` |

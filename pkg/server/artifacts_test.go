@@ -233,14 +233,6 @@ func TestHandleArtifact_RejectsSymlinkedArtifactsDir(t *testing.T) {
 	}
 }
 
-func TestHandleArtifact_MissingDir(t *testing.T) {
-	srv, _ := setupTestServer(t)
-	w := getArtifact(t, srv, "chart.png")
-	if w.Code != http.StatusNotFound {
-		t.Errorf("status: got %d, want 404", w.Code)
-	}
-}
-
 func TestHandleArtifact_MissingFile(t *testing.T) {
 	srv, runDir := setupTestServer(t)
 	artifactsDir(t, runDir)

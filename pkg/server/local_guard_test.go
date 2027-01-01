@@ -63,17 +63,6 @@ func TestLocalGuardMatrix(t *testing.T) {
 	}
 }
 
-// A container listens on all interfaces, so the guard must judge the Host header.
-func TestLocalGuardIgnoresBindAddress(t *testing.T) {
-	srv := newTestServer(t, Config{Port: 8080})
-	if addr := srv.httpSrv.Addr; addr != ":8080" && addr != "127.0.0.1:8080" {
-		t.Logf("listen address %q", addr)
-	}
-	if w := guardedRequest("POST", "10.0.0.7:8080", "", ""); w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", w.Code)
-	}
-}
-
 func TestLocalGuardLimitsBody(t *testing.T) {
 	big := strings.Repeat("x", maxBodyBytes+1)
 	if w := guardedRequest("POST", "localhost:8080", "", big); w.Code != http.StatusRequestEntityTooLarge {

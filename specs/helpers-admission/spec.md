@@ -42,7 +42,7 @@ no `on_message`, no self-elevation (capabilities, depth, root stage, budget fiel
 weaker read-only guarantee than its parent), only the task's own turn may create them, and a held ancestor blocks
 creation. The group reserves quota atomically; quota is never reset per level.
 
-Evidence: `engine:internal/orchestrator/assistants_delegate_test.go` `TestAdmission_DepthBoundary`,
+Evidence: `engine:internal/orchestrator/assistants_delegate_test.go` `TestAdmission_FlowOverrideAllowsDeeper`,
 `TestAdmission_GroupIsAllOrNothing`, `TestAdmission_ConcurrentParentsRespectSharedQuota`,
 `TestAdmission_AncestorHoldBlocksChild`, `TestAdmission_OnlyOwnTaskCanGetChildren`; `afm:contracts/assistants/delegate_test.go`
 `TestDelegate_ChildCountCapped`, `TestDelegate_RejectsSelfElevation`; `engine:internal/state/policy_test.go`
@@ -139,7 +139,7 @@ code `AssistantsStateRunBlocker`, `queuedTurnDue`, `runStateAllowsExitCore`.
 | HLP-E50 | Collaboration disabled | `feature_disabled` | `TestAttach_RejectedWhenDisabled` |
 | HLP-E51 | Unknown / unavailable profile | `capability_unavailable` (unknown) or availability reason, nothing written | `TestSpawnHelper_UnavailableProfileWritesNothing` |
 | HLP-E52 | Quota exceeded at commit | `budget_exceeded` (`quota … exceeds max …`) | `TestReject_BudgetExceeded` |
-| HLP-E53 | Depth exceeded | `delegation_depth_exceeded` | `TestAdmission_DepthBoundary` |
+| HLP-E53 | Depth exceeded | `delegation_depth_exceeded` | `TestAdmission_FlowOverrideAllowsDeeper` |
 | HLP-E54 | Budget refuses creation | `spend_limit_reached` / `rates_missing` | `TestAttach_RefusedByBudgetCreatesNoTask` |
 | HLP-E55 | Same operation id, different payload | operation-id conflict | `TestDelegation_RepeatMustMatchTheWholeRequest` |
 

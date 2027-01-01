@@ -83,7 +83,7 @@ failed stage waits for Retry. Interrupted active stages are restarted (details i
 
 Evidence: `engine:internal/engine/restart_integration_test.go` `TestRestart_AwaitingApprovalWaitsThenResumes`,
 `TestRestart_FailedStageWaitsForRetry`; `engine:internal/orchestrator/recovery_auto_test.go`
-`TestAutoRecover_ResumesFailedStageWithoutManualRetry`, `TestAutoRecover_Disabled_LeavesFailedStageUntouched`,
+`TestAutoRecover_Disabled_LeavesFailedStageUntouched`,
 `TestAutoRecover_RespectsDependsOnOrder`; `afm:docs/stage-lifecycle.md` "Resume on restart".
 
 #### RUN-S22 Restart with a failed stage, auto_recover off

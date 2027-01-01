@@ -38,8 +38,8 @@ Evidence: `engine:internal/engine/offline_test.go` `TestOfflineRejectsActiveRun`
 `engine:engine/offline_test.go` `TestOfflineInRun_ActiveRun`, `TestOffline_ActiveRunWithAnUnreadableJournal`;
 `afm:cmd/afm/offline_run_id_test.go` `TestOffline_RunHeldByAnotherProcess`;
 `afm:cmd/afm/offline_control_test.go` `TestOfflineActiveRunIsRejectedWithoutTouchingJournal` (the run is named, with the repeat command);
-`afm:cmd/afm/errrunlocked_test.go` `TestApproveErrRunLockedMessage`, `TestRetryErrRunLockedMessage`,
-`TestReviseErrRunLockedMessage`; `engine:internal/engine/errors.go` `ErrRunActive`.
+`afm:cmd/afm/errrunlocked_test.go` `TestApproveErrRunLockedMessage`;
+`engine:internal/engine/errors.go` `ErrRunActive`.
 
 #### RUN-S23 Approve while run is live
 - GIVEN a run whose Store is open in another process

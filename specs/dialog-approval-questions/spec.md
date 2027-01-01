@@ -46,9 +46,9 @@ For an interactive stage the poller surfaces only the oldest open question: it c
 that transition committed; a revised stage's leftover question is not handed to the user. An open question at
 agent exit keeps the stage in `awaiting_user_input`.
 
-Evidence: engine:internal/orchestrator/dialog_poller_test.go `TestPollQuestions_InteractiveBatch_SurfacesOldestOnly`,
+Evidence: engine:internal/orchestrator/dialog_poller_test.go
 `TestPollQuestions_InteractiveQuestion_EmitsDialogQuestionOnce`, `TestPollQuestions_Regression_BatchOfEight_NoDeadlock`;
-engine:internal/orchestrator/poller_revise_test.go `TestPoller_DoesNotHandARevisedStageToTheUser`;
+engine:internal/orchestrator/poller_revise_test.go `TestPoller_AsksARevisedStagesQuestionOnceTheFeedbackRunHasIt`;
 engine:internal/orchestrator/integration_interactive_test.go `TestFullDialogCycle`,
 `TestIntegration_InteractiveOpenQuestionHoldsOnAgentExit`; engine:internal/orchestrator/bus/fsm_test.go
 `TestFSM_Apply_AskUser_NotFromRevising`
@@ -104,7 +104,7 @@ option, else a fixed fallback instruction. The status is not changed by the answ
 failed write is retried next tick; nothing is answered during a review pause.
 
 Evidence: engine:internal/orchestrator/dialog_poller_test.go `TestPollQuestions_NonInteractiveStageAutoAnswers`,
-`TestPollQuestions_AutoStageAutoAnswers`, `TestPollQuestions_ParkedNonInteractiveStageIsUnparked`,
+`TestPollQuestions_ParkedNonInteractiveStageIsUnparked`,
 `TestPollQuestions_FailedAutoAnswerWriteIsRetried`, `TestPollQuestions_AutoAnswerPersistsToNotices`;
 afm:contracts/mcp/dialog_test.go `TestPickAutoAnswer_MarkerVariants`, `TestPickAutoAnswer_NoOptions_ReturnsFallbackText`;
 engine:internal/orchestrator/integration_auto_answer_test.go `TestIntegration_NonInteractiveStageAutoAnswersQuestion`

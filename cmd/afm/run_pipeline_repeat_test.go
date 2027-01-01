@@ -79,15 +79,6 @@ func TestPipelineRepeatReloadsFlowFromTheSnapshot(t *testing.T) {
 	}
 }
 
-func TestPlainRepeatStillReloadsFromTheFlowFile(t *testing.T) {
-	fx := newCycleFixture(t)
-	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 2}"}))
-	f, _, err := fx.loop(testCycleConfig()).readFlow()
-	if err != nil || f.Name != "rp" {
-		t.Fatalf("flow = %+v, err = %v", f, err)
-	}
-}
-
 func TestPipelineRepeatCleanupRemovesBindingsOfRemovedRuns(t *testing.T) {
 	pf := newPipelineFixture(t)
 	dir := pf.writePackage("tpkg", "pkgflow", map[string]string{

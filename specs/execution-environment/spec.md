@@ -68,7 +68,7 @@ never carry it). A helper receives `AFM_SCRATCH_DIR`; `AFM_STREAM_EXTENSION=1` o
 consumer. A helper inherits only model/effort flags (`--model`, `--fallback-model`, `--effort`) from
 `client.extra_args`.
 
-Evidence: `engine:internal/executor/verify_agent_test.go` `TestRunVerifyAgent_FreshSessionNoResumeNoStageDir`, `TestRunVerifyAgent_SetsCodexVerifyEnv`; `engine:internal/executor/hardening_test.go` `TestHelperRun_FreshSessionAlways`, `TestHelperEnv_DropsBrowserTransport`; `engine:internal/executor/dialog_phase_env_test.go` `TestRunHelperAgent_NoDialogPhase`; `engine:internal/executor/helper_runtime_test.go` `TestHelperClaudeArgs`, `TestStreamExtensionEnv_OnlyForHelperWithActivityConsumer`
+Evidence: `engine:internal/executor/verify_agent_test.go` `TestRunVerifyAgent_FreshSessionNoResumeNoStageDir`; `engine:internal/executor/hardening_test.go` `TestVerifyEnv_Unchanged`, `TestHelperRun_FreshSessionAlways`, `TestHelperEnv_DropsBrowserTransport`; `engine:internal/executor/dialog_phase_env_test.go` `TestRunHelperAgent_NoDialogPhase`; `engine:internal/executor/helper_runtime_test.go` `TestHelperClaudeArgs`, `TestStreamExtensionEnv_OnlyForHelperWithActivityConsumer`
 
 #### EXE-S03 Verifier cannot ask the human
 - GIVEN a verify step run from a stage that has a dialog phase

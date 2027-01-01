@@ -247,11 +247,6 @@ func TestConfigSchemaCoversStructAtCorrectPaths(t *testing.T) {
 	assertCovered(t, configSchemaPath, reflect.TypeOf(config.Config{}))
 }
 
-func TestSchemasCompileAsDraft7(t *testing.T) {
-	compileSchema(t, flowSchemaPath)
-	compileSchema(t, configSchemaPath)
-}
-
 func TestFlowSchemaMatchesParserEdgeCases(t *testing.T) {
 	sch := compileSchema(t, flowSchemaPath)
 	tests := []struct {

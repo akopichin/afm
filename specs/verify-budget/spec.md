@@ -36,7 +36,7 @@ With budget N the author gets N corrections; the (N+1)-th rejection fails the
 stage via `EvVerifyFail` with a diagnosis. N=0 fails on the first rejection. Each
 correction emits a retry-scheduled notice.
 
-Evidence: engine:internal/orchestrator/verify_maxfailures_test.go `TestVerifyMaxFailures_DefaultOneCorrection`, `TestVerifyMaxFailures_ZeroStrict`, `TestVerifyMaxFailures_ThreeCorrections`, `TestVerifyMaxFailures_RetryEventsPerCorrection`; engine:internal/orchestrator/verify_retry_test.go `TestRunWithRetry_VerifyRejected_OneFreeRetryThenFailsWithDiagnosis`
+Evidence: engine:internal/orchestrator/verify_maxfailures_test.go `TestVerifyMaxFailures_ZeroStrict`, `TestVerifyMaxFailures_RetryEventsPerCorrection`; engine:internal/orchestrator/verify_retry_test.go `TestRunWithRetry_VerifyRejected_OneFreeRetryThenFailsWithDiagnosis`
 
 #### VER-S61 Default budget
 - GIVEN no `max_failures` configured and a verifier that always rejects
@@ -53,7 +53,7 @@ Exec failures, transport/rate-limit retries, plan-incomplete retries, repairs,
 native reruns and usage-limit parks do not draw on the correction budget, and the
 budget does not draw on theirs.
 
-Evidence: engine:internal/orchestrator/verify_maxfailures_test.go `TestVerifyMaxFailures_TransportRetryDoesNotConsumeBudget`, `TestVerifyMaxFailures_PlanIncompleteAndVerifyIndependent`, `TestVerifyMaxFailures_ExecErrorNotRetried`; engine:internal/orchestrator/verify_quota_test.go `TestVerifyQuota_ParkKeepsVerifyCountersAndNeverSpendsTheBudget`
+Evidence: engine:internal/orchestrator/verify_maxfailures_test.go `TestVerifyMaxFailures_TransportRetryDoesNotConsumeBudget`, `TestVerifyMaxFailures_PlanIncompleteAndVerifyIndependent`; engine:internal/orchestrator/verify_retry_test.go `TestRunWithRetry_VerifyExecError_NoRetryFailsImmediatelyWithDiagnosis`; engine:internal/orchestrator/verify_quota_test.go `TestVerifyQuota_ParkKeepsVerifyCountersAndNeverSpendsTheBudget`
 
 ### VER-R43 Effective ceiling is min(max_failures, MaxRetries)
 Corrections ride the retry loop (`MaxRetries` = 15); a larger budget is capped

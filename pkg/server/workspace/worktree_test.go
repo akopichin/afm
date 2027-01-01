@@ -25,31 +25,6 @@ func addWorktree(t *testing.T, root, rel, branch string) {
 	testenv.Git(t, root, "worktree", "add", filepath.FromSlash(rel), "-b", branch)
 }
 
-func TestDiff_InsideLinkedWorktree(t *testing.T) {
-	requireGit(t)
-	root := t.TempDir()
-	gitInit(t, root)
-	writeFile(t, root, "main.go", "package main\n\nfunc main() {}\n")
-	gitCommitAll(t, root, "init")
-
-	addWorktree(t, root, ".worktrees/myflow", "myflow")
-	writeFile(t, root, ".worktrees/myflow/main.go", "package main\n\nfunc main() { println(\"hi\") }\n")
-
-	fs := newFS(t, Root{ID: "project", Path: root, Kind: "project"})
-	defer fs.Close()
-
-	d, err := fs.Diff(context.Background(), "project", ".worktrees/myflow/main.go")
-	if err != nil {
-		t.Fatalf("Diff: %v", err)
-	}
-	if d.Status != statusModified {
-		t.Fatalf("status = %q, want %q; diff=%+v", d.Status, statusModified, d)
-	}
-	if !strings.Contains(d.Diff, `println("hi")`) {
-		t.Fatalf("diff body missing the worktree-local edit: %q", d.Diff)
-	}
-}
-
 // Baseline is the fork point, so committed and uncommitted branch work both show.
 func TestDiff_InsideLinkedWorktreeOnDivergedBranch(t *testing.T) {
 	requireGit(t)

@@ -69,7 +69,7 @@ Evidence: `afm:cmd/afm/check_test.go` `TestCheckDoesNotBlockOnActiveRunLock`, `T
 A final line without newline — even valid JSON — is treated as uncommitted: `Open` truncates the file to the end
 of the last newline-terminated record and continues; replay ignores it.
 
-Evidence: `engine:internal/state/store_replay_test.go` `TestOpen_TornTailTruncates`,
+Evidence: `engine:internal/state/store_replay_test.go`
 `TestOpen_ValidLastLineWithoutNewline_TruncatedNotCorrupted`; `engine:internal/state/store_test.go`
 `TestOpen_TruncatesPartialLine`; `engine:internal/state/journal_regression_test.go` `TestTornTailTruncatedSafely`;
 `engine:internal/state/state.go` `parseEventLog`.
@@ -79,8 +79,7 @@ An undecodable complete line, or a decodable record asserting an impossible proj
 copies the journal to `events.jsonl.corrupt-<unixnano>`, leaves the original intact and fails with
 `ErrCorruptLog`; `LoadRunState` returns `ErrCorruptLog`.
 
-Evidence: `engine:internal/state/store_replay_test.go` `TestOpen_MidCorruptionQuarantines`;
-`engine:internal/state/journal_regression_test.go` `TestCorruptCompleteLineQuarantined`;
+Evidence: `engine:internal/state/journal_regression_test.go` `TestCorruptCompleteLineQuarantined`;
 `engine:internal/state/state_loadrunstate_test.go` `TestLoadRunState_MidCorruptionReturnsErr`;
 `engine:internal/state/store.go` `Open`.
 
@@ -154,7 +153,7 @@ Evidence: `engine:internal/state/mesh_board_protocol_test.go` `TestRecordBoardTa
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
 | LOG-E01 | Run already open by another process | `ErrRunLocked` | `TestOpen_SecondProcessGetsRunLocked` |
-| LOG-E02 | Corrupt complete line | `ErrCorruptLog` + `.corrupt-<ts>` copy (Open) | `TestOpen_MidCorruptionQuarantines` |
+| LOG-E02 | Corrupt complete line | `ErrCorruptLog` + `.corrupt-<ts>` copy (Open) | `TestCorruptCompleteLineQuarantined` |
 | LOG-E03 | Unknown kind/schema | `ErrUnsupportedRecord`, journal untouched | `TestParse_UnknownKindFailsClosed` |
 | LOG-E04 | `LoadRunState` without `events.jsonl` | file-not-found error | `engine:internal/state/state.go` `LoadRunState` |
 

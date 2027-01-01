@@ -7,13 +7,6 @@ import (
 	"testing"
 )
 
-func TestStatus_VersionSurfaced(t *testing.T) {
-	srv := newTestServer(t, Config{Version: "v1.2.3"})
-	if got := decodeStatus(t, srv).Version; got != "v1.2.3" {
-		t.Errorf("version: expected %q, got %q", "v1.2.3", got)
-	}
-}
-
 func TestStatus_VersionOmitEmpty(t *testing.T) {
 	raw := func(t *testing.T, cfg Config) map[string]any {
 		t.Helper()

@@ -23,7 +23,7 @@ There is no `afm agent ask`; `ask` is the stage dialog command (`afm stage ask`)
 ### MESH-R01 Collaboration switch
 Collaboration is ON unless `AFM_COLLABORATION` (non-empty) or config says otherwise (env > project > global > on). When off, attach, Discussion, loops, team creation and spawn are refused with `feature_disabled` / "collaboration is disabled"; plain agent messaging still works.
 
-Evidence: `afm:contracts/config/collaboration_test.go` `TestCollaboration_EnvZeroOverridesConfigTrue`, `TestCollaboration_EmptyEnvDoesNotOverride`; `engine:internal/orchestrator/agentcomm_loop_test.go` `TestLoop_RejectedWhenAssistantsDisabled`; `engine:internal/orchestrator/team_test.go` `TestInitTeam_DisabledCollaborationAddsNothing`; `engine:internal/orchestrator/protocol_constants.go` `collaborationDisabledReason`
+Evidence: `afm:contracts/config/collaboration_test.go` `TestCollaboration_EnvZeroOverridesConfigTrue`, `TestCollaborationMode_DoesNotChangeIsEnabled`; `engine:internal/orchestrator/agentcomm_loop_test.go` `TestLoop_RejectedWhenAssistantsDisabled`; `engine:internal/orchestrator/team_test.go` `TestInitTeam_DisabledCollaborationAddsNothing`; `engine:internal/orchestrator/protocol_constants.go` `collaborationDisabledReason`
 
 #### MESH-S01 Disabled collaboration
 - GIVEN `AFM_COLLABORATION=0`

@@ -66,8 +66,8 @@ Evidence: `afm:cmd/afm/run_collaboration_wiring_test.go` `TestWireCollaboration_
 Flow notes add/update/delete do not pre-check the review state: the engine answers 409 `flow_not_paused` when no
 review pause is active, and accepts the call otherwise, even while the lock-free state read lags.
 
-Evidence: `afm:pkg/server/flow_handlers_test.go` `TestFlowNotes_TheEngineDecidesWhetherTheReviewIsPaused`,
-`TestFlowNotes_AddRequiresPaused`
+Evidence: `afm:pkg/server/flow_handlers_test.go` `TestFlowNotes_TheEngineDecidesWhetherTheReviewIsPaused`;
+`afm:pkg/server/engine_parity_test.go` `TestEngineParity_FlowAndGraphRefusals`
 
 ### API-R32 Proposal and draft-confirm routes do not exist
 `GET /api/stages/{id}/proposals`, `POST /api/proposals/{id}/accept|dismiss` and `POST /api/side-agent/drafts/confirm`

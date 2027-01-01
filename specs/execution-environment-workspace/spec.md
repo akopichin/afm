@@ -52,7 +52,7 @@ Evidence: `afm:cmd/afm/run_worktree_test.go` `TestWorktreeBase_UsesRootDirWhenSe
 Every author turn gets `AFM_STAGE_DIR=<absolute run dir>/<stage id>`, even for a relative run dir and paths
 with spaces. Interactive rules print the same absolute path. Shell-verify sees an absolute `AFM_STAGE_DIR`.
 
-Evidence: `engine:internal/orchestrator/stagedir_test.go` `TestStageDir_IsAbsoluteForRelativeRunDir`, `TestStageDir_SpacesInPathPreserved`, `TestRunnerConfig_StageDirIsAbsolute`; `engine:internal/executor/executor_test.go` `TestRunSetsStageDir`; `engine:internal/orchestrator/verify_shell_dir_test.go` `TestRunVerification_RealShellStepSeesAbsoluteStageDir`; `engine:internal/prompts/builder_test.go` `TestBuild_InteractivePrintsAbsolutePathAndNowhereElse`
+Evidence: `engine:internal/orchestrator/stagedir_test.go` `TestStageDir_SpacesInPathPreserved`, `TestRunnerConfig_StageDirIsAbsolute`; `engine:internal/executor/executor_test.go` `TestRunSetsStageDir`; `engine:internal/orchestrator/verify_shell_dir_test.go` `TestRunVerification_RealShellStepSeesAbsoluteStageDir`; `engine:internal/prompts/builder_test.go` `TestBuild_InteractivePrintsAbsolutePathAndNowhereElse`
 
 #### EXE-S31 Worktree CWD, stage dir in run dir
 - GIVEN a run with a worktree at `/p/.worktrees/f`
@@ -96,7 +96,7 @@ context, `<stage>` with description and skills, and stage prompt/plan/feedback b
 tag-escaped. The completion contract (`.done` / `execution_summary.md`) is added by code on every attempt,
 also when `prompts_dir` overrides a template.
 
-Evidence: `engine:internal/prompts/builder_test.go` `TestBuild_HasSystemRulesAndStageBlocks`, `TestBuild_PromptEscapesTags`, `TestBuild_IncludesImageOutputContract`; `engine:internal/orchestrator/completion_contract_prompt_test.go` `TestContractSurvivesPromptOverride`; `afm:docs/internals/prompts.md`
+Evidence: `engine:internal/prompts/builder_test.go` `TestBuild_Golden_PlanningSimple`, `TestBuild_PromptEscapesTags`, `TestBuild_IncludesImageOutputContract`; `engine:internal/orchestrator/completion_contract_prompt_test.go` `TestContractSurvivesPromptOverride`; `afm:docs/internals/prompts.md`
 
 ### EXE-R30 Skills block is a prompt contract
 The `<skills>` block lists required skills in order: the `SKILL.md` path for a skill the library has by its exact name

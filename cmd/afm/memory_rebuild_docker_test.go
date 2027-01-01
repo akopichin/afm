@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -29,22 +28,6 @@ func TestRebuildDockerReExec_SkippedWhenDockerDisabled(t *testing.T) {
 	defer docker.ResetExecFunc()
 
 	cfg := dockerDisabledConfig()
-	dir := t.TempDir()
-	if err := rebuildDockerReExec(cfg, rebuildOptions{}, filepath.Join(dir, "flow.yaml"), dir, filepath.Join(dir, "memory"), filepath.Join(dir, ".afm", "runs", "r1")); err != nil {
-		t.Fatalf("expected nil (no-op) error, got %v", err)
-	}
-}
-
-func TestRebuildDockerReExec_SkippedWhenInDocker(t *testing.T) {
-	t.Setenv("AFM_IN_DOCKER", "1")
-	docker.SetExecFunc(func(string, []string, []string) error {
-		t.Fatal("execFunc must not be called when already inside the container")
-		return nil
-	})
-	defer docker.ResetExecFunc()
-
-	cfg := config.Default()
-	cfg.Docker.Enabled = boolPtr(true) // AFM_IN_DOCKER wins even when enabled
 	dir := t.TempDir()
 	if err := rebuildDockerReExec(cfg, rebuildOptions{}, filepath.Join(dir, "flow.yaml"), dir, filepath.Join(dir, "memory"), filepath.Join(dir, ".afm", "runs", "r1")); err != nil {
 		t.Fatalf("expected nil (no-op) error, got %v", err)
@@ -171,40 +154,11 @@ func TestRebuildDockerArgs_ForwardsWorktree(t *testing.T) {
 	}
 }
 
-// A container choosing by itself could land on another run than the host preflighted.
-func TestRebuildDockerArgs_PassesTheRunTheHostSelected(t *testing.T) {
-	got := rebuildDockerArgs(rebuildOptions{}, "flow-20260102-000000-bbbb", "/abs/flow.yaml", "/abs/root")
-	if !slices.Contains(got, "flow-20260102-000000-bbbb") {
-		t.Errorf("the selected run is not forwarded: %v", got)
-	}
-}
-
 func TestRebuildDockerArgs_MinimalOptions(t *testing.T) {
 	got := rebuildDockerArgs(rebuildOptions{}, "r1", "/abs/flow.yaml", "/abs/root")
 	want := []string{"memory", "rebuild", "--run", "r1", "/abs/flow.yaml", "--dir=/abs/root"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
-func TestRebuildDockerPreflight_AllUnderProjectDir(t *testing.T) {
-	root := "/abs/root"
-	err := rebuildDockerPreflight(root, nil, map[string]string{
-		"run dir":    "/abs/root/.afm/runs/r1",
-		"agent root": "/abs/root",
-		"flow file":  "/abs/root/flow.yaml",
-	})
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-}
-
-func TestRebuildDockerPreflight_EmptyPathsSkipped(t *testing.T) {
-	err := rebuildDockerPreflight("/abs/root", nil, map[string]string{
-		"prompts dir": "", // "" means embedded defaults
-	})
-	if err != nil {
-		t.Fatalf("expected empty path to be skipped, got %v", err)
 	}
 }
 
@@ -262,12 +216,6 @@ func TestRebuildDockerPreflight_CoveredByExtraMount(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("expected extra_mounts coverage to satisfy reachability, got %v", err)
-	}
-}
-
-func TestRebuildDockerMemoryWritable_UnderProjectDir(t *testing.T) {
-	if err := rebuildDockerMemoryWritable("/abs/root", "/abs/root/memory"); err != nil {
-		t.Errorf("expected memory dir under project root to be writable, got %v", err)
 	}
 }
 

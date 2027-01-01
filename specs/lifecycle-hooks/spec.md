@@ -24,7 +24,7 @@ The catalog (`AllEvents`) has flow events (`flow_started`, `flow_resumed`,
 events, quota events and script events. `events: all` means this catalog and
 never includes high-frequency internal events (agent actions, script output).
 
-Evidence: afm:contracts/lifecyclehooks/types_test.go `TestAllEventsCatalog`, `TestAllEventsCatalog_IncludesFlowRepeated`, `TestAllEventsCatalog_IncludesQuotaEvents`; afm:docs/lifecycle-hooks.md
+Evidence: afm:contracts/lifecyclehooks/types_test.go `TestAllEventsCatalog`, `TestAllEventsCatalog_IncludesQuotaEvents`; afm:contracts/lifecyclehooks/validate_test.go `TestValidateLayer`; afm:docs/lifecycle-hooks.md
 
 ### HOOK-R02 Stage FSM events only after a committed transition
 A stage lifecycle event is emitted only for an applied transition (seq > 0),
@@ -44,7 +44,7 @@ repeat mode), else `flow_repeated` for cycles after the first, else
 `flow_started` — and one terminal event `flow_finished`, `flow_failed` or
 `flow_interrupted`. The terminal event is emitted before the final flush.
 
-Evidence: engine:internal/orchestrator/lifecycle_flow_test.go `TestRun_FlowEvents_Finished`, `TestRun_FlowEvents_Resumed`, `TestRun_FlowEvents_Repeated`, `TestRun_FlowEvents_ResumedBeatsRepeated`, `TestRun_FlowEvents_Failed`, `TestRun_FlowEvents_Interrupted`; engine:internal/orchestrator/orchestrator.go `setTerminalFlow`
+Evidence: engine:internal/orchestrator/lifecycle_flow_test.go `TestRun_FlowEvents_Finished`, `TestRun_FlowEvents_Repeated`, `TestRun_FlowEvents_ResumedBeatsRepeated`, `TestRun_FlowEvents_Failed`, `TestRun_FlowEvents_Interrupted`; engine:internal/orchestrator/orchestrator.go `setTerminalFlow`
 
 #### HOOK-S02 Interrupted run still notifies
 - GIVEN a hook on `flow_interrupted`
@@ -63,7 +63,7 @@ IDs are `<run>:transition:<seq>:<event>` for FSM transitions, `<run>:flow:<event
 for flow events, and `<run>:<stage>[:<key>]:<event>` for non-FSM stage events.
 All deliveries of one event share its ID.
 
-Evidence: afm:contracts/lifecyclehooks/dispatcher_test.go `TestDispatcher_RoutesAndBuildsEventIDs`, `TestDispatcher_FlowEventID`, `TestDispatcher_NonFSMStageEventID`, `TestDispatcher_KeyedNonFSMStageEventID`
+Evidence: afm:contracts/lifecyclehooks/dispatcher_test.go `TestDispatcher_RoutesAndBuildsEventIDs`, `TestDispatcher_FlowRepeatedSelector`, `TestDispatcher_NonFSMStageEventID`, `TestDispatcher_KeyedNonFSMStageEventID`
 
 ### HOOK-R06 Payload envelope
 The payload (JSON on stdin) has `schema_version` 1, `event_id`, `event`,
@@ -97,7 +97,7 @@ Evidence: afm:contracts/lifecyclehooks/dispatcher_test.go `TestDispatcher_Analyt
 Each hook has one worker consuming its queue in order; different hooks run in
 parallel. A stage-scoped hook receives only its own stage's events.
 
-Evidence: afm:contracts/lifecyclehooks/dispatcher_test.go `TestDispatcher_SequentialPerHook`; afm:contracts/lifecyclehooks/validate_test.go `TestMatches`, `TestRegisteredHookScope`
+Evidence: afm:contracts/lifecyclehooks/dispatcher_test.go `TestDispatcher_SequentialPerHook`, `TestDispatcher_RoutesAndBuildsEventIDs`; afm:contracts/lifecyclehooks/validate_test.go `TestMatches`
 
 ### HOOK-R10 Bounded queue drops, never blocks
 Each hook queue holds 256 deliveries; on overflow the delivery is dropped and

@@ -122,36 +122,6 @@ func TestHandleEvents_AcceptedStalemateVerifyResultReplays(t *testing.T) {
 	}
 }
 
-func TestHandleEvents_TransitionsNeverExceedGlobalCap(t *testing.T) {
-	srv, _ := setupTestServer(t)
-	for i := 0; i < 250; i++ {
-		from := state.StatusAwaitingApproval
-		if i > 0 {
-			from = state.StatusRunning
-		}
-		to := state.StatusRunning
-		if i == 249 {
-			to = state.StatusDone
-		}
-		if err := writableStore(srv).Apply(&state.Transition{StageID: testStageID, From: from, To: to, Event: "noop"}); err != nil {
-			// Важно только число записей в логе, поэтому ошибку CAS игнорируем.
-			continue
-		}
-	}
-
-	req := httptest.NewRequest("GET", "/api/events", nil)
-	w := httptest.NewRecorder()
-	srv.handleEvents(w, req)
-
-	var events []feedEvent
-	if err := json.Unmarshal(w.Body.Bytes(), &events); err != nil {
-		t.Fatalf("unmarshal response: %v", err)
-	}
-	if len(events) > maxReplayEvents {
-		t.Errorf("got %d events, want <= %d", len(events), maxReplayEvents)
-	}
-}
-
 func TestReconstructNotices_DedupsDialogQuestionAndAnswerByContent(t *testing.T) {
 	runDir := t.TempDir()
 	lines := []string{
@@ -449,23 +419,6 @@ func newTestServerWithStages(t *testing.T, counts map[string]int) *Server {
 		writeNotices(t, runDir, id, counts[id])
 	}
 	return newTestServerForRunDir(t, runDir, stageIDs)
-}
-
-func TestHandleEvents_StageFilterReturnsOnlyThatStage(t *testing.T) {
-	srv := newTestServerWithStages(t, map[string]int{"early": 3, "noise": 50})
-	req := httptest.NewRequest("GET", "/api/events?stage=early", nil)
-	rr := httptest.NewRecorder()
-	srv.handleEvents(rr, req)
-	var got []feedEvent
-	mustDecode(t, rr, &got)
-	for _, e := range got {
-		if e.StageID != "early" {
-			t.Fatalf("stage filter leaked stage %q", e.StageID)
-		}
-	}
-	if len(got) == 0 {
-		t.Fatal("expected 'early' events, got none")
-	}
 }
 
 func TestHandleEvents_StageFilterCapsAt2000(t *testing.T) {

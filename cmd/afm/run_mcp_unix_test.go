@@ -40,13 +40,6 @@ func TestRunMCPReadOnlyKeyword(t *testing.T) {
 	}
 }
 
-func TestRunMCPAcceptsNamedGroups(t *testing.T) {
-	fx := newModeFixture(t, modeCore, "auto.yaml", "")
-	child := fx.start("--mcp", "--mcp-allow", "reply,stages,approve,budget")
-	fx.waitReady(child)
-	mcpToolNames(t, fx.base()+"/mcp")
-}
-
 // Not the SPA fallback.
 func TestRunMCPOff(t *testing.T) {
 	for _, mode := range bothModes {

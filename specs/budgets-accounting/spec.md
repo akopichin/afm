@@ -50,7 +50,7 @@ An invocation is priced only if every used category has a rate; explicit `0` is 
 
 Evidence: `afm:contracts/accounting/pricing_test.go` `TestResolvePrecedenceAndCost`, `TestResolveChannelOverride`,
 `TestResolvePartialOverrideMergesOntoBuiltin`, `TestResolveUnknownModelPartialOverrideMissingCategory`;
-`afm:contracts/accounting/ledger_test.go` `TestBuildRecordUnknownModelUnpriced`; `afm:contracts/accounting/pricing.go`
+`afm:contracts/accounting/totals_reconciliation_test.go` `TestTotals_UnpricedShownAsUnknownNotZero`; `afm:contracts/accounting/pricing.go`
 
 #### BUD-S03 Partial override of unknown model
 - GIVEN `pricing.models.x: {output: 15}` and no built-in `x`
@@ -133,7 +133,7 @@ Evidence: `afm:cmd/afm/check_test.go` `TestCheckShowsCostColumnsAndTotal`, `Test
 `…OfTheConfiguredHooks`, `…OfAStageHook`, `…OfTheFlowHook`, `…OfAPlainFlowHook`, `…OfThePipelineOptions`),
 `TestLoadOfAPipelineRunOrdersItsStagesByTheFlow`, `…ReadsStateAndMetaFromOneJournal`; `afm:cmd/afm/run_dirs_test.go`
 `TestLatestRunDirOrdersByStartTimeOfTheRunID`, `TestLatestRunDirWithoutRunsFails`;
-`afm:cmd/afm/accounting_display_test.go` `TestAccountingDisplay_ReportsAConfigThatFailsToLoad`; `afm:cmd/afm/check_test.go` `TestLastLogAction_TruncatesByRunes`,
+`afm:cmd/afm/accounting_display_test.go` `TestAccountingDisplay_ReportsAConfigThatFailsToLoad`; `afm:cmd/afm/check_test.go`
 `TestLastLogAction_LongLastLineShowsItsBeginning`
 
 #### BUD-S06 Corrupt ledger

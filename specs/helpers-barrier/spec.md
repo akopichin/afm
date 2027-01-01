@@ -40,7 +40,7 @@ commits `done` through the normal cascade. The `done` commit re-checks the gate 
 and everything below an advisory link never block. The barrier is honoured even with collaboration disabled.
 
 Evidence: `engine:internal/orchestrator/assistants_barrier_test.go` `TestBarrier_GenerationAwareCas`,
-`TestAttachRequiredRacesWithComplete`, `TestCompletionGoesThroughCascade`, `TestBarrier_AfterHookNotRunEarly`,
+`TestAttachRequiredRacesWithComplete`, `TestBarrier_RequiredCompletionHelperGatesCompletionOnce`, `TestBarrier_AfterHookNotRunEarly`,
 `TestBarrier_VerifyStillIndependentGate`, `TestCollaborationDisabledBeforeResumeDoesNotSkipRequirement`,
 `TestBarrier_AdvisoryCompletionHelperVerdictDoesNotHoldTheStage`; `afm:contracts/assistants/tree.go` `RequiredGateOpen`,
 `TaskGateClosed`; code `completeStageFenced`.

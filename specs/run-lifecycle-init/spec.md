@@ -25,7 +25,7 @@ leaves no draft; an empty flow name is asked again. After success the entry `.af
 `.gitignore` of the afm-root (`--dir`), not of the current directory; a failure there is a warning.
 
 Evidence: `afm:cmd/afm/init_test.go` `TestWriteValidFlow_ManualEditOfTheDraftIsSaved`,
-`TestWriteValidFlow_EndOfInputIsAnError`, `TestWriteValidFlow_EndOfInputWritesNothing`, `TestWriteValidFlow_SaveFailureOffersAnotherName`,
+`TestWriteValidFlow_EndOfInputWritesNothing`, `TestWriteValidFlow_SaveFailureOffersAnotherName`,
 `TestWriteValidFlow_FailedSaveThenEndOfInputWritesNothing`, `TestInitCmd_EndOfInputWritesNothing`,
 `TestInitCmd_GitignoreGoesToTheAfmRoot`, `TestEnsureGitignoreEntry`; `afm:cmd/afm/init.go` `writeValidFlow`, `saveDraft`;
 `afm:cmd/afm/init_prompts.go` `promptLine`
@@ -38,7 +38,7 @@ Evidence: `afm:cmd/afm/init_test.go` `TestWriteValidFlow_ManualEditOfTheDraftIsS
 ## Errors and rejections
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
-| RUN-E52 | stdin ends while waiting for the manual fix | error `flow.yaml not saved at <path>: input ended before the draft was fixed`; nothing written | `TestWriteValidFlow_EndOfInputIsAnError` |
+| RUN-E52 | stdin ends while waiting for the manual fix | error `flow.yaml not saved at <path>: input ended before the draft was fixed`; nothing written | `TestWriteValidFlow_EndOfInputWritesNothing` |
 | RUN-E53 | stdin ends during the wizard questions | error `input ended before the wizard finished`; nothing written | `TestInitCmd_EndOfInputWritesNothing` |
 
 ## Coverage gaps and discrepancies

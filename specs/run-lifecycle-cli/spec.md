@@ -42,7 +42,7 @@ Evidence: `afm:cmd/afm/run_mode_test.go` `TestRunMain_RefusedModeCreatesNothing`
 afm derives the engine policies `HumanControl` and `AssistantAvailable` from a positive API port, never from the
 mode; the mode is reported to clients as is.
 
-Evidence: `afm:cmd/afm/run_mode_test.go` `TestParseLaunchMode`, `TestLaunchModeValidate`;
+Evidence: `afm:cmd/afm/run_mode_test.go` `TestParseLaunchMode`, `TestRunMain_RefusedModeCreatesNothing`;
 `afm:cmd/afm/run_core_lifetime_test.go` `TestDockerReExec_CarriesModeAndPort`; `afm:cmd/afm/run_mode.go`;
 `afm:cmd/afm/run.go` `executeFlow`.
 

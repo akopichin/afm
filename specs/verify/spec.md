@@ -25,7 +25,7 @@ Verify runs only when the base completion check passes, the stage declares a
 non-empty `verify`, and the phase is implementation, review or autonomous. A
 planning phase and an empty spec never run verification.
 
-Evidence: engine:internal/orchestrator/gate_verify_test.go `TestGateWithVerify_ProbeFailsSkipsVerify`, `TestGateWithVerify_EmptyVerifyNeverRunsVerification`, `TestGateWithVerify_PlanningPhaseNeverGated`; engine:internal/orchestrator/verify.go `gateWithVerify`
+Evidence: engine:internal/verifyflow/gate_test.go `TestGateWithVerify_AutonomousGatesAfterSummaryProbe`, `TestGateWithVerify_PlanningPhaseNeverGated`; engine:internal/verifyflow/observability_test.go `TestGateWithVerify_EmptyVerifyEmitsNoNotices`; engine:internal/orchestrator/verify.go `gateWithVerify`
 
 #### VER-S01 Probe fails
 - GIVEN a stage with `verify: "go test ./..."` and no `.done`
@@ -74,14 +74,14 @@ Evidence: afm:contracts/flow/verify_test.go `TestVerifySpec_Scalar`, `TestVerify
 ### VER-R05 Verify is rejected on script and planning-only stages
 A `script:` stage or a planning-only stage cannot declare `verify`.
 
-Evidence: afm:contracts/flow/flow_test.go `TestValidateScriptCannotCombineWithVerify`, case "planning-only stage with verify rejected"; afm:contracts/flow/flow.go; engine:internal/orchestrator/verify_wiring_integration_test.go `TestIntegration_PlanningOnlyStageNeverInvokesVerify`
+Evidence: afm:contracts/flow/flow_test.go `TestValidateVerify_TableAtParseFileLevel`, case "planning-only stage with verify rejected"; afm:contracts/flow/flow.go; engine:internal/orchestrator/verify_wiring_integration_test.go `TestIntegration_PlanningOnlyStageNeverInvokesVerify`
 
 ### VER-R06 Text-only and cursor recipes rejected at preflight
 An AI step whose command resolves to a `type: openai` (text-only) or
 `type: cursor` recipe is rejected before the flow starts, naming stage, step and
 recipe type. Shell steps are not checked; other commands are not probed.
 
-Evidence: afm:contracts/config/verify_resolve_test.go `TestVerifyCommandRejection_TextOnlyRecipes`, `TestVerifyCommandRejection_CursorReasonIsAnUnverifiedVerdict`, `TestValidateVerifySpecs_IgnoresShellSteps`, `TestValidateVerifySpecs_CodexRecipeWithoutShim`
+Evidence: afm:contracts/config/verify_resolve_test.go `TestVerifyCommandRejection_TextOnlyRecipes`, `TestVerifyCommandRejection_CursorReasonIsAnUnverifiedVerdict`, `TestValidateVerifySpecs_IgnoresShellSteps`, `TestVerifyCommandRejection_Allowed`
 
 ### VER-R07 Steps run in order, fail-fast, no cross-attempt caching
 Steps run sequentially; the first non-passing step stops the pass and later
@@ -131,7 +131,7 @@ Evidence: engine:internal/orchestrator/verify_openquestion_test.go `TestRunWithR
 | ID | Condition | Observable result | Evidence |
 |----|-----------|-------------------|----------|
 | VER-E01 | Malformed `verify:` shape | flow parse error | afm:contracts/flow/verify_test.go `TestVerifySpec_EmptyObjectRejected` |
-| VER-E02 | `verify` on script / planning-only stage | flow validation error | afm:contracts/flow/flow_test.go `TestValidateScriptCannotCombineWithVerify` |
+| VER-E02 | `verify` on script / planning-only stage | flow validation error | afm:contracts/flow/flow_test.go `TestValidateVerify_TableAtParseFileLevel` |
 | VER-E03 | AI step on openai/cursor recipe | preflight error before flow start | afm:contracts/config/verify_resolve_test.go `TestValidateVerifySpecs_RejectsTextOnlyRecipe` |
 | VER-E04 | Verify storage write fails | verify error, stage not passed | engine:internal/orchestrator/verify_test.go `TestRunVerification_StorageFailureFailsClosed` |
 

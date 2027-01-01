@@ -25,7 +25,7 @@ A second `afm serve` exits 1 naming the first host's pid and endpoint. Default p
 written to `~/.afm/serve/host.json`. `--mcp-allow` accepts `reply,stages,approve,budget,runs` or `read`; default is all
 (CLI decision). Invalid flags or config fail at startup.
 
-Evidence: `afm:pkg/serve/app_test.go` `TestOpenRefusesASecondHostAndNamesTheFirst`, `TestEndpointIsPublishedInHostJSON`;
+Evidence: `afm:pkg/serve/app_test.go` `TestOpenRefusesASecondHostAndNamesTheFirst`;
 `afm:cmd/afm/serve_test.go` `TestServeRefusesASecondHost`, `TestServeRejectsBadFlagsAndConfig`; `afm:pkg/serve/gateway_test.go` `TestParseHostGroups`
 
 ### MCP-R22 Host owns only its state and never stops runs on its own exit
@@ -92,9 +92,9 @@ One upstream subscription per resource; a disconnecting host client releases its
 subscribers once; reconnect replays subscriptions of the same run id only; `Close` cancels forwarded calls and run sessions
 before host sessions, so a parked wait does not block shutdown.
 
-Evidence: `afm:pkg/serve/gateway_test.go` `TestSubscriptionsAreRelayedOncePerResource`, `TestDisconnectedHostClientReleasesItsSubscriptions`,
+Evidence: `afm:pkg/serve/gateway_test.go` `TestSubscriptionsAreRelayedOncePerResource`,
 `TestLostSessionNotifiesSubscribersOnce`, `TestGatewayCloseDoesNotWaitForParkedForwardedWaits`; `afm:pkg/serve/subscriptions_test.go`
-`TestRepeatDoesNotCarryOldRunSubscriptions`, `TestReconnectReplaysSubscriptionsOfTheSameRun`, `TestLastUnsubscribeCannotUndoANewerSubscribe`
+`TestRepeatDoesNotCarryOldRunSubscriptions`, `TestReconnectReplaysSubscriptionsOfTheSameRun`, `TestReleasedHostCannotUndoANewerSubscribe`, `TestLastUnsubscribeCannotUndoANewerSubscribe`
 
 ### MCP-R31 Loopback URLs only; transport errors never leak the URL
 All run URLs pass `ParseLoopbackURL` (http, loopback, no userinfo); redirects are not followed; transport failures surface as

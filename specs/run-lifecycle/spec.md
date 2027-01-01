@@ -86,8 +86,9 @@ until `Shutdown` or `Close` begins. A refused `Start`, an unpersisted `BeginRun`
 `Shutdown` leave it false; a finished workflow alone does not clear it.
 
 Evidence: `engine:internal/engine/ready_test.go` `TestRun_Ready`, `TestRun_NotReadyAfterRefusedStart`,
-`TestRun_NotReadyAfterTimedOutShutdown`, `TestRun_NotReadyWhileShutdownIsActive`,
-`TestRun_NotReadyUntilBeginRunPersisted`; `engine:internal/engine/run.go` `Ready`; `afm:docs/core-mode.md`.
+`TestRun_NotReadyWhileShutdownIsActive`,
+`TestRun_NotReadyUntilBeginRunPersisted`; `engine:internal/engine/shutdown_result_test.go`
+`TestShutdown_ExpiredContextKeepsItsCause`; `engine:internal/engine/run.go` `Ready`; `afm:docs/core-mode.md`.
 
 ### RUN-R06 Shutdown drains in a fixed order
 `Shutdown` closes admission, cancels the workflow and waits for it, waits for accepted commands, then drains the
@@ -113,9 +114,10 @@ call; it closes jobs journal, accounting and Store only when the run is drained,
 `ErrNotDrained` and keeps the journals open. `Close` is idempotent and safe concurrently; `Close` before `Start`
 releases the writer lock and keeps the run directory.
 
-Evidence: `engine:internal/engine/lifecycle_undrained_test.go` `TestShutdownClose_StuckAssistantKeepsStoresOpen`,
+Evidence: `engine:internal/engine/lifecycle_undrained_test.go`
 `TestShutdownClose_UndrainedBridgeKeepsStoresOpen`; `engine:internal/engine/lifecycle_model_test.go`
-`TestClose_DrainErrorStillReleasesAuxiliaries`, `TestClose_ConcurrentCloseReleasesOnce`;
+`TestClose_DrainErrorStillReleasesAuxiliaries`, `TestClose_ConcurrentCloseReleasesOnce`,
+`TestShutdown_CancelledShutdownThenDeferredIsBounded`;
 `engine:internal/engine/lifecycle_integration_test.go` `TestRunLifecycle_CloseBeforeStartReleasesRun`;
 `engine:internal/engine/run.go` `Close`, `closeStores`.
 
@@ -130,7 +132,7 @@ ends, remaining mesh waits are closed only if the run really finalized, the term
 (`finished`/`failed`/`interrupted`) is persisted, and lifecycle hooks are flushed. An interrupted run leaves
 pending waits pending and its interrupted turns are retried on resume.
 
-Evidence: `engine:internal/orchestrator/shutdown_test.go` `TestRun_CancelDrainsAgents`,
+Evidence: `engine:internal/orchestrator/shutdown_test.go` `TestSpawnStageAttempt_WaitAgentsBlocksUntilDone`,
 `TestSpawnAgent_WaitAgentsBlocksUntilDone`; `engine:internal/orchestrator/run_interrupt_test.go`
 `TestInterruptedRun_WaitsStayPendingAndResolveAfterResume`, `TestFinalizedRun_ClosesPendingWaits`,
 `TestInterruptedRun_TaskMidTurnIsRetriedOnResume`; `engine:examples/minimal/integration_test.go`
@@ -173,7 +175,7 @@ Evidence: `engine:internal/engine/boundary_test.go` `TestBoundary_EngineDoesNotI
 | RUN-E02 | `Start` after `Shutdown`/`Close` | `ErrClosed` | `TestClose_BeforeStartDoesNotAllowStart` |
 | RUN-E03 | `Wait` before `Start` | `ErrNotStarted` | `TestRunLifecycle_OpenWithoutStartAndDoubleClose` |
 | RUN-E04 | `Wait`/`Shutdown` after stores closed | `ErrClosed` | same |
-| RUN-E05 | `Close` while not drained | `ErrNotDrained` (wraps drain error), Store open | `TestShutdownClose_StuckAssistantKeepsStoresOpen` |
+| RUN-E05 | `Close` while not drained | `ErrNotDrained` (wraps drain error), Store open | `TestShutdown_CancelledShutdownThenDeferredIsBounded` |
 | RUN-E06 | Command after admission closed | `*Error{Kind: KindClosed}` | `TestBudgets_ShutdownClosesAdmission` |
 
 ## Coverage gaps and discrepancies

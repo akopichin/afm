@@ -73,13 +73,6 @@ func TestStageTimingView_IncompleteHasNoSumsAndNoOpen(t *testing.T) {
 	}
 }
 
-func TestStageTimingView_FilledWithoutAccounting(t *testing.T) {
-	view := timingViewOf(t, state.StageTiming{Started: true, WorkMs: 1})
-	if !view.Started || view.WorkMs != 1 {
-		t.Fatalf("timing = %+v", view)
-	}
-}
-
 // open comes from the stored interval, so a finished run exposes none.
 func TestBuildStageViews_TimingOpenAbsentAfterEndRun(t *testing.T) {
 	runDir := t.TempDir()

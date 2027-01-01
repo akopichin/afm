@@ -23,7 +23,7 @@ IDs continue the `MESH` family (R09–R18).
 ### MESH-R09 Send and thread selection
 `send` without a thread continues the sender's open conversation with exactly those recipients (newest untitled DM for one) or opens one in the same operation; `reply --in-reply-to` uses the replied message's thread. Concurrent first sends share one thread. A request id replays the original; the same id with different content is a typed conflict.
 
-Evidence: `engine:internal/orchestrator/agentcomm_agent_send_test.go` `TestSendFromAgent_ThreadlessDirectUsesNewestUntitledDM`, `TestSendFromAgent_ConcurrentStartsShareOneThread`, `TestSendFromAgent_ReplyWithoutThreadUsesTheRepliedMessagesThread`, `TestSendFromAgent_RetryAfterThreadClosedReplaysOriginal`; `engine:internal/orchestrator/agentcomm_admission_test.go` `TestSendFromAgent_ReusedRequestIDWithOtherMessageConflicts`
+Evidence: `engine:internal/orchestrator/agentcomm_agent_send_test.go` `TestSendFromAgent_ThreadlessDirectUsesNewestUntitledDM`, `TestSendFromAgent_ConcurrentStartsShareOneThread`, `TestSendFromAgent_RetryAfterThreadClosedReplaysOriginal`; `engine:internal/mesh/agent_send_test.go` `TestSendFromAgent_UserThreadlessDirectUsesUntitledDM`; `engine:internal/orchestrator/agentcomm_admission_test.go` `TestSendFromAgent_ReusedRequestIDWithOtherMessageConflicts`
 
 ### MESH-R10 Human member of every new conversation
 Agent-opened conversations, board-task messages and delegate result threads include the human, who is not addressed and whose inbox does not fill. Only agents count toward 8 members. Legacy threads without the human are continued, not split; a Discussion thread is never reused for an agent send.

@@ -26,7 +26,7 @@ Evidence: `afm:contracts/flow/flow_test.go` `TestParseFile_WarnsOnDeprecatedSupe
 ### FLOW-R02 Nested objects with custom decoders are strict
 `repeat`, `collaboration`, `team` members, stage `assistants` items and their `loop`, and `verify` steps reject unknown keys with an error naming the key (and, for team/assistants, the allowed keys). `collaboration.enabled` in a flow is rejected with a hint that the switch lives in `config.yaml`/`AFM_COLLABORATION`.
 
-Evidence: `afm:contracts/flow/flow_test.go` `TestParseFile_RepeatRejectsInvalid`, `TestParseFile_RejectsUnknownCollaborationField`; `afm:contracts/flow/team_test.go` `TestTeam_Rejected`; `afm:contracts/flow/assistants_test.go` `TestStageAssistants_UnknownKeySuggestsProfile`, `TestStageAssistants_LoopRejected`; `afm:contracts/flow/verify_test.go`; `afm:contracts/flow/flow.go` `RepeatConfig.unmarshalMapping`, `FlowCollaboration.UnmarshalYAML`
+Evidence: `afm:contracts/flow/flow_test.go` `TestParseFile_RepeatRejectsInvalid`, `TestParseFile_RejectsEnabledNextToCollaborationMode`; `afm:contracts/flow/team_test.go` `TestTeam_Rejected`; `afm:contracts/flow/assistants_test.go` `TestStageAssistants_UnknownKeySuggestsProfile`, `TestStageAssistants_LoopRejected`; `afm:contracts/flow/verify_test.go`; `afm:contracts/flow/flow.go` `RepeatConfig.unmarshalMapping`, `FlowCollaboration.UnmarshalYAML`
 
 #### FLOW-S02 Typo inside repeat
 - GIVEN `repeat: {max_cycle: 3}`
@@ -36,7 +36,7 @@ Evidence: `afm:contracts/flow/flow_test.go` `TestParseFile_RepeatRejectsInvalid`
 ### FLOW-R03 Explicit null is rejected where it would read as absent
 A bare `team:`, `repeat:`, `skills:`/`skills_dir:` (flow and stage), and `budget:` (flow, stage, team member, assistant) is an error, including a null reached through an alias, tag or `<<` merge; a direct key overrides a merged null.
 
-Evidence: `afm:contracts/flow/budget_test.go` `TestBudget_NullErrorNamesTheKey`, `TestBudget_RejectsNullThroughMerge`, `TestBudget_MergedValueAndOverrides`; `afm:contracts/flow/skills_test.go`; `afm:contracts/flow/flow.go` `rejectNullKey`, `rejectNullSkillKeys`, `rejectNullBudgetKeys`
+Evidence: `afm:contracts/flow/budget_test.go` `TestBudget_YAMLKeyIdentity`, `TestBudget_RejectsNullThroughMerge`, `TestBudget_MergedValueAndOverrides`; `afm:contracts/flow/skills_test.go`; `afm:contracts/flow/flow.go` `rejectNullKey`, `rejectNullSkillKeys`, `rejectNullBudgetKeys`
 
 ### FLOW-R04 Stage IDs are unique, path-safe and case-distinct
 Every stage ID matches `[A-Za-z0-9._-]+` and is not `.` or `..` (`StageIDSafe`); IDs are unique, and two IDs equal after lowercasing are rejected because they would share a session/Chrome profile on a case-insensitive filesystem. Dependencies stay case-sensitive.
@@ -56,7 +56,7 @@ Evidence: `afm:contracts/flow/flow_test.go` `TestValidateCycle`; `afm:cmd/afm/va
 ### FLOW-R06 Every stage has a way to produce work, and kinds do not mix
 A stage needs a planning agent, a `plan` path, `interactive`, `auto` or `script`. `auto` must be the only agent. `script` cannot be combined with agents, `command`, `interactive`, `plan`, `verify`, `buttons` or `assistants`. `verify` and `assistants` require an execution stage. Buttons need non-empty unique labels and non-empty prompts.
 
-Evidence: `afm:contracts/flow/flow_test.go` `TestValidateMissingPlan`, `TestValidateScriptCannotCombineWithAgents`, `TestValidateScriptCannotCombineWithVerify`, `TestValidateButtons_*`; `afm:contracts/flow/assistants_test.go` `TestStageAssistants_ScriptStageRejected`, `TestStageAssistants_PlanningOnlyStageRejected`, `TestStageAssistants_DuplicateProfileWithinStage`; `afm:contracts/flow/flow.go` `Flow.validate`
+Evidence: `afm:contracts/flow/flow_test.go` `TestValidateMissingPlan`, `TestValidateScriptCannotCombineWithAgents`, `TestValidateVerify_TableAtParseFileLevel`, `TestValidateButtons_*`; `afm:contracts/flow/assistants_test.go` `TestStageAssistants_ScriptStageRejected`, `TestStageAssistants_PlanningOnlyStageRejected`, `TestStageAssistants_DuplicateProfileWithinStage`; `afm:contracts/flow/flow.go` `Flow.validate`
 
 #### FLOW-S04 Verify on a planning-only stage
 - GIVEN a stage with only `agents: [planning]` and a `verify` block
@@ -97,7 +97,7 @@ Evidence: `engine:internal/engine/stage_control.go` `ValidStageID`; `engine:inte
 | FLOW-E04 | Unknown dependency | `stage "<a>" depends_on unknown stage "<b>"` | `TestValidateFlowFile_UnknownDependsOnReturnsError` |
 | FLOW-E05 | Cycle | `cycle detected involving stage "<id>"` | `TestValidateCycle` |
 | FLOW-E06 | No work source | `stage "<id>": must have planning agent, a plan path, or script` | `TestValidateMissingPlan` |
-| FLOW-E07 | Null budget | error naming the `budget` key | `TestBudget_NullErrorNamesTheKey` |
+| FLOW-E07 | Null budget | error naming the `budget` key | `TestBudget_YAMLKeyIdentity` |
 | FLOW-E11 | Invalid runtime-added stage | `graph.ValidationError` `<code>: <reason>` | `TestValidateDraftShape_RejectsUnsafeOrDuplicateID` |
 
 ## Coverage gaps and discrepancies

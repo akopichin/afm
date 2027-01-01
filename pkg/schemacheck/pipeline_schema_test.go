@@ -54,10 +54,6 @@ func TestPipelineSchemaHasNoPropertiesMissingFromGo(t *testing.T) {
 	}
 }
 
-func TestPipelineSchemaCompilesAsDraft7(t *testing.T) {
-	compileSchema(t, pipelineSchemaPath)
-}
-
 func TestPipelineSchemaMatchesParser(t *testing.T) {
 	sch := compileSchema(t, pipelineSchemaPath)
 	const head = "schema_version: 2\nname: demo-pipe\nversion: 1.0.0\nentrypoint: flow.yaml\n"

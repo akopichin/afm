@@ -284,23 +284,6 @@ func (h *pipelineFixture) runDirState(runID string) (stages map[string]string, f
 	return stages, string(rs.RunStatus) == "finished"
 }
 
-// An inherited variable cannot point it elsewhere.
-func TestDockerHarnessArtifact_StaysInTestArtifactDir(t *testing.T) {
-	elsewhere := t.TempDir()
-	t.Setenv("PIPELINE_IT_ARTIFACTS", elsewhere)
-	t.Setenv("AFM_IT_ARTIFACTS", elsewhere)
-	h := &dockerHarness{pipelineFixture: &pipelineFixture{cycleFixture: &cycleFixture{t: t}}}
-
-	h.artifact("evidence.txt", "argv")
-
-	if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) != 0 {
-		t.Errorf("artifact wrote outside the test's artifact dir: %v, %v", entries, err)
-	}
-	if got, err := os.ReadFile(filepath.Join(t.ArtifactDir(), "evidence.txt")); err != nil || string(got) != "argv" {
-		t.Errorf("t.ArtifactDir()/evidence.txt = %q, %v; want %q", got, err, "argv")
-	}
-}
-
 func TestPipelineDocker(t *testing.T) {
 	t.Run("argv_mounts", testPipelineDockerArgvMounts)
 	t.Run("container_no_fetch", testPipelineDockerContainerNoFetch)

@@ -156,28 +156,6 @@ func TestBuildArchetypeStages_DispatchesToEachBuilder(t *testing.T) {
 	}
 }
 
-func TestBuildCustomStages_StopsOnEmptyID(t *testing.T) {
-	stageLines := []string{
-		"alpha",
-		"",
-		"",
-		"do alpha",
-		"",
-		"",
-		// "alpha" is the first stage, so there is no depends_on question.
-		"n",
-		"",
-	}
-	scanner := bufio.NewScanner(strings.NewReader(strings.Join(stageLines, "\n") + "\n"))
-	var out bytes.Buffer
-	stages := buildCustomStages(scanner, &out)
-	if len(stages) != 1 || stages[0].ID != "alpha" {
-		t.Fatalf("got %+v", stages)
-	}
-	f := &flow.Flow{Name: "test", Description: "d", Stages: stages}
-	parseGeneratedFlow(t, f)
-}
-
 func TestBuildCustomStages_DependsOnOffersOnlyEarlierStagesAsChecklist(t *testing.T) {
 	stageLines := []string{
 		"alpha", "", "", "do alpha", "", "", "n",

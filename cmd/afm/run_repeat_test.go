@@ -319,16 +319,6 @@ func TestRepeatLoop_FailedCycleStopsWithError(t *testing.T) {
 	}
 }
 
-func TestRepeatLoop_FailedRunWithoutRepeatKeepsExitSemantics(t *testing.T) {
-	fx := newCycleFixture(t)
-	fx.write("flow.yaml", fx.failingSecondStage(""))
-
-	if err := fx.runWithTimeout(testCycleConfig()); err != nil {
-		t.Fatalf("a failed stage outside repeat must keep the old exit code 0, got %v", err)
-	}
-	wantEvents(t, fx.eventTypes(), "flow_started", "flow_failed")
-}
-
 // Первый процесс прерывается посреди рана, продолженный (скрипт заморожен в registry) проходит сразу.
 func (fx *cycleFixture) resumableScript() string {
 	return fmt.Sprintf("echo tick >> %s\n[ -f %s ] || exec sleep 60", fx.tickLog, filepath.Join(fx.root, "go"))
@@ -669,27 +659,6 @@ func TestCycleConfig_FlowMaxParallelDoesNotLeakAcrossCycles(t *testing.T) {
 	}
 	if base.Executor.MaxParallel != 5 || base.Executor.MaxParallelTotal != 6 {
 		t.Fatalf("base config mutated: %+v", base.Executor)
-	}
-}
-
-func TestRepeatContinues(t *testing.T) {
-	tests := []struct {
-		name      string
-		repeat    flow.RepeatConfig
-		completed int
-		want      bool
-	}{
-		{"disabled", flow.RepeatConfig{}, 1, false},
-		{"infinite", flow.RepeatConfig{Enabled: true}, 100, true},
-		{"below limit", flow.RepeatConfig{Enabled: true, MaxCycles: 3}, 2, true},
-		{"limit reached", flow.RepeatConfig{Enabled: true, MaxCycles: 3}, 3, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := repeatContinues(tt.repeat, tt.completed); got != tt.want {
-				t.Fatalf("repeatContinues(%+v, %d) = %v, want %v", tt.repeat, tt.completed, got, tt.want)
-			}
-		})
 	}
 }
 

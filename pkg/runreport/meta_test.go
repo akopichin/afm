@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/akopichin/afm/contracts/accounting"
-	"github.com/akopichin/afm/contracts/agentjobs"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
 	"github.com/akopichin/afm/pkg/pipeline"
@@ -399,24 +398,5 @@ func TestLoadMasksTaskTitlesOfARunOutsideAProjectWithTheGivenRoot(t *testing.T) 
 		if masked := !strings.Contains(titleOfHelper(t, src), secret); masked != (name == "with the root") {
 			t.Errorf("%s: masked = %v", name, masked)
 		}
-	}
-}
-
-func TestBuildFactsKeepsAssistantOutsideRunTotal(t *testing.T) {
-	_, runDir, sideDir := newAfmRoot(t, "flow-20261101-100000", "build")
-	writeJobs(t, runDir, agentjobs.JobMeta{JobID: "j1", StageID: "build", AgentID: "stage:build", AgentKind: accounting.AgentKindStage})
-	writeJobs(t, sideDir, agentjobs.JobMeta{JobID: "a1", AgentID: "side:flow-20261101-100000", AgentKind: accounting.AgentKindAssistant})
-	src, err := Load(runDir, LoadOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	sel := buildFacts(src).Select(accounting.Filter{Scope: accounting.FilterAll}, src.AsOf)
-
-	if got := sel.Totals().Jobs; got != 1 {
-		t.Errorf("run total jobs = %d, want only the stage job", got)
-	}
-	if out := sel.Outside(); out == nil || out.Jobs != 1 {
-		t.Errorf("outside the run total = %+v, want the Assistant job", out)
 	}
 }

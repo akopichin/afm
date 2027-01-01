@@ -28,7 +28,7 @@ From-set must contain the current status; `fail` is allowed from any non-termina
 sink; `failed` is left only by `manual_retry` (→ `pending`).
 
 Evidence: engine:internal/orchestrator/bus/fsm_test.go `TestFSM_Apply_LegalTransitions`,
-`TestFSM_Apply_IllegalReturnsApplyFalse`, `TestFSM_DoneIsAbsoluteSink`, `TestFSM_FailedTerminalExceptManualRetry`;
+`TestFSM_DoneIsAbsoluteSink`, `TestFSM_FailedTerminalExceptManualRetry`;
 engine:internal/orchestrator/bus/fsm.go `NewFSM`; afm:contracts/state/statuses.go `AllStatuses`
 
 #### STG-S01 Illegal event is a no-op
@@ -41,7 +41,7 @@ A transition is applied by the Store under its lock against the current status (
 `ExpectEpoch`, `ExpectStageSeq`, `Fence`) and is journaled before any side effect. A CAS miss or a closed Store
 returns not-applied; a journal write failure is storage-fatal and stops the run.
 
-Evidence: engine:internal/orchestrator/bus/fsm_test.go `TestFSM_CasRejectsStaleTransition`,
+Evidence: engine:internal/orchestrator/bus/fsm_test.go
 `TestFSM_Apply_ExpectFromRefusesAnotherStatus`, `TestFSM_Apply_AfterStoreClosed_IsBenignNotFatal`;
 engine:internal/orchestrator/orchestrator.go `triggerChecked`; engine:internal/orchestrator/race_fixes_test.go
 `TestCompleteStage_LostCASSkipsSideEffects`
@@ -60,7 +60,7 @@ A pending stage starts planning (or, without planning, is activated to `ready`) 
 `done`; `ready → running` also requires deps done. Only the winner of the durable `start_planning`/`start_run`
 CAS spawns work. `eager_planning: true` starts planning at flow start; implementation still waits for deps.
 
-Evidence: engine:internal/orchestrator/integration_test.go `TestIntegration_SequentialDependencies`,
+Evidence: engine:internal/orchestrator/integration_test.go
 `TestIntegration_PlanningWaitsForDependencies`, `TestIntegration_EagerPlanningStartsImmediately`,
 `TestIntegration_PrePlannedStageWaitsForDeps`; engine:internal/orchestrator/scheduling.go
 `startPlanningForUnblocked`, `startReadyStage`, `activatePrePlannedStage`

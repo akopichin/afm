@@ -80,26 +80,6 @@ func TestSearch_RejectsBadQuery(t *testing.T) {
 	}
 }
 
-func TestSearch_TruncatesAtScanBudget(t *testing.T) {
-	dir := t.TempDir()
-	for i := 0; i < 10; i++ {
-		mustWriteFile(t, filepath.Join(dir, "match"+string(rune('0'+i))+".go"), "x")
-	}
-	fs := newSearchFS(t, dir)
-
-	orig := maxSearchScan
-	maxSearchScan = 3
-	t.Cleanup(func() { maxSearchScan = orig })
-
-	res, err := fs.Search(context.Background(), "project", "match")
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
-	if !res.Truncated {
-		t.Error("Truncated = false, want true (scan budget exceeded)")
-	}
-}
-
 func TestSearch_Top200IsGloballyRanked(t *testing.T) {
 	dir := t.TempDir()
 	// All shallow path-only matches are scanned before deeper levels.

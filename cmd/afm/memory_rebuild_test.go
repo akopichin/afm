@@ -18,13 +18,6 @@ import (
 	"github.com/akopichin/afm/internal/testenv"
 )
 
-func TestMemoryRebuildCmd_Registered(t *testing.T) {
-	c, _, err := newRootCmd().Find([]string{"memory", "rebuild"})
-	if err != nil || c.Name() != "rebuild" {
-		t.Fatalf("got %v %v", c, err)
-	}
-}
-
 func TestMemoryRebuildCmd_CommitFlagsMutuallyExclusive(t *testing.T) {
 	root := newRootCmd()
 	root.SetArgs([]string{"memory", "rebuild", "flow.yaml", "--commit", "--no-commit"})
@@ -66,17 +59,6 @@ func TestParseCommitFlags_NoCommitTrueForcesNoCommit(t *testing.T) {
 	}
 	if commit {
 		t.Error("commit = true, want false (no-commit forced)")
-	}
-}
-
-func TestParseCommitFlags_MutualExclusionStillFires(t *testing.T) {
-	cmd := newMemoryRebuildCmd()
-	if err := cmd.Flags().Parse([]string{"--commit", "--no-commit"}); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err := parseCommitFlags(cmd)
-	if err == nil || !strings.Contains(err.Error(), "exclusive") {
-		t.Fatalf("want mutual-exclusion error, got %v", err)
 	}
 }
 

@@ -24,7 +24,7 @@ declaration replaces a profile default as a whole.
 
 Evidence: `afm:contracts/budget/spec_test.go` `TestParseTokens`, `TestParseMoney`, `TestSpecValidate`;
 `afm:contracts/flow/budget_test.go` `TestBudget_ParsesInEveryFlowContainer`, `TestBudget_RejectsInvalidDeclarations`,
-`TestBudget_NullErrorNamesTheKey`; `afm:contracts/config/collaboration_budget_test.go` `TestProfileBudget_ParsesAndReplacesAsWhole`;
+`TestBudget_YAMLKeyIdentity`; `afm:contracts/config/collaboration_budget_test.go` `TestProfileBudget_ParsesAndReplacesAsWhole`;
 `engine:internal/orchestrator/budget_scope_test.go` `TestBudgetProfileInstancesHaveSeparateCountersAndExplicitReplacesProfile`
 
 #### BUD-S20 Bare budget

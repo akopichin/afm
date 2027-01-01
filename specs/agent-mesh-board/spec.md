@@ -28,12 +28,12 @@ Evidence: `engine:internal/orchestrator/agentcomm_board_access_test.go` `TestBoa
 ### MESH-R61 Board facts
 Publishing creates version 1 or updates with `--expected-version`; an older version is `stale_revision`, and only the key's author may update it. Publishing wakes pending `board_key` waits; retries under the same request id stay idempotent.
 
-Evidence: `engine:internal/orchestrator/agentcomm_board_test.go` `TestMesh_PublishFirstVersionThenStaleRevisionRejected`, `TestMesh_PublishRejectsUnauthorizedNonOwner`, `TestMesh_PublishWakesPendingBoardWait`, `TestMesh_PublishRetryAfterResolvingWaitStaysIdempotent`
+Evidence: `engine:internal/orchestrator/agentcomm_board_test.go` `TestMesh_PublishFirstVersionThenStaleRevisionRejected`, `TestMesh_PublishRejectsUnauthorizedNonOwner`, `TestMesh_PublishRetryAfterResolvingWaitStaysIdempotent`; `engine:internal/orchestrator/run_interrupt_test.go` `TestInterruptedRun_WaitsStayPendingAndResolveAfterResume`
 
 ### MESH-R62 Board protocol per run
 A fresh run records `typed_v1` before any agent starts; a resumed run without it stays legacy forever. Typed task operations are refused in a legacy run; in a typed run `task/…` keys are typed-only (`board publish` refused, `board get` omits them), in a legacy run they are ordinary facts.
 
-Evidence: `engine:internal/orchestrator/agentcomm_board_tasks_test.go` `TestBoardTaskDisabledForLegacyRun`; `engine:internal/orchestrator/agentcomm_board_tasks_messages_test.go` `TestPublishRejectsTaskNamespaceInTypedRun`, `TestPublishAllowsTaskNamespaceInLegacyRun`; `afm:docs/collaboration-journal.md` (Board task records)
+Evidence: `engine:internal/orchestrator/agentcomm_board_tasks_test.go` `TestBoardTaskDisabledForLegacyRun`; `engine:internal/orchestrator/agentcomm_board_tasks_messages_test.go` `TestPublishRejectsTaskNamespaceInTypedRun`; `engine:internal/orchestrator/agentcomm_board_publish_test.go` `TestPublish_NotifyNeverFailsThePublish`; `afm:docs/collaboration-journal.md` (Board task records)
 
 ### MESH-R63 Typed task state and rights
 Task status derives from active assignments (Todo / In progress / Done); one active assignment per participant per task. Rights: create — anyone; assign/release/reopen/edit — a manager; claim — any agent when no active assignment (assign+start in one change); start/progress/done — the assignment's own participant. Every change except create needs `--expected-version`; stale → `stale_revision`. The actor comes only from the token, never the body.
@@ -53,7 +53,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_board_tasks_messages_test.go` 
 ### MESH-R65 Assignment messages and coordinator notices
 Assigning to someone else sends the assignee a message in the same commit; if it cannot be delivered the assignment is refused (rechecked at commit). Claims and self-assignments send nothing. Done/release/reopen by a non-coordinator notifies the coordinator in a new conversation of its own (opened anew when the old one is full); an undeliverable notice is skipped (`notice_skipped`) and the change still commits; a user coordinator gets none. Replay never duplicates notices.
 
-Evidence: `engine:internal/orchestrator/agentcomm_board_tasks_messages_test.go` `TestBoardTaskAssignSendsMessageAtomically`, `TestBoardTaskAssignRejectsUndeliverable`, `TestBoardTaskAssignRecheckedAtCommit`, `TestBoardTaskSelfAssignAndClaimNoMessage`, `TestBoardTaskDoneNotifiesCoordinator`, `TestBoardTaskNoticeSkippedStillCommits`, `TestBoardTaskNoNoticeWhenCoordinatorIsUser`, `TestBoardTaskReplayNoDuplicateNotice`, `TestBoardTaskCoordinatorNoticeOpensOwnThreadWhenConversationFull`
+Evidence: `engine:internal/orchestrator/agentcomm_board_tasks_messages_test.go` `TestBoardTaskAssignSendsMessageAtomically`, `TestBoardTaskAssignRejectsUndeliverable`, `TestBoardTaskAssignRecheckedAtCommit`, `TestBoardTaskNoNoticeForCoordinatorOrUser`, `TestBoardTaskDoneNotifiesCoordinator`, `TestBoardTaskNoticeSkippedStillCommits`, `TestBoardTaskNoNoticeWhenCoordinatorIsUser`, `TestBoardTaskReplayNoDuplicateNotice`, `TestBoardTaskCoordinatorNoticeOpensOwnThreadWhenConversationFull`
 
 #### MESH-S61 Coordinator waits for done
 - GIVEN a coordinator created and assigned a task, then waited `addressed_message` without thread
@@ -83,7 +83,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_human_member_test.go` `TestPub
 ### MESH-R70 Discussion posts and mirror
 A Discussion post never changes stage FSM. It is committed together with its mirror in the stage's mesh thread (same message id) in one operation; the round limit is enforced before any write; an unmirrorable author still writes the discussion message. Requires collaboration enabled.
 
-Evidence: `engine:internal/orchestrator/agentcomm_discussion_test.go` `TestDiscussion_MirroredIntoMeshThreadWithSameID`, `TestDiscussion_RoundLimitEnforcedBeforeMeshWrite`, `TestDiscussion_SecondPostReusesTheSameThread`, `TestDiscussion_UnmirrorableAuthorStillWritesDiscussionMessage`; `engine:internal/orchestrator/discussion.go` `PostDiscussionMessage`
+Evidence: `engine:internal/orchestrator/agentcomm_discussion_test.go` `TestDiscussion_MirroredIntoMeshThreadWithSameID`, `TestDiscussion_RoundLimitEnforcedBeforeMeshWrite`, `TestDiscussion_UnmirrorableAuthorStillWritesDiscussionMessage`; `engine:internal/orchestrator/agentcomm_messages_wiring_test.go` `TestMesh_DiscussionPostAfterTitleUpdateKeepsOpeningDescriptor`; `engine:internal/orchestrator/discussion.go` `PostDiscussionMessage`
 
 ### MESH-R71 Mentions, interrupt, finished stages
 Mentions deliver to the mentioned participant and mirror its reply; unknown or unreachable mentions are rejected. An interrupt intent is durable: it restarts a live agent with the question, goes into the first prompt when none is live, survives a crash, and loses to a concurrent Pause. A human post wakes a stage waiting for a colleague; posts to a finished stage are recorded and marked unanswered/undeliverable.

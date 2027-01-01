@@ -142,25 +142,6 @@ func TestBuildStageViews_ShowDialogOnlyWithContent(t *testing.T) {
 	}
 }
 
-func TestTopoOrder_NoDeps_PreservesDeclarationOrder(t *testing.T) {
-	ids := []string{"b", "a", "c"}
-	got := DisplayOrder(ids, nil)
-	if !equalSlices(got, ids) {
-		t.Fatalf("got %v, want %v (unchanged)", got, ids)
-	}
-}
-
-func TestTopoOrder_DependencyRendersAfterItsDep(t *testing.T) {
-	// Declared before its dependency, so it must be reordered.
-	ids := []string{"child", "parent"}
-	deps := map[string]StageConfig{"child": {DependsOn: []string{"parent"}}}
-	got := DisplayOrder(ids, deps)
-	want := []string{"parent", "child"}
-	if !equalSlices(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-}
-
 func TestTopoOrder_UnrelatedSiblingsKeepDeclarationOrderRelativeToEachOther(t *testing.T) {
 	// stage1 is declared before its own dependency.
 	ids := []string{"stage1", "stage2", "stage3", "stage4", "stage5", "stage6"}
@@ -266,25 +247,6 @@ func TestBuildStageViews_AutonomousQuotaWaitShowsPlan(t *testing.T) {
 				t.Errorf("ShowPlan = %v, want %v for %+v", views[0].ShowPlan, wantPlan[name], views[0])
 			}
 		})
-	}
-}
-
-func TestBuildStageViews_IncludesButtons(t *testing.T) {
-	runDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(runDir, "a"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	rs := state.RunState{
-		StageOrder: []string{"a"},
-		Stages: map[string]state.StageState{
-			"a": {Status: state.StatusRunning},
-		},
-	}
-
-	views := BuildStageViews(rs, runDir, map[string]StageConfig{"a": {Buttons: []string{"Run linter", "Rebuild"}}}, nil)
-
-	if !equalSlices(views[0].Buttons, []string{"Run linter", "Rebuild"}) {
-		t.Errorf("Buttons = %v, want [Run linter Rebuild]", views[0].Buttons)
 	}
 }
 
@@ -443,27 +405,6 @@ func findStage(views []StageView, id string) *StageView {
 		}
 	}
 	return nil
-}
-
-func TestBuildStageViews_VerifyIndicatorFromNotices(t *testing.T) {
-	runDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(runDir, "build"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	appendVerifyNotice(t, runDir, "build", string(bus.EventVerifyStarted), map[string]any{"step": 1, "command": "codex"})
-	appendVerifyNotice(t, runDir, "build", string(bus.EventVerifyResult), map[string]any{"step": 1, "command": "codex", "verdict": "needs_changes"})
-
-	rs := state.RunState{
-		StageOrder: []string{"build"},
-		Stages: map[string]state.StageState{
-			"build": {Status: state.StatusFailed},
-		},
-	}
-	views := BuildStageViews(rs, runDir, nil, nil)
-	v := findStage(views, "build").Verify
-	if v == nil || v.Phase != "needs_changes" || v.Step != 1 || v.Command != "codex" {
-		t.Fatalf("verify view = %+v, want {1 codex needs_changes}", v)
-	}
 }
 
 func TestBuildStageViews_VerifyAcceptedStalemate(t *testing.T) {

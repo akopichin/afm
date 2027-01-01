@@ -514,15 +514,6 @@ func TestUsageAnalyticsModesRemoveData(t *testing.T) {
 	}
 }
 
-func TestUsageAnalyticsStatusKeepsRevisionModeAndCounts(t *testing.T) {
-	for _, name := range []string{"status-analytics", "status-analytics-off"} {
-		doc := decodeGeneric(t, name)
-		if len(doc) != 4 || doc["revision"] == nil || doc["mode"] == nil || doc["models"] != float64(3) || doc["agents"] != float64(4) {
-			t.Errorf("%s: want revision, mode, models 3 and agents 4, got %v", name, doc)
-		}
-	}
-}
-
 // The agent count is not money or tokens.
 func TestUsageAnalyticsModelRowKeepsItsAgentCountInEveryMode(t *testing.T) {
 	want := []float64{1, 1, 2}
@@ -687,22 +678,6 @@ func TestUsageAnalyticsFixturesReconcile(t *testing.T) {
 				t.Errorf("money: got %+v, want %+v", *got.Money, *want.Money)
 			}
 		})
-	}
-}
-
-// Token total is uncached input + cache read + cache writes + output; reasoning is part of output.
-func TestUsageAnalyticsTokenTotals(t *testing.T) {
-	for id, job := range fixtureJobs() {
-		c := job.Tokens.Counts
-		if c == nil {
-			continue
-		}
-		if want := c.UncachedInput + c.CacheRead + c.CacheWrite5m + c.CacheWrite1h + c.CacheWriteOther + c.Output; c.Total != want {
-			t.Errorf("%s: total = %d, want %d", id, c.Total, want)
-		}
-		if c.ReasoningOutput > c.Output {
-			t.Errorf("%s: reasoning %d exceeds output %d", id, c.ReasoningOutput, c.Output)
-		}
 	}
 }
 

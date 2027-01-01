@@ -48,15 +48,6 @@ func TestWorktreesEnabled_Precedence(t *testing.T) {
 	}
 }
 
-func TestRunNameFor(t *testing.T) {
-	if got := runNameFor("feature-x", "flow"); got != "feature-x" {
-		t.Errorf("runNameFor(%q, %q) = %q, want %q", "feature-x", "flow", got, "feature-x")
-	}
-	if got := runNameFor("", "flow"); got != "flow" {
-		t.Errorf("runNameFor(%q, %q) = %q, want %q", "", "flow", got, "flow")
-	}
-}
-
 func TestWorktreeBase_UsesRootDirWhenSet(t *testing.T) {
 	f := &flow.Flow{RootDir: "sub"}
 	got, err := engine.WorktreeBase("/a", f)

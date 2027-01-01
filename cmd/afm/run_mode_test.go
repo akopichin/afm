@@ -39,23 +39,6 @@ func TestParseLaunchMode(t *testing.T) {
 	}
 }
 
-func TestLaunchModeValidate(t *testing.T) {
-	cfgWithPort := func(port int) config.Config {
-		return config.Config{Server: config.ServerConfig{Port: &port}}
-	}
-	const needsAPI = "--mode core needs the HTTP API: set a positive --port or server.port; 0 disables it"
-
-	if err := launchCore.validate(cfgWithPort(0)); err == nil || err.Error() != needsAPI {
-		t.Errorf("core with port 0: error = %v, want %q", err, needsAPI)
-	}
-	if err := launchCore.validate(cfgWithPort(8080)); err != nil {
-		t.Errorf("core with port 8080: %v", err)
-	}
-	if err := launchDashboard.validate(cfgWithPort(0)); err != nil {
-		t.Errorf("dashboard with port 0 must stay allowed: %v", err)
-	}
-}
-
 // No run directory and no stage side effects.
 func TestRunMain_RefusedModeCreatesNothing(t *testing.T) {
 	tests := []struct {

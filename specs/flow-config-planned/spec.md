@@ -14,7 +14,7 @@
 ### FLOW-R60 Templates and insertion points are checked before a run
 A template is validated like a stage, and its pack, when it has one, is expanded like that of a stage. An insertion point sets only `id`, `name`, `depends_on`, `stages_from` and `max_stages`; the stage it names must be in its `depends_on`, and no `inputs` may name it. Templates in a flow without a point are a warning, and so is a point in a flow without templates. `max_stages` defaults to 20. A flow without these fields is read as before.
 
-Evidence: afm: `contracts/flow/templates_test.go` `TestParseTemplatesAndInsertionPoint`, `TestValidateLinksOfInsertionPoints`, `TestValidateTemplateLikeStage`, `TestParseFile_WarnsOnTemplatesWithoutInsertionPoint`, `TestNewFieldsAreOmittedWhenUnset`; afm: `cmd/afm/validate_templates_test.go` `TestValidateFlowFile_InsertionPointWithoutTemplatesWarns`
+Evidence: afm: `contracts/flow/templates_test.go` `TestParseTemplatesAndInsertionPoint`, `TestValidateLinksOfInsertionPoints`, `TestValidateTemplateLikeStage`, `TestParseFile_WarnsOnTemplatesWithoutInsertionPoint`; afm: `contracts/flow/budget_json_test.go` `TestBudgetAbsentJSONIsByteIdentical`; afm: `cmd/afm/validate_templates_test.go` `TestValidateFlowFile_InsertionPointWithoutTemplatesWarns`
 
 #### FLOW-S60.1 Everything a template needs is prepared up front
 - GIVEN a command, a recipe, a verify command, a skill and a hook that only a template names

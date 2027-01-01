@@ -86,7 +86,7 @@ other stages, messages, helper activity and a restart with the same data dir do 
 committed approval reports `approval_stale`; the result is not a deduplication receipt.
 
 Evidence: engine:internal/orchestrator/approval_test.go `TestConditionalApproval_PlanBytesDefineRevision`,
-`TestConditionalApproval_OtherActivityKeepsRevision`, `TestConditionalApproval_RepeatAfterSuccessIsStale`,
+`TestConditionalApproval_OtherActivityKeepsRevision`, `TestConditionalApproval_ConcurrentClientsOneTransition`,
 `TestConditionalApproval_RevisionOfAnotherRunIsStale`; engine:internal/engine/approval_integration_test.go
 `TestConditionalApproval_RestartKeepsRevision`, `TestConditionalApproval_ReviseMakesRevisionStale`
 

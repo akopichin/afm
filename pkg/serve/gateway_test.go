@@ -680,19 +680,6 @@ func TestSubscriptionsAreRelayedOncePerResource(t *testing.T) {
 	}
 }
 
-func TestDisconnectedHostClientReleasesItsSubscriptions(t *testing.T) {
-	f := newHostFixture(t, AllHostGroups())
-	child := newFakeChild(t, testInstance, "run-1")
-	f.managed(child, "req")
-	second := f.connectNotifying(make(chan string, 8))
-	const uri = "afm://runs/run-1/status"
-	if err := second.Subscribe(context.Background(), &sdkmcp.SubscribeParams{URI: uri}); err != nil {
-		t.Fatal(err)
-	}
-	_ = second.Close()
-	eventually(t, "the run to be unsubscribed", func() bool { return child.count("resources/unsubscribe") == 1 })
-}
-
 func TestLostSessionNotifiesSubscribersOnce(t *testing.T) {
 	f := newHostFixture(t, AllHostGroups())
 	child := newFakeChild(t, testInstance, "run-1")

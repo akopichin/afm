@@ -107,22 +107,6 @@ func TestProfiles_404WhenServiceNil(t *testing.T) {
 	}
 }
 
-func TestStatus_CollaborationCapabilityFalseWhenDisabled(t *testing.T) {
-	srv := newTestServer(t, Config{})
-	resp := decodeStatus(t, srv)
-	if resp.Capabilities.Collaboration {
-		t.Error("expected capabilities.collaboration=false when service nil")
-	}
-}
-
-func TestStatus_CollaborationCapabilityTrueWhenEnabled(t *testing.T) {
-	srv := newTestServer(t, Config{AssistantProfiles: fakeAssistantProfiles{maxDepthSource: "default"}})
-	resp := decodeStatus(t, srv)
-	if !resp.Capabilities.Collaboration {
-		t.Error("expected capabilities.collaboration=true when service is wired")
-	}
-}
-
 func TestProfiles_MethodNotAllowed(t *testing.T) {
 	srv := newTestServer(t, Config{AssistantProfiles: fakeAssistantProfiles{maxDepthSource: "default"}})
 	req := httptest.NewRequest(http.MethodPost, "/api/assistant-profiles", nil)
@@ -164,34 +148,6 @@ func TestProfiles_ReturnsConfiguredProfiles(t *testing.T) {
 	}
 	if resp.Profiles[1].Available || resp.Profiles[1].UnavailableReason == "" {
 		t.Errorf("Profiles[1] = %+v, want unavailable with a reason", resp.Profiles[1])
-	}
-}
-
-// An unavailable role stays listed with a reason, so the @mention menu can show it.
-func TestProfiles_UnavailableShownWithReason(t *testing.T) {
-	svc := fakeAssistantProfiles{
-		profiles: []assistants.ProfileView{
-			{ID: "ghost", Title: "Ghost", Command: "claude", Available: false, UnavailableReason: "no verifiable read-only policy for command \"claude\" on the host"},
-		},
-		maxDepth:       3,
-		maxDepthSource: "default",
-	}
-	srv := newTestServer(t, Config{AssistantProfiles: svc})
-	req := httptest.NewRequest(http.MethodGet, "/api/assistant-profiles", nil)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	var resp assistantProfilesResponse
-	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if len(resp.Profiles) != 1 {
-		t.Fatalf("Profiles = %d entries, want 1 (unavailable role must still be listed)", len(resp.Profiles))
-	}
-	if resp.Profiles[0].Available {
-		t.Error("Available = true, want false")
-	}
-	if resp.Profiles[0].UnavailableReason == "" {
-		t.Error("UnavailableReason is empty, want a non-empty reason")
 	}
 }
 

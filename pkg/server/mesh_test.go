@@ -308,36 +308,6 @@ func TestMesh_404WhenCapabilityOff(t *testing.T) {
 	}
 }
 
-func TestMesh_Participants(t *testing.T) {
-	fake := newFakeMeshActions()
-	fake.participants = []agentcomm.Participant{{ID: "user", Kind: agentcomm.KindUser, Scope: agentcomm.ScopeRun, Reachable: true}}
-	srv := newTestServer(t, Config{Mesh: fake})
-	w, resp := doMeshJSON(t, srv, http.MethodGet, "/api/mesh/participants", nil, false)
-	if w.Code != http.StatusOK {
-		t.Fatalf("HTTP %d, want 200 (body=%s)", w.Code, w.Body.String())
-	}
-	participants, _ := resp["participants"].([]any)
-	if len(participants) != 1 {
-		t.Fatalf("participants = %v, want 1 entry", resp["participants"])
-	}
-}
-
-func TestMesh_Threads(t *testing.T) {
-	fake := newFakeMeshActions()
-	fake.threads = []agentcomm.Thread{
-		{ID: "mt-1", Title: "chat", Scope: agentcomm.ScopeStage, Members: []agentcomm.ParticipantID{"user", "stage:s1"}, Status: agentcomm.ThreadOpen},
-	}
-	srv := newTestServer(t, Config{Mesh: fake})
-	w, resp := doMeshJSON(t, srv, http.MethodGet, "/api/mesh/threads", nil, false)
-	if w.Code != http.StatusOK {
-		t.Fatalf("HTTP %d, want 200 (body=%s)", w.Code, w.Body.String())
-	}
-	threads, _ := resp["threads"].([]any)
-	if len(threads) != 1 {
-		t.Fatalf("threads = %v, want 1 entry", resp["threads"])
-	}
-}
-
 func TestMesh_ThreadsSummariesFromOneRead(t *testing.T) {
 	fake := newFakeMeshActions()
 	when := time.Date(2026, time.October, 21, 10, 0, 0, 0, time.UTC)

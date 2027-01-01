@@ -25,7 +25,7 @@ transient (rate limit, server, network) up to 15 retries; an unrecognized failur
 a process that could not start fails at once. Delay is `5s·2^attempt` capped at 60s, minus up to 20% jitter.
 
 Evidence: engine:internal/orchestrator/retry_budget_test.go `TestTransportRetryDecision_BudgetBoundaries`,
-`TestRunWithRetry_UnknownErrorUsesLimitedBudget`, `TestRunWithRetry_KnownTransientUsesFullBudget`,
+`TestRunWithRetry_UnknownErrorUsesLimitedBudget`, `TestRunWithRetry_UnknownErrorOnLastAllowedAttemptStillFails`,
 `TestRunWithRetry_StartFailureFailsImmediately`, `TestRunWithRetry_NoticeShowsActualDelay`;
 engine:internal/orchestrator/retry_backoff_test.go `TestBackoffFor_Schedule`, `TestJittered_WithinBounds`;
 engine:internal/orchestrator/retry.go `MaxRetries`, `MaxUnknownRetries`, `backoffFor`
@@ -53,7 +53,7 @@ or replans; `running`/`revising` restart (revising with its feedback); `retrying
 by probe when no verify); `awaiting_user_input` and `hook_failed` resume their wait; `awaiting_assistants`
 re-checks the gate. A fresh start runs the before-hook; a resumed agent does not.
 
-Evidence: engine:internal/orchestrator/recovery_auto_test.go `TestAutoRecover_ResumesFailedStageWithoutManualRetry`,
+Evidence: engine:internal/orchestrator/recovery_auto_test.go `TestAutoRecover_RespectsDependsOnOrder`,
 `TestAutoRecover_Disabled_LeavesFailedStageUntouched`; engine:internal/orchestrator/integration_resume_test.go
 `TestIntegration_ResumeFromRetrying`, `TestIntegration_ResumeFromPlanningWithExistingPlan`,
 `TestIntegration_ResumeFromRevising`; engine:internal/engine/restart_integration_test.go

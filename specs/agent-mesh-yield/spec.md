@@ -25,7 +25,7 @@ Evidence: `afm:cmd/afm/run_agent_mesh_wait_test.go` `TestAgentMeshWait_IsDecided
 ### MESH-R48 Yield parks instead of completing
 A stage turn that exits with an open wait parks in `awaiting_peer` (no false completion, no retry as incomplete); a helper/run-agent turn parks in `waiting_peer`, releasing its slot, not as a protocol error. Without an open wait behaviour is unchanged. A held (paused) waiting task does not resume until Continue; cancelling a parked task works.
 
-Evidence: `engine:internal/orchestrator/agentcomm_yield_test.go` `TestRunWithRetry_MeshWaitParksAwaitingPeerNotFalseCompletion`, `TestRunWithRetry_NoOpenWaitKeepsExistingBehavior`; `engine:internal/orchestrator/agentcomm_peer_test.go` `TestHelperYield_ParksWaitingPeerNotProtocolError`, `TestHelperYield_ReleasesSlotForQueuedPeer`, `TestPauseTask_HeldWaitingPeerDoesNotResumeUntilContinue`, `TestCancelTask_CancelsTaskParkedInWaitingPeer`
+Evidence: `engine:internal/orchestrator/agentcomm_yield_test.go` `TestRunWithRetry_MeshWaitParksAwaitingPeerNotFalseCompletion`, `TestRunWithRetry_NoOpenWaitKeepsExistingBehavior`; `engine:internal/orchestrator/agentcomm_peer_test.go` `TestHelperYield_ReleasesSlotForQueuedPeer`, `TestPauseTask_HeldWaitingPeerDoesNotResumeUntilContinue`, `TestCancelTask_CancelsTaskParkedInWaitingPeer`
 
 #### MESH-S47 Stage yields
 - GIVEN a stage agent whose `afm agent wait` returned `yield`
@@ -35,7 +35,7 @@ Evidence: `engine:internal/orchestrator/agentcomm_yield_test.go` `TestRunWithRet
 ### MESH-R49 Continuation on answer
 A reply (or wait ending) resumes a parked stage exactly once with a "peer replied" / "wait ended" continuation; concurrent resume attempts start one turn; a resume when not parked is a no-op. Separate `peer_waits` are alternatives, a batch is all-of.
 
-Evidence: `engine:internal/orchestrator/agentcomm_yield_test.go` `TestMesh_SendWakesStageWaitAndPublishesPeerReplied`, `TestMesh_ResumeAfterPeerReply_NoOpWhenNotAwaitingPeer`; `engine:internal/orchestrator/agentcomm_peer_test.go` `TestTryResumePeer_ConcurrentCallsResumeExactlyOnce`, `TestHelperWait_ResumesOnReplyAndCompletes`; `engine:internal/orchestrator/agentcomm_continuation_test.go` `TestPeerContinuation_BatchItemsAreAllOfAndOtherWaitsAnyOf`
+Evidence: `engine:internal/orchestrator/agentcomm_yield_test.go` `TestMesh_SendWakesStageWaitAndPublishesPeerReplied`; `engine:internal/orchestrator/agentcomm_peer_question_test.go` `TestMesh_ResumeAfterPeerQuestion_NoOpWhenNotAwaitingPeer`; `engine:internal/orchestrator/agentcomm_peer_test.go` `TestTryResumePeer_ConcurrentCallsResumeExactlyOnce`, `TestHelperWait_ResumesOnReplyAndCompletes`; `engine:internal/orchestrator/agentcomm_continuation_test.go` `TestPeerContinuation_BatchItemsAreAllOfAndOtherWaitsAnyOf`
 
 ### MESH-R50 Answers before exit
 An answer (or wait end) arriving before the yielding process exits still yields a new turn rather than completion; an answer the agent already read in that turn is not a reason for another turn; a wait already `ready` at registration does not make the turn a yield.

@@ -23,7 +23,7 @@ At orchestrator construction the run records `client.command` and each initial s
 with config references, never secret values). A stage added during the run may only use a command in this
 set; a nil set rejects every command.
 
-Evidence: `engine:internal/execprep/execprep_test.go` `TestJournal_StoresConfigRefsNotSecretValues`, `TestSet_NilIsFailClosed`; `engine:internal/orchestrator/execprep_wire_test.go` `TestBuildPreparedCommandSet_UnconfiguredCommandNotPrepared`; `engine:internal/orchestrator/graph/dynamic_test.go` `TestDynamic_CommandMustBePrepared`
+Evidence: `engine:internal/execprep/execprep_test.go` `TestJournal_StoresConfigRefsNotSecretValues`, `TestSet_NilIsFailClosed`; `engine:internal/orchestrator/execprep_wire_test.go` `TestIsCommandPrepared_DelegatesToBuiltSet`; `engine:internal/orchestrator/graph/dynamic_test.go` `TestDynamic_CommandMustBePrepared`
 
 ### EXE-R40 Two container predicates
 `InContainer()` is true in afm's own or any foreign container; it disables Docker mode (no nested re-exec)

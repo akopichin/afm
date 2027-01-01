@@ -21,7 +21,7 @@ read-only). A claude-type client needs auth for the container. The container alw
 `find a completed run of flow "X" [in worktree "Y"] in <runs>: no matching run found`.
 
 Evidence: afm:cmd/afm/memory_rebuild_docker_test.go `TestRebuildDockerReExec_SkippedWhenDockerDisabled`,
-`TestRebuildDockerReExec_SkippedWhenInDocker`, `TestRebuildDockerReExec_ClaudeCommandRequiresAuth`,
+`TestRebuildDockerReExec_ClaudeCommandRequiresAuth`,
 `TestRebuildDockerArgs_ReconstructsFromOptions`, `TestRebuildDockerPreflight_RelativePathOutsideRootFails`, `TestRebuildDockerMemoryWritable_ExternalPathFailsEvenIfMounted`, `TestRebuildHandler_DockerEnabled_SkipsReExecInsideContainer`;
 afm:cmd/afm/memory_rebuild_docker.go
 

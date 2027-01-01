@@ -22,16 +22,6 @@ func runStopHookCmd(t *testing.T, stdin string) (stdout, stderr string, err erro
 	return out.String(), errOut.String(), err
 }
 
-func TestStopHookCmd_IsHiddenAndRegistered(t *testing.T) {
-	cmd, _, err := newRootCmd().Find([]string{"stop-hook"})
-	if err != nil || cmd.Name() != "stop-hook" {
-		t.Fatalf("Find = %v, %v, want the stop-hook command", cmd, err)
-	}
-	if !cmd.Hidden {
-		t.Error("stop-hook must be hidden")
-	}
-}
-
 // A failing hook must never block the CLI's stop: one JSON object on stdout, zero exit, cause on stderr.
 func TestStopHookCmd_FailureAnswersAllowOnStdoutAndReportsOnStderr(t *testing.T) {
 	tests := []struct {

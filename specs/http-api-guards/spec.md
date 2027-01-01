@@ -21,7 +21,7 @@
 Owner-wait routes require the owner bearer token and agent-mesh routes the agent bearer; these refusals are
 identical in core and dashboard.
 
-Evidence: `afm:pkg/server/local_guard_test.go` `TestLocalGuardMatrix`, `TestLocalGuardIgnoresBindAddress`,
+Evidence: `afm:pkg/server/local_guard_test.go` `TestLocalGuardMatrix`,
 `TestLocalGuardLimitsBody`; `afm:pkg/server/approval_test.go` `TestApprovalGuardedByLocalHost`;
 `afm:cmd/afm/core_mode_integration_test.go` `TestCoreMode_TransportRefusals`; `afm:pkg/server/local_guard.go`
 `LocalGuard`, `originAllowed`

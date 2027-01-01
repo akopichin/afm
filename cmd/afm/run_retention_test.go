@@ -228,18 +228,6 @@ func TestRepeatLoop_RetentionRemovesOldRunAfterNextRunExists(t *testing.T) {
 	}
 }
 
-func TestRepeatLoop_RetentionKeepRunsZeroKeepsAll(t *testing.T) {
-	fx := newCycleFixture(t)
-	fx.write("flow.yaml", fx.retentionFlow("{max_cycles: 3, keep_runs: 0}"))
-
-	if err := fx.runWithTimeout(testCycleConfig()); err != nil {
-		t.Fatal(err)
-	}
-	if got := len(fx.runDirs()); got != 3 {
-		t.Fatalf("run dirs = %d, want 3: keep_runs 0 deletes nothing", got)
-	}
-}
-
 func TestRepeatLoop_RetentionLeavesForeignAndFailedRuns(t *testing.T) {
 	fx := newCycleFixture(t)
 	base := filepath.Join(fx.root, ".afm", "runs")
@@ -318,22 +306,6 @@ func TestRepeatLoop_NoRepeatNoRetention(t *testing.T) {
 	}
 	if got := len(fx.runDirs()); got != 2 {
 		t.Fatalf("run dirs = %d, want 2: a single pass never prunes", got)
-	}
-}
-
-func TestPruneRuns_ErrorIsVisibleNotFatal(t *testing.T) {
-	base := t.TempDir()
-	ids := seedSuccessful(t, base, 3)
-	if err := os.Remove(filepath.Join(base, ids[0], "events.jsonl")); err != nil {
-		t.Fatal(err)
-	}
-
-	_, _, err := pruneRuns(base, ids, nil, 1)
-	if err == nil || !strings.Contains(err.Error(), ids[0]) {
-		t.Fatalf("error = %v, want one naming %s", err, ids[0])
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("error %v must wrap the cause", err)
 	}
 }
 

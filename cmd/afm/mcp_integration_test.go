@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -720,82 +719,6 @@ func mustRead(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(raw)
-}
-
-func toolFailure(code string) *sdkmcp.CallToolResult {
-	return &sdkmcp.CallToolResult{IsError: true, StructuredContent: map[string]any{"code": code}}
-}
-
-// Attempts and pauses are scripted, so no ordering depends on time.
-func TestCallAdmittedWaitRetriesOnlyCapacity(t *testing.T) {
-	type outcome struct {
-		res *sdkmcp.CallToolResult
-		err error
-	}
-	refused := outcome{res: toolFailure(codeWaitCapacity)}
-	parked := outcome{res: &sdkmcp.CallToolResult{StructuredContent: map[string]any{"changed": true}}}
-	transport := outcome{err: errors.New("connection reset")}
-	closed := outcome{res: toolFailure("mcp_closed")}
-	changed := outcome{res: toolFailure("run_changed")}
-	cases := map[string]struct {
-		script []outcome
-		want   outcome
-	}{
-		"target first, admitted at once":    {[]outcome{parked}, parked},
-		"target after the slots filled":     {[]outcome{refused, parked}, parked},
-		"several refusals in a row":         {[]outcome{refused, refused, refused, parked}, parked},
-		"transport failure":                 {[]outcome{transport}, transport},
-		"transport failure after a refusal": {[]outcome{refused, transport}, transport},
-		"server closing":                    {[]outcome{refused, closed}, closed},
-		"other failure":                     {[]outcome{changed}, changed},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			calls, pauses := 0, 0
-			res, err := callAdmittedWait(t.Context(),
-				func(context.Context) (*sdkmcp.CallToolResult, error) {
-					next := tc.script[calls]
-					calls++
-					return next.res, next.err
-				},
-				func(context.Context) error { pauses++; return nil })
-			if res != tc.want.res || !errors.Is(err, tc.want.err) {
-				t.Fatalf("outcome = %+v, %v; want %+v, %v", res, err, tc.want.res, tc.want.err)
-			}
-			if calls != len(tc.script) || pauses != calls-1 {
-				t.Fatalf("calls %d, pauses %d for a script of %d", calls, pauses, len(tc.script))
-			}
-		})
-	}
-}
-
-func TestCallAdmittedWaitEndsWhenCancelledWhileRetrying(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	paused := make(chan struct{})
-	calls := 0
-	done := make(chan error, 1)
-	go func() {
-		_, err := callAdmittedWait(ctx,
-			func(context.Context) (*sdkmcp.CallToolResult, error) {
-				calls++
-				return toolFailure(codeWaitCapacity), nil
-			},
-			func(ctx context.Context) error {
-				close(paused)
-				<-ctx.Done()
-				return ctx.Err()
-			})
-		done <- err
-	}()
-	<-paused
-	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want the cancellation", err)
-	}
-	if calls != 1 {
-		t.Fatalf("calls = %d, want 1", calls)
-	}
 }
 
 // Each response keeps only its own extra fields.

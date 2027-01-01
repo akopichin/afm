@@ -48,7 +48,7 @@ Evidence: afm:contracts/lifecyclehooks/validate_test.go `TestValidateLayer`; afm
 A hook matches an event when it is in `events` (or `events: all`) and not in
 `skip_events`, and, for a stage hook, the event belongs to its stage.
 
-Evidence: afm:contracts/lifecyclehooks/validate_test.go `TestMatches`, `TestRegisteredHookScope`; afm:contracts/lifecyclehooks/dispatcher_test.go `TestDispatcher_FlowRepeatedSelector`
+Evidence: afm:contracts/lifecyclehooks/validate_test.go `TestMatches`; afm:contracts/lifecyclehooks/dispatcher_test.go `TestDispatcher_RoutesAndBuildsEventIDs`, `TestDispatcher_FlowRepeatedSelector`
 
 ### HOOK-R33 Env names and refs are validated
 `env` keys must match `[A-Za-z_][A-Za-z0-9_]*`, must not start with `AFM_`

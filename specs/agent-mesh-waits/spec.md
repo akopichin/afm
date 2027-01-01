@@ -21,7 +21,7 @@ On-completion helper start rules — [`../helpers-lifecycle/spec.md`](../helpers
 ### MESH-R30 Wait never blocks
 `afm agent wait` registers a durable wait and returns at once: `ready` if the condition already holds, otherwise `yield` (end the turn). Conditions: `reply_to`, `reply_to_all`, `addressed_message`, `task_result`, `board_key`, `stage_status`; a missing parameter yields a hint naming the flag.
 
-Evidence: `engine:host/agent_test.go` `TestAgentCLI_Wait_NeverBlocksAndReportsYieldOrReady`, `TestAgentWait_HelpExplainsOutcomes`; `engine:internal/orchestrator/agentcomm_wait_test.go` `TestMesh_WaitAlreadySatisfiedIsReadyImmediately`, `TestMesh_ReplyToWithoutAnyMessageIDKeepsTheConditionHint`; `engine:host/agent.go` `NewAgentWaitCmd`
+Evidence: `engine:host/agent_test.go` `TestAgentWait_SingleReplyToIsUnchanged`, `TestAgentWait_HelpExplainsOutcomes`; `engine:internal/orchestrator/agentcomm_wait_test.go` `TestMesh_ReplyToWithoutAnyMessageIDKeepsTheConditionHint`; `engine:internal/orchestrator/agentcomm_deadline_test.go` `TestMesh_CloseRemainingMeshWaits_IsIdempotentAndLeavesSatisfiedWaitsAlone`; `engine:host/agent.go` `NewAgentWaitCmd`
 
 #### MESH-S30 Reply already there
 - GIVEN a request whose recipient already replied

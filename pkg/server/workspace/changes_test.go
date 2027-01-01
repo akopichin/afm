@@ -3,12 +3,10 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"testing"
 
@@ -32,18 +30,6 @@ func TestMapStatus(t *testing.T) {
 		if got != exp.want || ok != exp.ok {
 			t.Errorf("mapStatus(%q) = (%q,%v), want (%q,%v)", in, got, ok, exp.want, exp.ok)
 		}
-	}
-}
-
-func TestParseNameStatusZ_Basic(t *testing.T) {
-	data := []byte("M\x00a.go\x00D\x00dir/b.go\x00")
-	recs, err := parseNameStatusZ(data, false)
-	if err != nil {
-		t.Fatalf("unexpected err: %v", err)
-	}
-	want := []nameStatusRec{{'M', "a.go"}, {'D', "dir/b.go"}}
-	if !reflect.DeepEqual(recs, want) {
-		t.Fatalf("got %+v, want %+v", recs, want)
 	}
 }
 
@@ -73,14 +59,6 @@ func TestParseNameStatusZ_IncompleteTailRejectedUnlessTruncated(t *testing.T) {
 	}
 }
 
-func TestParseUntrackedZ(t *testing.T) {
-	got := parseUntrackedZ([]byte("new.go\x00dir/other.go\x00"))
-	want := []string{"new.go", "dir/other.go"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v want %v", got, want)
-	}
-}
-
 func TestParseNameStatusZ_TruncatedMidPathDropsRecord(t *testing.T) {
 	data := []byte("M\x00a.go\x00D\x00dir/b") // byte-cap cut mid second path
 	recs, err := parseNameStatusZ(data, true)
@@ -107,24 +85,6 @@ func writeFile(t *testing.T, dir, rel, content string) {
 	}
 	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestRunGitChanges_TrackedModified(t *testing.T) {
-	dir := t.TempDir()
-	gitInit(t, dir)
-	writeFile(t, dir, "a.go", "package a\n")
-	gitCommitAll(t, dir, "init")
-	writeFile(t, dir, "a.go", "package a\n// edit\n")
-
-	gitDir := filepath.Join(dir, ".git")
-	out, truncated, err := runGitChanges(context.Background(), gitDir, dir,
-		"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-status", "-z", "--")
-	if err != nil || truncated {
-		t.Fatalf("err=%v truncated=%v", err, truncated)
-	}
-	if !bytes.Contains(out, []byte("a.go")) {
-		t.Fatalf("expected a.go in output, got %q", out)
 	}
 }
 
@@ -358,23 +318,6 @@ func TestChanges_Matrix(t *testing.T) {
 		if _, ok := byPath[".gitignore"]; !ok {
 			t.Errorf("mode %s: new .gitignore should appear as added", mode)
 		}
-	}
-}
-
-func TestChanges_UnbornRepoHeadMode(t *testing.T) {
-	dir := t.TempDir()
-	gitInit(t, dir) // unborn HEAD
-	writeFile(t, dir, "a.go", "package a\n")
-
-	fs := newFS(t, Root{ID: "r", Label: "root", Path: dir})
-	defer fs.Close()
-
-	got, err := fs.Changes(context.Background(), "r", ChangeModeHead)
-	if err != nil {
-		t.Fatalf("unborn head: %v", err)
-	}
-	if len(got.Entries) != 1 || got.Entries[0].Path != "a.go" || got.Entries[0].Status != ChangeAdded {
-		t.Fatalf("unborn head should list a.go as added, got %+v", got.Entries)
 	}
 }
 

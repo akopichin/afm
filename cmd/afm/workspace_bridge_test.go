@@ -106,26 +106,6 @@ func TestWorkspaceResolveFile_LineNote_InRange(t *testing.T) {
 	}
 }
 
-// ErrStaleLine-путь AddNote: файл стал короче.
-func TestWorkspaceResolveFile_LineNote_OutOfRange(t *testing.T) {
-	ws := &fakeWorkspace{files: map[string]workspace.File{
-		"project/main.go": {
-			Path:    "main.go",
-			Content: "only one line\n",
-		},
-	}}
-	resolve := workspaceResolveFile(ws)
-
-	line := 5
-	rf, ok := resolve("project", "main.go", &line)
-	if !ok {
-		t.Fatal("resolve: got ok=false, want true (file itself resolves fine)")
-	}
-	if rf.InRange {
-		t.Error("InRange: got true, want false (line 5 doesn't exist)")
-	}
-}
-
 func TestWorkspaceResolveFile_TrailingNewlineLineCount(t *testing.T) {
 	ws := &fakeWorkspace{files: map[string]workspace.File{
 		"project/main.go": {

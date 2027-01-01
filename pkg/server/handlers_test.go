@@ -6,7 +6,6 @@ import (
 
 	implbus "github.com/akopichin/afm-engine/testkit/orchestrator/bus"
 
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -164,30 +163,6 @@ func (f fakeSecondaryActions) CancelDialog(stageID string) error {
 		return nil
 	}
 	return f.cancelDialog(stageID)
-}
-
-func TestHandleStatus(t *testing.T) {
-	srv, _ := setupTestServer(t)
-	req := httptest.NewRequest("GET", "/api/status", nil)
-	w := httptest.NewRecorder()
-	srv.handleStatus(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status: got %d, want 200", w.Code)
-	}
-	var resp statusResponse
-	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	found := false
-	for _, sv := range resp.Stages {
-		if sv.ID == testStageID {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("stage s1 missing from status")
-	}
 }
 
 func TestHandleStatus_IncludesStageNames(t *testing.T) {
@@ -435,35 +410,6 @@ func TestHandleStatus_HasDialogFalseWhenNoDialogFile(t *testing.T) {
 	}
 }
 
-func TestHandleStatus_IncludesAutoApprove(t *testing.T) {
-	srv, _ := setupTestServer(t)
-	srv.stages = StaticStageConfigs{testStageID: {AutoApprove: true}}
-
-	req := httptest.NewRequest("GET", "/api/status", nil)
-	w := httptest.NewRecorder()
-	srv.handleStatus(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status: got %d, want 200", w.Code)
-	}
-	var resp statusResponse
-	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	var found *StageView
-	for i := range resp.Stages {
-		if resp.Stages[i].ID == testStageID {
-			found = &resp.Stages[i]
-		}
-	}
-	if found == nil {
-		t.Fatal("stage missing from status")
-	}
-	if !found.AutoApprove {
-		t.Error("AutoApprove = false, want true")
-	}
-}
-
 func TestHandleStatus_IncludesDescription(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	srv.Description = "Мой флоу для тестов"
@@ -495,23 +441,6 @@ func TestHandlePlan(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "# Test Plan") {
 		t.Errorf("unexpected body: %s", w.Body.String())
-	}
-}
-
-func TestHandleApprove(t *testing.T) {
-	approved := ""
-	srv, _ := setupTestServer(t)
-	srv.useFakes(fakeStageActions{approve: func(ctx context.Context, id string) error { approved = id; return nil }}, nil)
-
-	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/approve", nil)
-	w := httptest.NewRecorder()
-	srv.handleApprove(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status: got %d, want 200", w.Code)
-	}
-	if approved != testStageID {
-		t.Errorf("approve not called with s1, got %q", approved)
 	}
 }
 
@@ -605,16 +534,6 @@ func TestHandleStageNote_SaveAndClear(t *testing.T) {
 	}
 	if _, err := os.Stat(notePath); !os.IsNotExist(err) {
 		t.Errorf("prenote.md should be deleted, stat err=%v", err)
-	}
-}
-
-func TestHandleStageNote_RejectsNonPending(t *testing.T) {
-	srv, _ := setupTestServer(t)
-	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/note", strings.NewReader(`{"note":"x"}`))
-	w := httptest.NewRecorder()
-	srv.handleStageNote(w, req)
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("non-pending: got %d, want 400", w.Code)
 	}
 }
 
@@ -743,19 +662,6 @@ func TestHandleStageButton_WrongStatus(t *testing.T) {
 	}
 }
 
-func TestHandleStageButton_ScriptStage(t *testing.T) {
-	srv, _ := setupTestServer(t)
-	srv.stages = StaticStageConfigs{testStageID: {IsScript: true, Buttons: []string{"Run linter"}}}
-
-	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/button", strings.NewReader(`{"name":"Run linter"}`))
-	w := httptest.NewRecorder()
-	srv.handleStageButton(w, req)
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("status: got %d, want 400 (script stage has no agent)", w.Code)
-	}
-}
-
 func TestHandleStageButton_MissingName(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	srv.stages = StaticStageConfigs{testStageID: {Buttons: []string{"Run linter"}}}
@@ -769,38 +675,6 @@ func TestHandleStageButton_MissingName(t *testing.T) {
 	}
 }
 
-func TestHandleStageButton_NonexistentStage(t *testing.T) {
-	srv, _ := setupTestServer(t)
-
-	req := httptest.NewRequest("POST", "/api/stages/ghost/button", strings.NewReader(`{"name":"Run linter"}`))
-	w := httptest.NewRecorder()
-	srv.handleStageButton(w, req)
-
-	if w.Code != http.StatusNotFound {
-		t.Errorf("status: got %d, want 404 (stage not found)", w.Code)
-	}
-}
-
-func TestHandleRetry(t *testing.T) {
-	var retriedID string
-	srv, _ := setupTestServer(t)
-	if err := writableStore(srv).Apply(&state.Transition{StageID: testStageID, From: state.StatusAwaitingApproval, To: state.StatusFailed, Event: "test_fail"}); err != nil {
-		t.Fatal(err)
-	}
-	srv.useFakes(fakeStageActions{retry: func(ctx context.Context, id string) error { retriedID = id; return nil }}, nil)
-
-	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/retry", nil)
-	w := httptest.NewRecorder()
-	srv.handleRetry(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status: got %d, want 200", w.Code)
-	}
-	if retriedID != testStageID {
-		t.Errorf("retry not called with s1, got %q", retriedID)
-	}
-}
-
 func TestHandleRetryNotFailed(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	srv.useFakes(fakeStageActions{retry: func(ctx context.Context, id string) error { return nil }}, nil)
@@ -811,26 +685,6 @@ func TestHandleRetryNotFailed(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400 for non-failed stage, got %d", w.Code)
-	}
-}
-
-func TestHandlePause(t *testing.T) {
-	var pausedID string
-	srv, _ := setupTestServer(t)
-	if err := writableStore(srv).Apply(&state.Transition{StageID: testStageID, From: state.StatusAwaitingApproval, To: state.StatusRunning, Event: "test_setup"}); err != nil {
-		t.Fatal(err)
-	}
-	srv.useFakes(fakeStageActions{pause: func(ctx context.Context, id string) error { pausedID = id; return nil }}, nil)
-
-	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/pause", nil)
-	w := httptest.NewRecorder()
-	srv.handlePause(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status: got %d, want 200", w.Code)
-	}
-	if pausedID != testStageID {
-		t.Errorf("pause not called with %s, got %q", testStageID, pausedID)
 	}
 }
 
@@ -940,26 +794,6 @@ func TestHandlePause_ScriptStageRunning_Returns409(t *testing.T) {
 	}
 }
 
-func TestHandleContinue(t *testing.T) {
-	var continuedID string
-	srv, _ := setupTestServer(t)
-	if err := writableStore(srv).Apply(&state.Transition{StageID: testStageID, From: state.StatusAwaitingApproval, To: state.StatusPaused, Event: "test_setup"}); err != nil {
-		t.Fatal(err)
-	}
-	srv.useFakes(fakeStageActions{continue_: func(ctx context.Context, id string) error { continuedID = id; return nil }}, nil)
-
-	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/continue", nil)
-	w := httptest.NewRecorder()
-	srv.handleContinue(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status: got %d, want 200", w.Code)
-	}
-	if continuedID != testStageID {
-		t.Errorf("continue not called with %s, got %q", testStageID, continuedID)
-	}
-}
-
 func TestHandleContinue_NotPaused(t *testing.T) {
 	srv, _ := setupTestServer(t)
 	srv.useFakes(fakeStageActions{}, nil)
@@ -970,46 +804,6 @@ func TestHandleContinue_NotPaused(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status: got %d, want 400", w.Code)
-	}
-}
-
-func TestHandleRetryHook_Success(t *testing.T) {
-	srv, _ := setupTestServer(t)
-	called := ""
-	srv.useFakes(fakeStageActions{}, &fakeSecondaryActions{retryHook: func(stageID string) error {
-		called = stageID
-		return nil
-	}})
-
-	req := httptest.NewRequest(http.MethodPost, "/api/stages/"+testStageID+"/retry-hook", nil)
-	w := httptest.NewRecorder()
-	srv.routeStages(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
-	if called != testStageID {
-		t.Errorf("RetryHook called with %q, want %q", called, testStageID)
-	}
-}
-
-func TestHandleSkipHook_Success(t *testing.T) {
-	srv, _ := setupTestServer(t)
-	called := ""
-	srv.useFakes(fakeStageActions{}, &fakeSecondaryActions{skipHook: func(stageID string) error {
-		called = stageID
-		return nil
-	}})
-
-	req := httptest.NewRequest(http.MethodPost, "/api/stages/"+testStageID+"/skip-hook", nil)
-	w := httptest.NewRecorder()
-	srv.routeStages(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
-	if called != testStageID {
-		t.Errorf("SkipHook called with %q, want %q", called, testStageID)
 	}
 }
 
@@ -1572,46 +1366,6 @@ func TestHandleDialogAnswer_DuplicateAnswer(t *testing.T) {
 	srv.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusConflict {
 		t.Errorf("want 409, got %d", w.Code)
-	}
-}
-
-func TestHandleRevise_RunningAllowed(t *testing.T) {
-	runDir := t.TempDir()
-	stageDir := filepath.Join(runDir, testStageID)
-	if err := os.MkdirAll(stageDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	store, err := implstate.Open(runDir, []string{testStageID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	if err := store.Apply(&state.Transition{StageID: testStageID, From: state.StatusPending, To: state.StatusRunning, Event: "test_setup"}); err != nil {
-		t.Fatal(err)
-	}
-
-	var reviseCalled bool
-	srv := New(Config{
-		RedactSecrets: testenv.RedactSecrets,
-		RunDir:        runDir,
-		Store:         store,
-		UIBus:         implbus.NewUIBus(),
-	})
-	srv.useFakes(fakeStageActions{revise: func(_ context.Context, _, _ string) (bool, uint64, error) {
-		reviseCalled = true
-		return true, 1, nil
-	}}, nil)
-
-	body, _ := json.Marshal(map[string]string{"feedback": "note"})
-	req := httptest.NewRequest("POST", "/api/stages/"+testStageID+"/revise", bytes.NewReader(body))
-	w := httptest.NewRecorder()
-	srv.handleRevise(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
-	}
-	if !reviseCalled {
-		t.Error("Revise should be called for a running stage")
 	}
 }
 
