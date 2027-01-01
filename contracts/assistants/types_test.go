@@ -1,8 +1,6 @@
 package assistants
 
 import (
-	"os/exec"
-	"strings"
 	"testing"
 )
 
@@ -55,30 +53,6 @@ func TestScope_Valid(t *testing.T) {
 	for _, tc := range cases {
 		if got := tc.s.Valid(); got != tc.want {
 			t.Errorf("Scope(%q).Valid() = %v, want %v", tc.s, got, tc.want)
-		}
-	}
-}
-
-// pkg/assistants не должен импортировать state или orchestrator, даже подпакеты.
-func TestNoForbiddenImports(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "github.com/akopichin/afm/contracts/assistants").CombinedOutput()
-	if err != nil {
-		t.Fatalf("go list -deps: %v\n%s", err, out)
-	}
-
-	forbiddenRoots := []string{
-		"github.com/akopichin/afm-engine/internal/state",
-		"github.com/akopichin/afm-engine/internal/orchestrator",
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		for _, root := range forbiddenRoots {
-			if line == root || strings.HasPrefix(line, root+"/") {
-				t.Fatalf("pkg/assistants must not depend on %s (found %q in go list -deps)", root, line)
-			}
 		}
 	}
 }

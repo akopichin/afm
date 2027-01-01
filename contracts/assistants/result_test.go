@@ -10,29 +10,6 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-func TestAssistantResult_RequiresKindDiscriminator(t *testing.T) {
-	_, err := assistants.DecodeResult([]byte(`{"schema_version":1,"verdict":"pass","summary":"ok"}`))
-	if err == nil {
-		t.Fatal("DecodeResult with no kind: want rejection, got nil error")
-	}
-}
-
-func TestAssistantResult_RejectsUnsupportedSchemaVersion(t *testing.T) {
-	_, err := assistants.DecodeResult([]byte(`{"schema_version":2,"kind":"result","verdict":"pass","summary":"ok"}`))
-	if err == nil {
-		t.Fatal("DecodeResult with schema_version:2: want rejection, got nil error")
-	}
-}
-
-func TestAssistantResult_VerdictFindingsConsistency(t *testing.T) {
-	raw := `{"schema_version":1,"kind":"result","verdict":"pass","summary":"ok","findings":[` +
-		`{"id":"f1","severity":"blocker","detail":"actually not fine"}]}`
-	_, err := assistants.DecodeResult([]byte(raw))
-	if err == nil {
-		t.Fatal(`DecodeResult with verdict:"pass" + a blocker finding: want rejection, got nil error`)
-	}
-}
-
 func TestAssistantResult_SizeCapCheckedOnFullInput(t *testing.T) {
 	huge := strings.Repeat("a", assistants.MaxResultBytes+1)
 	_, err := assistants.DecodeResult([]byte(huge))

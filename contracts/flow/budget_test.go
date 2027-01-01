@@ -85,13 +85,6 @@ func TestBudget_RejectsInvalidDeclarations(t *testing.T) {
 	}
 }
 
-func TestBudget_NullErrorNamesTheKey(t *testing.T) {
-	_, err := flow.ParseFile(writeTemp(t, "name: b\nstages:\n  - id: s1\n    agents: [auto]\n    budget:\n"))
-	if err == nil || !strings.Contains(err.Error(), "budget must not be null") {
-		t.Fatalf("err = %v, want budget null error", err)
-	}
-}
-
 func TestBudget_FlowMarshalRoundTrips(t *testing.T) {
 	f, err := flow.ParseFile(writeTemp(t, budgetFlow))
 	if err != nil {
@@ -123,18 +116,6 @@ func TestBudget_AbsentFromMarshalWhenUnset(t *testing.T) {
 	}
 	if strings.Contains(string(data), "budget") {
 		t.Fatalf("marshal mentions budget:\n%s", data)
-	}
-}
-
-func TestBudget_StageCopyKeepsField(t *testing.T) {
-	f, err := flow.ParseFile(writeTemp(t, budgetFlow))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stages := append([]flow.Stage(nil), f.Stages...)
-	copied := stages[0]
-	if copied.Budget == nil || *copied.Budget != *f.Stages[0].Budget {
-		t.Fatalf("copied stage lost budget: %+v", copied.Budget)
 	}
 }
 

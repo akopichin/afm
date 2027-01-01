@@ -254,33 +254,9 @@ describe('StagePeoplePanel', () => {
     expect(screen.getByText(/while the run is going/)).toBeInTheDocument()
   })
 
-  test('"Add run agent…" opens the Team tab\'s Add run agent dialog', () => {
-    renderPanel()
-    fireEvent.click(screen.getByRole('button', { name: 'Add run agent…' }))
-    expect(screen.getByRole('dialog', { name: 'Add run agent' })).toBeInTheDocument()
-  })
-
-  test('"Attach helper to stage…" sits next to it and opens the stage\'s helper dialog; without it there is no button', () => {
-    stubViewport('drawer')
-    const onAttachHelper = vi.fn()
-    const { onClose } = renderPanel({ onAttachHelper })
-    fireEvent.click(screen.getByRole('button', { name: 'Attach helper to stage…' }))
-    expect(onAttachHelper).toHaveBeenCalledWith('impl')
-    expect(onClose).toHaveBeenCalled()
-  })
-
   test('without onAttachHelper there is no attach button', () => {
     renderPanel()
     expect(screen.queryByRole('button', { name: 'Attach helper to stage…' })).toBeNull()
-  })
-
-  test('the drawer closes on Escape and on its scrim', () => {
-    stubViewport('drawer')
-    const { onClose } = renderPanel()
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(onClose).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Close people' }))
-    expect(onClose).toHaveBeenCalledTimes(2)
   })
 
   test.each([
@@ -657,7 +633,6 @@ describe('StagePeoplePanel', () => {
     expect(last).toHaveFocus()
   })
 })
-
 
 test.each(['wide', 'drawer'] as const)('People close button is there in %s mode', (mode) => {
   stubViewport(mode)

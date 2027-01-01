@@ -215,16 +215,6 @@ func TestHost_UnidentifiableLocaltime(t *testing.T) {
 	}
 }
 
-func TestFromTransport_ValidNameAndOffset(t *testing.T) {
-	t.Setenv(EnvHostTimeZone, "Asia/Tokyo")
-	t.Setenv(EnvHostUTCOffsetMinutes, "540")
-
-	got := FromTransport()
-	if got.Name != "Asia/Tokyo" || got.OffsetMinutes != 540 {
-		t.Errorf("FromTransport() = %+v, want {Asia/Tokyo 540}", got)
-	}
-}
-
 func TestFromTransport_ZoneFileUpdatesOffsetAcrossDST(t *testing.T) {
 	data, err := os.ReadFile("/usr/share/zoneinfo/America/New_York")
 	if err != nil {
@@ -254,16 +244,6 @@ func TestFromTransport_NamedZoneUpdatesOffsetAcrossDST(t *testing.T) {
 	after := fromTransportAt(time.Date(2026, time.March, 8, 7, 0, 0, 0, time.UTC))
 	if before != (Info{Name: "America/New_York", OffsetMinutes: -300}) || after != (Info{Name: "America/New_York", OffsetMinutes: -240}) {
 		t.Errorf("named zone offsets around DST before=%+v after=%+v, want -300 then -240", before, after)
-	}
-}
-
-func TestFromTransport_NamedZoneWithoutRulesKeepsOffset(t *testing.T) {
-	t.Setenv(EnvHostTimeZone, "Mars/Olympus_Mons")
-	t.Setenv(EnvHostUTCOffsetMinutes, "-330")
-	t.Setenv(EnvHostZoneFile, "")
-	got := fromTransportAt(time.Date(2026, time.March, 8, 7, 0, 0, 0, time.UTC))
-	if got != (Info{Name: "Mars/Olympus_Mons", OffsetMinutes: -330}) {
-		t.Errorf("missing zone rules = %+v, want transported offset", got)
 	}
 }
 

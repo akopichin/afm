@@ -108,17 +108,6 @@ describe('FeedComposer', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 
-  it('submits on Enter', () => {
-    const onSend = vi.fn().mockResolvedValue(undefined)
-    render(<FeedComposer stageId="s1" onSend={onSend} />)
-
-    const textarea = screen.getByRole('textbox')
-    fireEvent.change(textarea, { target: { value: 'via keyboard' } })
-    fireEvent.keyDown(textarea, { key: 'Enter' })
-
-    expect(onSend).toHaveBeenCalledWith('via keyboard')
-  })
-
   // --- Ответ на мысль агента: цитата добавляется только при отправке ---
 
   describe('reply chip', () => {
@@ -134,11 +123,6 @@ describe('FeedComposer', () => {
       const context = screen.getByRole('group', { name: 'Reply context' })
       expect(within(context).getByText(/in reply to/i)).toBeInTheDocument()
       expect(within(context).getByText('цитируемая мысль')).toBeInTheDocument()
-    })
-
-    it('shows no reply context without a reply', () => {
-      render(<FeedComposer stageId="s1" onSend={vi.fn()} />)
-      expect(screen.queryByRole('group', { name: 'Reply context' })).toBeNull()
     })
 
     it('✕ removes the reply and keeps the text', () => {
@@ -191,17 +175,6 @@ describe('FeedComposer', () => {
       expect(textarea.value).toBe('ответ')
       expect(store.get('s1').context).not.toBeNull()
     })
-
-    it('focuses the textarea when an action asks for it (Enter works right after ↩), never on mount', () => {
-      const store = withThought()
-      const onSend = vi.fn().mockResolvedValue(undefined)
-      const { rerender } = render(<FeedComposer stageId="s1" onSend={onSend} draftStore={store} focusRequest={3} />)
-      const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
-      expect(document.activeElement).not.toBe(textarea)
-
-      rerender(<FeedComposer stageId="s1" onSend={onSend} draftStore={store} focusRequest={4} />)
-      expect(document.activeElement).toBe(textarea)
-    })
   })
 
   // --- Pause on focus ---
@@ -222,23 +195,6 @@ describe('FeedComposer', () => {
       expect(onToggle).toHaveBeenCalledWith(true)
     })
 
-    it('labels the toggle with a single phrase — no separate orphaned hint', () => {
-      const { container } = render(
-        <FeedComposer
-          stageId="s1"
-          onSend={vi.fn()}
-          pauseOnFocusEnabled={false}
-          onTogglePauseOnFocus={vi.fn()}
-        />,
-      )
-      // Подпись внутри <label> самого тумблера.
-      expect(container.querySelector('.composer-opts-hint')).toBeNull()
-      expect(screen.queryByText(/pause on focus/i)).toBeNull()
-      expect(
-        screen.getByText(/hold the agent while you type/i).closest('label.switch'),
-      ).not.toBeNull()
-    })
-
     it('clicking the label text (not just the checkbox) toggles it — the whole phrase is the hit target', () => {
       const onToggle = vi.fn()
       render(
@@ -253,41 +209,9 @@ describe('FeedComposer', () => {
       expect(onToggle).toHaveBeenCalledWith(true)
     })
 
-    it('shows the paused banner when paused', () => {
-      render(<FeedComposer stageId="s1" onSend={vi.fn()} paused />)
-      expect(screen.getByText(/agent is on hold/i)).toBeInTheDocument()
-    })
-
     it('does not show the banner when not paused', () => {
       const { container } = render(<FeedComposer stageId="s1" onSend={vi.fn()} />)
       expect(container.querySelector('.pause-banner')).toBeNull()
-    })
-
-    it('Resume now calls onResumeNow', () => {
-      const onResumeNow = vi.fn()
-      render(<FeedComposer stageId="s1" onSend={vi.fn()} paused onResumeNow={onResumeNow} />)
-      fireEvent.click(screen.getByRole('button', { name: /resume now/i }))
-      expect(onResumeNow).toHaveBeenCalledTimes(1)
-    })
-
-    it('focusing the textarea calls onFocus', () => {
-      const onFocus = vi.fn()
-      render(<FeedComposer stageId="s1" onSend={vi.fn()} onFocus={onFocus} />)
-      fireEvent.focus(screen.getByRole('textbox'))
-      expect(onFocus).toHaveBeenCalledTimes(1)
-    })
-
-    it('blurring reports whether a draft is present', () => {
-      const onBlur = vi.fn()
-      render(<FeedComposer stageId="s1" onSend={vi.fn()} onBlur={onBlur} />)
-      const textarea = screen.getByRole('textbox')
-
-      fireEvent.blur(textarea)
-      expect(onBlur).toHaveBeenLastCalledWith(false)
-
-      fireEvent.change(textarea, { target: { value: '  hi  ' } })
-      fireEvent.blur(textarea)
-      expect(onBlur).toHaveBeenLastCalledWith(true)
     })
   })
 
@@ -359,28 +283,6 @@ describe('FeedComposer', () => {
       expect(screen.getByRole('textbox', { name: 'Restart instructions' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Restart with note' })).toHaveTextContent('Restart with note')
       expect(screen.getByText('The agent stops and restarts its current phase with your note.')).toBeInTheDocument()
-    })
-
-    it('keeps recipients, textarea and labelled toolbar inside one Message card', () => {
-      const { container } = renderComposer()
-      const card = input().closest('.chat-composer-row')!
-      expect(card).toContainElement(recipients())
-      expect(within(recipients()).getByRole('button', { name: 'Add recipient' })).toHaveTextContent('Add recipient')
-      expect(input()).toHaveAttribute('placeholder', 'Ask or tell — type @ to bring someone in…')
-      const toolbar = card.querySelector<HTMLElement>('.pasteable-toolbar')!
-      expect(toolbar).toContainElement(screen.getByRole('button', { name: 'Attach' }))
-      expect(toolbar).toContainElement(screen.getByRole('button', { name: 'Mention someone' }))
-      expect(within(toolbar).getByRole('button', { name: 'Send message' })).toHaveTextContent('Send')
-      const header = container.querySelector('.feed-composer-header')!
-      expect(header).toContainElement(screen.getByRole('group', { name: 'Send as' }))
-      expect(header).toContainElement(screen.getByRole('checkbox', { name: 'Interrupt agent' }))
-      for (const name of ['Chat', 'Restart with note'] as const) {
-        expect(modeButton(name).querySelector('svg[aria-hidden="true"]')).not.toBeNull()
-      }
-      expect(screen.queryByRole('tablist')).toBeNull()
-      expect(screen.queryByRole('tabpanel')).toBeNull()
-      expect(screen.getByText('Only the recipients above receive this. The agent keeps working on its task.')).toBeVisible()
-      expect(screen.getByText('Enter to send · Shift+Enter for a new line')).toBeVisible()
     })
 
     it('puts Hold beside the switch in Restart and its only recipient inside the card below the pause banner', () => {

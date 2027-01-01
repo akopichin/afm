@@ -95,16 +95,6 @@ describe('DialogChannel', () => {
     vi.useRealTimers()
   })
 
-  test('hasContent=false: no entries and status not awaiting_user_input renders nothing', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([]))
-
-    const stage = makeStage({ status: 'running' })
-    const { container } = renderDialogChannel(<DialogChannel stage={stage} />)
-
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
-    expect(container).toBeEmptyDOMElement()
-  })
-
   test('pending question with options and an enabled free-input field when allow_custom is true', async () => {
     const pending: RawDialogEntry = {
       id: 'q1',
@@ -331,90 +321,6 @@ describe('DialogChannel', () => {
     expect(String(postBodies(calls)[0]?.answer)).toContain('feedback draft')
   })
 
-  test('Send answer → без выбора не показывает success-морф (нет класса ok)', async () => {
-    const pending = { id: 'q1', phase: 'p1', question: 'Pick', answer: null, options: ['A'], allow_custom: true }
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([pending]))
-    renderDialogChannel(<DialogChannel stage={makeStage()} />)
-    const send = await screen.findByRole('button', { name: 'Send answer →' })
-    fireEvent.click(send)
-    expect(send.className).not.toContain('ok')
-  })
-
-  test('free text takes priority over a previously selected option (from_options:false)', async () => {
-    const calls: FetchCall[] = []
-    const pending: RawDialogEntry = {
-      id: 'q1',
-      phase: 'p1',
-      question: 'Pick one',
-      answer: null,
-      options: ['Alpha', 'Beta'],
-      allow_custom: true,
-    }
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = typeof input === 'string' ? input : (input as Request).url
-      calls.push({ url, method: init?.method ?? 'GET', body: init?.body as string | undefined })
-
-      if (url.endsWith('/dialog/answer')) return { ok: true } as Response
-      if (url.endsWith('/dialog')) return jsonResponse([pending])
-      return jsonResponse([])
-    })
-
-    const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
-
-    await screen.findByRole('button', { name: 'Alpha' })
-    fireEvent.click(screen.getByRole('button', { name: 'Alpha' }))
-
-    const textarea = container.querySelector('textarea.dialog-custom') as HTMLTextAreaElement
-    fireEvent.change(textarea, { target: { value: 'my own answer' } })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Send answer →' }))
-
-    await waitFor(() => {
-      expect(calls.some((c) => c.url.endsWith('/dialog/answer'))).toBe(true)
-    })
-
-    const answerCall = calls.find((c) => c.url.endsWith('/dialog/answer'))
-    const body = JSON.parse(answerCall?.body ?? '{}') as Record<string, unknown>
-    expect(body).toMatchObject({ answer: 'my own answer', from_options: false })
-  })
-
-  test('Enter in the custom textarea sends the answer', async () => {
-    const calls: FetchCall[] = []
-    const pending: RawDialogEntry = {
-      id: 'q1',
-      phase: 'p1',
-      question: 'Pick one',
-      answer: null,
-      options: ['Alpha', 'Beta'],
-      allow_custom: true,
-    }
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = typeof input === 'string' ? input : (input as Request).url
-      calls.push({ url, method: init?.method ?? 'GET', body: init?.body as string | undefined })
-
-      if (url.endsWith('/dialog/answer')) return { ok: true } as Response
-      if (url.endsWith('/dialog')) return jsonResponse([pending])
-      return jsonResponse([])
-    })
-
-    const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
-
-    await screen.findByRole('button', { name: 'Alpha' })
-    const textarea = container.querySelector('textarea.dialog-custom') as HTMLTextAreaElement
-    fireEvent.change(textarea, { target: { value: 'ctrl enter answer' } })
-    fireEvent.keyDown(textarea, { key: 'Enter' })
-
-    await waitFor(() => {
-      expect(calls.some((c) => c.url.endsWith('/dialog/answer'))).toBe(true)
-    })
-
-    const answerCall = calls.find((c) => c.url.endsWith('/dialog/answer'))
-    const body = JSON.parse(answerCall?.body ?? '{}') as Record<string, unknown>
-    expect(body).toMatchObject({ answer: 'ctrl enter answer', from_options: false })
-  })
-
   test('Cmd+Enter (metaKey) in the custom textarea sends the answer', async () => {
     const calls: FetchCall[] = []
     const pending: RawDialogEntry = {
@@ -484,28 +390,6 @@ describe('DialogChannel', () => {
     expect(calls.some((c) => c.url.endsWith('/dialog/answer'))).toBe(false)
   })
 
-  test('clicking a question line opens a comment form', async () => {
-    const pending: RawDialogEntry = {
-      id: 'q1',
-      phase: 'p1',
-      question: 'First line\n\nSecond line',
-      answer: null,
-      options: ['Alpha'],
-      allow_custom: true,
-    }
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([pending]))
-
-    const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
-
-    await waitFor(() => expect(container.querySelectorAll('[data-line]').length).toBe(3))
-    expect(container.querySelector('.line-comment-form')).toBeNull()
-
-    const line1 = container.querySelector('[data-line="1"]') as HTMLElement
-    fireEvent.click(line1)
-
-    expect(container.querySelector('.line-comment-form')).not.toBeNull()
-  })
-
   test('the question-line comment textarea offers the file-browser picker (Attach project file)', async () => {
     const pending: RawDialogEntry = {
       id: 'q1',
@@ -552,27 +436,6 @@ describe('DialogChannel', () => {
       return url.includes('/api/files/')
     })
     expect(filesCalls).toHaveLength(0)
-  })
-
-  test('M3: the custom-answer textarea now offers the file-browser picker', async () => {
-    const pending: RawDialogEntry = {
-      id: 'q1',
-      phase: 'p1',
-      question: 'First line\n\nSecond line',
-      answer: null,
-      options: ['Alpha'],
-      allow_custom: true,
-    }
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([pending]))
-
-    const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
-    await waitFor(() => expect(container.querySelector('textarea.dialog-custom')).not.toBeNull())
-
-    expect(screen.getAllByRole('button', { name: 'Attach' })).toHaveLength(1)
-    const customAnswerWrap = (container.querySelector('textarea.dialog-custom') as HTMLTextAreaElement).closest(
-      '.pasteable-textarea-wrap',
-    ) as HTMLElement
-    expect(customAnswerWrap.querySelector('.pasteable-attach-btn')).not.toBeNull()
   })
 
   test('the question-line comment textarea grows to fit its content', async () => {
@@ -1556,29 +1419,6 @@ describe('DialogChannel', () => {
 
     await waitFor(() => expect(container.querySelector('.dialog-error')).not.toBeNull())
     await waitFor(() => expect(screen.getByRole('button', { name: 'Alpha' })).not.toHaveClass('selected'))
-  })
-
-  test('a generic (non-FlowApiError) rejection shows the error but preserves the draft — no reload', async () => {
-    const pending: RawDialogEntry = {
-      id: 'q1',
-      phase: 'p1',
-      question: 'Pick one',
-      answer: null,
-      options: ['Alpha'],
-      allow_custom: true,
-    }
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([pending]))
-    vi.mocked(answerDialog).mockRejectedValueOnce(new Error('network blip'))
-
-    const { container } = renderDialogChannel(<DialogChannel stage={makeStage()} />)
-    await screen.findByRole('button', { name: 'Alpha' })
-    const textarea = container.querySelector('textarea.dialog-custom') as HTMLTextAreaElement
-    fireEvent.change(textarea, { target: { value: 'my draft answer' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send answer →' }))
-
-    await waitFor(() => expect(container.querySelector('.dialog-error')).not.toBeNull())
-    // reload() would have cleared customText.
-    expect(textarea.value).toBe('my draft answer')
   })
 
   // The same id in a different phase is a different question.

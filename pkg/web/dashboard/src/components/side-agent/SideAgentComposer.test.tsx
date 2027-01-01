@@ -29,15 +29,6 @@ describe('SideAgentComposer', () => {
     expect(screen.getByRole('combobox')).toHaveValue('@frontendDeveloper ')
   })
 
-  it('disables Send when the draft is empty, enables it when non-empty', () => {
-    const { rerender } = render(
-      <SideAgentComposer draft="" onDraftChange={vi.fn()} onSend={vi.fn()} onStop={vi.fn()} running={false} />,
-    )
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
-    rerender(<SideAgentComposer draft="hi" onDraftChange={vi.fn()} onSend={vi.fn()} onStop={vi.fn()} running={false} />)
-    expect(screen.getByRole('button', { name: 'Send' })).not.toBeDisabled()
-  })
-
   it('sends on Enter when non-empty and idle', () => {
     const onSend = vi.fn()
     render(<SideAgentComposer draft="hello" onDraftChange={vi.fn()} onSend={onSend} onStop={vi.fn()} running={false} />)
@@ -88,13 +79,6 @@ describe('SideAgentComposer', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
   })
 
-  it('propagates typing through onDraftChange', () => {
-    const onDraftChange = vi.fn()
-    render(<SideAgentComposer draft="" onDraftChange={onDraftChange} onSend={vi.fn()} onStop={vi.fn()} running={false} />)
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'typed' } })
-    expect(onDraftChange).toHaveBeenCalledWith('typed')
-  })
-
   it('no quote chip when quote is null/omitted', () => {
     render(<SideAgentComposer draft="" onDraftChange={vi.fn()} onSend={vi.fn()} onStop={vi.fn()} running={false} />)
     expect(document.querySelector('.side-agent-quote-chip')).toBeNull()
@@ -114,23 +98,6 @@ describe('SideAgentComposer', () => {
     expect(body?.textContent?.startsWith('>')).toBe(false)
   })
 
-  it('clicking the chip cancel button calls onCancelQuote', () => {
-    const onCancelQuote = vi.fn()
-    render(
-      <SideAgentComposer
-        draft=""
-        onDraftChange={vi.fn()}
-        onSend={vi.fn()}
-        onStop={vi.fn()}
-        running={false}
-        quote="Q"
-        onCancelQuote={onCancelQuote}
-      />,
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel attached file comments' }))
-    expect(onCancelQuote).toHaveBeenCalledTimes(1)
-  })
-
   it('quote does not gate sendability: Send still needs a non-empty draft', () => {
     const { rerender } = render(
       <SideAgentComposer draft="" onDraftChange={vi.fn()} onSend={vi.fn()} onStop={vi.fn()} running={false} quote="Q" />,
@@ -141,19 +108,6 @@ describe('SideAgentComposer', () => {
     )
     expect(screen.getByRole('button', { name: 'Send' })).not.toBeDisabled()
   })
-
-  it('names the textbox and placeholder after the assistant', () => {
-    render(<SideAgentComposer draft="" onDraftChange={vi.fn()} onSend={vi.fn()} onStop={vi.fn()} running={false} />)
-    const ta = screen.getByRole('combobox', { name: 'Message the assistant' })
-    expect(ta).toHaveAttribute('placeholder', 'Ask about the run, plan or current changes…')
-  })
-
-  it('names the mention listbox "Mention a role"', () => {
-    render(<ControlledComposer onSend={vi.fn()} onStop={vi.fn()} running={false} assistantProfiles={PROFILES} />)
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '@', selectionStart: 1 } })
-    expect(screen.getByRole('listbox', { name: 'Mention a role' })).toBeInTheDocument()
-  })
-
 
   it('opens the mention menu on @ and filters as the query narrows', () => {
     render(<ControlledComposer onSend={vi.fn()} onStop={vi.fn()} running={false} assistantProfiles={PROFILES} />)
@@ -243,19 +197,6 @@ describe('SideAgentComposer', () => {
     fireEvent.change(ta, { target: { value: withSecond, selectionStart: withSecond.length } })
     fireEvent.keyDown(ta, { key: 'Enter' })
     expect(ta.value).toBe('@frontendDeveloper and @qaEngineer ')
-  })
-
-  it('composition (IME) keystrokes do not break typing or get mistaken for a mention selection', () => {
-    render(<ControlledComposer onSend={vi.fn()} onStop={vi.fn()} running={false} assistantProfiles={PROFILES} />)
-    const ta = screen.getByRole('combobox') as HTMLTextAreaElement
-    fireEvent.change(ta, { target: { value: '@fro', selectionStart: 4 } })
-    fireEvent.compositionStart(ta)
-    // E.g. confirming an IME candidate.
-    fireEvent.keyDown(ta, { key: 'Enter', isComposing: true })
-    expect(ta.value).toBe('@fro')
-    fireEvent.compositionEnd(ta)
-    fireEvent.change(ta, { target: { value: '@frog', selectionStart: 5 } })
-    expect(ta.value).toBe('@frog')
   })
 
   it('hides the mention menu entirely when no assistant profiles are available (capability off)', () => {

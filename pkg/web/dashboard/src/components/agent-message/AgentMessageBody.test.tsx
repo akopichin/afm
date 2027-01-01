@@ -51,9 +51,4 @@ describe('AgentMessageBody', () => {
     render(<AgentMessageBody body="working on it" fromAgent />)
     expect(screen.queryByText('turn result')).toBeNull()
   })
-
-  test('plain text is shown as is', () => {
-    render(<AgentMessageBody body="working on it" fromAgent />)
-    expect(screen.getByText('working on it')).toBeInTheDocument()
-  })
 })

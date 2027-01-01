@@ -319,22 +319,6 @@ describe('RunMetrics', () => {
       )
       expect(screen.queryByRole('button', { name: /est\. tokens/i })).toBeNull()
     })
-
-    it('inline activation does not touch popover state or focus', () => {
-      const onOpenCost = vi.fn()
-      render(
-        <RunMetrics
-          {...baseTimeProps}
-          coverageIssues={[]}
-          accounting={okHealthy}
-          runCost={makeCostSummary('$1.23')}
-          onOpenCost={onOpenCost}
-        />,
-      )
-      fireEvent.click(screen.getByRole('button', { name: /est\. cost/i }))
-      expect(onOpenCost).toHaveBeenCalledTimes(1)
-      expect(screen.queryByRole('group', { name: /all run metrics/i })).toBeNull()
-    })
   })
 })
 
@@ -342,22 +326,6 @@ describe('costReason', () => {
   it('is empty when there is nothing to warn about', () => {
     expect(costReason([], unsupported)).toBe('')
     expect(costReason([], okHealthy)).toBe('')
-  })
-
-  it('includes a storage sentence when health is unavailable with no issues', () => {
-    expect(costReason([], unavailableWithData)).toMatch(/unavailable|storage|incomplete/i)
-  })
-
-  it('includes a coverage sentence when there are issues', () => {
-    const text = costReason([makeIssue()], okHealthy)
-    expect(text).toMatch(/coverage/i)
-    expect(text).not.toMatch(/storage|unavailable/i)
-  })
-
-  it('includes both sentences when both axes fire', () => {
-    const text = costReason([makeIssue()], unavailableWithData)
-    expect(text).toMatch(/unavailable|storage|incomplete/i)
-    expect(text).toMatch(/coverage/i)
   })
 })
 

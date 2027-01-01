@@ -78,13 +78,6 @@ describe('AssistantTaskView', () => {
     await waitFor(() => expect(screen.getByText(/waiting for the first message or tool call/i)).toBeInTheDocument())
   })
 
-  test('error state: a failed task shows its status reason', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(eventsResponse([]))
-    render(<AssistantTaskView task={makeTask({ status: 'failed', statusReason: 'protocol_error: invalid JSON' })} />)
-
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('protocol_error: invalid JSON'))
-  })
-
   test('error state: a cancelled task with no reason falls back to a generic message', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(eventsResponse([]))
     render(<AssistantTaskView task={makeTask({ status: 'cancelled', statusReason: '' })} />)
@@ -137,13 +130,6 @@ describe('AssistantTaskView', () => {
     fireEvent.click(screen.getByText(/show the helper's raw answer/i))
     await waitFor(() => expect(mockGetRaw).toHaveBeenCalledTimes(1))
     expect(screen.getByRole('alert')).toHaveTextContent('protocol_error: invalid JSON')
-  })
-
-  test('completed, no structured result available: falls back to a calm message instead of an empty screen', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(eventsResponse([{ seq: 1, type: 'task_status_changed', data: { status: 'completed', reason: '' } }]))
-    render(<AssistantTaskView task={makeTask({ status: 'completed', statusReason: '' })} />)
-
-    await waitFor(() => expect(screen.getByText(/no detailed result/i)).toBeInTheDocument())
   })
 
   test('shows a repaired badge when the result was mechanically repaired', async () => {

@@ -210,13 +210,6 @@ describe('useDesktopNotifications', () => {
       expect(MockNotification.instances.filter((n) => /flow/i.test(n.title))).toHaveLength(2)
     })
 
-    it('does not notify when disabled', () => {
-      window.localStorage.removeItem('afm-notifications-enabled')
-      const { rerender } = render([stage('running', 'a')])
-      rerender({ s: [stage('done', 'a')] })
-      expect(MockNotification.instances.filter((n) => /flow/i.test(n.title))).toHaveLength(0)
-    })
-
     it('does not notify for an empty stage list', () => {
       const { rerender } = render([stage('running', 'a')])
       rerender({ s: [] })

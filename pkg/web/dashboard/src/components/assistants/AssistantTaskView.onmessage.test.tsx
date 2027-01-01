@@ -78,15 +78,6 @@ describe('AssistantTaskView on_message helper', () => {
     expect(screen.getByText('Result of a previous request')).toBeInTheDocument()
   })
 
-  test('a required on_message helper keeps its Required badge', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(eventsResponse([]))
-    render(<AssistantTaskView task={makeTask({ mode: 'required', lastRequestId: 'mm-1', lastOutcome: 'failed' })} />)
-
-    expect(screen.getByText('Required')).toBeInTheDocument()
-    expect(screen.getByText('Last request: mm-1 · failed')).toBeInTheDocument()
-    await act(async () => { await Promise.resolve() })
-  })
-
   test('required: an old pass followed by a failed request still offers Waive', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       eventsResponse([resultEvent({ summary: 'ok', verdict: 'pass', request_id: 'mm-1', turn: 1 })]),

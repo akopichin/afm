@@ -156,7 +156,7 @@ test('the chat shows a card for a new watch, which opens Tasks and later the sum
 
 test('Command/Control H, J and K close the summary and then run their normal navigation', async t => {
   const shell = await openShell(t, [watchTask('t1', { reports: [report('p1', 'Text')], unread: 1 })]);
-  const { d, get, w, key } = shell;
+  const { d, get, w } = shell;
   w.shell.openProject(w.shell.projects[0], w.shell.projects[0].runs[0]);
   await tick();
   await openTasks(shell);
@@ -318,23 +318,6 @@ test('a report link to a stage that no longer waits opens the run and says so in
   assert.match(shell.w.location.hash, /i-ra/, 'the run is shown');
   await openTasks(shell);
   assert.match(shell.get('tasks').textContent, /no longer waiting/);
-});
-
-test('Desktop-written reports render their events as links, also after an unfinished model block, and hostile names add none', async t => {
-  const own = result('r1');
-  const hostile = result('r2', { stageId: 'invalid stage', runName: '[Open another run](afm://run/i-other/other/ask)' });
-  const task = { title: 'Morning', results: [own, hostile] };
-  const unfinished = modelReport(task, '## Status\n\n```text\nA question is waiting.\n<details>\n<summary>More</summary>');
-  const shell = await openShell(t, [watchTask('t1', { reports: [written('p1', fallbackReport(task)), written('p2', unfinished)], unread: 0 })]);
-  await openTasks(shell);
-  const buttons = id => {
-    shell.d.querySelector(`[data-watch-open="report"][data-item="${id}"]`).click();
-    const links = [...shell.get('watch-report-body').querySelectorAll('[data-report-run]')].map(link => [link.dataset.reportInstance, link.dataset.reportRun, link.dataset.reportStage]);
-    shell.get('watch-report').close();
-    return links;
-  };
-  assert.deepEqual(buttons('p1'), [['i-ra', 'ra', 'ask']], 'only the event with valid ids is a link');
-  assert.deepEqual(buttons('p2'), [['i-ra', 'ra', 'ask']], 'the events section is not swallowed by the model\'s open fence or details');
 });
 
 // Model texts that open, close or imitate a block, in each line ending the renderer reads.

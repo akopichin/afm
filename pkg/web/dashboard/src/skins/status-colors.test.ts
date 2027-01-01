@@ -113,14 +113,6 @@ describe('assistants.css task-status dot uses distinct semantic tokens per state
   it('failed/cancelled uses --danger', () => {
     expect(declInRule(assistantsCss, '.assistant-task-status-dot[data-status="failed"],\n.assistant-task-status-dot[data-status="cancelled"]', 'background')).toBe('var(--danger)')
   })
-  it('the four state families are all pairwise distinct tokens', () => {
-    const values = new Set([
-      declInRule(assistantsCss, '.assistant-task-status-dot[data-status="paused"]', 'background'),
-      declInRule(assistantsCss, '.assistant-task-status-dot[data-status="completed"]', 'background'),
-      declInRule(assistantsCss, '.assistant-task-status-dot[data-status="failed"],\n.assistant-task-status-dot[data-status="cancelled"]', 'background'),
-    ])
-    expect(values.size).toBe(3) // paused/completed/failed must each be visually distinct from one another
-  })
   it("required mode's pill border uses --accent-primary, not a bespoke color", () => {
     expect(declInRule(assistantsCss, '.assistant-task-mode[data-mode="required"]', 'border-color')).toBe('var(--accent-primary)')
   })

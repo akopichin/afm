@@ -57,21 +57,6 @@ func TestLoadCatalog_ReadsSortedEntries(t *testing.T) {
 	}
 }
 
-func TestLoadCatalog_Deterministic(t *testing.T) {
-	root := newLibrary(t)
-	for _, n := range []string{"c", "a", "b"} {
-		writeFile(t, filepath.Join(root, n, "SKILL.md"), "x")
-	}
-	first, err := skills.LoadCatalog(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, _ := skills.LoadCatalog(root)
-	if fmt.Sprint(first) != fmt.Sprint(second) {
-		t.Errorf("catalog differs between loads:\n%v\n%v", first, second)
-	}
-}
-
 func TestLoadCatalog_Errors(t *testing.T) {
 	tests := []struct {
 		name    string

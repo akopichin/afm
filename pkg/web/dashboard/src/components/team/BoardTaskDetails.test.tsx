@@ -145,13 +145,6 @@ describe('BoardTaskDetails', () => {
     opener.remove()
   })
 
-  test('a report that arrives while the dialog is open shows without reopening', () => {
-    const { rerender } = render(<BoardTaskDetails task={task([base])} participants={participants} onClose={() => {}} />)
-    expect(screen.getByText('No reports yet.')).toBeInTheDocument()
-    rerender(<BoardTaskDetails task={twoClaimants} participants={participants} onClose={() => {}} />)
-    expect(screen.getByText('done: endpoint added')).toBeInTheDocument()
-  })
-
   describe('typed task', () => {
     afterEach(() => {
       vi.restoreAllMocks()

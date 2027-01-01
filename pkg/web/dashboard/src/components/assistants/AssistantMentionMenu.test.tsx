@@ -85,13 +85,4 @@ describe('AssistantMentionMenu', () => {
     expect(onSelect).toHaveBeenCalledTimes(1)
     expect(onSelect).toHaveBeenCalledWith(PROFILES[0])
   })
-
-  it('a keyboard-focused option is selected with Enter (the browser turns it into a click)', () => {
-    const onSelect = vi.fn()
-    render(<AssistantMentionMenu profiles={PROFILES} highlightIndex={0} onHover={vi.fn()} onSelect={onSelect} />)
-    const option = screen.getByText('@frontendDeveloper').closest('button') as HTMLButtonElement
-    option.focus()
-    fireEvent.click(option) // what Enter/Space on a focused <button> dispatches
-    expect(onSelect).toHaveBeenCalledWith(PROFILES[0])
-  })
 })

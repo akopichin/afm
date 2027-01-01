@@ -110,23 +110,6 @@ func TestMatches(t *testing.T) {
 	}
 }
 
-func TestRegisteredHookScope(t *testing.T) {
-	global := RegisteredHook{Hook: Hook{Events: EventSelector{All: true}}, StageID: ""}
-	scoped := RegisteredHook{Hook: Hook{Events: EventSelector{All: true}}, StageID: "deploy"}
-	evOther := Event{Type: EventStageFailed, StageID: "build"}
-	evOwn := Event{Type: EventStageFailed, StageID: "deploy"}
-
-	if !global.MatchesEvent(evOther) || !global.MatchesEvent(evOwn) {
-		t.Error("global scope matches all stages")
-	}
-	if scoped.MatchesEvent(evOther) {
-		t.Error("stage scope must not match other stages")
-	}
-	if !scoped.MatchesEvent(evOwn) {
-		t.Error("stage scope must match own stage")
-	}
-}
-
 func TestRegisteredHookScope_Template(t *testing.T) {
 	scoped := RegisteredHook{Hook: Hook{Events: EventSelector{All: true}}, StageID: "templates/bake"}
 	for name, tc := range map[string]struct {

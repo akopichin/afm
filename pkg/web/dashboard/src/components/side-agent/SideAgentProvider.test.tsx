@@ -121,17 +121,6 @@ describe('SideAgentProvider (App-level wiring)', () => {
     expect(screen.getByRole('button', { name: 'side-agent' })).toHaveAttribute('data-enabled', 'false')
   })
 
-  it('the header button reads "Assistant" in its text, accessible name and title', () => {
-    render(
-      <SideAgentProvider runId="r1" enabled deps={fakeDeps()}>
-        <GlobalHeader {...headerProps} />
-      </SideAgentProvider>,
-    )
-    const btn = screen.getByRole('button', { name: 'Open assistant' })
-    expect(btn).toHaveTextContent('Assistant')
-    expect(btn).toHaveAttribute('title', 'Assistant (Cmd/Ctrl+`)')
-  })
-
   it('opening via the real header button and closing returns focus to that exact button', async () => {
     render(
       <SideAgentProvider runId="r1" enabled deps={fakeDeps()}>

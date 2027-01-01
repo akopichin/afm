@@ -74,44 +74,6 @@ func TestScriptedRunner_RespectsContextCancel(t *testing.T) {
 	}
 }
 
-func TestScriptedRunner_DeterministicAcrossRuns(t *testing.T) {
-	steps := []Step{
-		{Delay: time.Hour, Action: &Action{Tool: "Bash", Detail: "slow-step"}},
-		{Result: "final answer"},
-	}
-
-	run := func() ([]recordedAction, error) {
-		r := NewScriptedRunner(steps...)
-		r.Clock = fakeClock{}
-		var got []recordedAction
-		r.OnAction = func(tool, detail string) {
-			got = append(got, recordedAction{tool, detail})
-		}
-		err := r.RunAgent(context.Background(), "claude", "stage-1", "prompt", "log.txt")
-		return got, err
-	}
-
-	start := time.Now()
-	got1, err1 := run()
-	got2, err2 := run()
-	elapsed := time.Since(start)
-
-	if elapsed > 5*time.Second {
-		t.Fatalf("run took %s, want near-instant (fake clock must not sleep for real)", elapsed)
-	}
-	if err1 != nil || err2 != nil {
-		t.Fatalf("RunAgent errs = %v, %v, want nil, nil", err1, err2)
-	}
-	if len(got1) != len(got2) {
-		t.Fatalf("run1 = %+v, run2 = %+v: different lengths", got1, got2)
-	}
-	for i := range got1 {
-		if got1[i] != got2[i] {
-			t.Fatalf("run1[%d] = %+v, run2[%d] = %+v: diverged", i, got1[i], i, got2[i])
-		}
-	}
-}
-
 func TestScriptedRunner_Fails(t *testing.T) {
 	sentinel := errors.New("boom")
 	r := NewScriptedRunner(

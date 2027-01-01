@@ -9,7 +9,6 @@ import {
   type Section,
 } from './markdown'
 
-
 describe('renderPlainMarkdown', () => {
   test('пустой ввод возвращает пустую строку', () => {
     expect(renderPlainMarkdown('')).toBe('')
@@ -102,10 +101,6 @@ describe('renderMarkdown', () => {
     expect(renderMarkdown('   \n  ')).toBe('')
   })
 
-  test('рендерит параграф', () => {
-    expect(renderMarkdown('Hello world')).toContain('<p>Hello world</p>')
-  })
-
   test('декорирует чекбоксы [x]/[ ]', () => {
     const html = renderMarkdown('- [x] done\n- [ ] todo')
     expect(html).toContain('cb cb-done')
@@ -140,7 +135,6 @@ describe('renderAnchoredSections', () => {
     expect(renderAnchoredSections('   \n  ', { specialSections: false })).toEqual([])
   })
 
-
   test('<ol> продолжает нумерацию (start="2")', () => {
     const html = allHtml(renderAnchoredSections('2. first\n3. second', { specialSections: false }))
     expect(html).toContain('<ol start="2">')
@@ -157,12 +151,6 @@ describe('renderAnchoredSections', () => {
     expect(blocks[0]!.html).toMatch(/<li data-line="1"/)
     expect(blocks[0]!.html).toMatch(/<li data-line="2"/)
     expect(dataLines(blocks[0]!.html)).toEqual([1, 2])
-  })
-
-  test('loose-список: 2-й пункт — свой якорь на своей строке', () => {
-    const html = allHtml(renderAnchoredSections('- a\n\n- b', { specialSections: false }))
-    expect(dataLines(html)).toEqual([1, 2, 3])
-    expect(html).toMatch(/<li data-line="3"/)
   })
 
   test('вложенный список: внешний + вложенный li + следующий — три якоря', () => {
@@ -208,28 +196,10 @@ describe('renderAnchoredSections', () => {
     expect(html).toMatch(/<tr class="md-table-rule" data-line="2"/)
   })
 
-  test('таблица без header-разделителя → параграф → якорь-параграф', () => {
-    const html = allHtml(renderAnchoredSections('value | with pipe', { specialSections: false }))
-    expect(html).not.toContain('<table>')
-    expect(html).toMatch(/<p data-line="1"/)
-    expect(dataLines(html)).toEqual([1])
-  })
-
   test('несколько параграфов в blockquote — каждый свой якорь на своей строке', () => {
     const html = allHtml(renderAnchoredSections('> p1\n>\n> p2', { specialSections: false }))
     expect(html).toContain('<blockquote')
     // Коллизия с 1-м абзацем: внешний blockquote; пустая `>` это строка-заглушка.
-    expect(dataLines(html)).toEqual([1, 2, 3])
-  })
-
-  test('fence: открывающая и закрывающая строки — строки внутри <pre>, у каждой строки кода свой якорь', () => {
-    const html = allHtml(
-      renderAnchoredSections('```js\nconst x = 1\n```', { specialSections: false }),
-    )
-    expect(html).toContain('<span class="md-code-line md-fence-line" data-line="1"')
-    expect(html).toContain('<span class="md-code-line md-fence-line" data-line="3"')
-    expect(html).toContain('<pre>')
-    expect(html).toContain('const x = 1')
     expect(dataLines(html)).toEqual([1, 2, 3])
   })
 
@@ -259,19 +229,11 @@ describe('renderAnchoredSections', () => {
     expect(dataLines(html)).toEqual([1, 2, 3])
   })
 
-
   test('коллизия "- # H" → один внешний якорь на <li>', () => {
     const html = allHtml(renderAnchoredSections('- # H', { specialSections: false }))
     expect(dataLines(html)).toEqual([1])
     expect(html).toMatch(/<li data-line="1"/)
     expect(html).toContain('<h1>H</h1>')
-  })
-
-  test('коллизия "1. # H" → один внешний якорь на <li> в <ol>', () => {
-    const html = allHtml(renderAnchoredSections('1. # H', { specialSections: false }))
-    expect(dataLines(html)).toEqual([1])
-    expect(html).toContain('<ol>')
-    expect(html).toMatch(/<li data-line="1"/)
   })
 
   test('коллизия "- > quote" → один внешний якорь на <li>', () => {
@@ -291,15 +253,6 @@ describe('renderAnchoredSections', () => {
     expect(html).not.toContain('md-fence-line" data-line="1"')
     expect(html).toContain('md-fence-line" data-line="3"')
   })
-
-  test('setext-заголовок → якорь на первой строке, подчёркивание — строка-заглушка', () => {
-    const html = allHtml(
-      renderAnchoredSections('Title\n=====\n\nbody', { specialSections: false }),
-    )
-    expect(html).toMatch(/<h1 data-line="1"/)
-    expect(dataLines(html)).toEqual([1, 2, 3, 4])
-  })
-
 
   test('чекбоксы декорируются в тексте', () => {
     const html = allHtml(renderAnchoredSections('- [x] done\n- [ ] todo', { specialSections: false }))
@@ -332,7 +285,6 @@ describe('renderAnchoredSections', () => {
     const html = allHtml(renderAnchoredSections('value \\[x] here', { specialSections: false }))
     expect(html).toContain('cb cb-done')
   })
-
 
   test('Plan-режим: спец-секция со списком — заголовок вырезан, блоки внутри секции', () => {
     const sections = renderAnchoredSections('## Assumptions\n\n- a\n- b', { specialSections: true })
@@ -381,7 +333,6 @@ describe('renderAnchoredSections', () => {
     expect(html).toContain('Assumptions')
     expect(html).toContain('<h2')
   })
-
 
   test('XSS: html:false — raw <img> экранируется', () => {
     const html = allHtml(

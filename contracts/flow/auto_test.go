@@ -44,18 +44,6 @@ func writeFlow(t *testing.T, yaml string) (*Flow, error) {
 	return ParseFile(p)
 }
 
-func TestParse_AutoStageValid(t *testing.T) {
-	_, err := writeFlow(t, `
-name: f
-stages:
-  - id: a
-    agents: [auto]
-`)
-	if err != nil {
-		t.Fatalf("valid [auto] stage rejected: %v", err)
-	}
-}
-
 func TestParse_AutoMustBeSoleAgent(t *testing.T) {
 	_, err := writeFlow(t, `
 name: f

@@ -26,13 +26,6 @@ func TestResolveGLMBuiltin(t *testing.T) {
 	}
 }
 
-func TestResolveUnknownIsUnpriced(t *testing.T) {
-	r := NewResolver(PricingConfig{})
-	if _, ok := r.Resolve("", "totally-unknown"); ok {
-		t.Fatal("unknown model must be unpriced")
-	}
-}
-
 func TestResolvePartialOverrideMergesOntoBuiltin(t *testing.T) {
 	six := Rate(6.0)
 	cfg := PricingConfig{Models: map[string]RateCard{

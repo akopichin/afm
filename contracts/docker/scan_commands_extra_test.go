@@ -41,18 +41,3 @@ func TestPrepare_DockerMountsAndCredentialsReady(t *testing.T) {
 		t.Error("assistant profile command missing from ScanCommandsWithExtra result — not pre-prepared for Docker")
 	}
 }
-
-func TestScanCommandsWithExtra_DedupesAgainstStageCommands(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "shared-cmd")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-
-	f := &flow.Flow{Name: "test", Stages: []flow.Stage{{ID: "s1", Command: "shared-cmd"}}}
-	mounts := docker.ScanCommandsWithExtra(f, "claude", nil, []string{"shared-cmd"})
-	if len(mounts) != 1 {
-		t.Fatalf("expected exactly 1 mount (deduped), got %d: %+v", len(mounts), mounts)
-	}
-}

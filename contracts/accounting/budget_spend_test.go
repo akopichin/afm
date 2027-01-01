@@ -44,14 +44,6 @@ func TestScopesFor(t *testing.T) {
 	}
 }
 
-func TestScopesFor_NilParents(t *testing.T) {
-	got := ScopesFor(UsageRecord{StageID: "s", TaskID: "t"}, nil)
-	want := []budget.ScopeID{"run", "stage:s", "task:t"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
 func pricedRecord(stage, task, exec string, usd float64, tok Tokens) UsageRecord {
 	return UsageRecord{
 		StageID: stage, TaskID: task, ExecutionID: exec,

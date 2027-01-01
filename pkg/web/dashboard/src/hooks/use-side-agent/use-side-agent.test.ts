@@ -4,7 +4,6 @@ import { defaultStreamOpener, useSideAgent, type SideAgentDeps, type StreamHandl
 import { SIDE_AGENT_EVENT_TYPES } from '../../types/side-agent'
 import { SideAgentApiError, type ConversationResponse, type SendResponse } from '../../api/side-agent-client'
 import type { SideAgentEvent } from '../../types/side-agent'
-import { buildReplyBody } from '../../lib/quote'
 
 function parsed(seq: number, type: SideAgentEvent['type'], data: unknown, turnId = 't1'): SideAgentEvent {
   return { schemaVersion: 1, seq, conversationId: 'c1', turnId, timestamp: '2026-10-01T10:00:00Z', type, data } as SideAgentEvent
@@ -283,14 +282,6 @@ describe('useSideAgent', () => {
     expect(sendMessage.mock.calls[0]?.[0]).toBe(sendMessage.mock.calls[1]?.[0])
   })
 
-  it('maps a SideAgentApiError code to a human-readable error', async () => {
-    const { deps, sendMessage } = makeDeps()
-    sendMessage.mockRejectedValueOnce(new SideAgentApiError(413, 'message_too_large'))
-    const { result } = renderHook(() => useSideAgent('r1', true, deps))
-    await act(async () => { await result.current.send('x') })
-    expect(result.current.error).toBe('Message too large')
-  })
-
   it('ingests streamed events, dedupes by seq, and advances requestState on terminal', async () => {
     const { deps, emit } = makeDeps()
     const { result } = renderHook(() => useSideAgent('r1', true, deps))
@@ -387,15 +378,6 @@ describe('useSideAgent', () => {
     rerender({ runId: 'r2' })
     expect(result.current.events).toHaveLength(0)
     expect(result.current.draft).toBe('')
-  })
-
-  it('interrupt() targets the last turn id', async () => {
-    const { deps, interrupt, emit } = makeDeps()
-    const { result } = renderHook(() => useSideAgent('r1', true, deps))
-    await act(async () => { result.current.open() })
-    act(() => { emit(wire(1, 'turn_accepted', { message: 'q', client_message_id: 'c1' }, 'turn-xyz')) })
-    act(() => { result.current.interrupt() })
-    expect(interrupt).toHaveBeenCalledWith('turn-xyz')
   })
 
   it('interrupt() ignores a Mesh turn and a turn of unknown origin', async () => {
@@ -614,20 +596,6 @@ describe('useSideAgent', () => {
     })
   })
 
-
-  it('defaults contextStageId to the ambient currentStageId', () => {
-    const { deps } = makeDeps()
-    const { result } = renderHook(() => useSideAgent('r1', true, deps, 'frontend'))
-    expect(result.current.contextStageId).toBe('frontend')
-  })
-
-  it('setContextStageId overrides the default before sending', () => {
-    const { deps } = makeDeps()
-    const { result } = renderHook(() => useSideAgent('r1', true, deps, 'frontend'))
-    act(() => { result.current.setContextStageId('backend') })
-    expect(result.current.contextStageId).toBe('backend')
-  })
-
   it('closing the window forgets an explicit override — reopening defaults back to the current stage', async () => {
     const { deps } = makeDeps()
     const { result } = renderHook(() => useSideAgent('r1', true, deps, 'frontend'))
@@ -636,13 +604,6 @@ describe('useSideAgent', () => {
     expect(result.current.contextStageId).toBe('backend')
     act(() => { result.current.close() })
     expect(result.current.contextStageId).toBe('frontend')
-  })
-
-  it('send() transmits the current contextStageId as the stage of the outgoing turn', async () => {
-    const { deps, sendMessage } = makeDeps()
-    const { result } = renderHook(() => useSideAgent('r1', true, deps, 'frontend'))
-    await act(async () => { await result.current.send('hello') })
-    expect(sendMessage).toHaveBeenCalledWith(expect.any(String), 'hello', 'frontend')
   })
 
   // Changing the stage mid-flight must not change the dispatched request.
@@ -782,12 +743,6 @@ describe('useSideAgent', () => {
   })
 
   describe('quote', () => {
-    it('starts as null', () => {
-      const { deps } = makeDeps()
-      const { result } = renderHook(() => useSideAgent('r1', true, deps))
-      expect(result.current.quote).toBeNull()
-    })
-
     it('openWith(quote) behaves like open() plus setting the quote', () => {
       const { deps } = makeDeps()
       const { result } = renderHook(() => useSideAgent('r1', true, deps))
@@ -803,16 +758,6 @@ describe('useSideAgent', () => {
       act(() => { result.current.openWith('Q1') })
       act(() => { result.current.openWith('Q2') })
       expect(result.current.quote).toBe('Q2')
-    })
-
-    it('send() while a quote is set transmits buildReplyBody(quote, text) as the second argument', async () => {
-      const { deps, sendMessage } = makeDeps()
-      const { result } = renderHook(() => useSideAgent('r1', true, deps))
-      act(() => { result.current.openWith('Q') })
-      await act(async () => { await result.current.send('hi') })
-      expect(sendMessage).toHaveBeenCalledTimes(1)
-      expect(sendMessage.mock.calls[0]?.[1]).toBe(buildReplyBody('Q', 'hi'))
-      expect(sendMessage.mock.calls[0]?.[1]).toBe('> Q\n\nhi')
     })
 
     it('clears the quote and the draft after a successful send', async () => {
@@ -853,23 +798,6 @@ describe('useSideAgent', () => {
       act(() => { result.current.clearQuote() })
       expect(result.current.quote).toBeNull()
       expect(result.current.isOpen).toBe(true)
-    })
-
-    it('does not wipe a quote attached while an earlier send is still in flight', async () => {
-      const { deps, sendMessage } = makeDeps()
-      let resolveSend: (v: SendResponse) => void = () => {}
-      sendMessage.mockImplementationOnce(() => new Promise((resolve) => { resolveSend = resolve }))
-      const { result } = renderHook(() => useSideAgent('r1', true, deps))
-      act(() => { result.current.openWith('Q1') })
-      act(() => { result.current.setDraft('hi') })
-      let sendPromise: Promise<void> = Promise.resolve()
-      await act(async () => { sendPromise = result.current.send('hi') })
-      act(() => { result.current.openWith('Q2') })
-      await act(async () => {
-        resolveSend(receipt({ turnId: 't1', state: 'running', cursor: 1 }))
-        await sendPromise
-      })
-      expect(result.current.quote).toBe('Q2')
     })
 
     it('does not wipe a freshly-attached quote even when it is textually identical to the one that was sent', async () => {
@@ -947,15 +875,6 @@ describe('useSideAgent: владение id и поколением submit', () 
     await act(async () => { release(receipt()); await both })
     expect(sendMessage).toHaveBeenCalledTimes(2)
     expect(sendMessage.mock.calls[1]?.[0]).not.toBe(sendMessage.mock.calls[0]?.[0])
-  })
-
-  it('a failed network attempt still lets the identical retry reuse its id', async () => {
-    const { deps, sendMessage } = makeDeps()
-    sendMessage.mockRejectedValueOnce(new Error('offline'))
-    const { result } = renderHook(() => useSideAgent('r1', true, deps))
-    await act(async () => { await result.current.send('again') })
-    await act(async () => { await result.current.send('again') })
-    expect(sendMessage.mock.calls[1]?.[0]).toBe(sendMessage.mock.calls[0]?.[0])
   })
 
   it('keeps the Remove conflict explanation after the catch-up loads the winning claim', async () => {

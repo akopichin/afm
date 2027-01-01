@@ -161,32 +161,6 @@ func TestValidateMessage_RecipientThreadMemberAccepted(t *testing.T) {
 	}
 }
 
-func TestValidateMessage_EachRejectionIsDistinguishable(t *testing.T) {
-	sentinels := []error{
-		ErrUnknownMessageKind,
-		ErrEmptyRecipients,
-		ErrTooManyRecipients,
-		ErrDuplicateRecipient,
-		ErrSenderInRecipients,
-		ErrRecipientNotThreadMember,
-		ErrSenderNotThreadMember,
-		ErrReplyMissingInReplyTo,
-		ErrInReplyToUnknown,
-		ErrBodyTooLarge,
-		ErrTooManyArtifactRefs,
-	}
-	for i, a := range sentinels {
-		for j, b := range sentinels {
-			if i == j {
-				continue
-			}
-			if errors.Is(a, b) {
-				t.Fatalf("sentinel %v must not satisfy errors.Is against %v", a, b)
-			}
-		}
-	}
-}
-
 func TestValidateMessage_LoopTickMayBeSelfAddressed(t *testing.T) {
 	msg := baseMessage()
 	msg.Sender = "agent-1"

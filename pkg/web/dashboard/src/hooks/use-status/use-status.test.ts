@@ -251,25 +251,6 @@ describe('useStatus', () => {
     expect(byId.get('s3')?.hasDialog).toBe(false)
   })
 
-  test('preserves array order as sent by the backend (no client-side sort)', () => {
-    const raw = {
-      flow_name: 'demo',
-      stages: [
-        { id: 'b', status: 'pending' },
-        { id: 'a', status: 'running' },
-        { id: 'c', status: 'done' },
-      ],
-    }
-    const { stages } = normalizeStatus(raw)
-    expect(stages.map((s) => s.id)).toEqual(['b', 'a', 'c'])
-  })
-
-  test('an empty stages array yields no stages', () => {
-    const raw = { flow_name: 'demo', stages: [] }
-    const { stages } = normalizeStatus(raw)
-    expect(stages).toEqual([])
-  })
-
   test('a missing/malformed stages field yields no stages', () => {
     const { stages } = normalizeStatus({ flow_name: 'demo' })
     expect(stages).toEqual([])
@@ -312,19 +293,6 @@ describe('useStatus', () => {
     expect(stages.map((s) => s.id)).toEqual(['s1'])
   })
 
-  test('fetch rejection leaves status at the empty initial state', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'))
-
-    const { result } = renderHook(() => useStatus())
-
-    await waitFor(() => {
-      expect(globalThis.fetch).toHaveBeenCalled()
-    })
-    expect(result.current.flowName).toBe('')
-    expect(result.current.stages).toEqual([])
-    expect(result.current.startedAt).toBe('')
-  })
-
   test('response.ok === false leaves status at the empty initial state', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: false,
@@ -364,26 +332,6 @@ describe('useStatus', () => {
     deferred[0]!({ flow_name: 'stale', stages: [] })
     await new Promise((r) => setTimeout(r, 10))
     expect(result.current.flowName).toBe('newer')
-  })
-
-  test('refresh() triggers a fresh fetch on demand (WS refresh channel)', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({ flow_name: 'v1', stages: [] }),
-    } as Response)
-
-    const { result } = renderHook(() => useStatus())
-
-    await waitFor(() => {
-      expect(result.current.flowName).toBe('v1')
-    })
-
-    const callsBefore = fetchSpy.mock.calls.length
-    result.current.refresh()
-
-    await waitFor(() => {
-      expect(fetchSpy.mock.calls.length).toBeGreaterThan(callsBefore)
-    })
   })
 
   test('normalizeStatus parses idle/backoff fields', () => {

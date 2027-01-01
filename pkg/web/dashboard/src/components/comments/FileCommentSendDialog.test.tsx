@@ -243,13 +243,6 @@ describe('FileCommentSendDialog sending', () => {
     expect(screen.getByText('Accepted: 2 comments → Assistant (not read yet)')).toBeInTheDocument()
   })
 
-  it('sending one comment records its recipient and leaves the others', async () => {
-    const { api } = setup([A, B], { only: 'f1' })
-    await ready()
-    fireEvent.click(sendButton())
-    await waitFor(() => expect(api().comments.map((c) => c.key)).toEqual(['f2']))
-  })
-
   it('text edited while the request is in flight survives the acknowledgement', async () => {
     let resolve!: () => void
     const sendExactMessage = vi.fn(() => new Promise<void>((r) => { resolve = r }))

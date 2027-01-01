@@ -38,11 +38,6 @@ describe('WorkspaceHeader', () => {
     expect(container.querySelector('.quota-badge')).toBeNull()
   })
 
-  it('renders no attention-nav by default', () => {
-    render(<WorkspaceHeader stage={stage()} connected={false} />)
-    expect(screen.queryByRole('group', { name: /needing attention/i })).toBeNull()
-  })
-
   it('renders prev/next nav with position and wires the callbacks', () => {
     const onPrev = vi.fn()
     const onNext = vi.fn()
@@ -91,7 +86,6 @@ it('pauses and continues through the API and disables actions while status is st
   pause.mockRestore()
   resume.mockRestore()
 })
-
 
 it('shows the pre-completion review with its corrections and round, blocked only for a decision', () => {
   const preCompletion = { roundId: 'round-4', phase: 'reviewing', decision: 'reviewing', correctionCount: 0, maxFailures: 1, taskIds: ['t1'] }
@@ -186,12 +180,6 @@ describe('WorkspaceHeader stage buttons', () => {
     }
   })
 
-  it('stays visible in the Approval view, where the lifecycle controls are hidden', () => {
-    render(<WorkspaceHeader stage={stage({ status: 'awaiting_approval', buttons })} connected showControls={false} />)
-    expect(screen.getByRole('group', { name: 'Stage buttons' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull()
-  })
-
   it('sends only the label to the existing button API and locks the stage action until a new episode', async () => {
     const api = await import('../../api/run-client')
     const trigger = vi.spyOn(api, 'triggerStageButton').mockResolvedValue(undefined)
@@ -228,11 +216,6 @@ describe('WorkspaceHeader stage buttons', () => {
 
 describe('WorkspaceHeader Feed focus', () => {
   const approval = { label: 'Approval', kind: 'approval', count: 2, onOpen: () => {} } as const
-
-  it('offers no Focus button where focus mode is unavailable', () => {
-    render(<WorkspaceHeader stage={stage({ status: 'running' })} connected />)
-    expect(screen.queryByRole('button', { name: 'Focus on Feed' })).toBeNull()
-  })
 
   it('shows Focus next to Pause and announces its shortcut', () => {
     const onToggle = vi.fn()

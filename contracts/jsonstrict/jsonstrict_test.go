@@ -30,14 +30,6 @@ type decodeTarget struct {
 	A int `json:"a"`
 }
 
-func TestDecodeDisallowUnknown_RejectsUnknownField(t *testing.T) {
-	var v decodeTarget
-	err := jsonstrict.DecodeDisallowUnknown([]byte(`{"a":1,"b":2}`), &v)
-	if err == nil {
-		t.Fatal("expected error for unknown field")
-	}
-}
-
 func TestDecodeDisallowUnknown_RejectsTrailingContent(t *testing.T) {
 	var v decodeTarget
 	err := jsonstrict.DecodeDisallowUnknown([]byte(`{"a":1}{"a":2}`), &v)

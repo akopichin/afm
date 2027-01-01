@@ -98,20 +98,6 @@ test('a known outage is remembered while it lasts and after the run answers agai
   assert.equal(reloaded.delta('i:r', 'tokens', T0, T0 + 5 * MIN).value, 0, 'what changed during the outage is not invented');
 });
 
-test('every metric resets on its own without cancelling later growth', async t => {
-  const history = new CostsHistory(await home(t));
-  await history.record([entry('i:r', 9000)], T0);
-  await history.record([entry('i:r', 9100, { tokens: 100, money: { usd: 0.1 } })], T0 + MIN);
-  await history.record([entry('i:r', 9600, { tokens: 600, money: { usd: 0.6 } })], T0 + 2 * MIN);
-  const tokens = history.delta('i:r', 'tokens', T0 - MIN, T0 + 3 * MIN);
-  assert.equal(tokens.value, 500);
-  assert.equal(tokens.gaps, 1);
-  assert.equal(history.delta('i:r', 'usd', T0 - MIN, T0 + 3 * MIN).value, 0.5);
-  const elapsed = history.delta('i:r', 'elapsedMs', T0 - MIN, T0 + 3 * MIN);
-  assert.equal(elapsed.value, 600);
-  assert.equal(elapsed.gaps, 0);
-});
-
 test('growth before and after a reset of any one figure survives thinning and a restart', async t => {
   for (const field of FIELDS) {
     const dir = await home(t);

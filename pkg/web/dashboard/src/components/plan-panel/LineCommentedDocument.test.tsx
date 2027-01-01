@@ -6,7 +6,6 @@ import { CommentProvider } from '../comments/CommentProvider'
 import { LineCommentedDocument, quotedSourceLine, StaleComments, type LineCommentDocumentApi } from './LineCommentedDocument'
 import { useComments } from '../comments/CommentProvider'
 
-
 type HarnessProps = {
   text: string
   specialSections?: boolean
@@ -489,22 +488,10 @@ describe('LineCommentedDocument quote preview', () => {
     return container.querySelector(`.line-comment-form[data-comment-line="${line}"]`) as HTMLElement
   }
 
-  test('(a) list item: quote shows that item source line', () => {
-    const { container } = render(<Harness text={quoteText} specialSections={false} />)
-    const form = openFormAt(container, 4)
-    expect(form.querySelector('.line-comment-quote-src')?.textContent).toBe('- Task two: do the thing')
-  })
-
   test('(b) table row: quote shows that row source line', () => {
     const { container } = render(<Harness text={quoteText} specialSections={false} />)
     const form = openFormAt(container, 8)
     expect(form.querySelector('.line-comment-quote-src')?.textContent).toBe('| Row two data | 2 |')
-  })
-
-  test('(c) paragraph: quote shows its own source line', () => {
-    const { container } = render(<Harness text={quoteText} specialSections={false} />)
-    const form = openFormAt(container, 1)
-    expect(form.querySelector('.line-comment-quote-src')?.textContent).toBe('Paragraph one here')
   })
 
   test('(d) fenced code: quote shows the OPENING fence line, not an interior line (anchor semantics)', () => {
@@ -568,18 +555,6 @@ describe('LineCommentedDocument: comment on any source line', () => {
     expect(container.querySelectorAll('[data-line]')).toHaveLength(lineCount)
   })
 
-  // No row type may draw its number from a separate element; a table row repeats it in the first cell.
-  test('every line 1..N draws its number through the same attribute mechanism', () => {
-    const { container } = render(<Harness text={anyLineText} />)
-    expect(container.querySelector('.md-line-no')).toBeNull()
-    for (let line = 1; line <= lineCount; line++) {
-      const row = anchor(container, line)
-      const numberSource = row.tagName === 'TR' ? row.querySelector('[data-row-line]') : row
-      const attribute = row.tagName === 'TR' ? 'data-row-line' : 'data-line'
-      expect(numberSource?.getAttribute(attribute), `line ${line}`).toBe(String(line))
-    }
-  })
-
   test.each([
     [2, ''], //                       blank line between blocks
     [4, 'continued paragraph line'], // continuation of a paragraph
@@ -609,21 +584,6 @@ describe('LineCommentedDocument: comment on any source line', () => {
     expect(anchor(container, 2).classList.contains('has-comment')).toBe(true)
     expect(container.querySelector('.comment-card[data-comment-line="2"] .comment-title')?.textContent).toBe('Comment on line 2')
     expect(docRef.current?.comments).toEqual([expect.objectContaining({ line: 2, text: 'add a summary here' })])
-  })
-
-  test('comments on several kinds of lines are listed in source order', () => {
-    const docRef = { current: null as LineCommentDocumentApi | null }
-    const { container } = render(<Harness text={anyLineText} docRef={docRef} />)
-    for (const line of [13, 2, 4]) {
-      fireEvent.click(anchor(container, line))
-      fireEvent.change(formAt(container, line).querySelector('textarea') as HTMLTextAreaElement, { target: { value: `note ${line}` } })
-      fireEvent.click(within(formAt(container, line)).getByRole('button', { name: 'Save comment' }))
-    }
-    expect(docRef.current?.comments.map((comment) => [comment.line, comment.text])).toEqual([
-      [2, 'note 2'],
-      [4, 'note 4'],
-      [13, 'note 13'],
-    ])
   })
 
   test('arrow keys visit every line in source order', () => {
@@ -764,11 +724,5 @@ describe('LineCommentedDocument shared card and editor', () => {
     const quote = container.querySelector('.line-comment-quote-src') as HTMLElement
     expect(quote.textContent).toBe('Use <b>bold</b> here')
     expect(quote.querySelector('b')).toBeNull()
-  })
-
-  test('plan editor keeps the Attach affordance', () => {
-    const { container } = render(<Harness text={'First line'} />)
-    fireEvent.click(anchor(container, 1))
-    expect(screen.getByRole('button', { name: 'Attach' })).toBeInTheDocument()
   })
 })

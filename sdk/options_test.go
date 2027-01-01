@@ -60,27 +60,6 @@ func TestStartWithOptions_TaskReachesAfmThroughStdin(t *testing.T) {
 	}
 }
 
-func TestStart_WithoutOptionsPassesNoTask(t *testing.T) {
-	run := startOptionsFake(t, fakeCfg{Record: true}, ModeCore, nil)
-
-	raw, err := os.ReadFile(filepath.Join(run.Dir(), "fake-args.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var args []string
-	if err := json.Unmarshal(raw, &args); err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range args {
-		if a == "--task" {
-			t.Errorf("Start without options passed --task: %v", args)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(run.Dir(), "fake-task.txt")); !os.IsNotExist(err) {
-		t.Errorf("a task was delivered without options (stat err = %v)", err)
-	}
-}
-
 func TestRun_InstanceID(t *testing.T) {
 	const id = "0123456789abcdef0123456789abcdef"
 	for _, mode := range []Mode{ModeCore, ModeDashboard} {

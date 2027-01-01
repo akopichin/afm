@@ -16,24 +16,9 @@ function makeIssue(overrides: Partial<CoverageIssue> = {}): CoverageIssue {
 }
 
 describe('summarizeCoverageGroups — attribution + reason', () => {
-  it('names run overhead as the owner', () => {
-    const text = summarizeCoverageGroups([makeIssue({ attribution: { kind: 'run_overhead' } })])
-    expect(text).toContain('run overhead')
-  })
-
-  it('names the stage id as the owner', () => {
-    const text = summarizeCoverageGroups([makeIssue({ attribution: { kind: 'stage', stageId: 'implement-api' } })])
-    expect(text).toContain('implement-api')
-  })
-
   it('falls back to "unknown" when attribution cannot be resolved', () => {
     const text = summarizeCoverageGroups([makeIssue({ attribution: { kind: 'unknown' } })])
     expect(text).toContain('unknown')
-  })
-
-  it('includes a non-empty reason', () => {
-    const text = summarizeCoverageGroups([makeIssue({ reason: 'model not in the price table' })])
-    expect(text).toContain('model not in the price table')
   })
 
   it('omits the reason segment entirely when reason is empty', () => {

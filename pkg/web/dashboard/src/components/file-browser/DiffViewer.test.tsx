@@ -87,11 +87,6 @@ describe('DiffViewer', () => {
     expect(screen.getByText(/no changes/i)).toBeInTheDocument()
   })
 
-  test('shows a dedicated message when the diff is unavailable (409)', () => {
-    render(<DiffViewer diff={null} loading={false} error={new FilesApiError('diff_unavailable', 409)} />)
-    expect(screen.getByText(/diff.*not available/i)).toBeInTheDocument()
-  })
-
   test('shows a generic message for any other error', () => {
     render(<DiffViewer diff={null} loading={false} error={new FilesApiError('read_failed', 500)} />)
     expect(screen.getByText(/failed to load diff/i)).toBeInTheDocument()

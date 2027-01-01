@@ -60,10 +60,3 @@ func TestDelegate_RejectsSelfElevation(t *testing.T) {
 		}
 	}
 }
-
-// The gate needs the task projection, so the orchestrator enforces it:
-// see TestContinuation_ParentPassRejectedWithOpenRequiredChild.
-func TestResult_ConsistencyWithRequiredChildren(t *testing.T) {
-	t.Skip("enforced at the orchestrator level — see pkg/orchestrator/assistants_continuation_test.go's " +
-		"TestContinuation_ParentPassRejectedWithOpenRequiredChild (T4a.3), not decodable from the envelope alone")
-}

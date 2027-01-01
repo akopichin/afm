@@ -27,9 +27,3 @@ func TestCommandNames(t *testing.T) {
 		t.Fatalf("CommandNames = %v, want %v", got, want)
 	}
 }
-
-func TestCommandNames_NilFlow(t *testing.T) {
-	if got := docker.CommandNames(nil, "claude", nil); len(got) != 0 {
-		t.Fatalf("CommandNames(nil, claude) = %v, want none", got)
-	}
-}

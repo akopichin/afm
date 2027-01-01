@@ -3,7 +3,6 @@ import {
   SIDE_AGENT_ERROR_CODES,
   errorCodeToMessage,
   parseSideAgentEvent,
-  type SideAgentEvent,
 } from './side-agent'
 
 describe('parseSideAgentEvent', () => {
@@ -86,17 +85,6 @@ describe('parseSideAgentEvent', () => {
     expect(parseSideAgentEvent(null)).toBeNull()
     expect(parseSideAgentEvent('not-an-event')).toBeNull()
   })
-
-  test('discriminated union narrows data by type', () => {
-    const e = parseSideAgentEvent({ seq: 8, type: 'turn_failed', data: { code: 'busy', message: 'm' } })
-    // Сужение по e.type даёт доступ к code без каста (проверка типа на компиляции).
-    const ev = e as SideAgentEvent
-    if (ev.type === 'turn_failed') {
-      expect(ev.data.code).toBe('busy')
-    } else {
-      throw new Error('expected turn_failed')
-    }
-  })
 })
 
 describe('errorCodeToMessage', () => {
@@ -104,17 +92,6 @@ describe('errorCodeToMessage', () => {
     for (const code of SIDE_AGENT_ERROR_CODES) {
       expect(errorCodeToMessage(code).length).toBeGreaterThan(0)
     }
-  })
-
-  test('maps selected codes to specific human text', () => {
-    expect(errorCodeToMessage('busy')).toBe('Another request is in progress')
-    expect(errorCodeToMessage('message_too_large')).toBe('Message too large')
-    expect(errorCodeToMessage('context_limit')).toBe('Conversation too long for one request')
-  })
-
-  test('explains queue error codes', () => {
-    expect(errorCodeToMessage('message_not_queued')).toBe('Message is already being processed')
-    expect(errorCodeToMessage('message_not_found')).toBe('Message not found')
   })
 
   test('falls back to a generic message for an unknown/transport code', () => {

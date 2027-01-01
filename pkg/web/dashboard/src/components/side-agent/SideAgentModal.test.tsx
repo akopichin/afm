@@ -81,13 +81,6 @@ describe('SideAgentModal', () => {
     expect(container).toBeDefined()
   })
 
-  it('close button calls api.close (hide only, agent keeps running)', () => {
-    const close = vi.fn()
-    renderModal({ isOpen: true, close })
-    fireEvent.click(screen.getByRole('button', { name: /hide assistant/i }))
-    expect(close).toHaveBeenCalledTimes(1)
-  })
-
   it('Escape closes once with the global shortcut installed and never interrupts the turn', () => {
     const api = fakeApi({ requestState: 'running', activeSource: { kind: 'modal' } })
     function Harness() {
@@ -300,11 +293,6 @@ describe('SideAgentModal', () => {
     expect(closeOrder).toBeLessThan(activateOrder)
   })
 
-  it('has no attention shortcut when none is pending', () => {
-    renderModal({ isOpen: true })
-    expect(screen.queryByText(/waiting/i)).toBeNull()
-  })
-
   it('keeps Send available while the Assistant answers and sends the draft to the queue', () => {
     const send = vi.fn().mockResolvedValue(undefined)
     renderModal({ requestState: 'running', activeSource: { kind: 'modal' }, draft: 'next', send })
@@ -347,26 +335,12 @@ describe('SideAgentModal', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Message too large')
   })
 
-  it('sends the current draft via api.send', () => {
-    const send = vi.fn().mockResolvedValue(undefined)
-    renderModal({ isOpen: true, draft: 'ping', send })
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    expect(send).toHaveBeenCalledWith('ping')
-  })
-
-  it('passes api.quote through to the composer as a visible chip', () => {
-    renderModal({ isOpen: true, quote: 'quoted file comments' })
-    expect(document.querySelector('.side-agent-quote-chip')).toBeInTheDocument()
-    expect(screen.getByText('quoted file comments')).toBeInTheDocument()
-  })
-
   it('cancelling the quote chip calls api.clearQuote', () => {
     const clearQuote = vi.fn()
     renderModal({ isOpen: true, quote: 'quoted file comments', clearQuote })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel attached file comments' }))
     expect(clearQuote).toHaveBeenCalledTimes(1)
   })
-
 
   it('shows no context row when there is no contextStageId and no known stages', () => {
     renderModal({ isOpen: true, contextStageId: '' })

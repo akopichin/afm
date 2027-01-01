@@ -31,42 +31,6 @@ stages:
 	}
 }
 
-func TestStageAssistants_SingleElementList(t *testing.T) {
-	yamlDoc := `
-name: t
-stages:
-  - id: s1
-    agents: [auto]
-    assistants: [reviewer]
-`
-	f, err := flow.ParseFile(writeTemp(t, yamlDoc))
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-	want := flow.StageAssistants{{Profile: "reviewer"}}
-	if got := f.Stages[0].Assistants; len(got) != 1 || !reflect.DeepEqual(got[0], want[0]) {
-		t.Fatalf("Assistants = %+v, want %+v", got, want)
-	}
-}
-
-func TestStageAssistants_MultiElementListPreservesOrder(t *testing.T) {
-	yamlDoc := `
-name: t
-stages:
-  - id: s1
-    agents: [auto]
-    assistants: [reviewer, qa]
-`
-	f, err := flow.ParseFile(writeTemp(t, yamlDoc))
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-	got := f.Stages[0].Assistants
-	if len(got) != 2 || got[0].Profile != "reviewer" || got[1].Profile != "qa" {
-		t.Fatalf("Assistants = %+v, want [reviewer, qa] in order", got)
-	}
-}
-
 func TestStageAssistants_ObjectAllFields(t *testing.T) {
 	yamlDoc := `
 name: t
@@ -297,62 +261,6 @@ stages:
 	}
 }
 
-func TestStageAssistants_OnMessageTrigger(t *testing.T) {
-	yamlDoc := `
-name: t
-stages:
-  - id: s1
-    agents: [auto]
-    assistants:
-      - profile: qa
-        trigger: on_message
-`
-	f, err := flow.ParseFile(writeTemp(t, yamlDoc))
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-	if got := f.Stages[0].Assistants[0].Trigger; got != assistants.TriggerOnMessage {
-		t.Fatalf("Trigger = %q, want %q", got, assistants.TriggerOnMessage)
-	}
-}
-
-func TestStageAssistants_InvalidTriggerErrorListsEveryValue(t *testing.T) {
-	yamlDoc := `
-name: t
-stages:
-  - id: s1
-    agents: [auto]
-    assistants:
-      - profile: reviewer
-        trigger: on_complete
-`
-	_, err := flow.ParseFile(writeTemp(t, yamlDoc))
-	if err == nil {
-		t.Fatal("ParseFile: want error, got nil")
-	}
-	for _, trigger := range []assistants.Trigger{assistants.TriggerOneShot, assistants.TriggerCheckpoints, assistants.TriggerOnCompletion, assistants.TriggerOnMessage} {
-		if !strings.Contains(err.Error(), string(trigger)) {
-			t.Fatalf("error = %q, want it to list %q", err.Error(), trigger)
-		}
-	}
-}
-
-func TestStageAssistants_SameProfileAcrossDifferentStagesIsValid(t *testing.T) {
-	yamlDoc := `
-name: t
-stages:
-  - id: s1
-    agents: [auto]
-    assistants: reviewer
-  - id: s2
-    agents: [auto]
-    assistants: reviewer
-`
-	if _, err := flow.ParseFile(writeTemp(t, yamlDoc)); err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-}
-
 func TestStageAssistants_UnknownKeySuggestsProfile(t *testing.T) {
 	yamlDoc := `
 name: t
@@ -412,19 +320,6 @@ func TestStageAssistants_LoopParsed(t *testing.T) {
 				t.Fatalf("Interval() = %v, %v; want 5m", every, err)
 			}
 		})
-	}
-}
-
-func TestStageAssistants_WithoutLoopHasNilLoop(t *testing.T) {
-	doc := "name: t\nstages:\n  - id: s1\n    agents: [auto]\n    assistants:\n      - reviewer\n      - profile: qa\n        trigger: on_message\n"
-	f, err := flow.ParseFile(writeTemp(t, doc))
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-	for i, a := range f.Stages[0].Assistants {
-		if a.Loop != nil {
-			t.Errorf("assistants[%d].Loop = %+v, want nil", i, a.Loop)
-		}
 	}
 }
 

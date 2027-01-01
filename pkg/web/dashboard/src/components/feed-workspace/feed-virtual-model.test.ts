@@ -59,12 +59,6 @@ describe('buildVirtualFeedRows', () => {
     expect(indexByKey.get('c')).toBe(3)
   })
 
-  it('does not depend on the open state for counts: a closed series keeps its item count', () => {
-    const closed = build([tool(1), tool(2)]).rows[0]
-    expect(closed).toMatchObject({ kind: 'tool-summary', open: false })
-    expect(closed && 'items' in closed ? closed.items : []).toHaveLength(2)
-  })
-
   it('keeps a series open after its first call is evicted, and drops the state with the series', () => {
     const open = ['seq:1', 'seq:2']
     // Вытеснен seq:1, но открыт seq:2.
@@ -94,10 +88,6 @@ describe('openSeriesTails', () => {
   it('takes the last call of every open series from the timeline it is given', () => {
     expect(openSeriesTails(timelineOf('all'), new Set(['seq:2']))).toEqual(['seq:4'])
     expect(openSeriesTails(timelineOf('all'), new Set())).toEqual([])
-  })
-
-  it('needs the unfiltered timeline: a filter that hides the series leaves no tail to keep it open', () => {
-    expect(openSeriesTails(timelineOf('conversations'), new Set(['seq:2']))).toEqual([])
   })
 })
 

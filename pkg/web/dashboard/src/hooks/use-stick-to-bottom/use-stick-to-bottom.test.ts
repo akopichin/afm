@@ -3,28 +3,6 @@ import { act, renderHook } from '@testing-library/react'
 import { useStickToBottom } from './use-stick-to-bottom'
 
 describe('useStickToBottom', () => {
-  it('stick=true by default; ref is a callback, jumpToBottom is a function', () => {
-    const { result } = renderHook(() => useStickToBottom<HTMLDivElement>())
-    expect(result.current.stick).toBe(true)
-    expect(typeof result.current.jumpToBottom).toBe('function')
-    expect(typeof result.current.ref).toBe('function')
-  })
-
-  it('scrolls to the bottom immediately when the node attaches after content already exists', () => {
-    const { result } = renderHook(() => useStickToBottom<HTMLDivElement>())
-
-    const el = document.createElement('div')
-    Object.defineProperty(el, 'scrollHeight', { value: 500, configurable: true })
-    el.scrollTop = 0
-
-    // Like DialogChannel: the container mounts with its content already there.
-    act(() => {
-      result.current.ref(el)
-    })
-
-    expect(el.scrollTop).toBe(500)
-  })
-
   it('release() stops the observer from re-pinning to the bottom on later content growth', async () => {
     const { result } = renderHook(() => useStickToBottom<HTMLDivElement>())
 

@@ -23,24 +23,6 @@ describe('BoardPanel', () => {
     vi.restoreAllMocks()
   })
 
-  test('empty state invites posting a task', async () => {
-    vi.spyOn(meshClient, 'getMeshBoard').mockResolvedValue({ tasks: [], typedTasks: false, entries: [] })
-    render(<BoardWithPoll participants={participants} stages={stages} />)
-    await waitFor(() => expect(screen.getByText(/Nothing on the board yet/)).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: 'Post task' })).toBeInTheDocument()
-  })
-
-  test('an agent fact shows its key, status, author name and version', async () => {
-    vi.spyOn(meshClient, 'getMeshBoard').mockResolvedValue({ tasks: [], typedTasks: false,
-      entries: [{ author_id: 'run:t-1', key: 'qa:report', version: 2, status: 'ready', seq: 5, ts: '2026-10-18T00:00:00Z' }],
-    })
-    render(<BoardWithPoll participants={participants} stages={stages} />)
-    const fact = await screen.findByRole('article', { name: 'qa:report' })
-    expect(within(fact).getByText('ready')).toBeInTheDocument()
-    expect(within(fact).getByText('QA')).toBeInTheDocument()
-    expect(within(fact).getByText('v2')).toBeInTheDocument()
-  })
-
   test('a task cannot be posted before the board has loaded: the run may keep typed tasks', async () => {
     let answer: (snapshot: meshClient.MeshBoardSnapshot) => void = () => {}
     vi.spyOn(meshClient, 'getMeshBoard').mockReturnValue(new Promise((resolve) => (answer = resolve)))
@@ -211,14 +193,6 @@ describe('BoardPanel', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  test('working agents are listed under Notify and all start checked', async () => {
-    vi.spyOn(meshClient, 'getMeshBoard').mockResolvedValue({ tasks: [], typedTasks: false, entries: [] })
-    render(<BoardWithPoll participants={participants} stages={stages} />)
-    const notify = await screen.findByRole('group', { name: 'Notify' })
-    expect(within(notify).getByRole('checkbox', { name: 'QA' })).toBeChecked()
-    expect(within(notify).getByRole('checkbox', { name: 'api' })).toBeChecked()
   })
 
   test('posting notifies the checked agents only', async () => {

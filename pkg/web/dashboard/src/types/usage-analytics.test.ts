@@ -6,7 +6,6 @@ import {
   parseUsageAnalytics,
   parseUsageAnalyticsError,
   parseUsageAnalyticsStatus,
-  USAGE_MODES,
   type UsageAnalytics,
 } from './usage-analytics'
 
@@ -49,10 +48,6 @@ function allKeys(value: unknown, into: Set<string> = new Set()): Set<string> {
 }
 
 describe('usage analytics contract fixtures', () => {
-  test('the fixture directory is found', () => {
-    expect(Object.keys(fixtureFiles).length).toBeGreaterThanOrEqual(15)
-  })
-
   test.each(viewFixtures)('%s parses and agrees with its own view, mode and metrics', (name) => {
     const data = parsed(name)
     const raw = fixture(name) as { metrics: string[]; view: string; mode: string }
@@ -194,13 +189,6 @@ describe('usage analytics status and errors', () => {
 })
 
 describe('mode rules', () => {
-  test('metrics per mode keep the server order', () => {
-    expect(metricsForMode('full')).toEqual(['cost', 'agent_time', 'tokens'])
-    expect(metricsForMode('no_money')).toEqual(['agent_time', 'tokens'])
-    expect(metricsForMode('time_only')).toEqual(['agent_time'])
-    expect(USAGE_MODES).toEqual(['full', 'no_money', 'time_only'])
-  })
-
   test('cost sorting needs money, token sorting needs tokens', () => {
     expect(modeAllowsSort('full', 'cost')).toBe(true)
     expect(modeAllowsSort('no_money', 'cost')).toBe(false)

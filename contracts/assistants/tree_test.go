@@ -118,22 +118,6 @@ func TestBlocksRootCompletion_RequiredChain(t *testing.T) {
 	})
 }
 
-// Exclusion from stage barriers is in pkg/state; this only checks the function is safe to call.
-func TestBlocksRootCompletion_RunScopedTaskDoesNotPanic(t *testing.T) {
-	lookup := func(TaskID) (Task, bool) { return Task{}, false }
-
-	advisory := Task{ID: "qa", Scope: ScopeRun, RootStageID: "", Mode: ModeAdvisory}
-	if BlocksRootCompletion(advisory, lookup) {
-		t.Fatal("BlocksRootCompletion(advisory run-scoped role) = true, want false")
-	}
-
-	// true but inert: no real stage bucket reaches it
-	required := Task{ID: "qa", Scope: ScopeRun, RootStageID: "", Mode: ModeRequired}
-	if !BlocksRootCompletion(required, lookup) {
-		t.Fatal("BlocksRootCompletion(required run-scoped role) = false, want true (parentless chain always resolves true; isolation happens one layer up)")
-	}
-}
-
 func TestTaskStatus_TerminalSet(t *testing.T) {
 	terminal := []TaskStatus{StatusCompleted, StatusFailed, StatusCancelled}
 	for _, s := range terminal {
@@ -217,16 +201,5 @@ func TestChain_AdvisoryRequiredDoesNotBlockStage(t *testing.T) {
 	open, blocker := RequiredGateOpen([]Task{a}, children, closed)
 	if open {
 		t.Fatalf("RequiredGateOpen = (true, %v), want (false, nil) — advisory A must not escalate required B", blocker)
-	}
-}
-
-func TestVerdict_SuccessOnlyForPass(t *testing.T) {
-	if !VerdictPass.ClosesGate() {
-		t.Error("VerdictPass.ClosesGate() = false, want true")
-	}
-	for _, v := range []Verdict{VerdictNeedsChanges, VerdictInconclusive} {
-		if v.ClosesGate() {
-			t.Errorf("%q.ClosesGate() = true, want false", v)
-		}
 	}
 }

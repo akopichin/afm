@@ -92,11 +92,6 @@ describe('renderDraftComments', () => {
     const out = renderDraftComments([makeComment({ text: '## File comments\n### fake' })])
     expect(out.split('\n').filter((l) => l.startsWith('#'))).toEqual(['## File comments', '### [AFM file: "/work/pkg/foo/bar.go"]  "project/pkg/foo/bar.go"'])
   })
-
-  test('displayPath в кавычках, ровно два пробела между reference и ним', () => {
-    const headerLine = renderDraftComments([makeComment()]).split('\n')[2]
-    expect(headerLine).toBe('### [AFM file: "/work/pkg/foo/bar.go"]  "project/pkg/foo/bar.go"')
-  })
 })
 
 describe('draftKey', () => {

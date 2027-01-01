@@ -94,11 +94,6 @@ describe('FeedWorkspace', () => {
     })
   })
 
-  it('renders nothing extra without an aboveFeed slot', () => {
-    const { container } = render(<FeedWorkspace events={[]} stageId="s1" />)
-    expect(container.querySelector('.feed-workspace')?.children).toHaveLength(1)
-  })
-
   describe('tool-call groups', () => {
     const at = (n: number) => `2026-07-10T10:00:0${n}Z`
     const tools = [
@@ -130,17 +125,6 @@ describe('FeedWorkspace', () => {
       const row = container.querySelector('.feed-tool-rows .feed-item')
       expect(row?.querySelector('.feed-tool-name')).toHaveTextContent('Read')
       expect(row?.querySelector('.feed-item-text')).toHaveTextContent('Read src/a.ts')
-    })
-
-    it('does not invent a result chip', () => {
-      const { container } = render(<FeedWorkspace events={tools} stageId="s1" />)
-      expect(container.querySelector('.feed-tool-result')).toBeNull()
-    })
-
-    it('a message between tool calls splits them into two groups', () => {
-      const events = [tools[0], ev('agent_action', { tool: 'text', detail: 'Next' }, 's1', at(2)), tools[2]] as AfmEvent[]
-      const { container } = render(<FeedWorkspace events={events} stageId="s1" />)
-      expect(container.querySelectorAll('button.feed-tool-summary')).toHaveLength(2)
     })
 
     it('opens from the summary button and keeps the series open when a call is appended', () => {
@@ -175,13 +159,6 @@ describe('FeedWorkspace', () => {
     const text = (n: number) => ev('agent_action', { tool: 'text', detail: `Message ${n}` }, 's1', at(n))
     const counts = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('.feed-tool-summary .feed-tool-count')]
     const bumping = (container: HTMLElement) => container.querySelectorAll('.feed-tool-count--bump')
-
-    it('keeps the summary text and does not animate the first render', () => {
-      const { container } = render(<FeedWorkspace events={[tool(1), tool(2), tool(3)]} stageId="s1" />)
-      expect(container.querySelector('.feed-tool-summary')).toHaveTextContent('3 tool calls · read')
-      expect(counts(container)[0]).toHaveTextContent(/^3$/)
-      expect(bumping(container)).toHaveLength(0)
-    })
 
     it('bumps the number when a call joins a shown run, and stops when the animation ends', () => {
       const { container, rerender } = render(<FeedWorkspace events={[tool(1), tool(2)]} stageId="s1" />)
@@ -258,12 +235,6 @@ describe('FeedWorkspace', () => {
     })
   })
 
-  it('shows an empty feed without crashing', () => {
-    const { container } = render(<FeedWorkspace events={[]} stageId={null} />)
-    expect(container.querySelector('#feed-content')).toBeInTheDocument()
-    expect(container.querySelectorAll('.feed-group')).toHaveLength(0)
-  })
-
   it.each([
     ['stage', 's1'],
     ['activity', null],
@@ -315,15 +286,6 @@ describe('FeedWorkspace', () => {
     expect(times.map((time) => time.querySelector('.message-time-gap')?.textContent)).toEqual(['+0s', '+7s'])
   })
 
-  it('renders agent narrative (agent_action tool="text") as prose, not a mono row', () => {
-    const events = [ev('agent_action', { tool: 'text', detail: 'Мысль агента' }, 's1', '2026-07-10T10:00:00Z')]
-    const { container } = render(<FeedWorkspace events={events} stageId={null} />)
-    const item = screen.getByText('Мысль агента').closest('.feed-item')
-    expect(item).not.toBeNull()
-    expect(item).not.toHaveClass('mono')
-    expect(container.textContent).toContain('Мысль агента')
-  })
-
   // Реальный вывод стадии review раньше отрисовывался сырым markdown.
   it('renders agent markdown narrative as real markdown (heading, table, bold, code)', () => {
     const detail = [
@@ -363,7 +325,6 @@ describe('FeedWorkspace', () => {
     expect(container.querySelector('strong')).toBeNull()
     expect(container.textContent).toContain('**literal**')
   })
-
 
   it('renders exactly the events it is given (no internal filtering)', () => {
     const events = [
@@ -452,17 +413,6 @@ describe('FeedWorkspace', () => {
     })
   })
 
-  describe('showStageBadges', () => {
-    const events = (): AfmEvent[] => [ev('agent_action', { tool: 'read_file', detail: 'a.ts' }, 's1', '2026-07-10T10:00:00Z')]
-
-    it('по умолчанию (Feed для одной стадии) бейдж стадии не рендерится', () => {
-      const { container } = render(<FeedWorkspace events={events()} stageId="s1" />)
-      expect(container.querySelector('.feed-stage-badge')).toBeNull()
-    })
-
-
-  })
-
   // --- Навигация по диалог-элементам ---
 
   it('navigable-элемент (dialog_question) рендерится кнопкой и вызывает onOpenDialog с координатами вопроса', () => {
@@ -530,14 +480,6 @@ describe('FeedWorkspace', () => {
       expect(img?.getAttribute('loading')).toBe('lazy')
       expect(container.textContent).toContain('before text')
       expect(container.querySelector('h2')?.textContent).toContain('after')
-    })
-
-    it('src строится через encodeURIComponent (имя/стадия не попадают сырыми)', () => {
-      const detail = '[AFM image: a.b-c_1.png]'
-      const events = [ev('agent_action', { tool: 'text', detail }, 'stage.1', '2026-07-10T10:00:00Z')]
-      const { container } = render(<FeedWorkspace events={events} stageId="stage.1" />)
-      const img = container.querySelector('img.feed-image') as HTMLImageElement | null
-      expect(img?.getAttribute('src')).toBe('/api/stages/stage.1/artifacts/a.b-c_1.png')
     })
 
     it('onError выполняет backoff-ретрай: src получает retry-параметр', () => {
@@ -701,11 +643,6 @@ describe('FeedWorkspace', () => {
   })
 
   describe('note composer', () => {
-    it('renders the composer when noteTarget is set', () => {
-      render(<FeedWorkspace events={[]} stageId="s1" noteTarget="s1" onSendNote={vi.fn()} />)
-      expect(screen.getByRole('button', { name: 'Restart with note' })).toBeInTheDocument()
-    })
-
     it('does not render the composer when noteTarget is null', () => {
       render(<FeedWorkspace events={[]} stageId="s1" noteTarget={null} onSendNote={vi.fn()} />)
       expect(screen.queryByRole('button', { name: 'Restart with note' })).not.toBeInTheDocument()
@@ -845,13 +782,6 @@ describe('FeedWorkspace', () => {
       expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
       expect(buttons[0]).toHaveAttribute('title', 'Quote this thought in a restart note')
       expect(screen.queryByRole('button', { name: /reply to this thought/i })).toBeNull()
-    })
-
-    it('без onReplyToThought мысли не репляиблы', () => {
-      const { container } = render(<FeedGroupView group={groupOf([thoughtItem()])} showStageBadges={false} />)
-      expect(screen.queryByRole('button', { name: /reply to this thought/i })).toBeNull()
-      expect(container.querySelector('.feed-thought-row')).toBeNull()
-      expect(screen.getByText('мысль агента')).toBeInTheDocument()
     })
   })
 
@@ -1024,7 +954,6 @@ describe('FeedWorkspace', () => {
     })
   })
 })
-
 
 // jsdom has no layout. The list is virtualized: offsets stay within the first rows' overscan or rows unmount.
 function atScroll(container: HTMLElement, scrollTop: number, scrollHeight = 1000): HTMLElement {

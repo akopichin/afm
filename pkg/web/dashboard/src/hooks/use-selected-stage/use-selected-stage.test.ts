@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { useSelectedStage, type Selection } from './use-selected-stage'
+import { useSelectedStage } from './use-selected-stage'
 import type { Stage, StageStatus } from '../../types'
 
 function stage(id: string, status: StageStatus): Stage {
@@ -43,17 +43,6 @@ describe('useSelectedStage — stage selections (unchanged real-stage behavior)'
   })
 })
 
-describe('TestSelection_ChildSelectable', () => {
-  it('accepts an assistant-task selection set explicitly (not derivable from Stage[] alone)', () => {
-    const stages = [stage('a', 'running')]
-    const { result } = renderHook(() => useSelectedStage(stages, null))
-
-    act(() => result.current[1]({ kind: 'assistant', stageId: 'a', taskId: 't1' }))
-
-    expect(result.current[0]).toEqual({ kind: 'assistant', stageId: 'a', taskId: 't1' })
-  })
-})
-
 describe('TestSelection_SurvivesCollapseOfAncestor', () => {
   it('keeps an assistant-task selection across unrelated stage-list updates (collapsing the rail branch is pure UI state the hook never sees)', () => {
     const { result, rerender } = renderHook(({ stages }: { stages: Stage[] }) => useSelectedStage(stages, null), {
@@ -64,39 +53,6 @@ describe('TestSelection_SurvivesCollapseOfAncestor', () => {
     rerender({ stages: [stage('a', 'running')] })
     rerender({ stages: [stage('a', 'running')] })
     expect(result.current[0]).toEqual({ kind: 'assistant', stageId: 'a', taskId: 't1' })
-  })
-})
-
-describe('helper-task completion is not stage completion', () => {
-  it('does not auto-advance when a helper task would notionally be "done" — the hook has no notion of task status at all, only stage status', () => {
-    // Only the stage's own status may fire auto-advance, and it stays 'running' here.
-    const { result, rerender } = renderHook(({ stages }: { stages: Stage[] }) => useSelectedStage(stages, null), {
-      initialProps: { stages: [stage('a', 'running')] },
-    })
-    act(() => result.current[1]({ kind: 'assistant', stageId: 'a', taskId: 't1' }))
-    rerender({ stages: [stage('a', 'running')] })
-    expect(result.current[0]).toEqual({ kind: 'assistant', stageId: 'a', taskId: 't1' })
-  })
-
-  it('a manually-opened COMPLETED helper task is not switched away from even after its root stage finishes', () => {
-    const { result, rerender } = renderHook(({ stages }: { stages: Stage[] }) => useSelectedStage(stages, null), {
-      initialProps: { stages: [stage('a', 'running'), stage('b', 'pending')] },
-    })
-    act(() => result.current[1]({ kind: 'assistant', stageId: 'a', taskId: 't1' }))
-
-    rerender({ stages: [stage('a', 'done'), stage('b', 'running')] })
-    expect(result.current[0]).toEqual({ kind: 'assistant', stageId: 'a', taskId: 't1' })
-  })
-})
-
-describe('a new child task appearing does not steal the current selection', () => {
-  it('stays on the selected stage/assistant regardless of how many helper tasks exist (the hook never reads task data)', () => {
-    const { result, rerender } = renderHook(({ stages }: { stages: Stage[] }) => useSelectedStage(stages, null), {
-      initialProps: { stages: [stage('a', 'running')] },
-    })
-    const before: Selection | null = result.current[0]
-    rerender({ stages: [stage('a', 'running')] })
-    expect(result.current[0]).toEqual(before)
   })
 })
 

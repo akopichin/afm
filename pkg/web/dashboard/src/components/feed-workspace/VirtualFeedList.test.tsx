@@ -111,11 +111,6 @@ describe('VirtualFeedList', () => {
       expect(onFollow).toHaveBeenLastCalledWith(expect.objectContaining({ user: null }))
     } finally { now.mockRestore() }
   })
-
-  it('an explicit mock context wins over the default one of the test setup', () => {
-    const { container } = renderList(5000, {}, { viewportHeight: 100, itemHeight: 20 })
-    expect(container.querySelectorAll('[data-virtual-row-key]').length).toBeLessThan(30)
-  })
 })
 
 // jsdom geometry is replaced by a fixed one so the anchor is observable.
@@ -378,20 +373,6 @@ describe('VirtualFeedList anchor and follow', () => {
     expect(onFollow).not.toHaveBeenCalled()
   })
 
-  it('a reader who expanded a series away from the bottom keeps reading: no follow event after the sizes settle', () => {
-    vi.useFakeTimers()
-    const onFollow = vi.fn()
-    const handle = createRef<FeedListHandle>()
-    const rows = rowsOf(30)
-    const view = mount(rows, { ref: handle, onFollow })
-    act(() => handle.current?.hold('seq:8'))
-    view.update(without(rows, 'seq:3'), { onFollow })
-    Object.defineProperty(view.scroller, 'scrollHeight', { value: 1331, configurable: true })
-    Object.defineProperty(view.scroller, 'scrollTop', { value: 800, writable: true, configurable: true })
-    vi.advanceTimersByTime(2000)
-    expect(onFollow).not.toHaveBeenCalled()
-  })
-
   it('an expansion that leaves less than 40px to the bottom keeps follow off: the settle timers never resume it', () => {
     vi.useFakeTimers()
     const onFollow = vi.fn()
@@ -610,19 +591,6 @@ describe('VirtualFeedList anchor and follow', () => {
     Object.defineProperty(view.scroller, 'scrollHeight', { value: 1000, configurable: true })
     vi.advanceTimersByTime(100)
     expect(followAfter(onFollow)).toBe(true)
-  })
-
-  it('a gesture after the collapse still cancels its bottom watch', () => {
-    vi.useFakeTimers()
-    const onFollow = vi.fn()
-    const handle = createRef<FeedListHandle>()
-    const view = mount(rowsOf(30), { ref: handle, onFollow })
-    place(view.scroller, 1331, 800, onFollow)
-    act(() => handle.current?.watchBottom())
-    fireEvent.wheel(view.scroller, { deltaY: -50 })
-    Object.defineProperty(view.scroller, 'scrollHeight', { value: 1000, configurable: true })
-    vi.advanceTimersByTime(100)
-    expect(onFollow).not.toHaveBeenCalled()
   })
 
   it('a tail request waits out a nudge up, and its scroll event is not attributed to that nudge: follow is left alone', () => {

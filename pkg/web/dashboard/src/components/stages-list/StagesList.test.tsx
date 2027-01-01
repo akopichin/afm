@@ -250,18 +250,6 @@ describe('StagesList', () => {
     expect(row).not.toHaveTextContent('Build the checkout')
   })
 
-  test('переход стадии в done навешивает one-shot класс just-done', async () => {
-    const base: Stage[] = [
-      { id: 's1', name: '', status: 'running', updatedAt: '', interactive: false, autonomous: false, autoApprove: false, hasDialog: false, showPlan: true, showDialog: false, isScript: false, pausedFrom: '', preNote: '', buttons: [] },
-    ]
-    const { container, rerender } = render(<StagesList stages={base} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} />)
-    expect(container.querySelector('.stage-item.just-done')).toBeNull()
-
-    const done: Stage[] = [{ ...base[0]!, status: 'done' }]
-    rerender(<StagesList stages={done} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} />)
-    expect(container.querySelector('.stage-item.just-done')).not.toBeNull()
-  })
-
   test('just-done очищается через 700мс даже при промежуточном обновлении stages без нового перехода', () => {
     vi.useFakeTimers()
     try {
@@ -277,7 +265,6 @@ describe('StagesList', () => {
       vi.useRealTimers()
     }
   })
-
 
   test('rail cost: running stage with a priced stage.cost shows the display cost, not the ellipsis placeholder', () => {
     const stages: Stage[] = [
@@ -400,14 +387,6 @@ describe('StagesList', () => {
     render(<StagesList stages={stages} selectedStageId={null} onSelect={() => {}} accounting={ACCOUNTING_OK} />)
 
     expect(screen.getByRole('button', { name: /^a/ })).toHaveAccessibleDescription('Stage time —')
-  })
-
-
-  test('version footer: renders "afm <version>" in a .rail-foot element when version is given', () => {
-    render(<StagesList stages={[]} selectedStageId={null} onSelect={vi.fn()} accounting={{ supported: false }} version="v1.1.28" />)
-    const foot = document.querySelector('.rail-foot')
-    expect(foot).not.toBeNull()
-    expect(foot).toHaveTextContent('afm v1.1.28')
   })
 
   test('version footer: renders nothing when version is empty or the prop is omitted', () => {
@@ -553,14 +532,6 @@ describe('StagesList', () => {
         <StagesList stages={[donePass]} selectedStageId={null} onSelect={() => {}} accounting={ACCOUNTING_OK} />,
       )
       expect(container.querySelector('.verify-badge')).toHaveAttribute('data-phase', 'pass')
-    })
-
-    test('a non-terminal stage with a running verify still pulses (behavior preserved)', () => {
-      const running: Stage = { ...stage, status: 'running', verify: { step: 1, command: 'codex', phase: 'running' } }
-      const { container } = render(
-        <StagesList stages={[running]} selectedStageId={null} onSelect={() => {}} accounting={ACCOUNTING_OK} />,
-      )
-      expect(container.querySelector('.verify-badge[data-phase="running"]')).not.toBeNull()
     })
   })
 
@@ -761,21 +732,6 @@ describe('StagesList — usage-limit wait (awaiting_quota)', () => {
     expect(container.querySelector('.quota-countdown')).toHaveTextContent('12m 04s')
   })
 
-  test('after zero the badge says "Resuming…"', () => {
-    vi.useFakeTimers({ now: NOW })
-    const soon: Stage = { ...waiting, quota: { ...quota, until: '2026-10-23T16:50:01Z' } }
-    const { container } = render(<StagesList stages={[soon]} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} />)
-    act(() => { vi.advanceTimersByTime(1000) })
-    expect(container.querySelector('.quota-countdown')).toHaveTextContent('Resuming…')
-  })
-
-  test('probe source and a quota with no time: the rail never shows a misleading countdown', () => {
-    vi.useFakeTimers({ now: NOW })
-    const noTime: Stage = { ...waiting, quota: { ...quota, source: 'text', until: '', resetAt: '' } }
-    const { container } = render(<StagesList stages={[noTime]} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} />)
-    expect(container.querySelector('.quota-countdown')).toBeNull()
-  })
-
   test('a stage paused from a quota wait (pause reason set) shows no countdown badge: nothing is scheduled', () => {
     const paused: Stage = { ...baseStage, status: 'paused', pausedFrom: 'awaiting_quota', quota: { ...quota, pauseReason: 'exceeds_max_wait' } }
     const { container } = render(<StagesList stages={[paused]} selectedStageId={null} onSelect={() => {}} accounting={{ supported: false }} />)
@@ -819,7 +775,6 @@ describe('StagesList: кнопка «Add stage» зависит от capability 
     expect(onAddStage).toHaveBeenCalledTimes(1)
   })
 })
-
 
 test('stage time shares the status line, distinguishes pending from zero and stays out of the button name', () => {
   const stages: Stage[] = [

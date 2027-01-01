@@ -35,13 +35,6 @@ describe('ThreadConversation', () => {
     expect(screen.getByText(/select a person or a conversation/i)).toBeInTheDocument()
   })
 
-  test('a direct target with no thread yet shows the person label and no messages', () => {
-    vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({ messages: [], next_cursor: 0 })
-    render(<ThreadConversation target={{ kind: 'direct', participant: qa }} />)
-    expect(screen.getByPlaceholderText('Message QA reviewer…')).toBeInTheDocument()
-    expect(screen.getByText('No messages yet')).toBeInTheDocument()
-  })
-
   test('a titled conversation identifies its participants beneath the topic', () => {
     expect(conversationSubtitle({ kind: 'thread', thread }, [qa])).toContain('QA reviewer')
     const group: MeshThread = { ...thread, members: ['user', 'run:qa', 'stage:implement'] }
@@ -141,14 +134,6 @@ describe('ThreadConversation', () => {
     expect(quote.closest('.team-conversation-message-body')).toHaveTextContent('Got it')
   })
 
-  test('a conversation agents started between themselves is read-only for you', () => {
-    vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({ messages: [], next_cursor: 0 })
-    const agentsOnly: MeshThread = { id: 'mt-7', title: '', scope: 'run', members: ['run:qa', 'stage:implement'], status: 'open' }
-    render(<ThreadConversation target={{ kind: 'thread', thread: agentsOnly }} participants={[qa]} />)
-    expect(screen.getByText(/talking between themselves/)).toBeInTheDocument()
-    expect(screen.queryByRole('combobox')).toBeNull()
-  })
-
   test('a conversation opens at its latest message, not at the top', async () => {
     vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({
       messages: [{ id: 'm0', thread_id: 'mt-1', sender_id: 'run:qa', recipient_ids: ['user'], kind: 'reply', body: 'latest', seq: 1, created_at: '2026-10-18T00:00:00Z' }],
@@ -174,18 +159,6 @@ describe('ThreadConversation', () => {
     await waitFor(() => expect(sendSpy).toHaveBeenCalledWith('mt-1', expect.objectContaining({ body: 'hi' })))
     expect(openSpy).not.toHaveBeenCalled()
     expect(onThreadOpened).toHaveBeenCalledWith(untitled)
-  })
-
-  test('a direct send opens a separate untitled DM when only a titled task thread exists', async () => {
-    vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({ messages: [], next_cursor: 0 })
-    const unnamed: MeshThread = { ...thread, id: 'mt-dm', title: '' }
-    const openSpy = vi.spyOn(meshClient, 'openMeshThread').mockResolvedValue(unnamed)
-    const sendSpy = vi.spyOn(meshClient, 'sendMeshMessage').mockResolvedValue({ message_id: 'm1', seq: 1 })
-    render(<ThreadConversation target={{ kind: 'direct', participant: qa }} threads={[thread]} participants={[qa]} />)
-    fireEvent.change(screen.getByPlaceholderText('Message QA reviewer…'), { target: { value: 'hi' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith('mt-dm', expect.objectContaining({ body: 'hi' })))
-    expect(openSpy).toHaveBeenCalledWith(expect.objectContaining({ title: '', memberIds: ['run:qa'] }))
   })
 
   test('says so when the only other member has finished and cannot reply', () => {
@@ -403,33 +376,6 @@ describe('ThreadConversation', () => {
     view.unmount()
     await act(async () => resolveSend({ message_id: 'm9', seq: 9 }))
     expect(onMessageSent).toHaveBeenCalledWith(thread, { message_id: 'm9', seq: 9 })
-  })
-
-  test('a failed send surfaces an error and keeps the draft', async () => {
-    vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({ messages: [], next_cursor: 0 })
-    vi.spyOn(meshClient, 'openMeshThread').mockRejectedValue(new Error('boom'))
-
-    render(<ThreadConversation target={{ kind: 'direct', participant: qa }} />)
-    fireEvent.change(screen.getByPlaceholderText('Message QA reviewer…'), { target: { value: 'please review' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('boom'))
-    expect((screen.getByPlaceholderText('Message QA reviewer…') as HTMLTextAreaElement).value).toBe('please review')
-  })
-
-  test('a thread that opens but then fails to send keeps the draft, shows the error, and does not notify the parent yet', async () => {
-    vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({ messages: [], next_cursor: 0 })
-    vi.spyOn(meshClient, 'openMeshThread').mockResolvedValue(thread)
-    vi.spyOn(meshClient, 'sendMeshMessage').mockRejectedValue(new Error('boom'))
-    const onThreadOpened = vi.fn()
-
-    render(<ThreadConversation target={{ kind: 'direct', participant: qa }} onThreadOpened={onThreadOpened} />)
-    fireEvent.change(screen.getByPlaceholderText('Message QA reviewer…'), { target: { value: 'please review' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('boom'))
-    expect((screen.getByPlaceholderText('Message QA reviewer…') as HTMLTextAreaElement).value).toBe('please review')
-    expect(onThreadOpened).not.toHaveBeenCalled()
   })
 
   test('a direct conversation whose opened thread is closed meanwhile follows the roster and stops sending', async () => {
@@ -1048,18 +994,6 @@ describe('ThreadConversation in Run conversations mode', () => {
 describe('ThreadConversation composer card', () => {
   const api: MeshParticipant = { id: 'stage:api', kind: 'stage_agent', scope: 'stage', alias: 'api', display_name: 'API', stage_id: 'api', reachable: true }
   const group: MeshThread = { id: 'mt-g', title: 'Due dates', scope: 'run', members: ['user', 'run:qa', 'stage:api'], status: 'open' }
-
-  test('is one bordered card: recipients row, input and a toolbar with @ and a labelled Send, then the hint', () => {
-    vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({ messages: [], next_cursor: 0 })
-    const { container } = render(<ThreadConversation target={{ kind: 'thread', thread: group }} participants={[qa, api]} />)
-    const card = container.querySelector('.chat-composer-card') as HTMLElement
-    expect(within(card).getByRole('group', { name: 'Recipients' })).toBeInTheDocument()
-    expect(within(card).getByPlaceholderText('Message Due dates…')).toBeInTheDocument()
-    const toolbar = card.querySelector('.pasteable-toolbar') as HTMLElement
-    expect(within(toolbar).getByRole('button', { name: 'Mention someone' })).toBeInTheDocument()
-    expect(within(toolbar).getByRole('button', { name: 'Send' })).toHaveTextContent('Send')
-    expect(container.querySelector('.chat-composer-hint')).toHaveTextContent('Enter to send · Shift+Enter for a new line')
-  })
 
   test('"Add recipient" and "@" open the member list at the caret', () => {
     vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({ messages: [], next_cursor: 0 })

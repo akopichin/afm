@@ -145,7 +145,3 @@ func TestBrowserSupportedFor(t *testing.T) {
 		t.Fatal("openai recipe (no MCP tool-loop) must NOT be supported")
 	}
 }
-
-func TestStage_BrowserDisabled_viaFlowConfig(t *testing.T) {
-	_ = BrowserStatus{}
-}

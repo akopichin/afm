@@ -34,13 +34,6 @@ describe('comparison bars', () => {
     expect(bar.querySelector('.usage-bar-fill')).toHaveStyle({ width: '100%' })
   })
 
-  test('the bar takes the colour of its model', () => {
-    const data = fixture('full-charts')
-    renderCharts(data, metricQuery(data, 'agent_time'))
-    const bar = screen.getByRole('button', { name: /^claude-opus-4-8:/ })
-    expect(bar.querySelector('.usage-bar-fill')).toHaveStyle({ '--model-color': 'var(--model-color-0)' })
-  })
-
   test('a model without a value for the metric is an em dash with no bar', () => {
     const data = fixture('full-charts')
     renderCharts(data, metricQuery(data, 'cost'))

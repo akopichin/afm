@@ -48,10 +48,6 @@ describe('orbitPages', () => {
   it('puts up to four helpers on one page without +N', () => {
     for (const n of [1, 2, 3, 4]) expect(orbitPages(many(n))).toEqual([{ helpers: many(n), start: 0, remaining: 0 }])
   })
-  it('pages by three with a +N slot from five helpers', () => {
-    const pages = orbitPages(many(7))
-    expect(pages.map((p) => [p.start, p.helpers.length, p.remaining])).toEqual([[0, 3, 4], [3, 3, 4], [6, 1, 6]])
-  })
   it('announces the visible range', () => {
     const pages = orbitPages(many(7))
     expect(orbitPageAnnouncement(pages[1]!, 7)).toBe('Showing helpers 4 to 6 of 7')

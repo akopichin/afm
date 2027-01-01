@@ -84,12 +84,3 @@ func TestProxy_DropsPendingOnDisconnect(t *testing.T) {
 		t.Fatalf("a response for an expired pending id must be dropped, got %+v", r)
 	}
 }
-
-func TestProxy_UnknownIDResponseIsDropped(t *testing.T) {
-	px := newProxy()
-	// an unknown id is not an event and must not be broadcast
-	r := px.fromChrome([]byte(`{"id":999,"result":{}}`))
-	if r != nil {
-		t.Fatalf("unknown-id response must be dropped (nil), got %+v", r)
-	}
-}

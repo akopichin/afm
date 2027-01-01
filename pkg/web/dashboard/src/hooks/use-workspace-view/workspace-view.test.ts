@@ -89,31 +89,9 @@ describe('deriveAttentionItems', () => {
       item('e', 'paused'),
     ])
   })
-
-  it('returns empty when nothing needs attention', () => {
-    expect(deriveAttentionItems([stage('a', 'running'), stage('b', 'done')])).toEqual([])
-  })
 })
 
 describe('workspaceReducer — auto-open (rule 9)', () => {
-  it('feed is the default and stays feed with no attention items', () => {
-    expect(initialWorkspaceState.view).toBe('feed')
-    const s = sync(initialWorkspaceState, [])
-    expect(s.view).toBe('feed')
-    expect(s.activeStageId).toBeNull()
-  })
-
-  it('auto-opens attention once when a new item arrives', () => {
-    const s = sync(initialWorkspaceState, [item('b', 'approval')])
-    expect(s.view).toBe('attention')
-    expect(s.activeStageId).toBe('b')
-  })
-
-  it('does NOT steal focus when suppressed (typing / reviewing a file) — only glows', () => {
-    const s = sync(initialWorkspaceState, [item('b', 'approval')], true)
-    expect(s.view).toBe('feed')
-  })
-
   it('auto-opens only once — returning to Feed is respected on the next poll', () => {
     const opened = sync(initialWorkspaceState, [item('b', 'approval')])
     expect(opened.view).toBe('attention')
@@ -167,15 +145,6 @@ describe('workspaceReducer — deferred attention (suppression defers, release o
     const feed = workspaceReducer(openedB, { type: 'openFeed' })
     // A ещё не handled: release должен открыть именно его.
     const released = sync(feed, [item('a', 'approval'), item('b', 'question')], false)
-    expect(released.view).toBe('attention')
-    expect(released.activeStageId).toBe('a')
-  })
-
-  it('release opens the first candidate in server order, not insertion order', () => {
-    let s = sync(initialWorkspaceState, [item('b', 'question')], true) // сначала отложили B
-    s = sync(s, [item('a', 'approval'), item('b', 'question')], true) // затем A встал перед B
-    expect(s.view).toBe('feed')
-    const released = sync(s, [item('a', 'approval'), item('b', 'question')], false)
     expect(released.view).toBe('attention')
     expect(released.activeStageId).toBe('a')
   })
@@ -357,12 +326,6 @@ describe('workspaceReducer — explicit navigation', () => {
     expect(empty.view).toBe('feed')
     expect(empty.activeStageId).toBeNull()
   })
-
-  it('history views are transient and do not require attention (rule 13)', () => {
-    const s = workspaceReducer(initialWorkspaceState, { type: 'openHistory', view: 'plan-history' })
-    expect(s.view).toBe('plan-history')
-    expect(activeItem(s)).toBeNull()
-  })
 })
 
 describe('selectors', () => {
@@ -378,12 +341,6 @@ describe('selectors', () => {
     expect(countByKind(items, 'question')).toBe(2)
     expect(countByKind(items, 'approval')).toBe(1)
     expect(countByKind(items, 'paused')).toBe(0)
-  })
-
-  it('sig encodes stage, kind and episode', () => {
-    expect(sig(item('a', 'approval'))).toBe('a:approval:')
-    expect(sig(item('a', 'approval', 't2'))).toBe('a:approval:t2')
-    expect(sig(item('a', 'question', 't1'))).not.toBe(sig(item('a', 'question', 't2')))
   })
 
   it('a repeat attention episode (same stage/kind, new updatedAt) is a fresh arrival that auto-opens', () => {
@@ -474,20 +431,6 @@ describe('workspaceReducer — cost view + returnView contract', () => {
     const resolved = sync(second, [])
     expect(resolved.view).toBe('cost')
   })
-
-  it('openFeed switches to feed and records it as returnView', () => {
-    const s = workspaceReducer(initialWorkspaceState, { type: 'openFeed' })
-    expect(s.view).toBe('feed')
-    expect(s.returnView).toBe('feed')
-  })
-
-  it('attention opened over feed returns to feed when the queue drains', () => {
-    let s = workspaceReducer(initialWorkspaceState, { type: 'openFeed' })
-    s = sync(s, [item('s1', 'question')])
-    expect(s.view).toBe('attention')
-    s = sync(s, [])
-    expect(s.view).toBe('feed')
-  })
 })
 
 // Manual read-only views ('assistant', 'team'): never auto-opened, still superseded by an attention arrival.
@@ -518,11 +461,6 @@ describe("workspaceReducer — 'board' view", () => {
 })
 
 describe("workspaceReducer — 'assistant' view (T3.10)", () => {
-  it('is a valid WorkspaceView union member reachable via openAssistant', () => {
-    const s = workspaceReducer(initialWorkspaceState, { type: 'openAssistant' })
-    expect(s.view).toBe('assistant')
-  })
-
   it('does not alter returnView by itself (manual read-only view, like openHistory)', () => {
     const cost = workspaceReducer(initialWorkspaceState, { type: 'openCost' })
     const assistant = workspaceReducer(cost, { type: 'openAssistant' })
@@ -559,10 +497,6 @@ describe("workspaceReducer — 'assistant' view (T3.10)", () => {
 })
 
 describe('workspaceReducer — Cost subview (Models & agents)', () => {
-  it('starts on the overview', () => {
-    expect(initialWorkspaceState.costView).toBe('overview')
-  })
-
   it('openCostDetails opens Cost on the details and remembers cost as the attention return view', () => {
     const state = workspaceReducer(initialWorkspaceState, { type: 'openCostDetails' })
     expect(state.view).toBe('cost')

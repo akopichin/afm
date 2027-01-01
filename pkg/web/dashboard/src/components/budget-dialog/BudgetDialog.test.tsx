@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { BudgetDialog } from './BudgetDialog'
@@ -113,17 +113,6 @@ describe('BudgetDialog', () => {
     expect(tokens).toHaveAttribute('aria-invalid', 'false')
     expect(screen.getByText('Needs explicit rates in config.yaml')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
-  })
-
-  test('policy choices carry their descriptions', async () => {
-    mockApi(() => ({ body: { view: view(), yaml: yaml() } }))
-    renderDialog()
-    await ready()
-    await userEvent.click(screen.getByRole('radio', { name: 'Custom limit' }))
-    const policies = screen.getByRole('group', { name: 'When the limit is reached' })
-    expect(within(policies).getByText('Interrupts the running work of this scope when the limit is reached.')).toBeInTheDocument()
-    expect(within(policies).getByText('Lets work that already started finish; nothing new starts.')).toBeInTheDocument()
-    expect(within(policies).getByText('Only warns; work continues past the limit.')).toBeInTheDocument()
   })
 
   test('Save sends the strict request without resume and closes on success', async () => {

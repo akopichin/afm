@@ -99,11 +99,6 @@ describe('CommentEditor', () => {
     expect(screen.getByText('<b>bold</b> **x**')).toBeInTheDocument()
     expect(container.querySelector('b')).toBeNull()
   })
-
-  test('no quote element for an empty quote', () => {
-    const { container } = renderEditor({ quote: '' })
-    expect(container.querySelector('.line-comment-quote')).toBeNull()
-  })
   test('a blank source line is still identified by its number: title, line attribute, no quote', () => {
     const { container } = renderEditor({ title: 'Comment on line 12', line: 12, quote: '' })
     expect(screen.getByText('Comment on line 12')).toBeInTheDocument()

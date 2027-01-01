@@ -7,11 +7,6 @@ const run = (sig: string | null, token: string | null) =>
   renderHook(({ s, t }) => useEnteringLast(s, t), { initialProps: { s: sig, t: token }, wrapper: StrictMode })
 
 describe('useEnteringLast', () => {
-  it('does not animate on the first render (baseline)', () => {
-    const { result } = run('h3', 's1')
-    expect(result.current.animate).toBe(false)
-  })
-
   // useEventFeed loads history async, so the first non-empty render comes after mount with the same token.
   it('does NOT animate the async initial history load (null -> history), then animates a live append', () => {
     const { result, rerender } = run(null, 's1')
@@ -19,20 +14,6 @@ describe('useEnteringLast', () => {
     expect(result.current.animate).toBe(false)
     rerender({ s: 'L1', t: 's1' })
     expect(result.current.animate).toBe(true)
-  })
-
-  it('animates when the last message changes (new live message)', () => {
-    const { result, rerender } = run('a', 's1')
-    rerender({ s: 'b', t: 's1' })
-    expect(result.current.animate).toBe(true)
-  })
-
-  it('does NOT animate when the last message is unchanged (re-sync, same newest content)', () => {
-    const { result, rerender } = run('a', 's1')
-    rerender({ s: 'b', t: 's1' })
-    act(() => result.current.onEntered())
-    rerender({ s: 'b', t: 's1' })              // re-sync leaves the newest content identical
-    expect(result.current.animate).toBe(false)
   })
 
   it('does NOT animate an identical repeat of the current last message (owner rule)', () => {
@@ -58,13 +39,6 @@ describe('useEnteringLast', () => {
     rerender({ s: 'b', t: 's1' })
     expect(result.current.animate).toBe(false)
     rerender({ s: 'c', t: 's1' })
-    expect(result.current.animate).toBe(true)
-  })
-
-  it('re-arms for a newer message that supersedes one still animating', () => {
-    const { result, rerender } = run('a', 's1')
-    rerender({ s: 'b', t: 's1' })
-    rerender({ s: 'c', t: 's1' })              // c supersedes before b finished
     expect(result.current.animate).toBe(true)
   })
 

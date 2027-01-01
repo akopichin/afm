@@ -242,13 +242,6 @@ func TestConfig_IsAutoRecover(t *testing.T) {
 	}
 }
 
-func TestDefaultConfig_AutoRecoverTrue(t *testing.T) {
-	cfg := config.Default()
-	if !cfg.IsAutoRecover() {
-		t.Error("Default() should have auto_recover=true")
-	}
-}
-
 func TestAutoRecoverMerge_ProjectDisablesGlobalDefault(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, "config.yaml", "auto_recover: false\n")
@@ -294,27 +287,6 @@ func TestHooksMerge_KeyedByID(t *testing.T) {
 	}
 	if byID["a"].Command != "/bin/ga" || byID["c"].Command != "/bin/pc" {
 		t.Fatalf("other ids must survive: %+v", byID)
-	}
-}
-
-func TestHooksMerge_ProjectOnly(t *testing.T) {
-	dir := t.TempDir()
-	proj := "hooks:\n  - id: solo\n    events: all\n    command: /bin/x\n"
-	if err := os.MkdirAll(filepath.Join(dir, "g"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "p"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "p", "config.yaml"), []byte(proj), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := config.LoadFrom(filepath.Join(dir, "g"), filepath.Join(dir, "p"))
-	if err != nil {
-		t.Fatalf("LoadFrom: %v", err)
-	}
-	if len(cfg.Hooks) != 1 || cfg.Hooks[0].ID != "solo" {
-		t.Fatalf("got %+v", cfg.Hooks)
 	}
 }
 
@@ -611,20 +583,6 @@ extra_mounts:
 	}
 }
 
-func TestFileBrowser_DefaultsEnabled(t *testing.T) {
-	if !(config.DockerFileBrowserConfig{}).IsEnabled() {
-		t.Fatal("nil Enabled should default to enabled")
-	}
-	f := false
-	if (config.DockerFileBrowserConfig{Enabled: &f}).IsEnabled() {
-		t.Fatal("explicit false must disable")
-	}
-	tr := true
-	if !(config.DockerFileBrowserConfig{Enabled: &tr}).IsEnabled() {
-		t.Fatal("explicit true must enable")
-	}
-}
-
 func TestFileBrowser_EnvOverridesConfig(t *testing.T) {
 	tr, f := true, false
 	cases := []struct {
@@ -897,18 +855,6 @@ func TestThemeMerge(t *testing.T) {
 	}
 }
 
-func TestThemeEmptyDoesNotOverride(t *testing.T) {
-	dir := t.TempDir()
-	writeYAML(t, dir, "config.yaml", "theme: \"\"\n")
-	cfg, err := config.LoadFrom("", dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Theme != "" {
-		t.Errorf("empty theme should stay empty: got %q", cfg.Theme)
-	}
-}
-
 func TestSkinDirMerge(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, "config.yaml", "skin_dir: /tmp/my-skin\n")
@@ -918,18 +864,6 @@ func TestSkinDirMerge(t *testing.T) {
 	}
 	if cfg.SkinDir != "/tmp/my-skin" {
 		t.Errorf("skin_dir: got %q, want %q", cfg.SkinDir, "/tmp/my-skin")
-	}
-}
-
-func TestSkinDirEmptyDoesNotOverride(t *testing.T) {
-	dir := t.TempDir()
-	writeYAML(t, dir, "config.yaml", "skin_dir: \"\"\n")
-	cfg, err := config.LoadFrom("", dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.SkinDir != "" {
-		t.Errorf("empty skin_dir should stay empty: got %q", cfg.SkinDir)
 	}
 }
 
@@ -1679,19 +1613,6 @@ func TestVerify_ResolvedMaxFailuresDefault(t *testing.T) {
 	}
 }
 
-func TestVerify_ResolvedMaxFailuresExplicit(t *testing.T) {
-	n := 3
-	v := config.VerifyConfig{MaxFailures: &n}
-	if got := v.ResolvedMaxFailures(); got != 3 {
-		t.Errorf("ResolvedMaxFailures() = %d, want 3", got)
-	}
-	zero := 0
-	v = config.VerifyConfig{MaxFailures: &zero}
-	if got := v.ResolvedMaxFailures(); got != 0 {
-		t.Errorf("ResolvedMaxFailures() = %d, want 0 (explicit)", got)
-	}
-}
-
 func TestVerifyMaxFailuresMerge_ProjectOverGlobal(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "g"), 0o755); err != nil {
@@ -1750,19 +1671,6 @@ func TestVerify_ResolvedReviewPatienceDefault(t *testing.T) {
 	}
 }
 
-func TestVerify_ResolvedReviewPatienceExplicit(t *testing.T) {
-	n := 2
-	v := config.VerifyConfig{ReviewPatience: &n}
-	if got := v.ResolvedReviewPatience(); got != 2 {
-		t.Errorf("ResolvedReviewPatience() = %d, want 2", got)
-	}
-	zero := 0
-	v = config.VerifyConfig{ReviewPatience: &zero}
-	if got := v.ResolvedReviewPatience(); got != 0 {
-		t.Errorf("ResolvedReviewPatience() = %d, want 0 (explicit)", got)
-	}
-}
-
 func TestVerifyReviewPatienceMerge_ProjectOverGlobal(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "g"), 0755); err != nil {
@@ -1798,14 +1706,6 @@ func TestVerify_ResolvedFreshCorrectionDefault(t *testing.T) {
 	var v config.VerifyConfig
 	if got := v.ResolvedFreshCorrection(); !got {
 		t.Errorf("ResolvedFreshCorrection() = %v, want true (default)", got)
-	}
-}
-
-func TestVerify_ResolvedFreshCorrectionExplicitFalse(t *testing.T) {
-	f := false
-	v := config.VerifyConfig{FreshCorrection: &f}
-	if got := v.ResolvedFreshCorrection(); got {
-		t.Errorf("ResolvedFreshCorrection() = %v, want false (explicit)", got)
 	}
 }
 

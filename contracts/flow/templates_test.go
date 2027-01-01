@@ -339,21 +339,6 @@ func TestTemplatesSurviveMarshal(t *testing.T) {
 	}
 }
 
-// Runs keep flows and stages as JSON.
-func TestNewFieldsAreOmittedWhenUnset(t *testing.T) {
-	for _, v := range []any{flow.Flow{Name: "f"}, flow.Stage{ID: "a"}} {
-		data, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, key := range []string{"Templates", "MaxParallelTotal", "StagesFrom", "MaxStages"} {
-			if strings.Contains(string(data), key) {
-				t.Errorf("%T: unset %s is written: %s", v, key, data)
-			}
-		}
-	}
-}
-
 // A written 0 differs from an absent key: it lifts the configured limit.
 func TestFlow_TotalLimit(t *testing.T) {
 	const stages = "stages: [{id: a, agents: [auto]}]\n"

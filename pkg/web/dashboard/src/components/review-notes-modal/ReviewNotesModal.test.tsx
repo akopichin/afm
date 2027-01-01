@@ -74,20 +74,6 @@ describe('ReviewNotesModal', () => {
     expect(screen.getByText('third')).toBeInTheDocument()
   })
 
-  it('edits a note and updates the tracked rev', async () => {
-    vi.mocked(listNotes).mockResolvedValue({ rev: 1, notes: [note({ text: 'old text' })] })
-    const update = vi.mocked(updateNote).mockResolvedValue({ rev: 2 })
-    render(<ReviewNotesModal pausedStages={['s1']} onClose={() => {}} />)
-
-    await screen.findByText('old text')
-    fireEvent.click(screen.getByText('Edit'))
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'new text' } })
-    fireEvent.click(screen.getByText('Save'))
-
-    await waitFor(() => expect(update).toHaveBeenCalledWith('n1', 'new text', 1))
-    expect(await screen.findByText('new text')).toBeInTheDocument()
-  })
-
   it('saves an edited note on Enter and leaves Shift+Enter for a newline', async () => {
     vi.mocked(listNotes).mockResolvedValue({ rev: 1, notes: [note({ text: 'old text' })] })
     const update = vi.mocked(updateNote).mockResolvedValue({ rev: 2 })

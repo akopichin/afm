@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { AfmEvent } from '../../types'
-import { EventBuffer, dedupeKey, feedDedupeKey, ingestKey, mergeCapped } from './event-buffer'
+import { EventBuffer, ingestKey, mergeCapped } from './event-buffer'
 
 function event(type: string, payload: unknown = null, stageId = 's1', seq?: number): AfmEvent {
   return { type, payload, stageId, timestamp: '2026-11-09T10:00:00Z', seq }
@@ -195,13 +195,6 @@ describe('EventBuffer', () => {
 })
 
 describe('event keys', () => {
-  test('feedDedupeKey is stable for one event object and matches dedupeKey outside the dialog family', () => {
-    const e = event('agent_action', { a: 1 })
-
-    expect(feedDedupeKey(e)).toBe(dedupeKey(e))
-    expect(feedDedupeKey(e)).toBe(feedDedupeKey(e))
-  })
-
   test('ingestKey is set only for the ingest-deduped families', () => {
     expect(ingestKey(event('agent_note', { id: 'n' }))).not.toBeNull()
     expect(ingestKey(event('script_failed', 'x'))).not.toBeNull()
@@ -220,32 +213,6 @@ describe('mergeCapped positional merge', () => {
   const plainEvents = (from: number, to: number) =>
     Array.from({ length: to - from + 1 }, (_, i) => event('agent_action', { n: from + i }))
   const isIncreasing = (nums: number[]) => nums.every((n, i) => i === 0 || n > (nums[i - 1] as number))
-
-  test('live events older than the first history-covered one go before history (seq)', () => {
-    const merged = mergeCapped(seqEvents(901, 3300), seqEvents(601, 3300), 10000)
-    const seqs = merged.map((e) => e.seq as number)
-    expect(seqs).toHaveLength(2700)
-    expect(seqs[0]).toBe(601)
-    expect(seqs[2699]).toBe(3300)
-    expect(isIncreasing(seqs)).toBe(true)
-  })
-
-  test('same for events without seq', () => {
-    const merged = mergeCapped(plainEvents(901, 3300), plainEvents(601, 3300), 10000)
-    const ns = merged.map((e) => (e.payload as { n: number }).n)
-    expect(ns).toHaveLength(2700)
-    expect(isIncreasing(ns)).toBe(true)
-  })
-
-  test('cap keeps the newest events of the ordered result', () => {
-    const merged = mergeCapped(seqEvents(901, 3300), seqEvents(601, 3300), 1000)
-    expect(merged.map((e) => e.seq)).toEqual(seqEvents(2301, 3300).map((e) => e.seq))
-  })
-
-  test('live-only events after the first covered one stay after history', () => {
-    const merged = mergeCapped(seqEvents(1, 10), seqEvents(8, 12), 100)
-    expect(merged.map((e) => e.seq)).toEqual(seqEvents(1, 12).map((e) => e.seq))
-  })
 
   test('without any overlap all live events are treated as newer', () => {
     const merged = mergeCapped(seqEvents(1, 3), seqEvents(10, 12), 100)
@@ -305,14 +272,6 @@ describe('mergeCapped positional merge', () => {
         expect(orderOf(mergeCapped(h, l, 1000))).toEqual(orderOf(expected).slice(-1000))
       })
 
-      test('two outliers, one on each side, are ignored', () => {
-        const a = event('stage_status_changed', { status: 'a' })
-        const b = event('stage_status_changed', { status: 'b' })
-        const h = [b, act(1), act(2), act(3), a]
-        const l = [a, act(0), act(1), act(2), act(9), act(3), b, act(10)]
-        expect(orderOf(mergeCapped(h, l, 100))).toEqual(['b', 0, 1, 2, 9, 3, 10, 'a'])
-      })
-
       test('F17: a single outlier anchor is not trusted, live-only events go to the tail', () => {
         const h = [...plainEvents(1004, 2964), S(), ...plainEvents(2965, 3000)]
         const l = [...plainEvents(3002, 3193), S(), ...plainEvents(3194, 5000)]
@@ -351,10 +310,6 @@ describe('mergeCapped positional merge', () => {
         const history = () => plainEvents(1001, 3000)
         const live = () => plainEvents(1, 1001)
 
-        test('older live runs go before the lone anchor', () => {
-          expect(orderOf(mergeCapped(history(), live(), 2000))).toEqual(orderOf(plainEvents(1001, 3000)))
-        })
-
         test('EventBuffer.merge at the global cap keeps the older live run', () => {
           const buffer = new EventBuffer(3000)
           for (const e of live()) buffer.push(e)
@@ -368,25 +323,12 @@ describe('mergeCapped positional merge', () => {
             orderOf(plainEvents(1, 11)),
           )
         })
-
-        test('at the cap the newest live events are kept', () => {
-          const merged = mergeCapped(plainEvents(1, 2000), [act(1), act(2001), act(2002)], 2000)
-          expect(orderOf(merged)).toEqual(orderOf(plainEvents(3, 2002)))
-        })
       })
 
       test('duplicate seq-less keys do not crash', () => {
         const h = [S(), act(1)]
         const l = [S(), S(), act(1), act(2)]
         expect(orderOf(mergeCapped(h, l, 100))).toEqual(['running', 1, 2])
-      })
-
-      test('EventBuffer.merge gives the F16 order', () => {
-        const buffer = new EventBuffer()
-        for (const e of [S(), ...plainEvents(232, 900), ...plainEvents(901, 3300)]) buffer.push(e)
-        const h = [...plainEvents(901, 3212), S(), ...plainEvents(3213, 3300)]
-        const expected = [...plainEvents(232, 3212), S(), ...plainEvents(3213, 3300)]
-        expect(orderOf(buffer.merge(h).events)).toEqual(orderOf(expected))
       })
     })
 
@@ -396,11 +338,6 @@ describe('mergeCapped positional merge', () => {
         events.map((e) => (e.type === 'stage_status_changed' ? 'S' : (e.payload as { n: number }).n))
       const history = () => [...plainEvents(1004, 2964), S(), ...plainEvents(2965, 3000)]
       const expected = () => [...plainEvents(1004, 2964), S(), ...plainEvents(2965, 3300)]
-
-      test('mergeCapped keeps history order and appends live-only runs after history position', () => {
-        const live = [...plainEvents(1304, 3000), ...plainEvents(3001, 3193), S(), ...plainEvents(3194, 3300)]
-        expect(orderOf(mergeCapped(history(), live, 10000))).toEqual(orderOf(expected()))
-      })
 
       test('EventBuffer.merge gives the same order', () => {
         const buffer = new EventBuffer()

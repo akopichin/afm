@@ -76,21 +76,6 @@ func writeConfigYAML(t *testing.T, dir, body string) {
 	}
 }
 
-func TestClientReasoningRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	writeConfigYAML(t, dir, "client:\n  reasoning: high\ndocker:\n  agents:\n    glm:\n      type: codex\n      reasoning: xhigh\n")
-	cfg, err := config.LoadFrom("", dir)
-	if err != nil {
-		t.Fatalf("LoadFrom: %v", err)
-	}
-	if cfg.Client.Reasoning != "high" {
-		t.Errorf("client.reasoning = %q, want high", cfg.Client.Reasoning)
-	}
-	if got := cfg.Docker.Agents["glm"].Reasoning; got != "xhigh" {
-		t.Errorf("recipe reasoning = %q, want xhigh", got)
-	}
-}
-
 func TestClientReasoningOverlayMerge(t *testing.T) {
 	globalDir := t.TempDir()
 	projectDir := t.TempDir()

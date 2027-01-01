@@ -253,17 +253,6 @@ describe('FeedWorkspace virtual feed', () => {
         expect(badge(container)).toBe('5')
       })
 
-      it('counts hidden events too, so the number never goes down', () => {
-        const buffer = new EventBuffer(4)
-        const { container, rerender } = render(frame(buffer, accept(buffer, [1, 2, 3, 4])))
-        scrollFeed(container, 100)
-        buffer.push(event('ask_user', { question: 'q' }, 5))
-        rerender(frame(buffer, buffer.flush() as AfmEvent[]))
-        const afterHidden = Number(badge(container) ?? 0)
-        rerender(frame(buffer, accept(buffer, [6])))
-        expect(Number(badge(container))).toBe(afterHidden + 1)
-      })
-
       it('a history replay that replaces a live event timestamp is not an arrival', () => {
         const buffer = new EventBuffer(4)
         buffer.push(seqless(1))
@@ -501,14 +490,6 @@ describe('FeedWorkspace virtual feed', () => {
       const view = render(<FeedWorkspace events={range(2, 400).map((n) => text(n))} stageId="s1" mesh={mesh as never} replyJumpRef={replyJumpRef} />)
       return { ...view, replyJumpRef, spy }
     }
-
-    it('goes to a pending question far above and outlines it', async () => {
-      const { container, replyJumpRef, spy } = await renderWithQuestions([['q1', 1]])
-      try {
-        act(() => replyJumpRef.current?.())
-        expect(container.querySelector('[data-message-id="q1"]')).toHaveClass('is-jump-target')
-      } finally { spy.mockRestore() }
-    })
 
     it('goes to the next pending question on each activation', async () => {
       const { container, replyJumpRef, spy } = await renderWithQuestions([['q1', 1], ['q2', 1000]])

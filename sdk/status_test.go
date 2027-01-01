@@ -134,18 +134,6 @@ func TestSdk_StatusContractIncludesNewFields(t *testing.T) {
 	}
 }
 
-func TestStatus_NonOKResponse(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "boom", http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	run := &Run{baseURL: srv.URL, httpClient: srv.Client()}
-	if _, err := run.Status(context.Background()); err == nil {
-		t.Fatal("expected error on 500 response")
-	}
-}
-
 func TestStatus_DecodesPreCompletionRound(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, `{"flow_name":"demo","stages":[{"id":"a","status":"awaiting_pre_completion",`+

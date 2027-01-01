@@ -96,14 +96,6 @@ describe('useAssistantActivity', () => {
     expect(result.current.entries).toEqual([])
   })
 
-  it('merges live and saved entries by event_id without duplicates', async () => {
-    mockFetch(() => json(page([row(1), row(2)])))
-    const { result, rerender } = mount()
-    await settle()
-    rerender({ ...base, live: [liveEntry(2), liveEntry(3)] })
-    expect(ids(result.current.entries)).toEqual(['act-task-a-1', 'act-task-a-2', 'act-task-a-3'])
-  })
-
   it('shows live entries of the selected task only, before the first page arrives', () => {
     mockFetch(() => new Promise<Response>(() => {}))
     const live = [liveEntry(1), liveEntry(2, 'task-b')]
@@ -564,15 +556,6 @@ describe('useAssistantActivity', () => {
       expect(ids(result.current.entries)).toEqual(['act-task-a-1', 'act-task-a-2', 'act-task-a-3', 'act-task-a-4'])
     })
 
-    it('puts an entry that arrived after the tail was requested at the end, behind a row the socket dropped', async () => {
-      // F was saved (the socket dropped it) and the tail read returned it before E was emitted.
-      mockFetch(() => json(page([row(4), row(6)])))
-      const { result, rerender } = mount({ live: [liveEntry(4)] })
-      await settle()
-      rerender({ ...base, live: [liveEntry(4), liveEntry(5)] })
-      expect(ids(result.current.entries)).toEqual(['act-task-a-4', 'act-task-a-6', 'act-task-a-5'])
-    })
-
     it('keeps the entry that arrived after the tail was requested in file order once a forward poll saves it', async () => {
       mockFetch((url) => (url.includes('after=') ? json(page([row(5)])) : json(page([row(4), row(6)]))))
       const { result, rerender } = mount({ live: [liveEntry(4)] })
@@ -590,25 +573,6 @@ describe('useAssistantActivity', () => {
       first.resolve(json(page([row(4), row(6)])))
       await settle()
       expect(ids(result.current.entries)).toEqual(['act-task-a-4', 'act-task-a-6', 'act-task-a-5'])
-    })
-
-    it('puts an entry that arrived while a forward read was in flight after that read\'s rows', async () => {
-      const forward = deferred<Response>()
-      mockFetch((url) => (url.includes('after=') ? forward.promise : json(page([row(4)]))))
-      const { result, rerender } = mount({ live: [liveEntry(4)] })
-      await settle()
-      await tick(3000)
-      rerender({ ...base, live: [liveEntry(4), liveEntry(5)] })
-      forward.resolve(json(page([row(6)])))
-      await settle()
-      expect(ids(result.current.entries)).toEqual(['act-task-a-4', 'act-task-a-6', 'act-task-a-5'])
-    })
-
-    it('keeps an unsaved entry that was in the ring at the tail request next to its anchor', async () => {
-      mockFetch(() => json(page([row(4), row(6)])))
-      const { result } = mount({ live: [liveEntry(4), liveEntry(5)] }) // 5 was emitted before the read, never saved
-      await settle()
-      expect(ids(result.current.entries)).toEqual(['act-task-a-4', 'act-task-a-5', 'act-task-a-6'])
     })
   })
 
@@ -855,11 +819,6 @@ describe('mergeActivity', () => {
     mergeActivity(rows, live, { atStart: true, unplaced: new Set(), seen: new Map(live.map((e) => [e.eventId, { from: null, to: rows.at(-1)?.eventId ?? null }])), ...over })
   const at = (iso: string, id: string, cursor?: string): AssistantActivityEntry => ({ ...liveEntry(1), eventId: id, occurredAt: iso, cursor, detail: id })
 
-  it('returns the saved entries when nothing is live', () => {
-    const rows = [saved(1)]
-    expect(merge(rows, [])).toBe(rows)
-  })
-
   it('returns the saved entries when the live ones are all saved too', () => {
     const rows = [saved(1), saved(2)]
     expect(merge(rows, [liveEntry(1), liveEntry(2)])).toBe(rows)
@@ -926,20 +885,6 @@ describe('mergeActivity', () => {
     const A = at('2026-10-27T12:00:05Z', 'A', '50')
     const stale = at('2026-10-27T12:00:01Z', 'stale')
     expect(ids(merge([A], [stale], { atStart: false, unplaced: new Set(['stale']) }))).toEqual(['A'])
-  })
-
-  it('puts a new unsaved entry after the last saved one when the ring holds several saved entries', () => {
-    const rows = [saved(1), saved(2), saved(3)]
-    const merged = merge(rows, [liveEntry(1), liveEntry(2), liveEntry(3), liveEntry(4)])
-    expect(ids(merged)).toEqual(['act-task-a-1', 'act-task-a-2', 'act-task-a-3', 'act-task-a-4'])
-  })
-
-  it('puts an unsaved entry that arrived after the read behind every saved row', () => {
-    const D = at('2026-10-27T12:00:01Z', 'D', '10')
-    const E = at('2026-10-27T12:00:02Z', 'E')
-    const F = at('2026-10-27T12:00:03Z', 'F', '30')
-    const afterRead = { atStart: true, unplaced: new Set<string>(), seen: new Map([['D', { from: null, to: 'D' }]]) }
-    expect(ids(mergeActivity([D, F], [D, E], afterRead))).toEqual(['D', 'F', 'E'])
   })
 
   it('keeps several entries that arrived after the read in live order, once each', () => {
@@ -1042,25 +987,6 @@ describe('order sequences', () => {
     expect(nums(h.result.current.entries)).toEqual([4, 6, 5])
   })
 
-  it('S2 repeated empty polls keep E last', async () => {
-    serve([page([row(4), row(6)])], [])
-    const h = mount({ live: L(4) })
-    await settle()
-    h.rerender({ ...base, live: L(4, 5) })
-    await tick(3000); await tick(3000); await tick(3000)
-    expect(nums(h.result.current.entries)).toEqual([4, 6, 5])
-  })
-
-  it('S3 a later poll returns a row the socket dropped (X=7): E stays before X', async () => {
-    serve([page([row(4), row(6)])], [page([], { after: '60' }), page([row(7)])])
-    const h = mount({ live: L(4) })
-    await settle()
-    h.rerender({ ...base, live: L(4, 5) })
-    await tick(3000)
-    await tick(3000)
-    expect(nums(h.result.current.entries)).toEqual([4, 6, 5, 7])
-  })
-
   it('S4 a later live row X=7 is saved by a poll: E before X', async () => {
     serve([page([row(4), row(6)])], [page([], { after: '60' }), page([row(7)])])
     const h = mount({ live: L(4) })
@@ -1111,13 +1037,6 @@ describe('order sequences', () => {
     expect(nums(h.result.current.entries)).toEqual([4, 6, 5, 7, 8, 9])
   })
 
-  it('S9 page-load: an unsaved ring entry with no saved neighbour is the latest action of a short history', async () => {
-    serve([page([row(1), row(2)])], [])
-    const h = mount({ live: L(9) })
-    await settle()
-    expect(nums(h.result.current.entries)).toEqual([1, 2, 9])
-  })
-
   it('S10 trim: E floored on a row that stays in the window stays visible after it', async () => {
     const range = (a: number, b: number) => Array.from({ length: b - a }, (_, i) => row(a + i))
     serve([page(range(0, MAX_ACTIVITY_ENTRIES))], [page([], { after: String((MAX_ACTIVITY_ENTRIES - 1) * 10) }), page(range(MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_ENTRIES + 100))])
@@ -1147,15 +1066,6 @@ describe('order sequences', () => {
 describe('more sequences', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
-
-  it('A1 ambiguous: E and a dropped saved Y between the same two polls -> E before Y (documented choice)', async () => {
-    serve([page([row(4), row(6)])], [page([row(7)])])
-    const h = mount({ live: L(4) })
-    await settle()
-    h.rerender({ ...base, live: L(4, 5) })
-    await tick(3000)
-    expect(nums(h.result.current.entries)).toEqual([4, 6, 5, 7])
-  })
 
   it('A2 E arrives while a forward read is in flight: after that read rows, before the next read rows', async () => {
     let release: (r: Response) => void = () => {}

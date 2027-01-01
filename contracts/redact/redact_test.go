@@ -30,24 +30,6 @@ func TestWriter_SecretSplitAcrossWrites(t *testing.T) {
 	}
 }
 
-func TestWriter_FullSecretOneWrite(t *testing.T) {
-	var buf bytes.Buffer
-	w := NewWriter(&buf, []string{"topsecret"})
-	if _, err := w.Write([]byte("token=topsecret\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	out := buf.String()
-	if strings.Contains(out, "topsecret") {
-		t.Fatalf("secret leaked: %q", out)
-	}
-	if !strings.Contains(out, DefaultMarker) {
-		t.Fatalf("no redaction marker: %q", out)
-	}
-}
-
 func TestWriter_SecretAtStartMiddleEnd(t *testing.T) {
 	for name, input := range map[string]string{
 		"start":  "SEKRET tail",

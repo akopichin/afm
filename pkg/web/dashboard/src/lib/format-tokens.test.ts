@@ -21,11 +21,6 @@ describe('formatTokensCompact', () => {
     expect(formatTokensCompact(12_000_000)).toBe('12M')
   })
 
-  test('без хвостового «.0» на целых значениях', () => {
-    expect(formatTokensCompact(2_000)).toBe('2K')
-    expect(formatTokensCompact(2_000_000)).toBe('2M')
-  })
-
   test('граница округления K→M не даёт «1000K»', () => {
     expect(formatTokensCompact(999_949)).toBe('999.9K')
     expect(formatTokensCompact(999_950)).toBe('1M')

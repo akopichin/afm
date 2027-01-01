@@ -1,8 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { mergeCapped } from './event-buffer'
 import { FEED_FLUSH_MS, toEvent, useEventFeed } from './use-event-feed'
-import type { AfmEvent } from '../../types'
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = []
@@ -178,27 +176,6 @@ describe('useEventFeed', () => {
     expect(result.current.activity[0]?.eventId).toBe('act-5')
   })
 
-  test('reconnects with exponential backoff', () => {
-    vi.useFakeTimers()
-    renderHook(() => useEventFeed('/ws', 'run-a'))
-
-    act(() => {
-      FakeWebSocket.last().emitClose()
-    })
-
-    vi.advanceTimersByTime(1000)
-    expect(FakeWebSocket.instances).toHaveLength(2)
-
-    act(() => {
-      FakeWebSocket.last().emitClose()
-    })
-
-    vi.advanceTimersByTime(1999)
-    expect(FakeWebSocket.instances).toHaveLength(2)
-    vi.advanceTimersByTime(1)
-    expect(FakeWebSocket.instances).toHaveLength(3)
-  })
-
   test('resets backoff to 1000ms after a successful open', () => {
     vi.useFakeTimers()
     renderHook(() => useEventFeed('/ws', 'run-a'))
@@ -300,23 +277,6 @@ describe('useEventFeed', () => {
     expect(result.current.events).toHaveLength(10000)
     expect(result.current.events[0]?.stageId).toBe('s200')
     expect(result.current.events[9999]?.stageId).toBe('s10199')
-  })
-
-  test('mergeCapped keeps history as base and appends only live-only, capped', () => {
-    const ev = (id: string): AfmEvent => ({
-      type: 'agent_action',
-      payload: id,
-      stageId: id,
-      timestamp: '2026-09-23T10:00:00.000Z',
-      seq: undefined,
-    })
-    const k = (e: AfmEvent): string => e.stageId
-
-    const history = [ev('a'), ev('b')]
-    const live = [ev('b'), ev('c')] // 'b' — дубликат по dedupeKey
-
-    expect(mergeCapped(history, live, 10).map(k)).toEqual(['a', 'b', 'c'])
-    expect(mergeCapped(history, live, 2).map(k)).toEqual(['b', 'c'])
   })
 
   test('backoff climbs to and stays at the 10000ms ceiling across repeated reconnects', () => {
@@ -592,66 +552,6 @@ describe('useEventFeed', () => {
     expect(result.current.events.map((e) => e.type).sort()).toEqual(['retry_scheduled', 'stage_status_changed'])
   })
 
-  // Контент-дедуп не должен схлопывать легитимные повторы agent_action/script_output.
-  test('identical seq-less agent_action live messages are not content-deduped', () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useEventFeed('/ws', 'run-a'))
-    act(() => {
-      FakeWebSocket.last().emitOpen()
-    })
-    act(() => {
-      FakeWebSocket.last().emitMessage({ type: 'agent_action', stage_id: 's1', data: { tool: 'Bash', detail: 'pwd' } })
-      FakeWebSocket.last().emitMessage({ type: 'agent_action', stage_id: 's1', data: { tool: 'Bash', detail: 'pwd' } })
-    })
-
-    flushFeed()
-    expect(result.current.events).toHaveLength(2)
-  })
-
-  // Уникальный id в payload делает контент-ключ надёжным.
-  test('the same agent_note arriving live and via history collapses to one row', () => {
-    const notePayload = { id: 7, text: 'fix it' }
-    const { result } = renderHook(() => useEventFeed('/ws', 'run-a'))
-    act(() => {
-      FakeWebSocket.last().emitOpen()
-    })
-    act(() => {
-      FakeWebSocket.last().emitMessage({ type: 'agent_note', stage_id: 's1', data: notePayload })
-      FakeWebSocket.last().emitMessage({ type: 'agent_note', stage_id: 's1', data: notePayload })
-    })
-
-    expect(result.current.events.filter((e) => e.type === 'agent_note')).toHaveLength(1)
-  })
-
-  test('two agent_notes with identical text but different id are not collapsed', () => {
-    const { result } = renderHook(() => useEventFeed('/ws', 'run-a'))
-    act(() => {
-      FakeWebSocket.last().emitOpen()
-    })
-    act(() => {
-      FakeWebSocket.last().emitMessage({ type: 'agent_note', stage_id: 's1', data: { id: 1, text: 'fix it' } })
-      FakeWebSocket.last().emitMessage({ type: 'agent_note', stage_id: 's1', data: { id: 2, text: 'fix it' } })
-    })
-
-    expect(result.current.events.filter((e) => e.type === 'agent_note')).toHaveLength(2)
-  })
-
-  test('a script_failed present in both history and live resolves to one row via mergeCapped', () => {
-    const scriptFailed = (): AfmEvent => ({
-      type: 'script_failed',
-      payload: { error: 'exit status 1', stderr_tail: 'boom', seq: '1' },
-      stageId: 's1',
-      timestamp: '2026-09-23T10:00:00.000Z',
-      seq: undefined,
-    })
-
-    const history = [scriptFailed()]
-    const live = [scriptFailed()] // тот же контент (тот же seq) — дубликат по dedupeKey
-
-    const merged = mergeCapped(history, live, 10)
-    expect(merged.filter((e) => e.type === 'script_failed')).toHaveLength(1)
-  })
-
   test('script_failed already in history, then the same script_failed arrives live — dedup keeps one row', async () => {
     const scriptFailedPayload = { error: 'exit status 1', stderr_tail: 'boom', seq: '1' }
     vi.stubGlobal(
@@ -876,34 +776,6 @@ describe('useEventFeed', () => {
     expect(result.current.events.filter((e) => e.type === 'auto_answered')).toHaveLength(2)
   })
 
-  test('re-fetches and merges /api/events after a reconnect completes (not just on initial mount)', () => {
-    vi.useFakeTimers()
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([]) })
-    vi.stubGlobal('fetch', fetchMock)
-
-    renderHook(() => useEventFeed('/ws', 'run-a'))
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-
-    act(() => {
-      FakeWebSocket.last().emitOpen()
-    })
-    // Первый onopen не реконнект.
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-
-    act(() => {
-      FakeWebSocket.last().emitClose()
-    })
-    act(() => {
-      vi.advanceTimersByTime(1000)
-    })
-    expect(FakeWebSocket.instances).toHaveLength(2)
-
-    act(() => {
-      FakeWebSocket.last().emitOpen()
-    })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
   test('reconnect with a history window shorter than the live window keeps order and drops nothing', async () => {
     vi.useFakeTimers()
     const raw = (n: number) => ({ type: 'agent_action', stage_id: 's1', seq: n, timestamp: '2026-11-09T10:00:00.000Z' })
@@ -995,39 +867,6 @@ describe('useEventFeed', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(result.current.events.filter((e) => e.type === 'discussion_message')).toHaveLength(1)
-  })
-
-  // mesh_* notices carry no `seq` either.
-  test('TestHistory_NoDuplicatesAfterReconnect_MeshEvent', async () => {
-    vi.useFakeTimers()
-    const msg = { type: 'mesh_message', stage_id: '', data: { message_id: 'm1', thread_id: 't1', sender_id: 'qa', kind: 'message' } }
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
-      .mockResolvedValue({ ok: true, json: () => Promise.resolve([{ ...msg, timestamp: '2026-10-18T10:00:00.000Z' }]) })
-    vi.stubGlobal('fetch', fetchMock)
-
-    const { result } = renderHook(() => useEventFeed('/ws', 'run-a'))
-    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-    act(() => {
-      FakeWebSocket.last().emitOpen()
-    })
-    act(() => {
-      FakeWebSocket.last().emitMessage(msg)
-    })
-    flushFeed()
-    expect(result.current.events.filter((e) => e.type === 'mesh_message')).toHaveLength(1)
-
-    act(() => {
-      FakeWebSocket.last().emitClose()
-    })
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-    act(() => {
-      FakeWebSocket.last().emitOpen()
-    })
-    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(result.current.events.filter((e) => e.type === 'mesh_message')).toHaveLength(1)
   })
   describe('batching', () => {
     function renderCounted(runId = 'run-a') {

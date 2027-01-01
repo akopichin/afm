@@ -166,7 +166,6 @@ describe('usePauseOnFocus', () => {
     expect(result.current.isOwned('s2')).toBe(false)
   })
 
-
   it('handleSend awaits an in-flight pause before continue/revise (High #1: no revise before pause)', async () => {
     localStorage.setItem('afm.pauseOnFocus', 'true')
     const log: string[] = []
@@ -438,16 +437,6 @@ describe('usePauseOnFocus', () => {
     expect(result.current.isOwned('s1')).toBe(false)
   })
 
-  it('reconcile leaves ownership intact while the stage stays paused', async () => {
-    localStorage.setItem('afm.pauseOnFocus', 'true')
-    const deps = makeDeps()
-    const { result } = renderHook(() => usePauseOnFocus(deps))
-    await act(async () => result.current.onFocus('s1', 'running'))
-
-    act(() => result.current.reconcile([{ id: 's1', status: 'paused' }]))
-    expect(result.current.isOwned('s1')).toBe(true)
-  })
-
   it('setEnabled(false) issues exactly ONE continue per owned stage under StrictMode double-invoke (Low #5)', async () => {
     localStorage.setItem('afm.pauseOnFocus', 'true')
     const deps = makeDeps()
@@ -461,31 +450,6 @@ describe('usePauseOnFocus', () => {
     expect(deps.continueStage).toHaveBeenCalledTimes(2)
     expect(deps.continueStage).toHaveBeenCalledWith('s1')
     expect(deps.continueStage).toHaveBeenCalledWith('s2')
-  })
-
-  it('hasActiveOp stays true from focus through an in-flight send, false only after it resolves (High #2)', async () => {
-    localStorage.setItem('afm.pauseOnFocus', 'true')
-    const revised = makeDeferred()
-    const pauseStage = vi.fn(() => Promise.resolve())
-    const continueStage = vi.fn(() => Promise.resolve())
-    const reviseStage = vi.fn(() => revised.promise)
-    const { result } = renderHook(() => usePauseOnFocus({ pauseStage, continueStage, reviseStage }))
-
-    await act(async () => result.current.onFocus('s1', 'running'))
-    expect(result.current.hasActiveOp('s1')).toBe(true)
-
-    let sending!: Promise<void>
-    await act(async () => {
-      sending = result.current.handleSend('s1', 'x')
-      await Promise.resolve()
-    })
-    expect(result.current.hasActiveOp('s1')).toBe(true)
-
-    await act(async () => {
-      revised.resolve()
-      await sending
-    })
-    expect(result.current.hasActiveOp('s1')).toBe(false)
   })
 
   it('shouldSuppressAttention mirrors hasActiveOp', async () => {

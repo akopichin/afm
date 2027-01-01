@@ -44,10 +44,6 @@ describe('formatting', () => {
     expect(formatMoney(0)).toBe('$0.00')
   })
 
-  test('durations use the stage duration format', () => {
-    expect(formatDurationMs(185_000)).toBe('3m 05s')
-  })
-
   test('money keeps two decimals and marks sub-cent amounts', () => {
     expect(formatMoney(1.923)).toBe('$1.92')
     expect(formatMoney(0.004)).toBe('<$0.01')

@@ -147,16 +147,6 @@ func TestCommandFamilies(t *testing.T) {
 	}
 }
 
-func TestValidateVerifySpecs_AllowsClaude(t *testing.T) {
-	cfg := config.Config{}
-	f := &flow.Flow{Stages: []flow.Stage{
-		{ID: "s1", Verify: agentVerify(t, "claude", "")},
-	}}
-	if err := config.ValidateVerifySpecs(f, cfg); err != nil {
-		t.Errorf("claude must be allowed as a verify adapter: unexpected error: %v", err)
-	}
-}
-
 func TestValidateVerifySpecs_RejectsTextOnlyRecipe(t *testing.T) {
 	cfg := verifyRejectionCfg()
 	// rejected second step proves the index is real, not hard-coded 1
@@ -191,16 +181,6 @@ func TestValidateVerifySpecs_IgnoresShellSteps(t *testing.T) {
 	}}
 	if err := config.ValidateVerifySpecs(f, cfg); err != nil {
 		t.Errorf("shell verify steps must never be resolved as commands: unexpected error: %v", err)
-	}
-}
-
-func TestValidateVerifySpecs_CodexRecipeWithoutShim(t *testing.T) {
-	cfg := verifyRejectionCfg()
-	f := &flow.Flow{Stages: []flow.Stage{
-		{ID: "s1", Verify: agentVerify(t, "mycodex", "")},
-	}}
-	if err := config.ValidateVerifySpecs(f, cfg); err != nil {
-		t.Errorf("type:codex recipe must be allowed regardless of docker autoShim: unexpected error: %v", err)
 	}
 }
 

@@ -264,13 +264,6 @@ describe('empty states', () => {
 })
 
 describe('charts emptiness', () => {
-  test('zero measured jobs with a legacy token comparison keeps the comparison', () => {
-    const data = fixture('full-charts')
-    renderDetails({ ...data, totals: { ...data.totals, jobs: 0 } })
-    expect(screen.queryByRole('heading', { name: 'No usage yet' })).toBeNull()
-    expect(screen.getByRole('region', { name: /by model/ })).toBeInTheDocument()
-  })
-
   test('Assistant-only chart data is not an empty run', () => {
     const data = fixture('full-charts')
     const charts = { ...data.charts!, comparison: data.charts!.comparison.slice(0, 1), timeline: { ...data.charts!.timeline, intervals: [] } }

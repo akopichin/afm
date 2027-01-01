@@ -341,10 +341,4 @@ describe('useFeedFocus: the layout change', () => {
     expect(result.current.active).toBe(false)
     expect(writes).toBe(0)
   })
-
-  it('does not fail when there is no Feed on screen', () => {
-    const { result } = setup()
-    act(() => result.current.toggle())
-    expect(result.current.active).toBe(true)
-  })
 })

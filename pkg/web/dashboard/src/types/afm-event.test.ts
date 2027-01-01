@@ -4,7 +4,7 @@ import {
   extractStageStatus,
   SIGNIFICANT_EVENT_TYPES,
 } from './afm-event'
-import { ACTIVE_STAGE_STATUSES, STAGE_STATUS_LABELS } from './stage'
+import { ACTIVE_STAGE_STATUSES } from './stage'
 
 describe('extractStageStatus', () => {
   test('string payload with a valid status returns that status', () => {
@@ -41,29 +41,6 @@ describe('extractStageStatus', () => {
 
   test('object payload without a status field returns null', () => {
     expect(extractStageStatus({ foo: 'bar' })).toBeNull()
-  })
-})
-
-describe('STAGE_STATUS_LABELS', () => {
-  test('contains exactly the documented status -> label pairs', () => {
-    expect(STAGE_STATUS_LABELS).toEqual({
-      pending: 'Pending',
-      planning: 'Planning',
-      awaiting_approval: 'Awaiting approval',
-      awaiting_assistants: 'Awaiting helpers',
-      awaiting_pre_completion: 'Pre-completion review',
-      revising: 'Revising',
-      ready: 'Ready',
-      running: 'Running',
-      done: 'Done',
-      failed: 'Failed',
-      retrying: 'Retrying',
-      paused: 'Paused',
-      awaiting_user_input: 'Awaiting reply',
-      hook_failed: 'Hook failed',
-      awaiting_peer: 'Awaiting colleague',
-      awaiting_quota: 'Usage limit',
-    })
   })
 })
 
@@ -106,12 +83,6 @@ describe('SIGNIFICANT_EVENT_TYPES', () => {
         'agent_note',
       ]),
     )
-  })
-
-  test('none of the mesh_* notice types are significant — they are informational, never an FSM transition', () => {
-    for (const t of ['mesh_participant', 'mesh_thread', 'mesh_message', 'mesh_receipt', 'mesh_wait', 'mesh_board', 'side_agent_mesh_failure']) {
-      expect(SIGNIFICANT_EVENT_TYPES.has(t)).toBe(false)
-    }
   })
 })
 

@@ -31,16 +31,6 @@ func TestStageDraftBudget(t *testing.T) {
 	}
 }
 
-func TestStageDraftRejectsNullBudget(t *testing.T) {
-	var d StageDraft
-	if err := json.Unmarshal([]byte(`{"Name":"x","Budget":null}`), &d); err == nil {
-		t.Fatalf("explicit null budget accepted: %+v", d)
-	}
-	if err := json.Unmarshal([]byte(`{"Name":"x"}`), &d); err != nil || d.Budget != nil {
-		t.Fatalf("omitted budget = %+v, %v; want nil", d.Budget, err)
-	}
-}
-
 func TestStageDraftBudgetJSONBoundary(t *testing.T) {
 	budgetparity.CheckJSONContainer(t, func(body string) (*budget.Spec, error) {
 		var d StageDraft

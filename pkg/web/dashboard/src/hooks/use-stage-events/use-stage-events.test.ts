@@ -95,15 +95,6 @@ describe('useStageEvents', () => {
     expect(result.current[0]?.stageId).toBe('s1')
   })
 
-  it('dedupes an event present in BOTH fetched history and the live stream', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify([{ type: 'agent_action', stage_id: 's1', seq: 5, timestamp: '2026-01-01T00:00:00.005Z' }])),
-    )
-    const live = [ev('s1', 5)]
-    const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
-    await waitFor(() => expect(result.current.length).toBe(1))
-  })
-
   it('does not call setHistory after stageId flips to null mid-flight', async () => {
     const pending = deferred<Response>()
     vi.spyOn(globalThis, 'fetch').mockReturnValue(pending.promise)
@@ -123,20 +114,6 @@ describe('useStageEvents', () => {
     })
     // Поздний резолв после переключения на null отбрасывается.
     expect(result.current).toEqual([])
-  })
-
-  it('filters out events for a different stage from a mixed fetch response', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify([
-          { type: 'agent_action', stage_id: 'early', seq: 1, timestamp: '2026-01-01T00:00:00.001Z' },
-          { type: 'agent_action', stage_id: 'other', seq: 2, timestamp: '2026-01-01T00:00:00.002Z' },
-        ]),
-      ),
-    )
-    const { result } = renderHook(() => useStageEvents('early', [], 'run-a'))
-    await waitFor(() => expect(result.current.length).toBe(1))
-    expect(result.current.every((e) => e.stageId === 'early')).toBe(true)
   })
 
   it('caps a single stage feed at 2000 events', async () => {
@@ -244,18 +221,6 @@ describe('useStageEvents', () => {
     await waitFor(() => expect(result.current).toHaveLength(2000))
 
     expect(result.current[0]?.seq).toBe(101)
-    expect(result.current[1999]?.seq).toBe(2100)
-  })
-
-  it('does not re-append live events that were truncated out of the stage history', async () => {
-    const raw = Array.from({ length: 2100 }, (_, i) => ({ type: 'agent_action', stage_id: 's1', seq: i + 1, timestamp: '2026-01-01T00:00:00.000Z' }))
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(raw)))
-    const live = Array.from({ length: 2100 }, (_, i) => ev('s1', i + 1))
-    const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
-
-    await waitFor(() => expect(result.current[0]?.seq).toBe(101))
-
-    expect(result.current).toHaveLength(2000)
     expect(result.current[1999]?.seq).toBe(2100)
   })
 

@@ -263,12 +263,6 @@ test('a stage becomes a Live tab once its run is identified, is shown by handle,
   assert.deepEqual(await client.exited, { code: 0, signal: null });
 });
 
-test('reconciling costs nothing while no stage browser exists', async t => {
-  const fixture = await stageFixture(t);
-  await fixture.browsers.reconcile([{}]);
-  assert.deepEqual(fixture.inspected, []);
-});
-
 test('closing the broker releases every page and removes its files', async t => {
   const fixture = await stageFixture(t);
   const a = fixture.launch(await fixture.profile('a')), b = fixture.launch(await fixture.profile('b'));

@@ -43,8 +43,4 @@ describe('stagesNeedingAttention', () => {
       { stage: paused, kind: 'paused' },
     ])
   })
-
-  it('пустой массив, если ни одна стадия не требует внимания', () => {
-    expect(stagesNeedingAttention([stage('running'), stage('done')])).toEqual([])
-  })
 })

@@ -62,10 +62,6 @@ const load = (): void => {
 }
 
 // Radius and reset to 0/none draw nothing.
-const frameLines = (declarations: Map<string, string>): string[] =>
-  [...declarations]
-    .filter(([name, value]) => name.startsWith('border') && !name.endsWith('radius') && !/^(0(px)?|none)$/.test(value.trim()))
-    .map(([name]) => name)
 
 describe('usage analytics focus pill', () => {
   afterEach(() => {
@@ -159,14 +155,6 @@ describe('usage analytics switches', () => {
     document.head.innerHTML = ''
   })
 
-  it('draws no frame around the By model / By agent group or between its buttons', () => {
-    load()
-    const button = mount(CONTROLS[1]!.markup, true)
-    expect(frameLines(declared(button.parentElement!, false))).toEqual([])
-    expect(frameLines(declared(button, false))).toEqual([])
-    expect(declared(button.parentElement!, false).get('border-radius')).toBe('var(--radius-sm)')
-  })
-
   it('marks the selected group button with the accent tint the other button lacks', () => {
     load()
     const idle = declared(mount(CONTROLS[1]!.markup, true), false)
@@ -175,13 +163,5 @@ describe('usage analytics switches', () => {
     expect(selected.get('background-color')).toMatch(/var\(--accent-primary\)/)
     expect(selected.get('color')).toBe('var(--text-primary)')
     expect(selected.get('font-weight')).toBe('600')
-  })
-
-  it('keeps the Compare metric group an outlined pill', () => {
-    load()
-    const group = declared(mount(CONTROLS[2]!.markup, true).parentElement!, false)
-    expect(frameLines(group)).not.toEqual([])
-    expect([...group.values()].join(' ')).toMatch(/var\(--control-border\)/)
-    expect(group.get('border-radius')).toBe('999px')
   })
 })

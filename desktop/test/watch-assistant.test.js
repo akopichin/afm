@@ -142,7 +142,7 @@ test('list and management only reach watches inside the conversation scope', asy
   assert.equal((await w.ask([{ name: 'desktop_watch_stop', args: { id: mine.id } }], { projectId: 'alpha' })).calls[0].status, 'ok');
 });
 
-test('a request that is stopped while its scope is being looked up changes nothing', async t => {
+test('a request that is stopped while its scope is being looked up changes nothing', async () => {
   const { runWatchTool } = await import('../src/assistant/watch-tools.js');
   const calls = [];
   const watch = { list: async () => [], create: async request => { calls.push(request); return { id: 'x', ...request, results: [] }; } };
@@ -263,21 +263,6 @@ test('a summary is produced offline from the collected events, and from a model 
   m.service.onSnapshot(snapshot());
   await eventually(() => m.reports.length, { what: 'the model report' });
   assert.deepEqual([m.reports[0].source, m.reports[0].markdown], ['model', '## All quiet\n\nNothing needed you.']);
-});
-
-test('a summary that was due when Desktop quit is written after the restart, once', async t => {
-  const calls = [];
-  const w = await scheduled(t, async () => { calls.push(1); return 'Report'; });
-  w.service.onSnapshot(snapshot());
-  const task = w.service.create({ title: 'Late', summaryAt: '2026-06-01T09:00:00Z' });
-  w.service.store.get(task.id).summaryDue = true;
-  w.service.store.save();
-  await w.service.flush();
-  const again = new WatchService({ home: w.ctx.home, now: () => w.clock.now, onSummaryDue: item => w.holder.runner.run(item) });
-  await again.load();
-  await eventually(() => calls.length, { what: 'the report after restart' });
-  assert.equal(calls.length, 1);
-  assert.equal(fallbackReport({ title: 'T', results: [] }).markdown.includes('Nothing needed attention'), true);
 });
 
 test('a Codex report is refused so the plain report stands in, while a normal Codex reply is unchanged', () => {

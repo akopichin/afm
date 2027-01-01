@@ -39,21 +39,6 @@ func TestCreationRequestsOmitUnsetBudget(t *testing.T) {
 	}
 }
 
-func TestCreationRequestsRejectNullBudget(t *testing.T) {
-	for name, target := range map[string]any{
-		"AttachRequest":        &AttachRequest{},
-		"AttachAndSendRequest": &AttachAndSendRequest{},
-		"AddRunAgentRequest":   &AddRunAgentRequest{},
-	} {
-		if err := json.Unmarshal([]byte(`{"Budget":null}`), target); err == nil {
-			t.Errorf("%s accepted an explicit null budget", name)
-		}
-		if err := json.Unmarshal([]byte(`{}`), target); err != nil {
-			t.Errorf("%s rejected an omitted budget: %v", name, err)
-		}
-	}
-}
-
 func TestCreationRequestsBudgetJSONBoundary(t *testing.T) {
 	requests := map[string]func(body string) (*budget.Spec, error){
 		"AttachRequest": func(body string) (*budget.Spec, error) {

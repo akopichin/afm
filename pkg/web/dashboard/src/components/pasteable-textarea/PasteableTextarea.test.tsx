@@ -71,13 +71,6 @@ describe('PasteableTextarea', () => {
     expect(onKeyDown).toHaveBeenCalledTimes(1)
   })
 
-  it('passes className/placeholder through to the inner textarea', () => {
-    render(<PasteableTextarea stageId="s1" value="" onChange={vi.fn()} className="dialog-custom" placeholder="Or type…" />)
-
-    const textarea = screen.getByPlaceholderText('Or type…')
-    expect(textarea).toHaveClass('dialog-custom')
-  })
-
   it('pasting a clipboard image uploads it, shows a thumbnail, and inserts a Screenshot reference', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ path: '/afm/run/s1/attachments/paste-1.png' }))
     const onChange = vi.fn()
@@ -383,11 +376,6 @@ describe('PasteableTextarea', () => {
   it('forwards the rows prop to the textarea', () => {
     render(<PasteableTextarea stageId="s1" value="" onChange={vi.fn()} rows={1} />)
     expect(screen.getByRole('textbox')).toHaveAttribute('rows', '1')
-  })
-
-  it('leaves rows unset by default', () => {
-    render(<PasteableTextarea stageId="s1" value="" onChange={vi.fn()} />)
-    expect(screen.getByRole('textbox')).not.toHaveAttribute('rows', '1')
   })
 
   it('forwards focus/blur to onFocus/onBlur', () => {

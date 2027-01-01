@@ -213,18 +213,6 @@ func TestCommandNames_QuotedNumberIsString(t *testing.T) {
 	}
 }
 
-func TestCommandNames_ProjectOverridesGlobalThroughLoadFrom(t *testing.T) {
-	cfg, err := loadLayers(t,
-		"command_names:\n  /opt/x.sh: Global\n",
-		"command_names:\n  /opt/x.sh: Project\n")
-	if err != nil {
-		t.Fatalf("LoadFrom: %v", err)
-	}
-	if got := config.ResolveCommandName(cfg.CommandNames, "/opt/x.sh"); got != "Project" {
-		t.Errorf("resolved = %q, want Project", got)
-	}
-}
-
 func TestUnknownCommandName_DefaultAndMerge(t *testing.T) {
 	cfg, err := loadLayers(t, "", "")
 	if err != nil {

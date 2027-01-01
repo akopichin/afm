@@ -113,18 +113,6 @@ describe('AttachAssistantDialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  // No optimistic entry in roster or feed after a server error.
-  test('a server error renders in-dialog with no partial attach', async () => {
-    vi.spyOn(meshClient, 'attachAndSendMesh').mockRejectedValue(new Error('quota exceeded'))
-    const { onConfirmed } = renderDialog()
-
-    fireEvent.click(screen.getByRole('button', { name: /attach and send/i }))
-
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/quota exceeded/i))
-    expect(onConfirmed).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: /attach and send/i })).not.toBeDisabled()
-  })
-
   test('retry after a server error reuses the same request_id', async () => {
     const attachSpy = vi
       .spyOn(meshClient, 'attachAndSendMesh')

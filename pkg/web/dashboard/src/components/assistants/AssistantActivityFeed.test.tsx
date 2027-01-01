@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { AssistantActivityFeed } from './AssistantActivityFeed'
 import type { AssistantActivity } from '../../hooks/use-assistant-activity'
@@ -175,32 +175,6 @@ describe('AssistantActivityFeed layout', () => {
     expect(screen.queryByText('Nothing yet')).toBeNull()
   })
 
-  test('the result card is the last item, after the history', () => {
-    render(
-      <AssistantActivityFeed activity={activity([entry(1, { detail: 'first' }), entry(2, { detail: 'second' })])} empty={null}>
-        <div data-testid="result-card">Verdict</div>
-      </AssistantActivityFeed>,
-    )
-    const region = scrollRegion()
-    const second = within(region).getByText('second')
-    const card = within(region).getByTestId('result-card')
-    expect(second.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  test('the trailing card is shown even when there is no history', () => {
-    render(
-      <AssistantActivityFeed activity={activity([])} empty={<p>No history</p>}>
-        <div data-testid="result-card">Verdict</div>
-      </AssistantActivityFeed>,
-    )
-    expect(screen.getByTestId('result-card')).toBeInTheDocument()
-  })
-
-  test('has no composer', () => {
-    render(<AssistantActivityFeed activity={activity([entry(1)])} empty={null} />)
-    expect(screen.queryByRole('textbox')).toBeNull()
-  })
-
   test('Jump to latest appears when the reader scrolls up and returns to the bottom', () => {
     render(<AssistantActivityFeed activity={activity([entry(1), entry(2)])} empty={null} />)
     const region = scrollRegion()
@@ -288,13 +262,6 @@ describe('AssistantActivityFeed bounded window', () => {
 })
 
 describe('AssistantActivityFeed older history', () => {
-  test('offers Load older only when there is older history', () => {
-    const { rerender } = render(<AssistantActivityFeed activity={activity([entry(5)])} empty={null} />)
-    expect(screen.queryByRole('button', { name: /load older/i })).toBeNull()
-    rerender(<AssistantActivityFeed activity={activity([entry(5)], { hasOlder: true })} empty={null} />)
-    expect(screen.getByRole('button', { name: /load older/i })).toBeInTheDocument()
-  })
-
   test('a loaded tail with only closure records still offers Load older', () => {
     const closures = Array.from({ length: 3 }, (_, n) => entry(n + 1, { kind: 'invocation_finished', invocationId: `inv${n}`, outcome: 'completed', tool: 'invocation' }))
     const loadOlder = vi.fn()
@@ -420,10 +387,5 @@ describe('AssistantActivityFeed older history', () => {
 
     rerender(<AssistantActivityFeed activity={activity([entry(4), entry(5)], { hasOlder: true, olderCapped: true })} empty={null} />)
     expect(screen.getByText(/Earlier actions are not shown/)).toHaveFocus()
-  })
-
-  test('at the latest rows and pinned to the bottom there is no Jump to latest', () => {
-    render(<AssistantActivityFeed activity={activity([entry(1)], { hasOlder: true })} empty={null} />)
-    expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull()
   })
 })

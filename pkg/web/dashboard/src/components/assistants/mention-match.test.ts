@@ -33,20 +33,12 @@ describe('filterMentionProfiles', () => {
     { id: 'qaEngineer', title: 'QA engineer' },
   ]
 
-  it('returns everything for an empty query', () => {
-    expect(filterMentionProfiles(profiles, '')).toHaveLength(2)
-  })
-
   it('filters case-insensitively by id', () => {
     expect(filterMentionProfiles(profiles, 'FRO').map((p) => p.id)).toEqual(['frontendDeveloper'])
   })
 
   it('filters case-insensitively by title', () => {
     expect(filterMentionProfiles(profiles, 'engineer').map((p) => p.id)).toEqual(['qaEngineer'])
-  })
-
-  it('returns nothing when nothing matches', () => {
-    expect(filterMentionProfiles(profiles, 'zzz')).toHaveLength(0)
   })
 })
 

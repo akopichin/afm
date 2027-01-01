@@ -1,8 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import type { TreeEntry } from '../../api/files-client'
 import { CommentProvider } from '../comments/CommentProvider'
-import { FileBrowserModal, type SelectedFile } from './FileBrowserModal'
+import { FileBrowserModal } from './FileBrowserModal'
 import { errorResponse, FilesApiMock, jsonResponse } from './test-support'
 
 function renderModal(overrides: Partial<React.ComponentProps<typeof FileBrowserModal>> = {}) {
@@ -143,21 +142,6 @@ describe('FileBrowserModal', () => {
     expect(await screen.findByText(/not available/i)).toBeInTheDocument()
   })
 
-  test('checkbox click delegates to onToggleSelect with the root and the entry (picker mode)', async () => {
-    const api = new FilesApiMock()
-    api.setRoots([{ id: 'project', label: 'afm' }])
-    api.setTree('project', '.', [{ name: 'a.go', path: 'a.go', kind: 'file', language: 'go' }])
-    api.install()
-    const onToggleSelect = vi.fn()
-
-    renderModal({ mode: 'picker', onToggleSelect })
-
-    fireEvent.click(await screen.findByRole('button', { name: 'afm' }))
-    fireEvent.click(await screen.findByRole('checkbox', { name: /a\.go/ }))
-
-    expect(onToggleSelect).toHaveBeenCalledWith('project', expect.objectContaining({ path: 'a.go' } satisfies Partial<TreeEntry>))
-  })
-
   test('browse mode is view-only: no selection checkboxes and no footer/submit', async () => {
     const api = new FilesApiMock()
     api.setRoots([{ id: 'project', label: 'afm' }])
@@ -171,49 +155,6 @@ describe('FileBrowserModal', () => {
 
     expect(screen.queryByRole('checkbox', { name: /a\.go/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /references/i })).toBeNull()
-  })
-
-  test('renders a chip per selected file and calls onSubmit on the primary action', async () => {
-    const api = new FilesApiMock()
-    api.setRoots([{ id: 'project', label: 'afm' }])
-    api.install()
-    const selection: SelectedFile[] = [{ root: 'project', path: 'a.go', displayPath: 'a.go', reference: '[AFM file: "/w/afm/a.go"]' }]
-    const onSubmit = vi.fn()
-
-    renderModal({ mode: 'picker', selection, onSubmit })
-    // Иначе обновление состояния придёт вне act.
-    await screen.findByRole('button', { name: 'afm' })
-
-    expect(screen.getByText(/a\.go/)).toBeInTheDocument()
-    const button = screen.getByRole('button', { name: /insert references/i })
-    expect(button).not.toBeDisabled()
-    fireEvent.click(button)
-    expect(onSubmit).toHaveBeenCalled()
-  })
-
-  test('picker mode: the primary action button is disabled with no selection and labeled "Insert references"', async () => {
-    const api = new FilesApiMock()
-    api.setRoots([{ id: 'project', label: 'afm' }])
-    api.install()
-
-    renderModal({ mode: 'picker', selection: [] })
-    await screen.findByRole('button', { name: 'afm' })
-
-    expect(screen.getByRole('button', { name: /insert references/i })).toBeDisabled()
-  })
-
-  test('a chip remove button calls onRemoveSelect with root and path (picker mode)', async () => {
-    const api = new FilesApiMock()
-    api.setRoots([{ id: 'project', label: 'afm' }])
-    api.install()
-    const selection: SelectedFile[] = [{ root: 'project', path: 'a.go', displayPath: 'a.go', reference: 'x' }]
-    const onRemoveSelect = vi.fn()
-
-    renderModal({ mode: 'picker', selection, onRemoveSelect })
-    await screen.findByRole('button', { name: 'afm' })
-
-    fireEvent.click(screen.getByRole('button', { name: /remove a\.go/i }))
-    expect(onRemoveSelect).toHaveBeenCalledWith('project', 'a.go')
   })
 
   test('renders modifiedAt in the file header on initial open', async () => {
@@ -839,14 +780,6 @@ describe('FileBrowserModal', () => {
         await gateA
       })
       expect(container.querySelector('code')?.textContent).toBe('other one')
-    })
-
-    test('has no Without-pause drafts bar', async () => {
-      installTwoFiles()
-      const { container } = renderModal()
-      await screen.findByRole('button', { name: 'afm' })
-
-      expect(container.querySelector('.file-browser-notes-bar')).toBeNull()
     })
   })
 

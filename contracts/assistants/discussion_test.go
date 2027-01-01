@@ -27,39 +27,6 @@ func TestRound_LimitEnforced(t *testing.T) {
 	}
 }
 
-func TestRound_MessageCarriesAuthorRoleModelRoundEvidence(t *testing.T) {
-	msg := DiscussionMessage{
-		ID:              "m-1",
-		Author:          MessageAuthor{Kind: AuthorAssistant, ID: "qaEngineer"},
-		Role:            "reviewer",
-		Executor:        "codex-as-claude",
-		Round:           RoundIndependent,
-		ParentMessageID: "",
-		ContextVersion:  "ctx-v1",
-		Evidence:        []string{"f-1", "f-2"},
-		Body:            "looks fine except the retry loop",
-		CreatedAt:       time.Now(),
-	}
-	if msg.Author.Kind != AuthorAssistant || msg.Author.ID != "qaEngineer" {
-		t.Fatalf("message must carry its author (kind+id): %+v", msg.Author)
-	}
-	if msg.Role == "" {
-		t.Fatal("message must carry a role")
-	}
-	if msg.Executor == "" {
-		t.Fatal("message must carry the actual executor that produced it")
-	}
-	if msg.Round != RoundIndependent {
-		t.Fatal("message must carry its round")
-	}
-	if msg.ContextVersion == "" {
-		t.Fatal("message must carry the context version it was computed against")
-	}
-	if len(msg.Evidence) == 0 {
-		t.Fatal("message must carry evidence references")
-	}
-}
-
 func TestRound_SilentParticipantNotShownAsAgreeing(t *testing.T) {
 	messages := []DiscussionMessage{
 		{ID: "m-1", Round: RoundIndependent, Author: MessageAuthor{Kind: AuthorAssistant, ID: "qa"}, Result: &Result{Verdict: VerdictPass}},

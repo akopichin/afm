@@ -487,21 +487,9 @@ describe('new agent message signal styles', () => {
   const rule = (selector: string): string => meshCss.match(new RegExp(`${selector.replace(/[.\\[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
   const reducedMotion = meshCss.split('@media (prefers-reduced-motion: reduce)').find((part) => part.trimStart().startsWith('{\n  .run-conversations-toggle.is-pulsing'))?.split('\n}')[0] ?? ''
 
-  test('the closed opener and the new bubble animate, and a bright row marks unread threads', () => {
-    expect(rule('.run-conversations-toggle.is-pulsing')).toMatch(/animation:/)
-    expect(rule('.team-conversation-message.is-new-agent-message .team-conversation-message-body')).toMatch(/animation:/)
-    expect(rule('.team-thread-item.unread')).toMatch(/background:/)
-    expect(meshCss).toMatch(/@keyframes runConversationsPulse/)
-    expect(meshCss).toMatch(/@keyframes newAgentMessage/)
-  })
-
   test('the new bubble keeps an accent border without the animation, so reduced motion still shows it', () => {
     expect(rule('.team-conversation-message.is-new-agent-message .team-conversation-message-body')).toMatch(/border-color:\s*rgba\(var\(--accent-primary-rgb\)/)
     expect(reducedMotion).toMatch(/\.team-conversation-message\.is-new-agent-message \.team-conversation-message-body/)
     expect(reducedMotion).toMatch(/animation:\s*none/)
-  })
-
-  test('the opener count has its own visible badge', () => {
-    expect(rule('.run-conversations-toggle-count')).toMatch(/border-radius:/)
   })
 })

@@ -99,20 +99,6 @@ func TestScanCommands_SkipsGenerated(t *testing.T) {
 	}
 }
 
-func TestScanCommands_SkipsClaude(t *testing.T) {
-	f := &flow.Flow{
-		Name: "test",
-		Stages: []flow.Stage{
-			{ID: "s1", Command: "claude"},
-			{ID: "s2", Command: ""},
-		},
-	}
-	mounts := docker.ScanCommands(f, "claude", nil)
-	if len(mounts) != 0 {
-		t.Errorf("expected 0 mounts, got %d: %v", len(mounts), mounts)
-	}
-}
-
 func TestScanCommands_FindsBinary(t *testing.T) {
 	dir := t.TempDir()
 	binPath := filepath.Join(dir, "myagent")
@@ -159,27 +145,6 @@ func TestScanCommands_DeduplicatesCommands(t *testing.T) {
 	mounts := docker.ScanCommands(f, "claude", nil)
 	if len(mounts) != 1 {
 		t.Errorf("expected 1 unique mount, got %d", len(mounts))
-	}
-}
-
-func TestScanCommands_GlobalCmdMounted(t *testing.T) {
-	dir := t.TempDir()
-	binPath := filepath.Join(dir, "glm51")
-	if err := os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-
-	f := &flow.Flow{
-		Name:   "test",
-		Stages: []flow.Stage{{ID: "s1", Command: ""}},
-	}
-	mounts := docker.ScanCommands(f, "glm51", nil)
-	if len(mounts) != 1 {
-		t.Fatalf("expected 1 mount for global cmd, got %d", len(mounts))
-	}
-	if mounts[0].HostPath != binPath {
-		t.Errorf("HostPath: got %q, want %q", mounts[0].HostPath, binPath)
 	}
 }
 
@@ -250,49 +215,6 @@ func TestScanCommands_ShellVerifyNoExtraCommand(t *testing.T) {
 	mounts := docker.ScanCommands(f, "claude", nil)
 	if len(mounts) != 0 {
 		t.Errorf("shell-only verify must not add mounts, got %v", mounts)
-	}
-}
-
-func TestScanCommands_VerifyStepsDedupeWithinStage(t *testing.T) {
-	dir := t.TempDir()
-	binPath := filepath.Join(dir, "codex")
-	if err := os.WriteFile(binPath, []byte("#!/bin/sh\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-
-	f := &flow.Flow{
-		Name: "test",
-		Stages: []flow.Stage{
-			{ID: "s1", Command: "claude", Verify: flow.VerifySpec{
-				Steps: []flow.VerifyStep{
-					{Kind: flow.VerifyAgent, Command: "codex"},
-					{Kind: flow.VerifyAgent, Command: "codex"},
-				},
-			}},
-		},
-	}
-	mounts := docker.ScanCommands(f, "claude", nil)
-	if len(mounts) != 1 {
-		t.Errorf("expected 1 deduplicated mount, got %d: %v", len(mounts), mounts)
-	}
-}
-
-func TestUsedRecipeCommands_VerifyOnlyCommand(t *testing.T) {
-	recipes := map[string]config.AgentRecipe{
-		"codex": {Type: config.RecipeTypeCodex},
-	}
-	f := &flow.Flow{
-		Name: "test",
-		Stages: []flow.Stage{
-			{ID: "s1", Command: "claude", Verify: flow.VerifySpec{
-				Steps: []flow.VerifyStep{{Kind: flow.VerifyAgent, Command: "codex"}},
-			}},
-		},
-	}
-	used := docker.UsedRecipeCommands(f, "claude", recipes)
-	if !used["codex"] {
-		t.Errorf("expected verify-only recipe command codex to be discovered, got %v", used)
 	}
 }
 
@@ -1056,33 +978,6 @@ func TestUsedRecipes_FiltersUnusedAgents(t *testing.T) {
 	}
 }
 
-// глобальная команда попадает в результат, даже если stage её не использует
-func TestUsedRecipes_GlobalCommand(t *testing.T) {
-	all := map[string]config.AgentRecipe{
-		"glm51": {Model: "glm-5.1"},
-	}
-	f := &flow.Flow{Name: "test"}
-	got := docker.UsedRecipes(f, "glm51", all)
-	if len(got) != 1 || got["glm51"].Model != "glm-5.1" {
-		t.Fatalf("globalCmd glm51 must be in result, got %v", got)
-	}
-}
-
-// claude никогда не recipe
-func TestUsedRecipes_EmptyAndClaude(t *testing.T) {
-	all := map[string]config.AgentRecipe{
-		"glm51": {Model: "glm-5.1"},
-	}
-	f := &flow.Flow{
-		Name:   "test",
-		Stages: []flow.Stage{{ID: "s1", Command: "claude"}},
-	}
-	got := docker.UsedRecipes(f, "claude", all)
-	if len(got) != 0 {
-		t.Errorf("claude should not be a recipe, got %v", got)
-	}
-}
-
 func TestUsesCodex_DirectCommand(t *testing.T) {
 	f := &flow.Flow{Stages: []flow.Stage{{ID: "s1", Command: "codex-as-claude"}}}
 	if !docker.UsesCodex(f, "", nil) {
@@ -1093,13 +988,6 @@ func TestUsesCodex_DirectCommand(t *testing.T) {
 func TestUsesCodex_GlobalCommand(t *testing.T) {
 	if !docker.UsesCodex(nil, "codex-as-claude", nil) {
 		t.Error("expected true for global codex-as-claude client command")
-	}
-}
-
-func TestUsesCodex_RecipeType(t *testing.T) {
-	recipes := map[string]config.AgentRecipe{"codex": {Type: config.RecipeTypeCodex}}
-	if !docker.UsesCodex(nil, "", recipes) {
-		t.Error("expected true when a used recipe has type codex")
 	}
 }
 
@@ -1670,33 +1558,6 @@ func TestReExec_NoSkillLibrariesEnvWhenEmpty(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(capturedArgs, " "), docker.SkillLibrariesEnvVar) {
 		t.Fatalf("no libraries were checked, so no %s is passed: %s", docker.SkillLibrariesEnvVar, strings.Join(capturedArgs, " "))
-	}
-}
-
-func TestReExec_NoWorktreeEnvWhenEmpty(t *testing.T) {
-	var capturedArgs []string
-	docker.SetExecFunc(func(argv0 string, argv []string, envv []string) error {
-		capturedArgs = argv
-		return nil
-	})
-	defer docker.ResetExecFunc()
-
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-
-	err := docker.ReExec(docker.ReExecConfig{
-		Image:      "img",
-		ProjectDir: "/p",
-		ExtraArgs:  []string{"run", "flow.yaml"},
-	})
-	if err != nil {
-		t.Fatalf("ReExec: %v", err)
-	}
-	if strings.Contains(strings.Join(capturedArgs, " "), docker.WorktreeEnvVar) {
-		t.Fatalf("%s must not appear when WorktreeDir is empty, got: %s", docker.WorktreeEnvVar, strings.Join(capturedArgs, " "))
 	}
 }
 

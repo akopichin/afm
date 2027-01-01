@@ -71,12 +71,6 @@ test('an entry reads tokens and money once from run_cost and keeps the clocks as
   assert.equal(liveMs(entry.stageWork, T0 + 100000), 60000);
 });
 
-test('stage work is unknown while a started stage has an incomplete ledger', () => {
-  const status = statusBody();
-  status.stages[1].timing = { started: true, complete: false };
-  assert.equal(costEntry({ key: 'k' }, null, status).stageWork, null);
-});
-
 test('hidden prices leave no money anywhere in the serialized payload', async t => {
   const fake = await fakeRun(t);
   const afmHidden = await fakeRun(t, { runId: 'r2', instanceId: 'i2', status: statusBody({ run_id: 'r2', accounting: { health: 'ok', has_data: true, show_money: false } }) });

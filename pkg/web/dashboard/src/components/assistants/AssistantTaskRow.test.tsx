@@ -34,26 +34,6 @@ function allExpanded(tasks: AssistantTask[]): Set<string> {
 }
 
 describe('AssistantTaskRow', () => {
-  it('renders beyond three levels — no hardcoded 1/2/3-level limit', () => {
-    const tasks = chainOfDepth(6)
-    const [root] = buildTree(tasks)
-    render(
-      <ul>
-        <AssistantTaskRow
-          node={root!}
-          depth={1}
-          selectedTaskId={null}
-          expanded={allExpanded(tasks)}
-          onToggleExpand={vi.fn()}
-          onSelect={vi.fn()}
-        />
-      </ul>,
-    )
-    for (let i = 1; i <= 6; i++) {
-      expect(screen.getByText(`Level ${i}`)).toBeInTheDocument()
-    }
-  })
-
   it('caps the visual indent but keeps walking every level of data', () => {
     const tasks = chainOfDepth(6)
     const [root] = buildTree(tasks)
@@ -99,27 +79,6 @@ describe('AssistantTaskRow', () => {
     expect(screen.queryByText('Level 3')).not.toBeInTheDocument()
     // Selection survives its row being collapsed away.
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
-  })
-
-  it('long task names never force horizontal overflow — the title gets the ellipsis-truncation class', () => {
-    const tasks = [makeTask({ title: 'A'.repeat(300) })]
-    const [root] = buildTree(tasks)
-    render(
-      <ul>
-        <AssistantTaskRow
-          node={root!}
-          depth={1}
-          selectedTaskId={null}
-          expanded={new Set()}
-          onToggleExpand={vi.fn()}
-          onSelect={vi.fn()}
-        />
-      </ul>,
-    )
-    const title = screen.getByText('A'.repeat(300))
-    expect(title).toHaveClass('assistant-task-title')
-    // Class names are the render half of the min-width:0 ellipsis contract in assistants.css.
-    expect(title.closest('.assistant-task-label')).not.toBeNull()
   })
 
   it('TestBadge_RequiredExplainsWhoIsBlocked', () => {

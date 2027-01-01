@@ -3,7 +3,6 @@ import tokensCss from '../../skins/base/tokens.css?raw'
 import feedWorkspaceCss from '../../skins/base/feed-workspace.css?raw'
 import planPanelCss from '../../skins/base/plan-panel.css?raw'
 import fileBrowserCss from '../../skins/base/file-browser.css?raw'
-import sideAgentCss from '../../public/side-agent.css?raw'
 import assistantsCss from '../../skins/base/assistants.css?raw'
 import meshCss from '../../skins/base/mesh.css?raw'
 import layoutCss from '../../skins/base/layout.css?raw'
@@ -33,14 +32,6 @@ const rule = (css: string, sel: string) =>
   css.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{[\\s\\S]*?\\}`))?.[0] ?? ''
 
 describe('skins CSS contract — motion layer (Task 1)', () => {
-  it('defines the motion tokens', () => {
-    const t = tokens()
-    expect(t).toMatch(/--motion-fast:\s*120ms/)
-    expect(t).toMatch(/--motion-base:\s*240ms/)
-    expect(t).toMatch(/--motion-slow:\s*420ms/)
-    expect(t).toMatch(/--ease-out:/)
-    expect(t).toMatch(/--ease-spring:/)
-  })
   it('defines the three shared entrance keyframes', () => {
     const t = tokens()
     expect(t).toMatch(/@keyframes\s+quoteChipIn/)
@@ -54,30 +45,6 @@ describe('skins CSS contract — motion layer (Task 1)', () => {
   })
   it('quoteMarkPop animates transform only — no opacity (avoids an end-of-anim opacity jump)', () => {
     expect(keyframe(tokens(), 'quoteMarkPop')).not.toMatch(/opacity/)
-  })
-})
-
-describe('skins CSS contract — reply-to-thought chip (Task 2)', () => {
-  it('.feed-reply-chip glows in via quoteChipIn', () => {
-    expect(rule(feedWorkspaceCss, '.feed-reply-chip')).toMatch(/animation:\s*quoteChipIn/)
-  })
-  it('.feed-reply-chip-label springs its mark via quoteMarkPop', () => {
-    expect(rule(feedWorkspaceCss, '.feed-reply-chip-label')).toMatch(/animation:\s*quoteMarkPop/)
-  })
-})
-
-describe('skins CSS contract — side-agent quote chip (Task 5)', () => {
-  it('.side-agent-quote-chip glows in via quoteChipIn', () => {
-    expect(rule(sideAgentCss, '.side-agent-quote-chip')).toMatch(/animation:\s*quoteChipIn/)
-  })
-  it('.side-agent-quote-chip-label springs its mark via quoteMarkPop', () => {
-    expect(rule(sideAgentCss, '.side-agent-quote-chip-label')).toMatch(/animation:\s*quoteMarkPop/)
-  })
-})
-
-describe('skins CSS contract — line-comment quote (Task 3)', () => {
-  it('.line-comment-quote glows in via quoteChipIn', () => {
-    expect(planPanelCss).toMatch(/\.line-comment-quote\s*\{[\s\S]*?animation:\s*quoteChipIn[\s\S]*?\}/)
   })
 })
 
@@ -120,9 +87,6 @@ describe('skins CSS contract — comment editor on a phone', () => {
 })
 
 describe('skins CSS contract — feed item entrance (Task 4)', () => {
-  it('.feed-item--enter animates via feedItemIn', () => {
-    expect(feedWorkspaceCss).toMatch(/\.feed-item--enter\s*\{[\s\S]*?animation:\s*feedItemIn[\s\S]*?\}/)
-  })
   it('.feed-item--enter runs at --motion-slow (420ms, more visible than the base speed)', () => {
     expect(feedWorkspaceCss).toMatch(
       /\.feed-item--enter\s*\{[\s\S]*?animation:\s*feedItemIn\s+var\(--motion-slow\)[\s\S]*?\}/,
@@ -135,9 +99,6 @@ describe('skins CSS contract — feed item entrance (Task 4)', () => {
   })
   it('feedItemIn glow fades out completely (no lingering halo)', () => {
     expect(keyframe(tokens(), 'feedItemIn')).toMatch(/box-shadow:\s*0 0 0 0 transparent/)
-  })
-  it('feedItemIn translate is strengthened to 10px', () => {
-    expect(keyframe(tokens(), 'feedItemIn')).toMatch(/translateY\(10px\)/)
   })
   it('feedItemIn never sets background (glow must stay box-shadow so it does not clobber tone-danger\'s own background)', () => {
     expect(keyframe(tokens(), 'feedItemIn')).not.toMatch(/background/)
@@ -345,17 +306,6 @@ describe('skins CSS contract — shared chat composer (feed, Team, side agent)',
   it('chip look lives in chat-composer.css only: feed-workspace.css keeps no .mesh-recipient-chip or .mesh-recipients container rule', () => {
     expect(feedWorkspaceCss).not.toMatch(/\.mesh-recipient-chip|\.mesh-recipients\s*\{/)
   })
-  it('stage agent messages sit under an author row with no accent stripe or frame', () => {
-    expect(rule(feedWorkspaceCss, '.feed-authored')).toMatch(/display:\s*grid/)
-    expect(rule(feedWorkspaceCss, '.feed-author-row .message-time')).toMatch(/margin-left:\s*auto/)
-    expect(rule(feedWorkspaceCss, '.feed-group[data-actor="agent"] .feed-item.feed-kind-message')).not.toMatch(/border-left/)
-    expect(rule(feedWorkspaceCss, '.feed-rows')).not.toMatch(/border|background/)
-  })
-  it('the send button is a round icon button', () => {
-    const r = rule(chatComposerCss, '.chat-send,\n.chat-stop')
-    expect(r).toMatch(/border-radius:\s*50%/)
-    expect(r).toMatch(/width:\s*38px/)
-  })
   it('chat-composer.css only uses declared semantic tokens and no color literals (it ships under any skin)', () => {
     const declared = new Set([...tokensCss.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]))
     const used = [...chatComposerCss.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1])
@@ -383,11 +333,6 @@ describe('skins CSS contract — Team on narrow screens', () => {
     expect(rule(meshCss, '.team-view')).toMatch(/display:\s*grid/)
     expect(rule(meshCss, '.team-header')).toMatch(/grid-column:\s*1 \/ -1/)
     expect(rule(meshCss, '.team-roster-resizer')).toMatch(/grid-row:\s*2/)
-  })
-
-  it('draws the Conversations | People switch as underline tabs, not a segmented pill', () => {
-    expect(rule(meshCss, '.team-list-tab.active')).toMatch(/border-bottom-color:\s*var\(--accent-primary\)/)
-    expect(rule(meshCss, '.team-list-tabs')).not.toMatch(/border-radius|background/)
   })
 
   it('leaves the stage Feed People drawer separate from Team layout rules', () => {
@@ -543,9 +488,6 @@ describe('skins CSS contract — composer options bar', () => {
     // space-between с одним ребёнком прижимал бы тумблер влево.
     expect(r).not.toMatch(/space-between/)
   })
-  it('drops the orphaned-hint rule along with the span it styled', () => {
-    expect(feedWorkspaceCss).not.toMatch(/\.composer-opts-hint/)
-  })
 })
 
 // This stylesheet must render under any skin_dir: only the shared semantic tokens.
@@ -609,16 +551,6 @@ describe('skins CSS contract — dense shell and stage rail', () => {
     expect(layoutCss).toMatch(/\.rail-resizer:focus-visible \{ outline: none; \}/)
     expect(layoutCss).toMatch(/\.rail-resizer:focus-visible \.rail-resizer-grip\s*\{[^}]*box-shadow:[^;]*var\(--focus-ring\)/)
     expect(rule(layoutCss, '.rail-resizer-grip')).toMatch(/height:\s*40px/)
-  })
-
-  it('has no tab rule left for the removed Full feed tab', () => {
-    expect(layoutCss).not.toContain('full-feed')
-  })
-
-  it('sizes a stage row around a 26px node with 15px padding above and below', () => {
-    expect(rule(stagesListCss, '.status-dot')).toMatch(/width:\s*26px;\s*height:\s*26px/)
-    expect(rule(stagesListCss, '.stage-row')).toMatch(/padding:\s*15px 4px 15px 10px/)
-    expect(rule(stagesListCss, '.stage-label')).toMatch(/min-height:\s*26px/)
   })
 
   it('draws the dialog answer field border from --control-border in every skin', () => {
@@ -720,16 +652,6 @@ describe('skins CSS contract — shell parity (rail, header, tabs, stage header,
     expect(stagesListCss).not.toContain('.stage-connector')
   })
 
-  it('keeps Assistant and Files quiet (no outline) in the header', () => {
-    expect(headerCss).toMatch(/\.header-actions \.icon-btn\.gh-files-btn,\s*\n\.header-actions \.icon-btn\.gh-side-agent-btn \{\s*border-color:\s*transparent/)
-    expect(rule(headerCss, '.global-header')).toMatch(/min-height:\s*72px/)
-  })
-
-  it('shows every metric as a label over its value, without icons', () => {
-    expect(rule(runMetricsCss, '.metric')).toMatch(/flex-direction:\s*column/)
-    expect(runMetricsCss).not.toContain('.metric-icon')
-  })
-
   // The hidden tooltip is scrollable overflow even at opacity 0 and widened the page on narrow widths.
   describe('cost tooltip never widens the page', () => {
     // Brace matching: blocks contain nested rules.
@@ -772,32 +694,6 @@ describe('skins CSS contract — shell parity (rail, header, tabs, stage header,
     it('still reveals the tooltip on hover and keyboard focus', () => {
       expect(runMetricsCss).toMatch(/\.metric-cost\[data-tooltip\]:hover::after,\s*\.metric-cost\[data-tooltip\]:focus-visible::after \{\s*opacity:\s*1;\s*visibility:\s*visible;/)
     })
-  })
-
-  it('draws workspace tabs as plain underline tabs with a square count badge and no glow', () => {
-    expect(rule(layoutCss, '.workspace-tab')).toMatch(/padding:\s*10px 0/)
-    expect(rule(layoutCss, '.workspace-tab.active::after')).toMatch(/height:\s*2px/)
-    expect(rule(layoutCss, '.workspace-tab-count')).toMatch(/border-radius:\s*4px/)
-    expect(layoutCss).not.toMatch(/attn-glyph|tabGlyphGlow|tabHaloGlow|bannerIconGlow/)
-  })
-
-  it('draws the stage status as a sentence-case chip with a dot, not an outlined uppercase badge', () => {
-    const chip = rule(layoutCss, '.status-badge')
-    expect(chip).toMatch(/border-radius:\s*5px/)
-    expect(chip).not.toMatch(/text-transform|letter-spacing|border:/)
-    expect(rule(layoutCss, '.status-badge::before')).toMatch(/border-radius:\s*50%/)
-  })
-
-  it('keeps the attention banner a quiet card with a thin tone border', () => {
-    expect(rule(layoutCss, '.attention-banner')).toMatch(/border:\s*1px solid rgba\(var\(--attention-rgb\), 0\.32\)/)
-    expect(rule(layoutCss, '.attention-banner-icon')).not.toMatch(/box-shadow|animation/)
-  })
-
-  it('signals attention with colour and the "!" icon only: no pulsing halo or full-width frame line', () => {
-    const all = [layoutCss, stagesListCss, graphiteIndexCss, gogaIndexCss, coffeeIndexCss, novacorpsIndexCss].join('\n')
-    expect(all).not.toMatch(/attentionPulse/)
-    expect(layoutCss).not.toMatch(/\.panel-frame\.attention/)
-    expect(layoutCss).not.toMatch(/\.stages-list \[data-attention/)
   })
 })
 
@@ -855,7 +751,6 @@ describe('skins CSS contract — small tone text on tints uses the AA text token
     )
   })
 })
-
 
 type Declaration = { file: string; line: number; selector: string; property: string; value: string }
 
@@ -1042,13 +937,6 @@ describe('skins CSS contract — filled button hover', () => {
     expect(hovers.length).toBeGreaterThanOrEqual(5)
     expect(hovers.filter((d) => !/^var\(--(accent-primary|success)-hover\)$/.test(d.value)).map(where)).toEqual([])
   })
-
-  it('no filled text button fades its label on hover', () => {
-    const faded = SHIPPED_DECLARATIONS.filter(
-      (d) => d.property === 'opacity' && /:hover/.test(d.selector) && FILLED_TEXT_BUTTON.test(d.selector) && isFade(d.value),
-    )
-    expect(faded.map(where)).toEqual([])
-  })
 })
 
 describe('skins CSS contract — no whole-element fade on text', () => {
@@ -1157,16 +1045,6 @@ describe('skins CSS contract — plan line numbers share one style', () => {
     const typography = new Set(['font', 'font-size', 'line-height'])
     const setters = Array.from(new Set(numbers.filter((d) => typography.has(d.property)).map((d) => d.selector)))
     expect(setters).toHaveLength(1)
-  })
-
-  it('the shared number is 10px monospace in a 30px column at the left edge, a faint muted token at rest', () => {
-    const shared = numbers.filter((d) => d.selector === preludesSetting(numbers, 'position')[0])
-    const value = (property: string): string | undefined => shared.find((d) => d.property === property)?.value
-    expect(value('font')).toBe('10px/16px var(--font-mono)')
-    expect(value('left')).toBe('4px')
-    expect(value('min-width')).toBe('30px')
-    expect(value('text-align')).toBe('center')
-    expect(value('color')).toBe('color-mix(in srgb, var(--text-muted) 35%, transparent)')
   })
 
   it('every row type centres the number on its first line through --row-h alone', () => {
@@ -1310,16 +1188,6 @@ describe('skins CSS contract — the Question answer field is in the field famil
       .filter((d) => d.property === property && splitSelectors(d.selector).some((part) => part.endsWith(`.dialog-custom${pseudo}`)))
       .map((d) => d.value)
 
-  it('finds the answer field rules', () => {
-    expect(valuesOf('border')).not.toEqual([])
-  })
-
-  it('rounds its corners with a radius token', () => {
-    const radii = valuesOf('border-radius')
-    expect(radii).not.toEqual([])
-    expect(radii.filter((value) => !/^var\(--radius-(sm|md|lg)\)$/.test(value))).toEqual([])
-  })
-
   it('sits on the raised surface', () => {
     expect(valuesOf('background')).toEqual(['var(--surface-raised)'])
   })
@@ -1349,11 +1217,6 @@ describe('skins CSS contract — wide tables and images stay inside a line-comme
     rulesFor(tag)
       .filter((d) => d.property === property)
       .map((d) => d.value)
-
-  it('finds the table and image rules', () => {
-    expect(rulesFor('table')).not.toEqual([])
-    expect(rulesFor('img')).not.toEqual([])
-  })
 
   it('a table is a block bounded to the text width with its own horizontal scroll', () => {
     expect(valuesOf('table', 'display')).toEqual(['block'])

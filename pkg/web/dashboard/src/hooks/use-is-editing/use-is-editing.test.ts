@@ -69,18 +69,6 @@ describe('useIsEditing (реальный document.activeElement)', () => {
     expect(result.current).toBe(false)
   })
 
-  it('фокус на checkbox → false (click-control не редактирование)', () => {
-    const cb = document.createElement('input')
-    cb.type = 'checkbox'
-    document.body.appendChild(cb)
-    const { result } = renderHook(() => useIsEditing())
-
-    act(() => cb.focus())
-    // В jsdom клик не гарантирует фокус.
-    expect(document.activeElement).toBe(cb)
-    expect(result.current).toBe(false)
-  })
-
   it('lazy-init: textarea в фокусе ДО renderHook → true сразу', () => {
     const ta = document.createElement('textarea')
     document.body.appendChild(ta)

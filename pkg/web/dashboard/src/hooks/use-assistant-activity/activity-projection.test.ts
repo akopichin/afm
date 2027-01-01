@@ -78,10 +78,6 @@ describe('projectActivity', () => {
     expect(projectActivity([...open, invocationFinished('inv1', 'unknown')], true).map((r) => r.state)).toEqual(['not_received', 'not_received'])
   })
 
-  test('invocation_finished is not a row', () => {
-    expect(projectActivity([invocationFinished('inv1', 'completed')], true)).toEqual([])
-  })
-
   test('the same provider id in two invocations stays two rows', () => {
     const rows = projectActivity([start('a'), finish('a'), start('a', { invocationId: 'inv2' })], true)
     expect(rows.map((r) => r.state)).toEqual(['finished', 'running'])

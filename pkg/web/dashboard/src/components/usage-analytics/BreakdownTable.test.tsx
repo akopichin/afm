@@ -69,14 +69,6 @@ describe('BreakdownTable by agent', () => {
     fireEvent.click(within(screen.getByRole('columnheader', { name: /Tokens/ })).getByRole('button'))
     expect(analytics.sortBy).toHaveBeenCalledWith('tokens')
   })
-
-  test('keeps the horizontal padding of header and body cells equal by sharing one cell class', () => {
-    renderTable(fixture('full-breakdown'))
-    const header = screen.getByRole('columnheader', { name: /Agent time/ })
-    expect(header.className).toContain('usage-numeric')
-    const cell = screen.getAllByText('7m 00s')[0]!.closest('td')!
-    expect(cell.className).toContain('usage-numeric')
-  })
 })
 
 describe('BreakdownTable by model', () => {

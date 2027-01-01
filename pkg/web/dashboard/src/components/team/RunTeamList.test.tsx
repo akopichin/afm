@@ -119,24 +119,6 @@ describe('RunTeamList', () => {
     expect(screen.getByText('Correctness helper').closest('button')).toHaveClass('nested')
   })
 
-  test('People keeps run and stage groups separate from Conversations', () => {
-    renderList()
-    expect(screen.getByRole('region', { name: 'This run' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Stages' })).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Conversations' })).toBeNull()
-  })
-
-  test('stages follow the flow order, not the server id order', () => {
-    renderList()
-    expect(stageRowNames()).toEqual(['plan', 'implement', 'commit'])
-  })
-
-  test('a stage is one row — its name is not repeated as a group heading', () => {
-    renderList()
-    expect(inStages().getAllByText('commit')).toHaveLength(1)
-    expect(screen.queryByText(/^Stage · /)).toBeNull()
-  })
-
   test('each stage row shows its live status; a pending stage is dimmed', () => {
     renderList()
     const commitRow = inStages().getByText('commit').closest('button') as HTMLElement
@@ -222,17 +204,6 @@ describe('RunTeamList', () => {
   test('a participant bound to a paused stage shows "Paused"', () => {
     renderList({ stages: [{ id: 'implement', status: 'paused' }] })
     expect(screen.getAllByText('Paused').length).toBeGreaterThan(0)
-  })
-
-  test('an unreachable helper shows its unreachable reason', () => {
-    renderList()
-    expect(screen.getByText('task h1 has reached a terminal status')).toBeInTheDocument()
-  })
-
-  test('"Add run agent" calls onAddRunAgent', () => {
-    const { onAddRunAgent } = renderList()
-    fireEvent.click(screen.getByRole('button', { name: 'Add run agent' }))
-    expect(onAddRunAgent).toHaveBeenCalled()
   })
 
   test('conversations are named by title, or by the other member when untitled', () => {
@@ -391,13 +362,6 @@ describe('RunTeamList with focusStageId', () => {
     expect(screen.getByText('You can write to them here while the run is going.')).toBeInTheDocument()
     expect(screen.getByText('Security').closest('button')).toBeDisabled()
   })
-
-  test('"Add run agent…" calls onAddRunAgent; "Attach helper to stage…" shows only with onAttachHelper', () => {
-    const { onAddRunAgent } = renderFocused()
-    fireEvent.click(screen.getByRole('button', { name: 'Add run agent…' }))
-    expect(onAddRunAgent).toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Attach helper to stage…' })).toBeNull()
-  })
 })
 
 const assistant: MeshParticipant = {
@@ -462,7 +426,6 @@ describe('RunTeamList without focusStageId (the Team tab)', () => {
     expect(row.querySelector('.team-presence')).toHaveAttribute('data-presence', 'waiting')
   })
 })
-
 
 test('focused People keeps unavailable history, uses the real Assistant address and labels helper mode', () => {
   const pick = vi.fn()

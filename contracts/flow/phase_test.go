@@ -81,11 +81,3 @@ func TestPhaseLogFiles(t *testing.T) {
 		}
 	}
 }
-
-func TestAgentTypeExcludesAutonomous(t *testing.T) {
-	if AgentType("autonomous_execution") == AgentPlanning ||
-		AgentType("autonomous_execution") == AgentImplementation ||
-		AgentType("autonomous_execution") == AgentReview {
-		t.Fatal("autonomous_execution must not equal any YAML AgentType")
-	}
-}

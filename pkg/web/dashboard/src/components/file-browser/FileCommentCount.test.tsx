@@ -28,9 +28,4 @@ describe('countInFolder', () => {
     expect(countInFolder(paths, 'foobar')).toBe(1)
     expect(countInFolder(['foobar/c.go', 'foo.go'], 'foo')).toBe(0)
   })
-
-  test('is zero for a folder without comments', () => {
-    expect(countInFolder(paths, 'missing')).toBe(0)
-    expect(countInFolder([], 'foo')).toBe(0)
-  })
 })

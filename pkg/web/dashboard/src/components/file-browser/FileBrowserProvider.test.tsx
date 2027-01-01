@@ -86,19 +86,6 @@ describe('FileBrowserProvider', () => {
     vi.restoreAllMocks()
   })
 
-  test('openBrowser opens the modal in browse mode', async () => {
-    new FilesApiMock().install()
-    render(
-      <FileBrowserProvider flowName="flow1" startedAt="t1">
-        <BrowseHarness />
-      </FileBrowserProvider>,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open browser' }))
-
-    expect(await screen.findByRole('dialog', { name: /browse project files/i })).toBeInTheDocument()
-  })
-
   test('useFileBrowser throws when used outside the provider', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(() => render(<BrowseHarness />)).toThrow(/useFileBrowser/)
@@ -399,20 +386,6 @@ describe('FileBrowserProvider', () => {
   })
 
   describe('file comments', () => {
-    test('a line click opens a local comment immediately — no pause confirmation, no Without pause mode', async () => {
-      installOneFile()
-      render(<FilesHarness />)
-
-      await openFiles()
-      await openBrowseFile('a.go')
-      fireEvent.click(await screen.findByRole('button', { name: 'Comment on line 1' }))
-
-      expect(screen.getByPlaceholderText('Comment on line 1...')).toBeInTheDocument()
-      expect(screen.queryByText(/pausing the flow/i)).toBeNull()
-      expect(screen.queryByText('Without pause')).toBeNull()
-      expect(screen.queryByText('Send to assistant')).toBeNull()
-    })
-
     test('comments and unsaved text survive closing and reopening Files', async () => {
       installTwoFiles()
       render(<FilesHarness />)

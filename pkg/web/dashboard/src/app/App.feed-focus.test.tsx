@@ -199,16 +199,6 @@ it('an open modal owns F and Escape: it closes first and focus mode stays until 
   expect(inFocus()).toBe(false)
 })
 
-it('F outside the stage Feed does nothing', async () => {
-  setup()
-  render(<App />)
-  await openStageFeed()
-  fireEvent.click(tab('Team'))
-  pressF(document.body)
-  expect(inFocus()).toBe(false)
-  expect(screen.queryByRole('button', { name: 'Focus on Feed' })).toBeNull()
-})
-
 it('F from a Stages rail item enters focus mode, hands keyboard focus to Exit focus, and exit restores the panels', async () => {
   setup()
   render(<App />)

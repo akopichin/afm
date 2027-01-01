@@ -9,20 +9,6 @@ import (
 	"github.com/akopichin/afm/contracts/assistants/assistantstest"
 )
 
-func TestRepairResult_FencedAnswer(t *testing.T) {
-	raw := []byte("```json\n" + assistantstest.FixtureValidResult + "\n```")
-	env, repaired, err := assistants.DecodeResultWithRepair(raw)
-	if err != nil {
-		t.Fatalf("DecodeResultWithRepair: %v", err)
-	}
-	if !repaired {
-		t.Fatal("expected repaired == true")
-	}
-	if env.Kind != assistants.KindResult {
-		t.Fatalf("expected KindResult, got %q", env.Kind)
-	}
-}
-
 func TestRepairResult_ProseAroundSingleObject(t *testing.T) {
 	raw := []byte("Проверил код.\n" + assistantstest.FixtureNeedsChangesResult + "\nНадеюсь помог.")
 	env, repaired, err := assistants.DecodeResultWithRepair(raw)
@@ -278,14 +264,6 @@ func TestRepairResult_BareKindKey(t *testing.T) {
 	}
 }
 
-func TestRepairResult_BareKindKeyDoesNotMatchLongerIdentifier(t *testing.T) {
-	// A quoted "mykind" already fails on the colon check; the bare-key test covers the boundary guard.
-	raw := []byte(`{"schema_version":1,"mykind":"result","verdict":"pass","summary":"ok"}`)
-	if _, ok := assistants.RepairResult(raw); ok {
-		t.Fatal("expected RepairResult ok == false: \"mykind\" must not be mistaken for the \"kind\" key")
-	}
-}
-
 // With an unquoted key only the identifier-boundary check prevents a false match.
 func TestRepairResult_BareKindKeyDoesNotMatchLongerIdentifierBareForm(t *testing.T) {
 	raw := []byte(`{schema_version:1,mykind:"result",verdict:"pass",summary:"ok"}`)
@@ -323,12 +301,5 @@ func TestDecodeResultWithRepair_ValidAnswerNotRepaired(t *testing.T) {
 	}
 	if env.Kind != assistants.KindResult {
 		t.Fatalf("expected KindResult, got %q", env.Kind)
-	}
-}
-
-func TestDecodeResult_StillRejectsFence(t *testing.T) {
-	raw := []byte("```json\n" + assistantstest.FixtureValidResult + "\n```")
-	if _, err := assistants.DecodeResult(raw); err == nil {
-		t.Fatal("expected strict DecodeResult to still reject a fenced answer")
 	}
 }

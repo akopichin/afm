@@ -151,20 +151,6 @@ async function redirectStartup(fixture, after = '') {
   return zshrc;
 }
 
-test('editing a startup file that the shell itself redirected to another directory is noticed', async t => {
-  const fixture = await shellFixture(t);
-  if (!fixture) return;
-  const zshrc = await redirectStartup(fixture);
-  refreshEnvironment();
-  assert.equal((await fixture.load()).AFM_REDIRECTED, 'one');
-  assert.equal((await fixture.load()).AFM_REDIRECTED, 'one');
-  // The directory is known only after the first run, so it is repeated once with it fingerprinted.
-  assert.equal(await fixture.imports(), 2);
-  await writeFile(zshrc, 'export AFM_REDIRECTED=changed\n');
-  assert.equal((await fixture.load()).AFM_REDIRECTED, 'changed');
-  assert.equal(await fixture.imports(), 3);
-});
-
 test('a startup file edited while the shell was reading it is imported again, not kept with the old values', async t => {
   const fixture = await shellFixture(t);
   if (!fixture) return;

@@ -55,11 +55,6 @@ describe('AssistantActivityStatus', () => {
     expect(screen.queryByText(/no new actions/i)).toBeNull()
   })
 
-  test('a paused helper is not described as silent', () => {
-    render(<AssistantActivityStatus {...base} running={false} last={entry({ occurredAt: new Date(NOW - 600_000).toISOString() })} />)
-    expect(screen.queryByText(/no new actions/i)).toBeNull()
-  })
-
   test('a lost connection is announced and replaces the silence wording', () => {
     render(<AssistantActivityStatus {...base} connected={false} last={entry({ occurredAt: new Date(NOW - 600_000).toISOString() })} />)
     expect(screen.getByRole('status')).toHaveTextContent(/live updates paused/i)

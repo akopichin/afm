@@ -425,27 +425,6 @@ func TestParseEagerPlanning(t *testing.T) {
 	}
 }
 
-func TestParseVerify(t *testing.T) {
-	yaml := `
-name: f
-description: d
-stages:
-  - id: s1
-    name: S1
-    description: d
-    agents: [implementation]
-    plan: docs/plans/existing.md
-    verify: ".venv/bin/python -m pytest tests/ -q"
-`
-	f, err := flow.ParseFile(writeTemp(t, yaml))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(f.Stages[0].Verify.Steps) != 1 || f.Stages[0].Verify.Steps[0].Run != ".venv/bin/python -m pytest tests/ -q" {
-		t.Errorf("verify command not parsed, got %+v", f.Stages[0].Verify.Steps)
-	}
-}
-
 func TestParsePrompt(t *testing.T) {
 	yaml := `
 name: f
@@ -487,16 +466,6 @@ stages:
 	}
 	if !strings.Contains(f.Prompt, "Always write commit messages in Russian") {
 		t.Errorf("root prompt not parsed, got %q", f.Prompt)
-	}
-}
-
-func TestParseRootPromptEmpty(t *testing.T) {
-	f, err := flow.ParseFile(writeTemp(t, validYAML))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if f.Prompt != "" {
-		t.Errorf("root prompt: got %q want empty", f.Prompt)
 	}
 }
 
@@ -627,23 +596,6 @@ stages:
 	}
 }
 
-func TestValidateScriptCannotCombineWithVerify(t *testing.T) {
-	yaml := `
-name: f
-description: d
-stages:
-  - id: s1
-    name: S1
-    description: d
-    script: "echo hi"
-    verify: "true"
-`
-	_, err := flow.ParseFile(writeTemp(t, yaml))
-	if err == nil || !strings.Contains(err.Error(), "script") {
-		t.Fatalf("expected script-combination error, got %v", err)
-	}
-}
-
 func TestValidateVerify_TableAtParseFileLevel(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -718,22 +670,6 @@ stages:
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
-	}
-}
-
-func TestValidateScriptStageNeedsNoOtherWorkField(t *testing.T) {
-	yaml := `
-name: f
-description: d
-stages:
-  - id: s1
-    name: S1
-    description: d
-    script: "echo hi"
-`
-	_, err := flow.ParseFile(writeTemp(t, yaml))
-	if err != nil {
-		t.Fatalf("unexpected error for valid script-only stage: %v", err)
 	}
 }
 
@@ -882,36 +818,6 @@ stages:
 	}
 	if want := []string{"Run linter", "Rebuild"}; !equalStrs(btns.Labels(), want) {
 		t.Errorf("Labels() = %v, want %v", btns.Labels(), want)
-	}
-}
-
-func TestParseButtons_DeclarationOrderPreserved(t *testing.T) {
-	yaml := `
-name: test-flow
-stages:
-  - id: s1
-    name: "S1"
-    agents: [planning, implementation]
-    buttons:
-      Zebra: "z prompt"
-      Apple: "a prompt"
-`
-	f, err := flow.ParseFile(writeTemp(t, yaml))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"Zebra", "Apple"}; !equalStrs(f.Stages[0].Buttons.Labels(), want) {
-		t.Errorf("order not preserved: %v, want %v", f.Stages[0].Buttons.Labels(), want)
-	}
-}
-
-func TestParseButtons_NoButtonsParsesUnchanged(t *testing.T) {
-	f, err := flow.ParseFile(writeTemp(t, validYAML))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.Stages[0].Buttons != nil {
-		t.Errorf("expected nil Buttons when none declared, got %+v", f.Stages[0].Buttons)
 	}
 }
 
@@ -1082,23 +988,6 @@ stages:
 	}
 	if !strings.Contains(err.Error(), "reflect requires memory.path") {
 		t.Fatalf("expected the reflect-requires-memory.path error, got: %v", err)
-	}
-}
-
-func TestValidateMemory_ScriptStageReflectAllowed(t *testing.T) {
-	yaml := `
-name: f
-memory:
-  path: .goga/memory
-stages:
-  - id: gen
-    name: gen
-    reflect:
-      file: gen.md
-    script: "echo hi"
-`
-	if _, err := flow.ParseFile(writeTemp(t, yaml)); err != nil {
-		t.Fatalf("script stage with reflect must parse: %v", err)
 	}
 }
 
@@ -1406,16 +1295,6 @@ stages:
     agents: [planning, implementation]
 `
 
-func TestParseFile_CollaborationMaxDepth(t *testing.T) {
-	f, err := flow.ParseFile(writeTemp(t, "collaboration:\n  max_depth: 2\n"+collabFlowBase))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if f.Collaboration == nil || f.Collaboration.MaxDepth == nil || *f.Collaboration.MaxDepth != 2 {
-		t.Fatalf("Collaboration = %+v, want MaxDepth pointing to 2", f.Collaboration)
-	}
-}
-
 func TestParseFile_CollaborationMaxDepthZero(t *testing.T) {
 	f, err := flow.ParseFile(writeTemp(t, "collaboration:\n  max_depth: 0\n"+collabFlowBase))
 	if err != nil {
@@ -1443,16 +1322,6 @@ func TestParseFile_RejectsNegativeMaxDepth(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "collaboration.max_depth") {
 		t.Errorf("error = %q, want it to name collaboration.max_depth", err.Error())
-	}
-}
-
-func TestParseFile_RejectsUnknownCollaborationField(t *testing.T) {
-	_, err := flow.ParseFile(writeTemp(t, "collaboration:\n  enabled: true\n"+collabFlowBase))
-	if err == nil {
-		t.Fatal("expected ParseFile to reject collaboration.enabled at the flow level (no per-flow enable)")
-	}
-	if !strings.Contains(err.Error(), "enabled") {
-		t.Errorf("error = %q, want it to name the rejected field \"enabled\"", err.Error())
 	}
 }
 

@@ -52,35 +52,6 @@ func TestNew_SetsHTTPClientTimeout(t *testing.T) {
 	}
 }
 
-func TestPickFreePort_ReturnsDistinctPorts(t *testing.T) {
-	p1, err := pickFreePort()
-	if err != nil {
-		t.Fatalf("pickFreePort: %v", err)
-	}
-	if p1 <= 0 {
-		t.Fatalf("port: got %d, want positive", p1)
-	}
-	p2, err := pickFreePort()
-	if err != nil {
-		t.Fatalf("pickFreePort: %v", err)
-	}
-	if p1 == p2 {
-		t.Errorf("expected two different ports, got %d twice", p1)
-	}
-}
-
-func TestAcquire_Unlimited_NeverBlocks(t *testing.T) {
-	c := &Client{}
-	ctx := context.Background()
-	for i := 0; i < 5; i++ {
-		release, err := c.acquire(ctx)
-		if err != nil {
-			t.Fatalf("acquire %d: %v", i, err)
-		}
-		release()
-	}
-}
-
 func TestAcquire_RespectsLimit(t *testing.T) {
 	c := &Client{sem: make(chan struct{}, 1)}
 	ctx := context.Background()

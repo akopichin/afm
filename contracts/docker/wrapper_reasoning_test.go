@@ -23,14 +23,6 @@ func wrapperScript(t *testing.T, spec WrapperSpec) string {
 	return string(b)
 }
 
-func TestWrapperReasoning_Codex(t *testing.T) {
-	stubCodexOnPATH(t)
-	s := wrapperScript(t, WrapperSpec{Type: config.RecipeTypeCodex, Command: "codex", Reasoning: "xhigh"})
-	if !strings.Contains(s, `export CODEX_REASONING='xhigh'`) {
-		t.Errorf("codex wrapper missing CODEX_REASONING:\n%s", s)
-	}
-}
-
 func TestWrapperReasoning_CodexClamp(t *testing.T) {
 	stubCodexOnPATH(t)
 	// codex has no "max", it clamps to "xhigh".

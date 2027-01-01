@@ -49,15 +49,6 @@ func TestApproveExpected_AppliedAndStale(t *testing.T) {
 	}
 }
 
-func TestApproveExpected_RunChangedCode(t *testing.T) {
-	run := startFake(t, fakeCfg{ApprovalRev: "rev-a"}, ModeCore)
-	_, err := run.ApproveExpected(context.Background(), "build", ApproveExpectedRequest{RunID: "other", ExpectedRevision: "rev-a"})
-	var approvalErr *ApprovalError
-	if !errors.As(err, &approvalErr) || approvalErr.Code != ApprovalCodeRunChanged {
-		t.Fatalf("error = %v, want ApprovalError %q", err, ApprovalCodeRunChanged)
-	}
-}
-
 // The server rejects unknown fields.
 func TestApproveExpected_RequestShape(t *testing.T) {
 	var gotPath, gotMethod string

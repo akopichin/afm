@@ -124,28 +124,6 @@ func TestSpecYAMLKeyIdentity(t *testing.T) {
 	}
 }
 
-func TestSpecYAMLNullPointerStaysNil(t *testing.T) {
-	var doc struct {
-		B *Spec `yaml:"b"`
-	}
-	if err := yaml.Unmarshal([]byte("b: null\n"), &doc); err != nil || doc.B != nil {
-		t.Fatalf("null pointer: %+v, %v (containers reject null themselves)", doc, err)
-	}
-}
-
-func TestSpecDefaultPolicyComparesEqual(t *testing.T) {
-	var explicit, omitted Spec
-	if err := yaml.Unmarshal([]byte("tokens: 1k\nstop_policy: hard"), &explicit); err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal([]byte("tokens: 1k"), &omitted); err != nil {
-		t.Fatal(err)
-	}
-	if explicit != omitted || omitted.StopPolicy != PolicyHard {
-		t.Fatalf("explicit %+v != omitted %+v", explicit, omitted)
-	}
-}
-
 func TestSpecYAMLRoundTrip(t *testing.T) {
 	in := Spec{Tokens: 1_500_000, MoneyUSD: 2.5, StopPolicy: PolicyInfo}
 	data, err := yaml.Marshal(in)

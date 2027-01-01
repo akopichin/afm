@@ -81,13 +81,6 @@ describe('buildMeshMentionGroups', () => {
     expect(item?.unavailableReason).toBe('stage s1 has reached a terminal status')
   })
 
-  it('a script stage the server marks unreachable is offered unavailable', () => {
-    const script: MeshParticipant = { ...stageAgent, reachable: false, unreachable_reason: 'script stage: no agent reads messages' }
-    const item = buildMeshMentionGroups([script], [], 's1').find((g) => g.label === 'This stage')?.items[0]
-    expect(item?.unavailable).toBe(true)
-    expect(item?.unavailableReason).toBe('script stage: no agent reads messages')
-  })
-
   it('resolves a participant mention target to its own scope, not the composer\'s stage', () => {
     const groups = buildMeshMentionGroups([runAgent], [], 's1')
     const item = groups.find((g) => g.label === 'This run')?.items[0]

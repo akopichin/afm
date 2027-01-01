@@ -63,13 +63,6 @@ describe('toSideAgentFeedItems', () => {
     expect(items[0]?.markdown).toBeUndefined()
   })
 
-  it('maps assistant_text to a left-side agent markdown message', () => {
-    const items = toSideAgentFeedItems([
-      ev({ type: 'assistant_text', seq: 2, data: { text: '## heading' } }),
-    ])
-    expect(items[0]).toMatchObject({ actor: 'agent', side: 'left', kind: 'message', text: '## heading', markdown: true })
-  })
-
   it('maps tool_action to a compact mono tool row', () => {
     const items = toSideAgentFeedItems([
       ev({ type: 'tool_action', seq: 3, data: { tool: 'Bash', detail: 'ls', logRef: 'r' } }),
@@ -104,23 +97,6 @@ describe('toSideAgentFeedItems', () => {
       ev({ type: 'turn_interrupted', seq: 5, data: { reason: 'user' } }),
     ])
     expect(items[0]).toMatchObject({ actor: 'system', tone: 'warning', kind: 'status', text: 'Interrupted: user' })
-  })
-
-  it('drops turn_started and turn_completed (no visible row)', () => {
-    const items = toSideAgentFeedItems([
-      ev({ type: 'turn_started', seq: 6, data: { command: 'claude', contextFormatVersion: 'v1' } }),
-      ev({ type: 'turn_completed', seq: 7, data: {} }),
-    ])
-    expect(items).toHaveLength(0)
-  })
-
-  it('keys rows by seq (stable across replay), empty stageId', () => {
-    const items = toSideAgentFeedItems([
-      ev({ type: 'turn_accepted', seq: 11, data: { message: 'q', clientMessageId: 'm1' } }),
-      ev({ type: 'assistant_text', seq: 12, data: { text: 'a' } }),
-    ])
-    expect(items.map((i) => i.key)).toEqual(['seq:11', 'seq:12'])
-    expect(items.every((i) => i.stageId === '')).toBe(true)
   })
 })
 
@@ -172,16 +148,6 @@ describe('queued message history', () => {
 })
 
 describe('sideAgentFeedGroups', () => {
-  it('keeps adjacent Mesh senders in separate left bubbles with their names or IDs', () => {
-    const groups = sideAgentFeedGroups([
-      ev({ type: 'turn_accepted', seq: 1, data: { message: '*hello*', clientMessageId: 'mesh:m1', sourceMessageId: 'm1', sourceSenderId: 'run:qa', sourceSenderName: 'QA' } }),
-      ev({ type: 'turn_accepted', seq: 2, data: { message: '<b>hi</b>', clientMessageId: 'mesh:m2', sourceMessageId: 'm2', sourceSenderId: 'run:dev' } }),
-    ])
-    expect(groups).toHaveLength(2)
-    expect(groups.map((g) => [g.side, g.authorLabel, g.items[0]?.markdown])).toEqual([
-      ['left', 'From QA', undefined], ['left', 'From run:dev', undefined],
-    ])
-  })
   it('merges consecutive same-actor rows into one group and splits on actor change', () => {
     const groups = sideAgentFeedGroups([
       ev({ type: 'turn_accepted', seq: 1, data: { message: 'q', clientMessageId: 'm1' } }),

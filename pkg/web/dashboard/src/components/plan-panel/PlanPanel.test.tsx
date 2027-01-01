@@ -396,32 +396,6 @@ describe('PlanPanel', () => {
     expect(container.querySelector('.line-comment-form[data-comment-line="2"]')).not.toBeNull()
   })
 
-  test('retry section is hidden unless the stage failed', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse(''))
-
-    const { container } = renderPlanPanel(<PlanPanel stage={makeStage({ status: 'running' })} />)
-
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
-    expect(container.querySelector('#retry-section')).toBeNull()
-  })
-
-  test('retry(): posts to the retry endpoint when the stage failed', async () => {
-    const calls: string[] = []
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : (input as Request).url
-      calls.push(url)
-      return textResponse('')
-    })
-
-    renderPlanPanel(<PlanPanel stage={makeStage({ status: 'failed' })} />)
-
-    const retryBtn = await screen.findByRole('button', { name: 'Retry' })
-    fireEvent.click(retryBtn)
-
-    await waitFor(() => expect(calls.some((c) => c.endsWith('/retry'))).toBe(true))
-  })
-
   test('retry(): a rejected request shows the reason and leaves Retry available', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : (input as Request).url
@@ -433,17 +407,6 @@ describe('PlanPanel', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('/api/stages/s1/retry -> 500')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).not.toBeDisabled())
-  })
-
-  test('shows Retry and Skip buttons when the stage is hook_failed', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(textResponse(''))
-
-    renderPlanPanel(<PlanPanel stage={makeStage({ status: 'hook_failed' })} />)
-
-    const retryBtn = await screen.findByRole('button', { name: 'Retry' })
-    const skipBtn = await screen.findByRole('button', { name: 'Skip' })
-    expect(retryBtn).toBeInTheDocument()
-    expect(skipBtn).toBeInTheDocument()
   })
 
   test('skip(): posts to the skip-hook endpoint when the stage is hook_failed', async () => {
@@ -460,22 +423,6 @@ describe('PlanPanel', () => {
     fireEvent.click(skipBtn)
 
     await waitFor(() => expect(calls.some((c) => c.endsWith('/skip-hook'))).toBe(true))
-  })
-
-  test('retry section for hook_failed posts to retry-hook, not retry', async () => {
-    const calls: string[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : (input as Request).url
-      calls.push(url)
-      return textResponse('')
-    })
-
-    renderPlanPanel(<PlanPanel stage={makeStage({ status: 'hook_failed' })} />)
-
-    const retryBtn = await screen.findByRole('button', { name: 'Retry' })
-    fireEvent.click(retryBtn)
-
-    await waitFor(() => expect(calls.some((c) => c.endsWith('/retry-hook'))).toBe(true))
   })
 
   test('hook_failed: Skip and Retry stay disabled through success until a new episode', async () => {

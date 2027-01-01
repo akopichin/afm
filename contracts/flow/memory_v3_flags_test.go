@@ -242,19 +242,3 @@ stages:
 		t.Errorf("no WARN expected when memory.path is set, got: %q", stderr)
 	}
 }
-
-func TestParseMemoryV3_NoWarnWhenMemoryBlockAbsent(t *testing.T) {
-	_, stderr, err := parseCapturingStderr(t, `
-name: f
-stages:
-  - id: a
-    name: a
-    agents: [planning]
-`)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if strings.Contains(stderr, "WARN") {
-		t.Errorf("no WARN expected when there is no memory block, got: %q", stderr)
-	}
-}

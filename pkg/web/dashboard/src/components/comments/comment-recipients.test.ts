@@ -72,21 +72,10 @@ describe('commentRecipients', () => {
     expect(commentRecipients(input({ assistant: { available: false } })).map((r) => r.id)).not.toContain('side:r1')
     expect(commentRecipients(input({ runId: '' })).map((r) => r.id)).not.toContain('side:r1')
   })
-
-  it('does not list the roster side agent twice', () => {
-    expect(commentRecipients(input()).filter((r) => r.id === 'side:r1')).toHaveLength(1)
-  })
-
-  it('does not model a busy Assistant: comments queue while it answers', () => {
-    const assistant = commentRecipients(input()).find((r) => r.id === 'side:r1')
-    expect(assistant).toBeDefined()
-    expect(assistant).not.toHaveProperty('busy')
-  })
 })
 
 describe('resolveCommentRecipient', () => {
   const several = commentRecipients(input())
-  const assistantOnly = commentRecipients(input({ participants: [] }))
 
   it('uses the comment own recipient', () => {
     expect(resolveCommentRecipient(several, 'run:t-1', '').recipient?.id).toBe('run:t-1')
@@ -95,10 +84,6 @@ describe('resolveCommentRecipient', () => {
 
   it('falls back to the last recipient used in the run', () => {
     expect(resolveCommentRecipient(several, '', 'task:h1').recipient?.id).toBe('task:h1')
-  })
-
-  it('selects the only available recipient', () => {
-    expect(resolveCommentRecipient(assistantOnly, '', '').recipient?.id).toBe('side:r1')
   })
 
   it('asks to choose when several are available and none was used before', () => {

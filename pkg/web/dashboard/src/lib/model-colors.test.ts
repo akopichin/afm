@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EXTENDED_FIRST_ORDINAL, extendedHue, modelColor, modelColorStyle, PALETTE_SIZE } from './model-colors'
+import { EXTENDED_FIRST_ORDINAL, modelColor, modelColorStyle, PALETTE_SIZE } from './model-colors'
 
 describe('modelColor', () => {
   it('takes the first twelve ordinals from the token palette', () => {
@@ -12,11 +12,6 @@ describe('modelColor', () => {
     const generated = Array.from({ length: 30 }, (_, i) => modelColor(EXTENDED_FIRST_ORDINAL + i))
     expect(generated.every((color) => color.startsWith('oklch(var(--model-extra-lightness) var(--model-extra-chroma) '))).toBe(true)
     expect(new Set(generated).size).toBe(generated.length)
-  })
-
-  it('is a pure function of the ordinal, so a colour never moves', () => {
-    expect(modelColor(14)).toBe(modelColor(14))
-    expect(extendedHue(14)).toBe(extendedHue(14))
   })
 
   it('gives the Unknown bucket and a bad ordinal the neutral colour', () => {

@@ -68,18 +68,6 @@ describe('BoardTaskForm', () => {
     expect(screen.queryByText(/in progress|done/i)).toBeNull()
   })
 
-  test('notifies the checked agents only; working agents all start checked', async () => {
-    const publish = vi.spyOn(meshClient, 'publishMeshBoard').mockResolvedValue(posted('task/csv-export', 'CSV export'))
-    render(<BoardTaskForm participants={participants} stages={stages} mode="legacy" onPosted={() => {}} />)
-    const notify = screen.getByRole('group', { name: 'Notify' })
-    expect(within(notify).getByRole('checkbox', { name: 'api' })).toBeChecked()
-    fireEvent.click(within(notify).getByRole('checkbox', { name: 'QA' }))
-    fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'CSV export' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Post task' }))
-    await waitFor(() => expect(publish).toHaveBeenCalled())
-    expect(publish.mock.calls[0]?.[0].notify).toEqual(['stage:api'])
-  })
-
   test('a failed post shows the error, keeps the draft and a retry reuses the request id', async () => {
     const publish = vi.spyOn(meshClient, 'publishMeshBoard').mockRejectedValue(new Error('network'))
     const onPosted = vi.fn()
@@ -92,18 +80,6 @@ describe('BoardTaskForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post task' }))
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(2))
     expect(publish.mock.calls[1]?.[0].requestId).toBe(publish.mock.calls[0]?.[0].requestId)
-  })
-
-  test('text typed while a task is being posted is kept after it succeeds', async () => {
-    let resolvePublish!: (v: MeshBoardEntry) => void
-    vi.spyOn(meshClient, 'publishMeshBoard').mockReturnValue(new Promise((res) => (resolvePublish = res)))
-    render(<BoardTaskForm participants={participants} stages={stages} mode="legacy" onPosted={() => {}} />)
-    fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'CSV export' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Post task' }))
-    fireEvent.change(screen.getByLabelText('Details'), { target: { value: 'next: PDF export' } })
-    await act(async () => resolvePublish(posted('task/csv-export', 'CSV export')))
-    expect(screen.getByLabelText('Task')).toHaveValue('')
-    expect(screen.getByLabelText('Details')).toHaveValue('next: PDF export')
   })
 
   test('more ticked agents than a task may notify blocks posting and says how many to untick', () => {

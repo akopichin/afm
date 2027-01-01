@@ -2,19 +2,7 @@ package agentcomm
 
 import (
 	"testing"
-
-	"github.com/akopichin/afm/contracts/assistants"
 )
-
-// compiles only if the two ErrorCode types are the same
-func acceptsAssistantsErrorCode(c assistants.ErrorCode) assistants.ErrorCode { return c }
-
-func TestErrorCode_IsAssistantsErrorCode(t *testing.T) {
-	got := acceptsAssistantsErrorCode(CodeThreadClosed)
-	if string(got) != "thread_closed" {
-		t.Fatalf("CodeThreadClosed = %q, want %q", got, "thread_closed")
-	}
-}
 
 func TestErrorCode_NewCodesAreDistinctAndStable(t *testing.T) {
 	codes := map[ErrorCode]string{

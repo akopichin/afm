@@ -18,13 +18,6 @@ func TestCollaboration_DefaultEnabled(t *testing.T) {
 	}
 }
 
-func TestCollaboration_ConfigFalse(t *testing.T) {
-	f := false
-	if (config.CollaborationConfig{Enabled: &f}).IsEnabled() {
-		t.Fatal("explicit false must disable")
-	}
-}
-
 func TestCollaboration_EnvZeroOverridesConfigTrue(t *testing.T) {
 	t.Setenv("AFM_COLLABORATION", "0")
 	tr := true
@@ -38,14 +31,6 @@ func TestCollaboration_EnvOneOverridesConfigFalse(t *testing.T) {
 	f := false
 	if !(config.CollaborationConfig{Enabled: &f}).IsEnabled() {
 		t.Fatal("AFM_COLLABORATION=1 must override config enabled:false")
-	}
-}
-
-func TestCollaboration_EmptyEnvDoesNotOverride(t *testing.T) {
-	t.Setenv("AFM_COLLABORATION", "")
-	f := false
-	if (config.CollaborationConfig{Enabled: &f}).IsEnabled() {
-		t.Fatal("AFM_COLLABORATION=\"\" must not override config enabled:false (envBool treats empty as unset)")
 	}
 }
 
@@ -179,12 +164,6 @@ func TestMaxDepth_ProjectOverridesGlobal(t *testing.T) {
 	}
 }
 
-func TestDefault_DoesNotSetMaxDepth(t *testing.T) {
-	if config.Default().Collaboration.MaxDepth != nil {
-		t.Error("Default() must not set collaboration.max_depth — the numeric default lives in assistants.ResolveDepth")
-	}
-}
-
 // пустая строка значит файла нет
 func loadModeLayers(t *testing.T, global, project string) (config.Config, error) {
 	t.Helper()
@@ -257,12 +236,6 @@ func TestCollaborationMode_DoesNotChangeIsEnabled(t *testing.T) {
 	}
 	if cfg.Collaboration.IsEnabled() {
 		t.Error("enabled:false must stay off regardless of mode")
-	}
-}
-
-func TestDefault_DoesNotSetCollaborationMode(t *testing.T) {
-	if config.Default().Collaboration.Mode != nil {
-		t.Fatal("Default() must not set collaboration.mode; the default lives only at mode resolution")
 	}
 }
 

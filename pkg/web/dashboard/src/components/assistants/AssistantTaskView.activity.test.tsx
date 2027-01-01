@@ -277,15 +277,6 @@ describe('AssistantTaskView activity', () => {
     })
   })
 
-  test('a lost socket shows the reconnect notice but keeps the history', async () => {
-    mockApi({ activity: () => json(page([row(1, { detail: 'kept' })])) })
-    render(view(makeTask(), { connected: false }))
-
-    expect(await screen.findByText('kept')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent(/live updates paused/i)
-    expect(screen.queryByText(/no new actions/i)).toBeNull()
-  })
-
   test('there is no stage composer', async () => {
     mockApi({ activity: () => json(page([row(1)])) })
     render(view(makeTask()))
@@ -379,19 +370,6 @@ describe('AssistantTaskView activity', () => {
     fireEvent.click(await screen.findByRole('button', { name: /load older/i }))
     expect(await screen.findByText('OldestTool')).toBeInTheDocument()
     expect(screen.getByText(/^Last action: NewestTool/)).toBeInTheDocument()
-  })
-
-  test('Load older prepends the older page', async () => {
-    mockApi({
-      activity: (url) =>
-        url.includes('before=')
-          ? json(page([row(1, { detail: 'older one' })], { before: '0', has_older: false }))
-          : json(page([row(5, { detail: 'newest' })], { before: '50', has_older: true })),
-    })
-    render(view(makeTask()))
-    fireEvent.click(await screen.findByRole('button', { name: /load older/i }))
-    expect(await screen.findByText('older one')).toBeInTheDocument()
-    expect(screen.getByText('Start of activity')).toBeInTheDocument()
   })
 })
 

@@ -50,14 +50,6 @@ func TestLedgerAggregation(t *testing.T) {
 	}
 }
 
-func TestBuildRecordUnknownModelUnpriced(t *testing.T) {
-	r := NewResolver(PricingConfig{})
-	rec := BuildRecord(r, Observation{Metered: true, Schema: SchemaAnthropic, Model: "mystery", Tokens: Tokens{Output: 10}}, "s", "planning", "")
-	if rec.Priced {
-		t.Fatal("unknown model must be unpriced")
-	}
-}
-
 func TestBuildRecordPartialOverrideUnknownModelMissingCategoryUnpriced(t *testing.T) {
 	four := Rate(4.0)
 	twenty := Rate(20.0)

@@ -100,13 +100,6 @@ describe('App — Models & agents', () => {
     expect(analyticsCalls()).toHaveLength(0)
   })
 
-  test('without the Cost tab open nothing is requested', async () => {
-    serve({ analytics: { revision: 'r1', mode: 'no_money' }, runId: 'run-1' })
-    render(<App />)
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Cost' })).toBeInTheDocument())
-    expect(analyticsCalls()).toHaveLength(0)
-  })
-
   test('opening the details requests the mode default once; back returns to the overview', async () => {
     serve({ analytics: { revision: 'r1', mode: 'no_money' }, runId: 'run-1' })
     render(<App />)

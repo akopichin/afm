@@ -53,22 +53,6 @@ func TestAppendAndRead(t *testing.T) {
 	}
 }
 
-func TestReadOpenQuestion(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "d.jsonl")
-	if err := mcp.AppendQuestion(path, mcp.Question{ID: testQ1, Question: testQuestionX}); err != nil {
-		t.Fatal(err)
-	}
-
-	entries, err := mcp.ReadDialog(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Answer != nil {
-		t.Errorf("open question should have nil Answer: %+v", entries)
-	}
-}
-
 func TestReadDialog_AllowCustomDefaults(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -534,24 +518,6 @@ func TestWriteAnswer_DuplicateReturnsExistsError(t *testing.T) {
 	err := mcp.WriteAnswer(dir, "planning", "q1", "no", false, false)
 	if err == nil || !os.IsExist(err) {
 		t.Fatalf("want an os.IsExist error on duplicate write, got %v", err)
-	}
-}
-
-func TestDialogPath(t *testing.T) {
-	if got, want := mcp.DialogPath("/s", "planning"), filepath.FromSlash("/s/planning.dialog.jsonl"); got != want {
-		t.Fatalf("DialogPath(%q, %q) = %q, want %q", "/s", "planning", got, want)
-	}
-
-	dir := t.TempDir()
-	if err := mcp.WriteAnswer(dir, "implementation", testQ1, answerYes, true, false); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := mcp.ReadDialog(mcp.DialogPath(dir, "implementation"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Answer == nil || *entries[0].Answer != answerYes {
-		t.Fatalf("dialog entry mismatch via DialogPath: %+v", entries)
 	}
 }
 

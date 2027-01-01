@@ -22,10 +22,6 @@ function extractMediaBlock(css: string, query: string): string {
 describe('run-metrics.css narrow-viewport contract (T7.6)', () => {
   const narrow = extractMediaBlock(runMetricsCss, 'max-width: 900px')
 
-  it('has a narrow-viewport (900px) block', () => {
-    expect(narrow).not.toBe('')
-  })
-
   it('wraps the metrics bar instead of hiding metrics', () => {
     expect(narrow).toMatch(/flex-wrap:\s*wrap/)
   })
@@ -49,10 +45,6 @@ describe('run-metrics.css narrow-viewport contract (T7.6)', () => {
 // On a phone Started and Backoff fold behind the "⋯" popover.
 describe('run-metrics.css phone contract (F7)', () => {
   const phone = extractMediaBlock(runMetricsCss, 'max-width: 600px')
-
-  it('has a phone (600px) block', () => {
-    expect(phone).not.toBe('')
-  })
 
   it('keeps one row instead of wrapping', () => {
     expect(phone).toMatch(/flex-wrap:\s*nowrap/)

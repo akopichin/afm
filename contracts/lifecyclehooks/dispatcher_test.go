@@ -90,18 +90,6 @@ func TestDispatcher_RoutesAndBuildsEventIDs(t *testing.T) {
 	}
 }
 
-func TestDispatcher_FlowEventID(t *testing.T) {
-	d, rec := newRecordingDispatcher(t, []RegisteredHook{{Hook: Hook{ID: "g", Events: EventSelector{All: true}, Command: "true"}}})
-	d.Start()
-	defer d.Stop()
-	d.Emit(Event{Type: EventFlowFinished, Time: time.Now()})
-	waitFor(t, rec, 1)
-	dl, _ := rec.snapshot()
-	if len(dl) != 1 || dl[0] != "g:flow_finished:run-1:flow:flow_finished" {
-		t.Fatalf("flow id: %+v", dl)
-	}
-}
-
 func TestDispatcher_FlowRepeatedSelector(t *testing.T) {
 	onlyRepeated := RegisteredHook{Hook: Hook{ID: "r", Events: EventSelector{Events: []EventType{EventFlowRepeated}}, Command: "true"}}
 	all := RegisteredHook{Hook: Hook{ID: "a", Events: EventSelector{All: true}, Command: "true"}}

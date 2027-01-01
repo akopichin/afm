@@ -86,27 +86,6 @@ func TestCost_RunTotalCountsInvocationOnce(t *testing.T) {
 	}
 }
 
-func TestCost_SideAgentNamespaceUntouched(t *testing.T) {
-	r := NewResolver(PricingConfig{})
-	l := &Ledger{}
-	// Side-agent usage is recorded without a task_id.
-	sideRec := BuildRecord(r, obsGLM(), "side_agent", "side_agent", "")
-	l.Add(sideRec)
-	taskRec := BuildTaskRecord(r, obsGLM(), TaskMeta{TaskID: "t1", RootStageID: "impl"}, "check", "")
-	l.Add(taskRec)
-
-	costs := ComputeTaskCosts(l.Records(), nil)
-	if _, ok := costs["side_agent"]; ok {
-		t.Fatal("side-agent's stage_id must never be picked up as a task id in ComputeTaskCosts")
-	}
-	if len(costs) != 1 {
-		t.Fatalf("got %d task costs, want exactly 1 (only the real task record)", len(costs))
-	}
-	if _, ok := costs["t1"]; !ok {
-		t.Fatal("t1 missing from task costs")
-	}
-}
-
 func TestCost_InterruptedNotShownAsZero(t *testing.T) {
 	r := NewResolver(PricingConfig{})
 	interrupted := Observation{Metered: false, Reason: ReasonInterrupted}

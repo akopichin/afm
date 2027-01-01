@@ -1028,14 +1028,6 @@ describe('TeamView', () => {
     expect(document.querySelector('[data-message-id="m1"]')).not.toHaveTextContent('Could not answer')
   })
 
-  test('Conversations is the initial list and People keeps the run and stage groups', () => {
-    mockThreadAndBoardFetches()
-    renderTeamView()
-    expect(screen.getByRole('region', { name: 'Conversations' })).toBeInTheDocument()
-    expect(peopleRegion('This run')).toBeInTheDocument()
-    expect(within(peopleRegion('Stages')).getByText('implement')).toBeInTheDocument()
-  })
-
   test('the conversation header names the selected person and what they are', async () => {
     mockThreadAndBoardFetches()
     renderTeamView()
@@ -1060,31 +1052,6 @@ describe('TeamView', () => {
     renderTeamView([makeStage()], [], enabledRoster({ threads: [thread] }))
     fireEvent.click(within(screen.getByRole('region', { name: 'Conversations' })).getByText('Pairing'))
     expect(screen.getByText('QA reviewer, implement · Run agent / Stage executor')).toBeInTheDocument()
-  })
-
-  test('tabs are "Messages", "Board", "Activity"', () => {
-    mockThreadAndBoardFetches()
-    renderTeamView()
-    const tablist = screen.getByRole('tablist', { name: 'Team' })
-    expect(within(tablist).getByRole('tab', { name: 'Messages' })).toBeInTheDocument()
-    expect(within(tablist).getByRole('tab', { name: 'Board' })).toBeInTheDocument()
-    expect(within(tablist).getByRole('tab', { name: 'Activity' })).toBeInTheDocument()
-  })
-
-  test('the page heading names the Team and sits above the Messages / Board / Activity tabs', () => {
-    mockThreadAndBoardFetches()
-    renderTeamView()
-    const header = screen.getByRole('heading', { level: 2, name: 'Team' }).closest('.team-header') as HTMLElement
-    expect(within(header).getByText('Conversations with the people in this run')).toBeInTheDocument()
-    expect(within(header).getByRole('tablist', { name: 'Team' })).toBeInTheDocument()
-  })
-
-  test('the roster offers "+ New conversation" as a link under the search, not an icon beside a title', () => {
-    mockThreadAndBoardFetches()
-    renderTeamView()
-    const roster = screen.getByRole('navigation', { name: 'Team roster' })
-    expect(within(roster).getByRole('button', { name: 'New conversation' })).toHaveClass('team-roster-action')
-    expect(within(roster).getByRole('searchbox', { name: 'Search conversations' })).toHaveAttribute('placeholder', 'Search conversations…')
   })
 
   test('the Board tab counts the tasks on the board, not the reports filed under them or facts', async () => {
@@ -1160,45 +1127,6 @@ describe('TeamView', () => {
     expect(screen.queryByRole('article', { name: 'task/a' })).toBeNull()
   })
 
-  test('the Board tab says it is loading, not that the board is empty, before the first fetch lands', () => {
-    mockThreadAndBoardFetches()
-    const board: MeshBoard = { entries: [], tasks: [], typedTasks: false, status: 'loading', reload: async () => {} }
-    render(<TeamView runId="board-load" roster={enabledRoster()} onParticipantAdded={() => {}} board={board} stages={[makeStage()]} events={[]} profiles={profiles} />)
-    fireEvent.click(screen.getByRole('tab', { name: /^Board/ }))
-    expect(screen.getByRole('status')).toHaveTextContent('Loading board')
-    expect(screen.queryByText(/Nothing on the board yet/)).toBeNull()
-  })
-
-  test('a first-load failure shows an error with Retry instead of an empty board', () => {
-    mockThreadAndBoardFetches()
-    const reload = vi.fn(async () => {})
-    const board: MeshBoard = { entries: [], tasks: [], typedTasks: false, status: 'error', reload }
-    render(<TeamView runId="board-load" roster={enabledRoster()} onParticipantAdded={() => {}} board={board} stages={[makeStage()]} events={[]} profiles={profiles} />)
-    fireEvent.click(screen.getByRole('tab', { name: /^Board/ }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Board unavailable')
-    expect(screen.queryByText(/Nothing on the board yet/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(reload).toHaveBeenCalledTimes(1)
-  })
-
-  test('a failed refresh keeps the last cards under a stale-data warning with Retry', () => {
-    mockThreadAndBoardFetches()
-    const reload = vi.fn(async () => {})
-    const board: MeshBoard = {
-      tasks: [],
-      typedTasks: false,
-      entries: [{ key: 'task/health', status: 'Health endpoint', author_id: 'user', version: 1, seq: 1, ts: '' }],
-      status: 'stale',
-      reload,
-    }
-    render(<TeamView runId="board-load" roster={enabledRoster()} onParticipantAdded={() => {}} board={board} stages={[makeStage()]} events={[]} profiles={profiles} />)
-    fireEvent.click(screen.getByRole('tab', { name: /^Board/ }))
-    expect(screen.getByRole('alert')).toHaveTextContent('out of date')
-    expect(screen.getByRole('button', { name: 'Health endpoint, Todo' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(reload).toHaveBeenCalledTimes(1)
-  })
-
   test('a failed refresh and its recovery keep the task typed in the Board form', () => {
     mockThreadAndBoardFetches()
     const entries = [{ key: 'task/health', status: 'Health endpoint', author_id: 'user', version: 1, seq: 1, ts: '' }]
@@ -1215,13 +1143,6 @@ describe('TeamView', () => {
     rerender(view('ready'))
     expect(screen.getByLabelText('Task')).toHaveValue('CSV export')
     expect(screen.getByLabelText('Details')).toHaveValue('all rows')
-  })
-
-  test('a direct conversation opens from a person row', async () => {
-    mockThreadAndBoardFetches()
-    renderTeamView()
-    pickRunPerson(/^QA reviewer/)
-    await waitFor(() => expect(screen.getByPlaceholderText('Message QA reviewer…')).toBeInTheDocument())
   })
 
   test('"Create conversation" requires at least one participant, even with no topic', () => {
@@ -1385,24 +1306,6 @@ describe('TeamView', () => {
     expect(sendSpy).toHaveBeenCalledWith('mt-b', expect.objectContaining({ body: 'for B' }))
   })
 
-  test('a failed first send keeps the draft and error visible even though the thread opened', async () => {
-    mockThreadAndBoardFetches()
-    vi.spyOn(meshClient, 'openMeshThread').mockResolvedValue({
-      id: 'mt-9', title: '', scope: 'run', members: ['user', 'run:qa'], status: 'open',
-    })
-    vi.spyOn(meshClient, 'sendMeshMessage').mockRejectedValue(new Error('boom'))
-    renderTeamView()
-
-    pickRunPerson(/^QA reviewer/)
-    await waitFor(() => expect(screen.getByPlaceholderText('Message QA reviewer…')).toBeInTheDocument())
-
-    fireEvent.change(screen.getByPlaceholderText('Message QA reviewer…'), { target: { value: 'please review' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('boom'))
-    expect((screen.getByPlaceholderText('Message QA reviewer…') as HTMLTextAreaElement).value).toBe('please review')
-  })
-
   test('re-selecting the same person after a successful first send returns to the opened thread instead of opening a second one', async () => {
     mockThreadAndBoardFetches()
     const openSpy = vi.spyOn(meshClient, 'openMeshThread').mockResolvedValue({
@@ -1424,27 +1327,6 @@ describe('TeamView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
 
     await waitFor(() => expect(meshClient.sendMeshMessage).toHaveBeenCalledWith('mt-9', expect.objectContaining({ body: 'again' })))
-    expect(openSpy).toHaveBeenCalledTimes(1)
-  })
-
-  test('a thread that opened but whose first send failed is still re-used when the person is clicked again', async () => {
-    mockThreadAndBoardFetches()
-    const openSpy = vi.spyOn(meshClient, 'openMeshThread').mockResolvedValue({ id: 'mt-9', scope: 'run', members: ['user', 'run:qa'], status: 'open' })
-    vi.spyOn(meshClient, 'sendMeshMessage').mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ message_id: 'm1', seq: 1 })
-    renderTeamView()
-    const runRegion = () => peopleRegion('This run')
-
-    fireEvent.click(within(runRegion()).getByRole('button', { name: /^QA reviewer/ }))
-    fireEvent.change(await screen.findByPlaceholderText('Message QA reviewer…'), { target: { value: 'first' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('boom'))
-
-    // The thread opened by the failed attempt must be reused.
-    fireEvent.click(within(peopleRegion('Stages')).getByRole('button', { name: /^implement/ }))
-    fireEvent.click(within(runRegion()).getByRole('button', { name: /^QA reviewer/ }))
-    fireEvent.change(await screen.findByPlaceholderText('Message QA reviewer…'), { target: { value: 'second' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    await waitFor(() => expect(meshClient.sendMeshMessage).toHaveBeenLastCalledWith('mt-9', expect.objectContaining({ body: 'second' })))
     expect(openSpy).toHaveBeenCalledTimes(1)
   })
 

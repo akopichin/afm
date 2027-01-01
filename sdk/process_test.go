@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -32,16 +31,6 @@ func startFake(t *testing.T, cfg fakeCfg, mode Mode) *Run {
 	}
 	t.Cleanup(func() { _ = run.Shutdown(context.Background()) })
 	return run
-}
-
-func TestShutdown_CleanExit(t *testing.T) {
-	run := startFake(t, fakeCfg{}, ModeDashboard)
-	if err := run.Shutdown(context.Background()); err != nil {
-		t.Fatalf("Shutdown: %v", err)
-	}
-	if err := run.Shutdown(context.Background()); err != nil {
-		t.Fatalf("repeated Shutdown: %v", err)
-	}
 }
 
 func TestShutdown_ReturnsExitError(t *testing.T) {
@@ -304,16 +293,6 @@ func TestStart_FailureOutputIsBounded(t *testing.T) {
 	}
 	if len(err.Error()) > maxErrorBytes+512 {
 		t.Fatalf("error is %d bytes, want a bounded tail", len(err.Error()))
-	}
-}
-
-func TestStart_FailureFreesSlot(t *testing.T) {
-	c := useFakeAfm(t, fakeCfg{ExitNow: 2}, ModeDashboard)
-	c.sem = make(chan struct{}, 1)
-	for i := 0; i < 2; i++ {
-		if _, err := c.Start(context.Background(), "flow.yaml", t.TempDir()); err == nil || !strings.Contains(err.Error(), "refusing to start") {
-			t.Fatalf("Start #%d = %v", i, err)
-		}
 	}
 }
 

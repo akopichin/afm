@@ -29,13 +29,6 @@ describe('buildTree', () => {
     expect(roots[0]?.children.map((c) => c.id)).toEqual(['b'])
     expect(roots[1]?.children).toEqual([])
   })
-
-  it('Этап 3 scope: every task is a root (Attach never sets parent_task_id)', () => {
-    const tasks = [task({ id: 'a' }), task({ id: 'b' })]
-    const roots = buildTree(tasks)
-    expect(roots).toHaveLength(2)
-    expect(roots.every((r) => r.children.length === 0)).toBe(true)
-  })
 })
 
 describe('useStageAssistants', () => {

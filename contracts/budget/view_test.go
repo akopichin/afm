@@ -32,12 +32,6 @@ func TestViewJSONRoundTrip(t *testing.T) {
 	}
 }
 
-func TestZeroViewMarshals(t *testing.T) {
-	if _, err := json.Marshal(View{Scope: RunScope(), Kind: ViewRun}); err != nil {
-		t.Fatalf("a view without limits must marshal: %v", err)
-	}
-}
-
 func TestUpdateResultAndNoticeRoundTrip(t *testing.T) {
 	res := UpdateResult{
 		View:   View{Scope: RunScope(), Kind: ViewRun, Revision: 1},

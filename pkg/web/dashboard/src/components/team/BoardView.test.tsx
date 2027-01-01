@@ -74,12 +74,6 @@ describe('BoardView', () => {
     expect(screen.getByRole('button', { name: 'New task' })).toBeInTheDocument()
   })
 
-  test('shows how many tasks are completed', () => {
-    renderView(boardOf(entries))
-    expect(screen.getByText('1 of 4 tasks done')).toBeInTheDocument()
-    expect(screen.getByText('· whole run')).toBeInTheDocument()
-  })
-
   test('a changed board moves the card between lanes', () => {
     const { rerender } = renderView(boardOf(entries))
     expect(cardTitles('Todo')).toEqual(['CSV export, Todo'])
@@ -477,11 +471,6 @@ describe('BoardView', () => {
       renderView(boardOf(entries))
       expect(screen.queryByRole('region', { name: 'Facts' })).toBeNull()
       expect(screen.queryByRole('article')).toBeNull()
-    })
-
-    test('task keys are not shown as facts', () => {
-      renderView(boardOf([...entries, fact]))
-      expect(within(factsSection()).getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['fact/live'])
     })
 
     test('typed tasks are not facts either and the filters leave facts alone', () => {

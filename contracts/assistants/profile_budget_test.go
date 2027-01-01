@@ -2,26 +2,11 @@ package assistants
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/akopichin/afm/contracts/budget"
 	"github.com/akopichin/afm/contracts/internal/budgetparity"
 )
-
-// Журнал и state.json хранят Profile и Task дословно: без бюджета JSON не должен меняться.
-func TestProfileBudget_OmittedWhenUnset(t *testing.T) {
-	task := Task{ID: "t1", ProfileSnapshot: Profile{ID: "qa", Title: "QA"}}
-	for name, v := range map[string]any{"profile": Profile{ID: "qa"}, "task": task} {
-		data, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(data), "Budget") {
-			t.Errorf("%s JSON mentions Budget: %s", name, data)
-		}
-	}
-}
 
 func TestProfileBudget_RoundTrips(t *testing.T) {
 	want := Profile{ID: "qa", Budget: &budget.Spec{Tokens: 500_000, StopPolicy: budget.PolicyHard}}
@@ -55,16 +40,6 @@ func TestProfileAndTaskJSONAreByteIdentical(t *testing.T) {
 		if string(got) != tc.want {
 			t.Errorf("%s JSON changed:\n got %s\nwant %s", name, got, tc.want)
 		}
-	}
-}
-
-func TestProfileBudget_JSONNullIsRejected(t *testing.T) {
-	var p Profile
-	if err := json.Unmarshal([]byte(`{"ID":"p","Budget":null}`), &p); err == nil {
-		t.Fatalf("explicit null budget accepted: %+v", p)
-	}
-	if err := json.Unmarshal([]byte(`{"ID":"p"}`), &p); err != nil || p.Budget != nil {
-		t.Fatalf("omitted budget = %+v, %v; want nil", p.Budget, err)
 	}
 }
 

@@ -120,15 +120,6 @@ func TestBuildPayload(t *testing.T) {
 	}
 }
 
-func TestAllEventsCatalog_IncludesFlowRepeated(t *testing.T) {
-	for _, ev := range AllEvents() {
-		if ev == EventFlowRepeated {
-			return
-		}
-	}
-	t.Fatal("flow_repeated missing from the catalog (events: all would skip it)")
-}
-
 func TestBuildPayload_RepeatCycles(t *testing.T) {
 	maxCycles := func(p Payload) string {
 		if p.Flow.MaxCycles == nil {

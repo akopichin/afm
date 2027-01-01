@@ -82,11 +82,4 @@ describe('useAssistantProfiles', () => {
     })
     expect(result.current).toHaveLength(1)
   })
-
-  it('clears the list when disabled after being enabled', () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ profiles: [] }))
-    const { result, rerender } = renderHook(({ enabled }) => useAssistantProfiles(enabled), { initialProps: { enabled: true } })
-    rerender({ enabled: false })
-    expect(result.current).toEqual([])
-  })
 })

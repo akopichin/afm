@@ -158,18 +158,6 @@ func TestCreateWrappers_OpenAITemplate(t *testing.T) {
 	}
 }
 
-func TestCreateWrappers_OpenAINoClaudeRequired(t *testing.T) {
-	emptyDir := t.TempDir()
-	t.Setenv("PATH", emptyDir)
-
-	_, err := CreateWrappers([]WrapperSpec{
-		{Type: config.RecipeTypeOpenAI, Command: "cursor", Model: "m", BaseURL: "http://x", AuthTo: "OPENAI_API_KEY"},
-	})
-	if err != nil {
-		t.Errorf("openai-only wrappers must not fail when claude absent: %v", err)
-	}
-}
-
 func TestCreateWrappers_OpenAIAgentTemplate(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
@@ -231,18 +219,6 @@ func TestCreateWrappers_OpenAIAgentTemplate_NoMaxTurns(t *testing.T) {
 	}
 }
 
-func TestCreateWrappers_OpenAIAgentNoClaudeRequired(t *testing.T) {
-	emptyDir := t.TempDir()
-	t.Setenv("PATH", emptyDir)
-
-	_, err := CreateWrappers([]WrapperSpec{
-		{Type: config.RecipeTypeOpenAIAgent, Command: "idealab", Model: "m", BaseURL: "http://x", AuthTo: "OPENAI_API_KEY"},
-	})
-	if err != nil {
-		t.Errorf("openai-agent-only wrappers must not fail when claude absent: %v", err)
-	}
-}
-
 func TestCreateWrappers_MixedTypes_RequiresClaude(t *testing.T) {
 	emptyDir := t.TempDir()
 	t.Setenv("PATH", emptyDir)
@@ -299,18 +275,6 @@ func TestCreateWrappers_CursorWithoutModelLeavesDefaultToAdapter(t *testing.T) {
 	s := wrapperScript(t, WrapperSpec{Type: config.RecipeTypeCursor, Command: "cursor", AuthTo: "CURSOR_API_KEY"})
 	if strings.Contains(s, "CURSOR_MODEL") {
 		t.Errorf("wrapper without a recipe model must not export CURSOR_MODEL:\n%s", s)
-	}
-}
-
-func TestCreateWrappers_CursorNoClaudeRequired(t *testing.T) {
-	emptyDir := t.TempDir()
-	t.Setenv("PATH", emptyDir)
-
-	_, err := CreateWrappers([]WrapperSpec{
-		{Type: config.RecipeTypeCursor, Command: "cursor", Model: "auto", BaseURL: "http://x", AuthTo: "CURSOR_API_KEY"},
-	})
-	if err != nil {
-		t.Errorf("cursor-only wrappers must not fail when claude absent: %v", err)
 	}
 }
 

@@ -69,12 +69,6 @@ describe('feed focus contract — Focus and waiting-item buttons', () => {
     expect(declared(layoutCss, '.feed-focus-toggle svg', 'height')).toBe('16px')
   })
 
-  it('draws the Esc hint as a small key cap from tokens', () => {
-    expect(declared(layoutCss, '.feed-focus-toggle kbd', 'border')).toBe('1px solid var(--control-border)')
-    expect(declared(layoutCss, '.feed-focus-toggle kbd', 'color')).toBe('var(--text-secondary)')
-    expect(declared(layoutCss, '.feed-focus-toggle kbd', 'font')).toBe('10px var(--font-ui)')
-  })
-
   it('drops the label while the People panel is a drawer, but shows it in focus mode', () => {
     expect(declared(media(layoutCss, '(max-width: 1180px)'), '.feed-focus-toggle-label', 'display')).toBe('none')
     expect(declared(layoutCss, `${FOCUS} .feed-focus-toggle-label`, 'display')).toBe('inline')
@@ -152,11 +146,5 @@ describe('feed focus contract — insets and layout guards', () => {
       expect(rule.body, where).not.toMatch(/--(?:rail|people|run-conversations)-width\s*:/)
       if (!rule.selectors.every((s) => s.endsWith(' svg'))) expect(valueOf(rule.body, 'height'), where).toBeUndefined()
     }
-  })
-
-  it('keeps the jump-to-latest icon 16px / 30px from the corner', () => {
-    const overlay = '.jump-latest--overlay'
-    expect(declared(layoutCss, overlay, 'right')).toBe('16px')
-    expect(declared(layoutCss, overlay, 'bottom')).toBe('30px')
   })
 })

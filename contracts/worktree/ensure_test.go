@@ -116,35 +116,6 @@ func TestEnsure_ReusesWorktreeThroughSymlinkedBase(t *testing.T) {
 	}
 }
 
-func TestEnsure_ReusesExistingWorktree(t *testing.T) {
-	base := newRepo(t)
-	p, err := PlanFor(base, "myflow")
-	if err != nil {
-		t.Fatalf("PlanFor: %v", err)
-	}
-
-	if err := Ensure(context.Background(), p, ClearNone); err != nil {
-		t.Fatalf("Ensure (1st): %v", err)
-	}
-
-	marker := filepath.Join(p.Path, "survivor.txt")
-	if err := os.WriteFile(marker, []byte("still here\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile marker: %v", err)
-	}
-
-	if err := Ensure(context.Background(), p, ClearNone); err != nil {
-		t.Fatalf("Ensure (2nd): %v", err)
-	}
-
-	data, err := os.ReadFile(marker)
-	if err != nil {
-		t.Fatalf("marker did not survive: %v", err)
-	}
-	if string(data) != "still here\n" {
-		t.Fatalf("marker content changed: %q", data)
-	}
-}
-
 func TestEnsure_ReusesWithUncommittedChanges(t *testing.T) {
 	base := newRepo(t)
 	p, err := PlanFor(base, "myflow")

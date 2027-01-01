@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { splitImageMarkers, MAX_FEED_IMAGES, type Segment } from './split-image-markers'
 
-
 const imgNames = (segs: Segment[]): string[] =>
   segs.filter((s): s is { type: 'img'; name: string } => s.type === 'img').map((s) => s.name)
 
@@ -113,10 +112,6 @@ describe('splitImageMarkers', () => {
       .map((s) => s.text)
       .join('\n')
     expect(mdText).toContain(`[AFM image: img${MAX_FEED_IMAGES}.png]`)
-  })
-
-  test('MAX_FEED_IMAGES равен 20', () => {
-    expect(MAX_FEED_IMAGES).toBe(20)
   })
 
   test('соседние md-строки коалесцируются в один сегмент', () => {

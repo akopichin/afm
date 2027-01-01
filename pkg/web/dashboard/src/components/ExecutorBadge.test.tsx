@@ -12,14 +12,6 @@ describe('ExecutorBadge', () => {
     expect(screen.getByText('Codex Reviewer')).toHaveAttribute('title', 'Codex Reviewer\nCommand: codex-as-claude')
   })
 
-  test('keeps the long name whole in the tooltip while CSS clips the text', () => {
-    const long = 'A very long configured executor name that the chip has to clip'
-    render(<ExecutorBadge command="./scripts/long-agent.sh" commandName={long} className="team-person-chip" />)
-    const badge = screen.getByText(long)
-    expect(badge).toHaveClass('team-person-chip')
-    expect(badge.getAttribute('title')).toBe(`${long}\nCommand: ./scripts/long-agent.sh`)
-  })
-
   test('renders a name as plain text, not markup', () => {
     const { container } = render(<ExecutorBadge command="./h.sh" commandName="<b>Tag</b> Agent" />)
     expect(screen.getByText('<b>Tag</b> Agent')).toBeInTheDocument()

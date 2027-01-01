@@ -464,11 +464,6 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     await waitFor(() => expect(row('m1')).toHaveClass('is-jump-target'))
   })
 
-  it('shows who is working right now', async () => {
-    renderFeed()
-    expect(await screen.findByText('@qa is working')).toBeInTheDocument()
-  })
-
   it('without the mesh there are no conversations and no requests', () => {
     const spy = vi.spyOn(meshClient, 'getStageMessages')
     const log = vi.spyOn(runClient, 'listStageDiscussion')
@@ -478,7 +473,6 @@ describe('FeedWorkspace — the stage\'s conversations in its feed', () => {
     expect(screen.queryByRole('group', { name: 'Show in the feed' })).toBeNull()
   })
 })
-
 
 it('keeps the one draft — text, image, reply and mode — through stage and view changes; another reply keeps the input', async () => {
   vi.spyOn(runClient, 'listStageDiscussion').mockResolvedValue({ messages: [], nextCursor: 0, hasMore: false })

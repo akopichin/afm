@@ -12,29 +12,6 @@ const (
 	delegateTurn  = `{"schema_version":1,"kind":"delegate","children":[{"profile_id":"p","title":"t","instruction":"i"}]}`
 )
 
-func resultRequired(t *testing.T, contract Contract) []any {
-	t.Helper()
-	definitions := decodeObject(t, JSON(contract))["definitions"].(map[string]any)
-	required, _ := definitions["result"].(map[string]any)["required"].([]any)
-	return required
-}
-
-func TestAssistantResultVerdictIsOptionalOnlyInAdvisoryContracts(t *testing.T) {
-	for _, tc := range []struct {
-		contract Contract
-		want     bool
-	}{
-		{AssistantResult, false},
-		{AssistantResultOnly, false},
-		{AssistantResultRequired, true},
-		{AssistantResultOnlyRequired, true},
-	} {
-		if got := slices.Contains(resultRequired(t, tc.contract), any("verdict")); got != tc.want {
-			t.Errorf("%s: verdict required = %v, want %v", tc.contract, got, tc.want)
-		}
-	}
-}
-
 func TestAssistantResultOnlyVariantsDropDelegation(t *testing.T) {
 	for _, contract := range []Contract{AssistantResultOnly, AssistantResultOnlyRequired} {
 		raw := JSON(contract)

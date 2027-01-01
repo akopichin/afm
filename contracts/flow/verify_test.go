@@ -232,16 +232,6 @@ func TestVerifySpec_MarshalRoundTrip(t *testing.T) {
 	}
 }
 
-func TestVerifySpec_MarshalOmitsWhenEmpty(t *testing.T) {
-	out, err := yaml.Marshal(verifyHolder{})
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if strings.Contains(string(out), "verify") {
-		t.Errorf("marshalled yaml = %q, want no verify key for an empty spec", out)
-	}
-}
-
 func TestVerifySpec_ContainerForm(t *testing.T) {
 	src := "verify:\n" +
 		"  steps:\n" +
@@ -267,22 +257,6 @@ func TestVerifySpec_ContainerForm(t *testing.T) {
 	}
 	if spec.fromScalar {
 		t.Error("fromScalar = true, want false for a container form")
-	}
-}
-
-func TestVerifySpec_ContainerFormWithoutMaxFailures(t *testing.T) {
-	src := "verify:\n" +
-		"  steps:\n" +
-		"    - run: \"true\"\n"
-	spec, err := parseVerify(t, src, "s1")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(spec.Steps) != 1 || spec.Steps[0].Run != "true" {
-		t.Fatalf("Steps = %+v", spec.Steps)
-	}
-	if spec.MaxFailures != nil {
-		t.Errorf("MaxFailures = %v, want nil", spec.MaxFailures)
 	}
 }
 

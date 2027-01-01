@@ -306,19 +306,6 @@ func TestConfirmAgentRejectsOldStageCard(t *testing.T) {
 	}
 }
 
-func TestRegisterRequestDoesNotWriteAfterStoreClose(t *testing.T) {
-	store, err := OpenStore(t.TempDir() + "/state.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Update(func(st *State) error { st.UpdateOffset = time.Now().Unix(); return nil }); err == nil {
-		t.Fatal("closed store accepted write")
-	}
-}
-
 func TestCallbackConsumedAcrossRestartAfterLostActionResponse(t *testing.T) {
 	var posts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

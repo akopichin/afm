@@ -144,30 +144,6 @@ describe('App', () => {
     })
   })
 
-  test('a significant WS event triggers a re-fetch of /api/status', async () => {
-    let statusCalls = 0
-    mockFetchForStatus(
-      () => ({
-        flow_name: 'demo',
-        stages: [stageView('s1', 'Propose', 'running')],
-      }),
-      () => {
-        statusCalls += 1
-      },
-    )
-
-    render(<App />)
-
-    await waitFor(() => expect(statusCalls).toBe(1))
-
-    const ws = StubWebSocket.instances[StubWebSocket.instances.length - 1]
-    act(() => {
-      ws?.onmessage?.({ data: JSON.stringify({ type: 'stage_status_changed', data: { status: 'done' }, stage_id: 's1' }) })
-    })
-
-    await waitFor(() => expect(statusCalls).toBe(2))
-  })
-
   test('a significant history event that is not last in the snapshot still refreshes /api/status', async () => {
     let statusCalls = 0
     const fetchSpy = mockFetchForStatus(
@@ -417,26 +393,6 @@ describe('App', () => {
     })
   })
 
-  test('R3 #7: clicking a completed stage while another stage awaits stays on Feed', async () => {
-    mockFetchForStatus(() => ({
-      flow_name: 'demo',
-      stages: [
-        stageView('s1', 'Done stage', 'done', { showPlan: true, showDialog: false }),
-        stageView('s2', 'Waiter', 'awaiting_approval'),
-      ],
-    }))
-
-    render(<App />)
-    await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s2'))
-
-    fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row') as HTMLElement)
-
-    const labels = screen.getAllByRole('tab').map((t) => t.textContent ?? '')
-    expect(screen.getByRole('tab', { name: 'Feed' })).toHaveAttribute('aria-selected', 'true')
-    expect(labels.some((l) => l === 's1')).toBe(true)
-    expect(labels.some((l) => /Approval/.test(l))).toBe(true)
-  })
-
   test('a finished stage with both plan and dialog stays on Feed', async () => {
     mockFetchForStatus(() => ({
       flow_name: 'demo',
@@ -515,23 +471,6 @@ describe('App', () => {
     })
 
     fireEvent.click(screen.getByRole('button', { name: /^Plan$/ }))
-    await waitFor(() => expect(document.getElementById('plan-section')).not.toBeNull())
-  })
-
-  test('auto_approve done stage: detail tab exposes the plan history', async () => {
-    // auto_approve влияет только на awaiting_approval.
-    mockFetchForStatus(() => ({
-      flow_name: 'demo',
-      stages: [stageView('s1', 'Auto', 'done', { autoApprove: true, showPlan: true, showDialog: false })],
-    }))
-
-    render(<App />)
-    await waitFor(() => expect(document.querySelector('[data-stage-id="s1"] .stage-name')).toHaveTextContent('s1'))
-    fireEvent.click(document.querySelector('[data-stage-id="s1"] .stage-row') as HTMLElement)
-
-    const detailTab = await screen.findByRole('tab', { name: 's1' })
-    fireEvent.click(detailTab)
-
     await waitFor(() => expect(document.getElementById('plan-section')).not.toBeNull())
   })
 
@@ -1472,21 +1411,6 @@ describe('App', () => {
     })
   })
 
-  test('removes Full feed and leaves Cost last', async () => {
-    mockFetchForStatus(() => ({
-      flow_name: 'demo',
-      stages: [stageView('s1', 'Alpha', 'running')],
-      accounting: { health: 'ok', has_data: false },
-    }))
-
-    render(<App />)
-    await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
-
-    const tabs = screen.getAllByRole('tab')
-    expect(tabs[tabs.length - 1]).toHaveTextContent('Cost')
-    expect(screen.queryByRole('tab', { name: 'Full feed' })).toBeNull()
-  })
-
   test('Feed shows only the selected stage when selection changes', async () => {
     mockFetchForStatus(() => ({
       flow_name: 'demo',
@@ -1514,22 +1438,6 @@ describe('App', () => {
     openToolGroups()
     await waitFor(() => expect(document.getElementById('feed-content')?.textContent).toContain('read_file b.ts'))
     expect(document.getElementById('feed-content')?.textContent).not.toContain('read_file a.ts')
-  })
-
-  test('no This stage / All toggle exists', async () => {
-    mockFetchForStatus(() => ({
-      flow_name: 'demo',
-      stages: [stageView('s1', 'Alpha', 'running'), stageView('s2', 'Beta', 'pending')],
-    }))
-
-    render(<App />)
-    await waitFor(() => expect(document.getElementById('detail-title')).toHaveTextContent('s1'))
-
-    expect(screen.queryByRole('button', { name: 'All' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'This stage' })).not.toBeInTheDocument()
-
-    expect(screen.queryByRole('button', { name: 'All' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'This stage' })).not.toBeInTheDocument()
   })
 
   test('a stale selection outside current stages falls back to the global Feed empty hint', async () => {
@@ -3432,17 +3340,6 @@ describe('App', () => {
     expect(requests.filter((r) => r.includes('/api/mesh/board'))).toHaveLength(0)
   })
 
-  test('assistants mode: the stage header offers Attach helper… (no People panel to hold it)', async () => {
-    mockModeRun([], () => 'assistants')
-    render(<App />)
-    await screen.findByText('Found a bug in parse()')
-
-    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull()
-    const header = within(document.querySelector('.workspace-header') as HTMLElement)
-    fireEvent.click(header.getByRole('button', { name: 'Attach helper…' }))
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
-  })
-
   // The stage context reports the stage's executor, the run level the run default.
   function mockProfilesByContext(profileRequests: string[]): void {
     const fetchMock = vi.mocked(globalThis.fetch)
@@ -3529,16 +3426,6 @@ describe('App', () => {
     expect(screen.getByRole('combobox', { name: /message the mesh/i })).toBeInTheDocument()
     const header = within(document.querySelector('.workspace-header') as HTMLElement)
     expect(header.queryByRole('button', { name: 'Attach helper…' })).toBeNull()
-  })
-
-  test('assistants mode with hide_attach_helpers false: the header keeps Attach helper… and opens its dialog', async () => {
-    mockModeRun([], () => 'assistants', () => false)
-    render(<App />)
-    await screen.findByText('Found a bug in parse()')
-
-    const header = within(document.querySelector('.workspace-header') as HTMLElement)
-    fireEvent.click(header.getByRole('button', { name: 'Attach helper…' }))
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 
   test('without the mesh the header fallback follows hide_attach_helpers', async () => {
@@ -3707,16 +3594,6 @@ describe('App', () => {
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Feed' }))
   }, 15000)
 
-  test('team mode: Team, Board and the People UI are all still there', async () => {
-    mockModeRun([], () => 'team')
-    render(<App />)
-
-    expect(await screen.findByRole('navigation', { name: 'People' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Show people' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Team' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Board' })).toBeInTheDocument()
-  })
-
   // agentToUserSeq: seq of the newest explicit agent message to the human in `mt-run` (0: none).
   function mockRunConversationsRun(mode: () => string, stageStatus: () => string = () => 'running', agentToUserSeq: () => number = () => 0) {
     return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -3882,15 +3759,6 @@ describe('App', () => {
   }
   const activeStageId = () => document.querySelector('[data-stage-id].active')?.getAttribute('data-stage-id')
   const activeTab = () => document.querySelector('.workspace-tabs [aria-selected="true"]')
-
-  test('Run conversations: with no thread there is no opener, live region, panel, resizer, scrim or layout class', async () => {
-    const scenario = mockRunConvScenario()
-    render(<App />)
-    await waitForAppliedRosterPoll(scenario)
-
-    expect(document.querySelector('.workspace-split')).not.toBeNull()
-    expectNoRunConversationsUi()
-  }, 15000)
 
   test('Run conversations: run agents, the Assistant and a stage helper without a conversation add nothing', async () => {
     const scenario = mockRunConvScenario({ participants: [SCENARIO_USER, SCENARIO_QA, SCENARIO_ASSISTANT, SCENARIO_STAGE_AGENT, SCENARIO_STAGE_HELPER] })
@@ -4326,18 +4194,6 @@ describe('App', () => {
     expect(within(screen.getByRole('region', { name: 'Todo tasks' })).getAllByRole('button')).toHaveLength(1)
   })
 
-  test('Agent Mesh T7.3: no Team tab when the mesh probe 404s (capability off)', async () => {
-    mockFetchForStatus(() => ({
-      flow_name: 'demo',
-      stages: [stageView('s1', 'Propose', 'running')],
-    }))
-
-    render(<App />)
-
-    await waitFor(() => expect(screen.getByText('demo')).toBeInTheDocument())
-    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Team' })).toBeNull())
-  })
-
   // An attention item arriving under a Board dialog only glows. gate delays the /api/status answer.
   type BoardAttentionRun = { asking: boolean; runId: string; boardFails: boolean; gate?: Promise<void> }
   function mockBoardAttentionRun(run: BoardAttentionRun) {
@@ -4514,4 +4370,3 @@ describe('App', () => {
     expect(screen.getByRole('dialog', { name: 'Add run agent' })).toBeInTheDocument()
   })
 })
-

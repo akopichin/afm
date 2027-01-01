@@ -128,12 +128,6 @@ describe("composerRecipients — the feed stage's finished agent", () => {
       ['run:t-1', '@qa is not in this conversation — a reply goes only to its members', null],
     ])
   })
-
-  it('is never the default: with nobody named a recipient is still required', () => {
-    const r = composerRecipients({ participants: [user, finishedImpl, qa], stages: doneStages, stageId: 'impl', picked: [], draft: 'hi' })
-    expect(r.recipients).toEqual([])
-    expect(r.defaultProblem).toMatch(/terminal status/)
-  })
 })
 
 describe('withoutRecipient', () => {

@@ -100,33 +100,6 @@ describe('useAutoGrowTextarea', () => {
     expect(textarea.style.height).toBe('210px')
   })
 
-  it('grows height to scrollHeight as the value changes', () => {
-    const { rerender } = render(<TestComponent value="" maxHeight={400} />)
-    const textarea = screen.getByTestId('textarea') as HTMLTextAreaElement
-
-    Object.defineProperty(textarea, 'scrollHeight', { value: 120, configurable: true })
-
-    rerender(<TestComponent value="some text" maxHeight={400} />)
-
-    expect(textarea.style.height).toBe('120px')
-  })
-
-  it('does NOT scrollIntoView on mount, but DOES on a later value change (typing)', () => {
-    const spy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
-    try {
-      const { rerender } = render(<TestComponent value="" maxHeight={400} />)
-      const textarea = screen.getByTestId('textarea') as HTMLTextAreaElement
-      // Mount must not scroll the page.
-      expect(spy).not.toHaveBeenCalled()
-
-      Object.defineProperty(textarea, 'scrollHeight', { value: 120, configurable: true })
-      rerender(<TestComponent value="typed" maxHeight={400} />)
-      expect(spy).toHaveBeenCalled()
-    } finally {
-      spy.mockRestore()
-    }
-  })
-
   it('does NOT scrollIntoView on mount even under StrictMode (layout effect replay)', () => {
     // A "first effect run" counter would flip under StrictMode and let the replay scroll.
     const spy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})

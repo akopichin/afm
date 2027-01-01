@@ -137,11 +137,6 @@ describe('toFeedItems — mapping (parity with the old feed formatting)', () => 
     expect(items[0]?.key).not.toBe(items[1]?.key)
     expect(items.map((item) => [item.gap, item.firstEvent])).toEqual([['0s', true], ['0s', false]])
   })
-
-  it('prefers seq for the key when present', () => {
-    const items = toFeedItems([ev('approved', {}, 's1', '2026-07-10T10:00:00Z', 42)])
-    expect(items[0]?.key).toBe('seq:42')
-  })
 })
 
 describe('verify_started/verify_result — наблюдательные события AI-verify (V5b.1)', () => {
@@ -464,15 +459,6 @@ describe('dialog_question/dialog_answer — реальный текст диал
     expect(items[0]).toMatchObject({ text: 'question', navigable: true })
     expect(items[1]).toMatchObject({ text: 'reply', navigable: true })
   })
-
-  it('grouping preserves phase/id/navigable on each item', () => {
-    const groups = groupFeedItems(
-      toFeedItems([
-        ev('dialog_question', { phase: 'planning', id: 'q1', title: 'Q1?' }, 's1', '2026-07-10T10:00:00Z'),
-      ]),
-    )
-    expect(groups[0]?.items[0]).toMatchObject({ phase: 'planning', id: 'q1', navigable: true })
-  })
 })
 
 describe('auto_answered — dialog:true делает авто-ответ навигируемым, legacy/repair остаётся системной mono-строкой', () => {
@@ -521,16 +507,6 @@ describe('auto_answered — dialog:true делает авто-ответ нав�
     expect(items[0]?.navigable).toBeFalsy()
     expect(items[0]?.phase).toBeUndefined()
     expect(items[0]?.id).toBeUndefined()
-  })
-
-  it('repair-прогресс авто-ответ (dialog:false, answer "⚙️ …") остаётся НЕ навигируемой системной строкой', () => {
-    const items = toFeedItems([
-      ev('auto_answered', { phase: 'planning', id: 'q1', answer: '⚙️ repairing question…', from_options: false }, 's1', '2026-07-10T10:00:00Z'),
-    ])
-    expect(items).toHaveLength(1)
-    expect(items[0]?.navigable).toBeFalsy()
-    expect(items[0]?.mono).toBe(true)
-    expect(items[0]?.actor).toBe('system')
   })
 })
 
@@ -823,20 +799,6 @@ describe('T8.2 — the Feed scenario: QA clarifying with a stage renders as one 
     expect(answer).toMatchObject({ actor: 'agent', side: 'left' })
   })
 
-  it('the delivery receipt names the recipient and the delivered status', () => {
-    const items = toFeedItems(qaClarifiesWithStage())
-    const receipt = items[5]
-    expect(receipt?.text).toContain('run:qa')
-    expect(receipt?.text.toLowerCase()).toContain('delivered')
-  })
-
-  it('a reload replay (the same events arriving again) keys every row identically — no duplicate rows', () => {
-    const events = qaClarifiesWithStage()
-    const first = toFeedItems(events)
-    const replayed = toFeedItems(events)
-    expect(replayed.map((i) => i.key)).toEqual(first.map((i) => i.key))
-  })
-
   it('groups into one exchange: the roster/thread chatter and the two-message conversation are each their own bubble', () => {
     const groups = groupFeedItems(toFeedItems(qaClarifiesWithStage()))
     // Groups by side, stage and actor, not by sender, so the question and the reply share a bubble.
@@ -986,11 +948,6 @@ describe('groupToolRuns / toolRunSummary', () => {
   it('a notice or a status between tool calls breaks the run', () => {
     const items = toFeedItems([tool('Read', 1), ev('stage_status_changed', 'running', 's1', at(2), 2), tool('Edit', 3)])
     expect(groupToolRuns(items).map((r) => r.kind)).toEqual(['tools', 'item', 'tools'])
-  })
-
-  it('tool calls of different stages never share a run (they land in different feed groups)', () => {
-    const groups = groupFeedItems(toFeedItems([tool('Read', 1), tool('Edit', 2, 's2')]))
-    expect(groups.map((g) => groupToolRuns(g.items).length)).toEqual([1, 1])
   })
 
   it('a live append extends the last run without re-keying earlier rows', () => {

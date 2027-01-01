@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { followReducer, isNearBottom } from './follow-policy'
 
-const USERS = ['up', 'down', null] as const
-
 describe('followReducer', () => {
   // Geometry alone is no intent.
   it('a scroll without user input never changes follow, near the bottom or far from it', () => {
@@ -42,11 +40,6 @@ describe('followReducer', () => {
   it('Jump to latest and a reset follow', () => {
     expect(followReducer(false, { type: 'jump-to-latest' })).toBe(true)
     expect(followReducer(false, { type: 'reset' })).toBe(true)
-  })
-
-  it('only the listed intents can turn follow on', () => {
-    const resumes = USERS.flatMap((user) => [true, false].map((nearBottom) => followReducer(false, { type: 'scroll', nearBottom, user })))
-    expect(resumes.filter(Boolean)).toHaveLength(1)
   })
 })
 

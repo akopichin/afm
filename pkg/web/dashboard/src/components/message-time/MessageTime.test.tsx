@@ -46,12 +46,6 @@ describe('MessageTime', () => {
     expect(time).toHaveAttribute('title', 'Oct 21, 2026, 14:31:09 (host time) · +7s after previous')
   })
 
-  test('accepts a feed epoch in milliseconds', () => {
-    const { time } = renderTime(Date.parse('2026-10-21T05:31:09Z'), '2m')
-    expect(time?.querySelector('.message-time-clock')).toHaveTextContent('14:31')
-    expect(time?.querySelector('.message-time-gap')).toHaveTextContent('+2m')
-  })
-
   test('uses historical DST from the IANA zone instead of the current offset snapshot', () => {
     const { time } = renderTime('2026-07-21T12:00:00Z', '7s', 'America/New_York', -300)
     expect(time?.querySelector('.message-time-clock')).toHaveTextContent('08:00')

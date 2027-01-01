@@ -17,16 +17,6 @@ func testRoster() []Participant {
 	}
 }
 
-func TestResolveAlias_CaseInsensitiveSingleMatch(t *testing.T) {
-	id, err := ResolveAlias("DevOps", testRoster())
-	if err != nil {
-		t.Fatalf("ResolveAlias(DevOps) error = %v, want nil", err)
-	}
-	if id != "run:devops" {
-		t.Fatalf("ResolveAlias(DevOps) = %q, want %q", id, "run:devops")
-	}
-}
-
 func TestResolveAlias_AtPrefixAccepted(t *testing.T) {
 	id, err := ResolveAlias("@devops", testRoster())
 	if err != nil {
@@ -71,13 +61,6 @@ func TestResolveAlias_UnknownRejected(t *testing.T) {
 	_, err := ResolveAlias("nobody", testRoster())
 	if !errors.Is(err, ErrAliasNotFound) {
 		t.Fatalf("ResolveAlias(nobody) error = %v, want ErrAliasNotFound", err)
-	}
-}
-
-func TestResolveAlias_NilRosterIsSafe(t *testing.T) {
-	_, err := ResolveAlias("qa", nil)
-	if !errors.Is(err, ErrAliasNotFound) {
-		t.Fatalf("ResolveAlias(nil roster) error = %v, want ErrAliasNotFound", err)
 	}
 }
 

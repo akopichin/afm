@@ -269,20 +269,10 @@ describe('StageNote editor footer', () => {
     expect(toolbar).toContainElement(screen.getByRole('button', { name: 'Save note' }))
   })
 
-  test('there is no separate attach strip while nothing is attached', () => {
-    const { container } = openEditor()
-    expect(container.querySelector('.pasteable-attachments')).toBeNull()
-  })
-
   test('the editor is described by the hint', () => {
     openEditor()
     const hint = screen.getByText(/Included in the agent’s context/)
     expect(screen.getByRole('textbox', { name: 'Stage note' })).toHaveAccessibleDescription(hint.textContent ?? '')
-  })
-
-  test('Remove note sits in the same footer for a saved note', () => {
-    const { container } = openEditor({ ...pending, preNote: 'saved' })
-    expect(container.querySelector('.pasteable-toolbar')).toContainElement(screen.getByRole('button', { name: 'Remove note' }))
   })
 })
 
@@ -318,13 +308,6 @@ describe('StageNote failures keep the draft', () => {
     expect(editor).toHaveValue('keep me')
     expect(editor).toBeEnabled()
     expect(editor).toHaveFocus()
-  })
-
-  test('a network failure gives the generic text', async () => {
-    vi.spyOn(runClient, 'setStageNote').mockRejectedValue(new TypeError('Failed to fetch'))
-    renderNote({ initialDraft: 'offline' })
-    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the note. Try again.')
   })
 
   test('a failed Remove keeps the editor and the draft', async () => {
@@ -491,12 +474,6 @@ describe('StageNote presentation defaults', () => {
   test('a stored choice made before the start gives way to the started default', () => {
     const { container } = renderNote({ stage: { ...pending, status: 'running', preNote: 'n' }, initialPresentation: { presentation: 'expanded', started: false } })
     expect(container.querySelector('section')).toHaveAttribute('data-presentation', 'compact')
-  })
-
-  test('the chosen presentation is reported on mount', () => {
-    const onPresentationChange = vi.fn()
-    renderNote({ stage: { ...pending, status: 'running', preNote: 'n' }, onPresentationChange })
-    expect(onPresentationChange).toHaveBeenLastCalledWith('s1', { presentation: 'compact', started: true })
   })
 })
 

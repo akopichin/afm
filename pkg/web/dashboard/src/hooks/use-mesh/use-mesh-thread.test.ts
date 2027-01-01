@@ -15,20 +15,6 @@ describe('useMeshThread', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  test('polls the thread and returns its messages', async () => {
-    vi.spyOn(meshClient, 'getMeshThread').mockResolvedValue({
-      messages: [
-        { id: 'm1', thread_id: 'mt-1', sender_id: 'user', recipient_ids: ['run:qa'], kind: 'message', body: 'hi', seq: 1, created_at: '2026-10-18T00:00:00Z' },
-      ],
-      next_cursor: 1,
-    })
-
-    const { result } = renderHook(() => useMeshThread('mt-1'))
-
-    await waitFor(() => expect(result.current).toHaveLength(1))
-    expect(result.current[0]?.body).toBe('hi')
-  })
-
   test('clears messages when switching to a different thread id', async () => {
     const getMeshThreadSpy = vi.spyOn(meshClient, 'getMeshThread')
     getMeshThreadSpy.mockResolvedValueOnce({

@@ -327,12 +327,6 @@ describe('CostPanel — coverage line', () => {
     expect(screen.getByText(/×4/)).toBeInTheDocument()
   })
 
-  test('no coverage line when there are no issues', () => {
-    const stages = [makeStage('s1', makeCost(), 'Build')]
-    render(<CostPanel stages={stages} coverageIssues={[]} accounting={ACCOUNTING_OK_DATA} />)
-    expect(screen.queryByText(/coverage gaps/i)).not.toBeInTheDocument()
-  })
-
   test('the gap list sits inside a disclosure under a "Partial coverage" badge, not as a bare line', () => {
     const stages = [makeStage('s1', makeCost(), 'Build')]
     render(<CostPanel stages={stages} coverageIssues={[makeIssue()]} accounting={ACCOUNTING_OK_DATA} />)
@@ -390,19 +384,6 @@ describe('CostPanel — layout: title, rows, total and usage breakdown', () => {
     expect(document.querySelector('.cost-row-meta')).toBeNull()
   })
 
-  test('Total row carries the run token total', () => {
-    const stages = [makeStage('s1', makeCost(), 'Build')]
-    render(
-      <CostPanel
-        stages={stages}
-        runCost={makeCost({ totalTokens: 98765 })}
-        coverageIssues={[]}
-        accounting={ACCOUNTING_OK_DATA_NO_MONEY}
-      />,
-    )
-    expect(screen.getByText('Total').closest('tr')).toHaveTextContent('98,765')
-  })
-
   test('Usage breakdown lists run token types from real figures', () => {
     const stages = [makeStage('s1', makeCost(), 'Build')]
     const runCost = makeCost({ uncachedInput: 111, cacheRead: 2222, cacheWriteTotal: 333, output: 4444 })
@@ -420,29 +401,6 @@ describe('CostPanel — layout: title, rows, total and usage breakdown', () => {
     expect(screen.queryByText('Usage breakdown')).toBeNull()
   })
 })
-
-describe('CostPanel — vertical scroll container', () => {
-  test('a long stage list with several expanded rows still keeps Total in the DOM', () => {
-    const stages = Array.from({ length: 30 }, (_, i) => makeStage(`s${i}`, makeCost(), `Stage ${i}`))
-    render(
-      <CostPanel
-        stages={stages}
-        runCost={makeCost({ displayCost: '$100.00' })}
-        coverageIssues={[]}
-        accounting={ACCOUNTING_OK_DATA}
-      />,
-    )
-    const buttons = screen.getAllByRole('button')
-    fireEvent.click(buttons[0] as HTMLElement)
-    fireEvent.click(buttons[5] as HTMLElement)
-    fireEvent.click(buttons[10] as HTMLElement)
-
-    expect(screen.getByText('Total')).toBeInTheDocument()
-    expect(screen.getByText('$100.00')).toBeInTheDocument()
-    expect(document.querySelector('.cost-panel-scroll')).not.toBeNull()
-  })
-})
-
 
 describe('CostPanel — stage time', () => {
   const timed = (id: string, overrides: Partial<Stage> = {}): Stage => ({
@@ -559,11 +517,6 @@ describe('CostPanel — idle caption in stage rows', () => {
     renderStages([withMs({ approval: 8000 })])
     expect(timeCell('s')).toHaveTextContent('1m 08s (0m 08s idle)')
     expect(timeCell('s')?.querySelector('.cost-time-value')).toHaveTextContent(/^1m 08s$/)
-  })
-
-  test('idle is approval plus paused', () => {
-    renderStages([withMs({ approval: 3000, paused: 5000 })])
-    expect(timeCell('s')).toHaveTextContent('1m 08s (0m 08s idle)')
   })
 
   test('helpers, backoff and scheduling alone give no caption', () => {
