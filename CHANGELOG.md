@@ -961,7 +961,7 @@ Set `repeat: true` in `flow.yaml` to restart a successful flow in a new run, or
 set `max_cycles` and `keep_runs` to limit the passes and retain recent successful
 runs. afm reloads the flow between cycles, emits `flow_repeated` with cycle
 metadata for lifecycle hooks, and lets an open dashboard tab follow the new run.
-See [Repeat in flow.yaml](docs/flow-reference.md#repeat-run-successful-flows-again).
+See [Repeat in flow.yaml](docs/flow-reference.md#repeat--run-successful-flows-again).
 
 ## 2026-10-22
 

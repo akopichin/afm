@@ -21,7 +21,7 @@ point and resume later: AFM preserves the run's recorded progress.
 brew install --cask akopichin/afm/afm
 ```
 
-The primary stable cask follows the 4.x line; older major versions have separate
+The primary stable cask follows the 4.x line; 1.x and 2.x have separate
 [maintenance casks](docs/releases.md#install-a-release-channel-with-homebrew).
 [GitHub Releases](https://github.com/akopichin/afm/releases) lists published versions.
 
@@ -262,7 +262,7 @@ More flows live in [`examples/`](examples/), including an
 [flow.yaml reference](https://akopichin.github.io/afm/flow-reference/). To go further:
 
 - [run a flow in its own Git worktree](docs/flow-reference.md#per-flow-git-worktrees);
-- [repeat a successful flow](docs/flow-reference.md#repeat-run-successful-flows-again) or
+- [repeat a successful flow](docs/flow-reference.md#repeat--run-successful-flows-again) or
   schedule prompts with [`/loop`](docs/loops.md);
 - send events to notifications or metrics with [lifecycle hooks](docs/lifecycle-hooks.md).
 

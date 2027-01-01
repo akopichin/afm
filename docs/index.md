@@ -70,7 +70,7 @@ A live dashboard comes up at `http://localhost:9876` (its URL is printed to the 
 Then head to **[Getting started](getting-started.md)** for the full walkthrough,
 or the **[flow.yaml reference](flow-reference.md)** for every field.
 
-The primary stable Homebrew cask is the **4.x** line; older major versions have
+The primary stable Homebrew cask is the **4.x** line; 1.x and 2.x have
 separate maintenance casks. See [releases and prereleases](releases.md) for channels
 and [GitHub Releases](https://github.com/akopichin/afm/releases) for the latest
 published version. On Linux, use the [prebuilt binary instructions](getting-started.md#installation).
