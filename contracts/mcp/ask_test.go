@@ -273,7 +273,18 @@ func TestReadAnswer_PartialInvalidOrMissingMeansNotYet(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, ok := ReadAnswer(dir, "planning", "q1")
-	if !ok || a.ID != "q1" || a.Answer != "yes" || !a.FromOptions {
+	if !ok || a.ID != "q1" || a.Answer != "yes" || !a.FromOptions || a.AutoAnswered {
+		t.Fatalf("answer = %+v ok=%v", a, ok)
+	}
+}
+
+func TestReadAnswer_KeepsTheAutoAnsweredMark(t *testing.T) {
+	dir := t.TempDir()
+	raw := []byte(`{"answer":"yes","auto_answered":true,"from_options":true,"id":"q1"}`)
+	if err := os.WriteFile(filepath.Join(dir, "planning.q1.answer.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := ReadAnswer(dir, "planning", "q1"); !ok || !a.AutoAnswered {
 		t.Fatalf("answer = %+v ok=%v", a, ok)
 	}
 }

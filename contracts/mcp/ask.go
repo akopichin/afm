@@ -300,13 +300,14 @@ func ReadAnswer(stageDir, phase, id string) (Answer, bool) {
 		return Answer{}, false
 	}
 	var probe struct {
-		Answer      *string `json:"answer"`
-		FromOptions bool    `json:"from_options"`
+		Answer       *string `json:"answer"`
+		FromOptions  bool    `json:"from_options"`
+		AutoAnswered bool    `json:"auto_answered"`
 	}
 	if err := json.Unmarshal(raw, &probe); err != nil || probe.Answer == nil {
 		return Answer{}, false
 	}
-	return Answer{ID: id, Answer: *probe.Answer, FromOptions: probe.FromOptions}, true
+	return Answer{ID: id, Answer: *probe.Answer, FromOptions: probe.FromOptions, AutoAnswered: probe.AutoAnswered}, true
 }
 
 // WaitForAnswer: ok=false with a nil error is a plain timeout.
