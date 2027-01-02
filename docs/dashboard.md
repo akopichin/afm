@@ -32,7 +32,8 @@ each one once. The server sends a heartbeat every 30 seconds. If a visible tab
 has heard nothing for 45 seconds, it treats the connection as dead and opens a
 new one without waiting for the old one to close. A tab that received a message
 recently keeps its connection, so an ordinary switch between tabs does not
-reconnect. An agent action shows the same text in the Feed and in the history;
+reconnect. The rows you have opened stay open and your reading position stays
+where it was. An agent action shows the same text in the Feed and in the history;
 its length is limited by `executor.truncate_output` (no limit by default).
 
 ## After the run ends

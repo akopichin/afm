@@ -9,6 +9,7 @@ import (
 	implstagefiles "github.com/akopichin/afm-engine/testkit/orchestrator/stagefiles"
 
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http/httptest"
 	"os"
@@ -403,6 +404,41 @@ func TestReconstructAgentActions_LimitsTheTextLikeTheLiveEvent(t *testing.T) {
 		if !maps.Equal(got, tc.want) {
 			t.Errorf("limit %d: text lengths = %v, want %v", tc.limit, got, tc.want)
 		}
+	}
+}
+
+// The tail of a huge log starts in the middle of a line: the IDs still count from the beginning of the file.
+func TestReconstructAgentActions_IDIsThePlaceInTheWholeLog(t *testing.T) {
+	stageDir := t.TempDir()
+	action := `{"type":"assistant","message":{"content":[{"type":"text","text":"same"},{"type":"text","text":"same"}]}}` + "\r\n"
+	f, err := os.Create(filepath.Join(stageDir, "planning.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	// Sparse lines of 1 MiB before the actions, more of them than the tail that is read.
+	const lineSize = 1 << 20
+	first := int64(maxLogTailBytes + 2*lineSize)
+	for end := int64(lineSize); end <= first; end += lineSize {
+		if _, err := f.WriteAt([]byte("\n"), end-1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.WriteAt([]byte(action+action), first); err != nil {
+		t.Fatal(err)
+	}
+
+	var ids []string
+	for _, e := range reconstructAgentActions(filepath.Dir(stageDir), filepath.Base(stageDir), 0) {
+		ids = append(ids, e.Data.(map[string]string)["id"])
+	}
+	second := first + int64(len(action))
+	want := []string{
+		fmt.Sprintf("planning:%d:0", first), fmt.Sprintf("planning:%d:1", first),
+		fmt.Sprintf("planning:%d:0", second), fmt.Sprintf("planning:%d:1", second),
+	}
+	if !slices.Equal(ids, want) {
+		t.Errorf("IDs = %v, want %v", ids, want)
 	}
 }
 

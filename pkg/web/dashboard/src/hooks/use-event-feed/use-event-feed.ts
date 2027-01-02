@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SIGNIFICANT_EVENT_TYPES, type AfmEvent } from '../../types'
 import { parseAssistantActivity, type AssistantActivityEntry } from '../../types/assistant-activity'
 import { useRunEpoch } from '../use-run-epoch'
-import { EventBuffer, NO_ARRIVALS, type ArrivalCounts, type HistoryRead } from './event-buffer'
+import { EventBuffer, NO_ARRIVALS, type ArrivalCounts } from './event-buffer'
 
 const INITIAL_RECONNECT_DELAY_MS = 1000
 const MAX_RECONNECT_DELAY_MS = 10000
@@ -82,11 +82,11 @@ export function useEventFeed(
 
     function syncHistory() {
       readHistory('/api/events')
-        .then(({ rows, read }) => {
+        .then((history) => {
           if (cancelledFetch) return
           // Очередь событий входит в слияние, flush-таймер не нужен.
           stopFlushTimer()
-          const merged = buffer.merge(rows.map(toEvent), read)
+          const merged = buffer.merge(history.map(toEvent))
           setEvents(merged.events)
           setArrivals(buffer.arrivals())
           flushActivity()
@@ -219,13 +219,10 @@ function isActivityMessage(raw: unknown): raw is { type: string; data?: unknown 
 
 let nextReceipt = 0
 
-export async function readHistory(url: string): Promise<{ rows: unknown[]; read: HistoryRead }> {
-  const from = nextReceipt
+export async function readHistory(url: string): Promise<unknown[]> {
   const response = await fetch(url)
   const rows: unknown = response.ok ? await response.json() : []
-  // Сообщения, уже идущие по сокету, должны прийти раньше: у действий нет номера, копию узнаём только по live.
-  await new Promise((resolve) => setTimeout(resolve, FEED_FLUSH_MS))
-  return { rows: Array.isArray(rows) ? rows : [], read: { from, until: nextReceipt } }
+  return Array.isArray(rows) ? rows : []
 }
 
 export function toEvent(raw: unknown): AfmEvent {

@@ -7,6 +7,7 @@ older ones further down. Dates follow the commits that shipped each change.
 
 ### Fix:
 
+- Keep an opened series of tool calls open and your place in the Feed when you return to the tab. Every agent action and script line now has an id that is the same live and in the event history, so the Feed recognizes a row instead of comparing texts: repeated identical commands are always shown, each of them once. All actions of one agent message are now in the history; before, only the first one was.
 - Make the dashboard Feed catch up right after a laptop sleeps or you return to the tab. Missed events are now read as soon as the tab is visible or the network is back, and a connection that has been silent for 45 seconds (the server sends a heartbeat every 30) is replaced at once instead of after a couple of minutes. See [Feed after sleep or a hidden tab](docs/dashboard.md#feed-after-sleep-or-a-hidden-tab).
 - Stop long commands from showing twice in the Feed and repeated identical commands from disappearing. The event history now gives an agent action the same text as the live event, limited by `executor.truncate_output`, and merging the history no longer reorders or drops rows.
 - Make `afm run` in dashboard mode stop 5 seconds after the final result whether or not a tab is open, instead of waiting up to 2 more minutes for open tabs. The terminal line says so, and Ctrl+C stops at once. See [After the run ends](docs/dashboard.md#after-the-run-ends).

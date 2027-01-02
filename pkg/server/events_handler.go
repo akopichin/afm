@@ -114,7 +114,7 @@ func transitionToFeedEvents(t state.Transition) []feedEvent {
 }
 
 // Действия распределяются по времени равномерно между началом и концом фазы.
-// Текст режется по limit так же, как live-событие: ключ дедупа ленты включает текст.
+// Номер и текст те же, что у live-события: по номеру лента узнаёт копию.
 func reconstructAgentActions(runDir, stageID string, limit int) []feedEvent {
 	root, err := os.OpenRoot(runDir)
 	if err != nil {
@@ -123,7 +123,8 @@ func reconstructAgentActions(runDir, stageID string, limit int) []feedEvent {
 	defer root.Close()
 	var out []feedEvent
 	for _, p := range flow.Phases() {
-		lines, mtime, ok := readLogTail(root, path.Join(stageID, flow.PhaseJSONL(p)))
+		name := flow.PhaseJSONL(p)
+		lines, mtime, ok := readLogTail(root, path.Join(stageID, name))
 		if !ok || len(lines) == 0 {
 			continue
 		}
@@ -132,36 +133,18 @@ func reconstructAgentActions(runDir, stageID string, limit int) []feedEvent {
 		step := time.Second
 		start := end.Add(-time.Duration(len(lines)) * step)
 		for i, line := range lines {
-			toolName, detail, ok := implexecutor.ParseToolAction(line, 0)
-			if !ok {
-				continue
+			for n, action := range implexecutor.LineActions(line.text, limit) {
+				id := implexecutor.ActionID(name, line.offset, n)
+				out = append(out, feedEvent{
+					Type:      "agent_action",
+					StageID:   stageID,
+					Data:      map[string]string{"id": id, "tool": action.Tool, "detail": action.Detail},
+					Timestamp: start.Add(time.Duration(i) * step),
+				})
 			}
-			detail = limitActionText(toolName, detail, limit)
-			out = append(out, feedEvent{
-				Type:      "agent_action",
-				StageID:   stageID,
-				Data:      map[string]string{"tool": toolName, "detail": detail},
-				Timestamp: start.Add(time.Duration(i) * step),
-			})
 		}
 	}
 	return out
-}
-
-// Имя инструмента, под которым приходит текст агента.
-const agentTextTool = "text"
-
-// Правило live-публикации движка: текст агента и файловые инструменты не режутся, остальное режется по limit.
-// limit 0 — без ограничения.
-func limitActionText(tool, detail string, limit int) string {
-	switch tool {
-	case agentTextTool, "Write", "Edit", "Read", "Glob", "Grep":
-		return detail
-	}
-	if limit > 0 && len(detail) > limit {
-		return detail[:limit] + "..."
-	}
-	return detail
 }
 
 // 2400 gives headroom above the 2000 per-stage cap.
@@ -170,8 +153,13 @@ const maxLinesPerLog = 2400
 // Only the last lines are replayed anyway.
 const maxLogTailBytes = 64 << 20
 
+type logLine struct {
+	text   string
+	offset int64
+}
+
 // The agent writes the log, so it is read through runfile: no symlink, FIFO or oversize file.
-func readLogTail(root *os.Root, rel string) ([]string, time.Time, bool) {
+func readLogTail(root *os.Root, rel string) ([]logLine, time.Time, bool) {
 	f, info, err := runfile.Open(root, rel)
 	if err != nil {
 		return nil, time.Time{}, false
@@ -180,12 +168,20 @@ func readLogTail(root *os.Root, rel string) ([]string, time.Time, bool) {
 	offset := max(info.Size()-maxLogTailBytes, 0)
 	sc := bufio.NewScanner(io.NewSectionReader(f, offset, info.Size()-offset))
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	lines := make([]string, 0, maxLinesPerLog)
+	var start int64
+	next := offset
+	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		advance, line, err := bufio.ScanLines(data, atEOF)
+		start = next
+		next += int64(advance)
+		return advance, line, err
+	})
+	lines := make([]logLine, 0, maxLinesPerLog)
 	for skipPartial := offset > 0; sc.Scan(); skipPartial = false {
 		if skipPartial {
 			continue
 		}
-		lines = append(lines, sc.Text())
+		lines = append(lines, logLine{text: sc.Text(), offset: start})
 		if len(lines) > maxLinesPerLog {
 			lines = lines[1:]
 		}

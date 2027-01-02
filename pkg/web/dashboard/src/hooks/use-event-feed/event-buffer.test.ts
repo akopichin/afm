@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { AfmEvent } from '../../types'
+import { groupToolRuns, toFeedItems } from '../../components/feed-workspace/feed-view-model'
 import { toEvent } from './use-event-feed'
 import { EventBuffer, ingestKey, mergeCapped } from './event-buffer'
 
@@ -206,8 +207,6 @@ describe('event keys', () => {
   })
 })
 
-const statusOf = (e: AfmEvent) => (e.payload as { status: string }).status
-
 describe('mergeCapped positional merge', () => {
   const seqEvents = (from: number, to: number) =>
     Array.from({ length: to - from + 1 }, (_, i) => event('agent_action', null, 's1', from + i))
@@ -251,60 +250,14 @@ describe('mergeCapped positional merge', () => {
       expect(merged.map((e) => e.seq)).toEqual([1, 2, 3, 4])
     })
 
-    describe('F16: outlier anchors', () => {
-      const S = () => event('stage_status_changed', { status: 'running' })
-      const orderOf = (events: AfmEvent[]) =>
-        events.map((e) => (e.type === 'stage_status_changed' ? statusOf(e) : (e.payload as { n: number }).n))
+    describe('partly overlapping action windows', () => {
+      const orderOf = (events: AfmEvent[]) => events.map((e) => (e.payload as { n: number }).n)
       const act = (n: number) => event('agent_action', { n })
 
-      test('a seq-less status high in history but first in live does not drag older live actions', () => {
-        const h = [...plainEvents(901, 3212), S(), ...plainEvents(3213, 3300)]
-        const l = [S(), ...plainEvents(232, 900), ...plainEvents(901, 3300)]
-        const expected = [...plainEvents(232, 3212), S(), ...plainEvents(3213, 3300)]
-        expect(orderOf(mergeCapped(h, l, 10000))).toEqual(orderOf(expected))
-        expect(orderOf(mergeCapped(h, l, 1000))).toEqual(orderOf(expected).slice(-1000))
-      })
-
-      test('F15 repro: outlier status in live keeps live-only runs after history', () => {
-        const h = [...plainEvents(1004, 2964), S(), ...plainEvents(2965, 3000)]
-        const l = [...plainEvents(1304, 3000), ...plainEvents(3001, 3193), S(), ...plainEvents(3194, 3300)]
-        const expected = [...plainEvents(1004, 2964), S(), ...plainEvents(2965, 3300)]
-        expect(orderOf(mergeCapped(h, l, 10000))).toEqual(orderOf(expected))
-        expect(orderOf(mergeCapped(h, l, 1000))).toEqual(orderOf(expected).slice(-1000))
-      })
-
-      test('F17: a single outlier anchor is not trusted, live-only events go to the tail', () => {
-        const h = [...plainEvents(1004, 2964), S(), ...plainEvents(2965, 3000)]
-        const l = [...plainEvents(3002, 3193), S(), ...plainEvents(3194, 5000)]
-        const expected = [...plainEvents(1004, 2964), S(), ...plainEvents(2965, 3000), ...plainEvents(3002, 5000)]
-        expect(orderOf(mergeCapped(h, l, 10000))).toEqual(orderOf(expected))
-        expect(orderOf(mergeCapped(h, l, 2000))).toEqual(orderOf(expected).slice(-2000))
-      })
-
-      describe('F18: statuses are never anchors', () => {
-        const S1 = () => event('stage_status_changed', { status: 'paused' })
-        const S2 = () => event('stage_status_changed', { status: 'running' })
-        const history = () => [...plainEvents(1003, 2964), S1(), S2(), ...plainEvents(2965, 3000)]
-        const live = () => [...plainEvents(3003, 3193), S1(), S2(), ...plainEvents(3194, 5000)]
-        const expected = () => [...history(), ...plainEvents(3003, 5000)]
-
-        test('two shared statuses do not form a trusted chain', () => {
-          expect(orderOf(mergeCapped(history(), live(), 2000))).toEqual(orderOf(expected()).slice(-2000))
-        })
-
-        test('EventBuffer.merge gives the same order', () => {
-          const buffer = new EventBuffer()
-          for (const e of live()) buffer.push(e)
-          expect(orderOf(buffer.merge(history()).events)).toEqual(orderOf(expected()).slice(-10000))
-        })
-
-        test('status outliers do not break a genuine action chain', () => {
-          const a = S1()
-          const b = S2()
-          const h = [b, act(1), act(2), act(3), a]
-          const l = [a, act(0), act(1), b, act(2), act(9), act(3), act(10)]
-          expect(orderOf(mergeCapped(h, l, 100))).toEqual(['running', 0, 1, 2, 9, 3, 10, 'paused'])
-        })
+      test('a shared status between disjoint actions does not put old actions after new ones', () => {
+        const statusEvent = event('stage_status_changed', 'running', 's1', 7)
+        const merged = mergeCapped([act(1), statusEvent, act(2)], [act(4), statusEvent, act(5)], 100)
+        expect(orderOf(merged.filter((e) => e !== statusEvent))).toEqual([1, 2, 4, 5])
       })
 
       describe('F19: a single genuine action anchor is trusted', () => {
@@ -325,142 +278,104 @@ describe('mergeCapped positional merge', () => {
           )
         })
       })
-
-      test('duplicate seq-less keys do not crash', () => {
-        const h = [S(), act(1)]
-        const l = [S(), S(), act(1), act(2)]
-        expect(orderOf(mergeCapped(h, l, 100))).toEqual(['running', 1, 2])
-      })
-    })
-
-    describe('F15: out-of-order seq-less anchor', () => {
-      const S = () => event('stage_status_changed', { status: 'running' })
-      const orderOf = (events: AfmEvent[]) =>
-        events.map((e) => (e.type === 'stage_status_changed' ? 'S' : (e.payload as { n: number }).n))
-      const history = () => [...plainEvents(1004, 2964), S(), ...plainEvents(2965, 3000)]
-      const expected = () => [...plainEvents(1004, 2964), S(), ...plainEvents(2965, 3300)]
-
-      test('EventBuffer.merge gives the same order', () => {
-        const buffer = new EventBuffer()
-        for (const e of [...plainEvents(1304, 3000), ...plainEvents(3001, 3193), S(), ...plainEvents(3194, 3300)]) buffer.push(e)
-        expect(orderOf(buffer.merge(history()).events)).toEqual(orderOf(expected()))
-      })
-
-      test('two out-of-order anchors do not pull runs backwards', () => {
-        const a = event('stage_status_changed', { status: 'a' })
-        const b = event('stage_status_changed', { status: 'b' })
-        const h = [a, b, event('agent_action', { n: 1 }), event('agent_action', { n: 2 })]
-        const l = [event('agent_action', { n: 1 }), b, event('agent_action', { n: 2 }), event('agent_action', { n: 3 }), a, event('agent_action', { n: 4 })]
-        const merged = mergeCapped(h, l, 100)
-        expect(merged.map((e) => (e.type === 'stage_status_changed' ? statusOf(e) : (e.payload as { n: number }).n))).toEqual(['a', 'b', 1, 2, 3, 4])
-      })
     })
   })
 })
 
-// Одна буква — одно действие без номера: live получает номер приёма, история — время.
-describe.each(['agent_action', 'script_output'])('merging repeated %s rows without numbers', (type) => {
-  const live = (letter: string, stage = 's') => toEvent({ type, stage_id: stage, data: letter })
-  const history = (letters: string, stage = 's') =>
-    [...letters].map((data) => toEvent({ type, stage_id: stage, data, timestamp: '2027-01-02T10:00:00Z' }))
-  const letters = (events: AfmEvent[], stage = 's') => events.filter((e) => e.stageId === stage).map((e) => e.payload).join('')
+// Текст у всех действий один: различает их только номер.
+describe.each(['agent_action', 'script_output'])('merging %s rows by their ids', (type) => {
+  const row = (id: string, stage = 's') => ({ type, stage_id: stage, data: { id, detail: 'same' } })
+  const live = (...ids: string[]) => ids.map((id) => toEvent(row(id)))
+  const history = (...ids: string[]) => ids.map((id) => toEvent({ ...row(id), timestamp: '2027-01-02T10:00:00Z' }))
+  const idsOf = (events: AfmEvent[]) => events.map((e) => (e.payload as { id: string }).id)
   const bufferWith = (events: AfmEvent[], cap = 100) => {
     const buffer = new EventBuffer(cap)
     for (const e of events) buffer.push(e)
     return buffer
   }
-  const readDuring = (received: AfmEvent[]) => ({ from: received[0]?.receipt ?? Infinity, until: Infinity })
 
   test.each([
-    { name: 'nothing missed', before: 'AB', snapshot: 'AB', want: 'AB' },
-    { name: 'missed rows', before: 'AB', snapshot: 'ABAB', want: 'ABAB' },
-    { name: 'first load', before: '', snapshot: 'ABA', want: 'ABA' },
-    { name: 'empty history', before: 'AB', snapshot: '', want: 'AB' },
-    { name: 'a truncated snapshot keeps the older repeat', before: 'AXA', snapshot: 'XA', want: 'AXA' },
-    { name: 'a truncated snapshot with a missed row', before: 'AXA', snapshot: 'XAB', want: 'AXAB' },
-    { name: 'a row whose journal line is not written yet', before: 'ABC', snapshot: 'AB', want: 'ABC' },
-  ])('received before the request, $name: $before + $snapshot = $want', ({ before, snapshot, want }) => {
-    expect(letters(bufferWith([...before].map((l) => live(l))).merge(history(snapshot)).events)).toBe(want)
+    { name: 'nothing missed', shown: ['1', '2'], snapshot: ['1', '2'], want: ['1', '2'] },
+    { name: 'missed rows', shown: ['1', '4'], snapshot: ['1', '2', '3', '4'], want: ['1', '2', '3', '4'] },
+    { name: 'a truncated snapshot', shown: ['1', '2', '3'], snapshot: ['2', '3', '4'], want: ['1', '2', '3', '4'] },
+    { name: 'rows newer than the snapshot', shown: ['1', '3'], snapshot: ['1', '2'], want: ['1', '2', '3'] },
+    { name: 'empty history', shown: ['1', '2'], snapshot: [], want: ['1', '2'] },
+  ])('$name: each row once, in order', ({ shown, snapshot, want }) => {
+    expect(idsOf(bufferWith(live(...shown)).merge(history(...snapshot)).events)).toEqual(want)
   })
 
-  test.each([
-    { before: '', during: 'RAR', snapshot: 'RAR', want: 'RAR' },
-    { before: '', during: 'RAR', snapshot: 'AR', want: 'ARAR' },
-    { before: '', during: 'BAB', snapshot: 'AB', want: 'ABAB' },
-    { before: 'AB', during: 'BAB', snapshot: 'ABAB', want: 'ABABAB' },
-    { before: 'AB', during: 'AB', snapshot: 'AB', want: 'ABAB' },
-    { before: 'AAAB', during: 'B', snapshot: 'AAAB', want: 'AAABB' },
-    { before: '', during: '3R', snapshot: '1R2R', want: '1R2R3R' },
-    { before: '', during: '2R3', snapshot: '1R2R', want: '1R2R3' },
-    { before: '', during: 'R', snapshot: '1R2', want: '1R2R' },
-    { before: '1', during: 'R3', snapshot: '1R', want: '1R3' },
-    { before: 'R', during: 'R', snapshot: 'R', want: 'RR' },
-    { before: '', during: '12', snapshot: '', want: '12' },
-    { before: '1', during: '', snapshot: '12', want: '12' },
-  ])('feed $before, then $during during the read of $snapshot = $want', ({ before, during, snapshot, want }) => {
-    const shown = [...before].map((l) => live(l))
-    const received = [...during].map((l) => live(l))
+  test('a live copy that comes after the history adds nothing, a repeat with its own id does', () => {
+    const buffer = bufferWith([])
+    buffer.merge(history('1'))
 
-    expect(letters(bufferWith([...shown, ...received]).merge(history(snapshot), readDuring(received)).events)).toBe(want)
+    expect(buffer.push(live('1')[0]!)).toBe(false)
+    expect(buffer.push(live('2')[0]!)).toBe(true)
   })
 
-  test('two stages keep their own snapshot boundaries', () => {
-    const received = [...'RAR'].flatMap((l) => [live(l, 's'), live(l, 't')])
+  test('the same id in another stage is another row', () => {
+    const buffer = bufferWith(live('1'))
 
-    const { events } = bufferWith(received).merge([...history('RAR', 's'), ...history('AR', 't')], readDuring(received))
-
-    expect(letters(events, 's')).toBe('RAR')
-    expect(letters(events, 't')).toBe('ARAR')
+    expect(buffer.push(toEvent(row('1', 'other')))).toBe(true)
   })
 
-  test('a repeat received after the read is always new', () => {
-    const [duringRead, later] = [live('R'), live('R')]
-    const read = { from: duringRead.receipt!, until: later.receipt! }
+  test('history with nothing new keeps the shown array', () => {
+    const buffer = bufferWith(live('1', '2'))
+    const shown = buffer.merge(history('2', '1')).events
 
-    expect(letters(mergeCapped(history('RR'), [duringRead], 100, read))).toBe('RR')
-    expect(letters(mergeCapped(history('RR'), [duringRead, later], 100, read))).toBe('RRR')
+    expect(idsOf(shown)).toEqual(['1', '2'])
+    expect(buffer.merge(history('1', '2')).events).toBe(shown)
   })
 
-  test('a row replaced by its history copy keeps its receipt', () => {
-    const shown = live('A')
-
-    const { events } = bufferWith([shown]).merge(history('AB'))
-
-    expect(events.map((e) => [e.payload, e.receipt])).toEqual([['A', shown.receipt], ['B', undefined]])
-  })
-
-  test('rows received during the read take the last copies of the snapshot, not the missed ones', () => {
-    const received = [live('B'), live('A')]
-
-    const { events } = bufferWith(received).merge(history('ABA'), readDuring(received))
-
-    expect(events.map((e) => e.receipt)).toEqual([undefined, received[0]?.receipt, received[1]?.receipt])
-  })
-
-  test('the cap keeps the newest events', () => {
-    expect(letters(bufferWith([...'BAC'].map((l) => live(l)), 3).merge(history('DAB')).events)).toBe('BAC')
-  })
-
-  test('history with nothing new keeps the same array and publishes the queue', () => {
-    const buffer = bufferWith([...'AB'].map((l) => live(l)))
-    const shown = buffer.merge(history('BA')).events
-    expect(letters(shown)).toBe('AB')
-    expect(buffer.merge(history('AB')).events).toBe(shown)
-
-    buffer.push(live('A'))
-    expect(letters(buffer.merge(history('AB')).events)).toBe('ABA')
-    expect(buffer.flush()).toBeNull()
-  })
-
-  test('10000 repeated events on both sides merge quickly, each of them once', () => {
-    const payloads = Array.from({ length: 10000 }, (_, i) => `x${i % 50}`)
-    const shown = payloads.map((data) => live(data))
-    const snapshot = payloads.map((data) => toEvent({ type, stage_id: 's', data, timestamp: '2027-01-02T10:00:00Z' }))
+  test('10000 rows on both sides merge quickly', () => {
+    const ids = Array.from({ length: 10000 }, (_, i) => String(i))
+    const [snapshot, shown] = [history(...ids), live(...ids)]
     const started = performance.now()
 
-    const merged = mergeCapped(snapshot, shown, 10000, readDuring(shown.slice(5000)))
+    const merged = mergeCapped(snapshot, shown, 10000)
 
     expect(performance.now() - started).toBeLessThan(300)
-    expect(merged.map((e) => e.payload)).toEqual(payloads)
+    expect(idsOf(merged)).toEqual(ids)
+  })
+})
+
+describe('identical notices without an id', () => {
+  const notice = (timestamp?: string) => toEvent({ type: 'hook_failed', stage_id: 's', data: 'same', timestamp })
+
+  test('a second one that is not in the snapshot yet stays', () => {
+    expect(mergeCapped([notice('2027-01-02T10:00:00Z')], [notice(), notice()], 100)).toHaveLength(2)
+  })
+
+  test('a missed one is added', () => {
+    expect(mergeCapped([notice('2027-01-02T10:00:00Z'), notice('2027-01-02T10:00:01Z')], [notice()], 100)).toHaveLength(2)
+  })
+})
+
+// Время действий в истории приблизительное: она ставит заметку раньше действий, за которыми та пришла.
+describe('rows already shown never move', () => {
+  const action = (id: string, stageId = 's1') => event('agent_action', { id }, stageId)
+  const order = (events: AfmEvent[]) => events.map((e) => (e.payload as { id: string }).id).join(' ')
+  const shown = [action('a1'), action('a2'), note('n'), action('a3'), action('a4')]
+
+  test.each([
+    { name: 'a missed action goes last', history: [note('n'), ...['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => action(id))], want: 'a1 a2 n a3 a4 a5' },
+    { name: 'a missed action stays between its neighbours', history: [note('n'), ...['a0', 'a1', 'a2', 'a3', 'x', 'a4'].map((id) => action(id))], want: 'a0 a1 a2 n a3 x a4' },
+    { name: 'a missed note keeps the order of notes', history: [note('m'), note('n'), action('a1'), action('a2')], want: 'm a1 a2 n a3 a4' },
+  ])('$name', ({ history, want }) => {
+    expect(order(mergeCapped(history, shown, 100))).toBe(want)
+  })
+
+  test('an opened series after a note stays open when a missed action comes', () => {
+    const history = [note('n'), ...['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => action(id))]
+    const seriesKeys = (events: AfmEvent[]) =>
+      groupToolRuns(toFeedItems(events)).flatMap((row) => (row.kind === 'tools' ? [row.key] : []))
+
+    expect(seriesKeys(mergeCapped(history, shown, 100))).toEqual(seriesKeys(shown))
+  })
+
+  test('missed actions of parallel stages follow the rows of their own stage', () => {
+    const live = [action('a1', 'a'), action('b1', 'b'), action('a2', 'a'), action('b2', 'b'), action('a3', 'a')]
+    const history = [...['a1', 'a2', 'a3', 'a4'].map((id) => action(id, 'a')), ...['b1', 'b2', 'b3'].map((id) => action(id, 'b'))]
+
+    expect(order(mergeCapped(history, live, 100))).toBe('a1 b1 a2 b2 a3 a4 b3')
   })
 })

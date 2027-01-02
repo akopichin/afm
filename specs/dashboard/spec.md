@@ -126,22 +126,22 @@ When the tab becomes visible or the browser reports that the network is back, th
 history at once and add the missed events to the feed. The server sends a heartbeat every 30 s, so a connection that
 brought no message for more than 45 s is dead: the dashboard MUST open a new one without waiting for the old one to
 close, both when the tab returns and, within a few seconds, in a tab that stays visible. A connection that brought a
-message in the last 45 s MUST be kept. Late messages and the close of a replaced connection MUST change nothing. Every
-event MUST be shown, and once, except at one boundary: identical actions are matched in order with the history, so a
-repeated action is not lost, and a history that holds nothing new MUST leave the feed and its order as they are. An
-action has no event number. Whatever arrived before the history request was sent, and whatever was missed during sleep,
-MUST be shown exactly once. Of the actions that come in while the history is being read, those that repeat the end of
-the history are ambiguous: that identical sequence may be shown twice or may be missing until the next read; the rest
-of them are newer and MUST be added. Two more limits are accepted. The copy of an action that reaches the tab over the
-connection more than 80 ms after the history response may be shown twice. A repeated action missed during sleep may stay
-out of the feed of an open stage until the stage is opened again, when other stages have pushed the old rows of that
-stage out of the 10 000 events window of the feed. When afm has already exited the history cannot be read and the loaded feed MUST
-stay on the screen.
+message in the last 45 s MUST be kept. Late messages and the close of a replaced connection MUST change nothing. An
+agent action and a script line have an id that is the same in the live event and in the history and unique in the stage:
+the place of the action in the log of its phase, or a random id of the script line. Every event that the history
+returns (the last 10 000) MUST be shown once, whether it came live, from the history or both, in any order; repeated
+identical actions are separate rows. A row MUST keep its identity when a live event is replaced by its history copy or
+the history is read again, and rows already shown MUST keep their order: only the missed rows are inserted, among the
+rows of their own stage in the order of its log. So an opened series of tool calls stays open. A history that holds
+nothing new MUST leave the feed as it is. Notices without an id are matched by content, one to one. When afm has already
+exited the history cannot be read and the loaded feed MUST stay on the screen.
 
 Evidence: `afm:pkg/web/dashboard/src/hooks/use-event-feed/use-event-feed.ts` `useEventFeed`;
 `afm:pkg/web/dashboard/src/hooks/use-event-feed/event-buffer.ts` `EventBuffer.merge`;
 `afm:pkg/web/dashboard/src/hooks/use-event-feed/use-event-feed.wake.test.ts`;
-`afm:pkg/web/dashboard/src/hooks/use-event-feed/event-buffer.test.ts`.
+`afm:pkg/web/dashboard/src/hooks/use-event-feed/event-buffer.test.ts`;
+`afm:pkg/web/dashboard/src/components/feed-workspace/feed-live-keys.test.ts`;
+`afm:cmd/afm/run_live_history_test.go` `TestLiveAndHistory_GiveTheSameAgentActions`.
 
 #### Scenario: DASH-S15 — Missed events appear when the tab is shown again
 - GIVEN a hidden tab whose connection went silent while the run published events
@@ -177,8 +177,12 @@ Evidence: `afm:pkg/web/dashboard/src/hooks/use-event-feed/use-event-feed.ts` `us
 - GIVEN an agent runs the same command several times, some of them before the history request was sent or while the
   connection is dead
 - WHEN the user returns to the tab
-- THEN the feed of the stage shows the command as many times as it was run; only a sequence that repeats the end of
-  the history and arrived while the history was being read may be shown twice or be missing until the next read
+- THEN the feed of the stage shows the command as many times as it was run
+
+#### Scenario: DASH-S28 — Shown rows stay where they are
+- GIVEN a feed with a note between two series of tool calls, the second one opened
+- WHEN the dashboard reads a history that puts the note elsewhere and has one more action
+- THEN the action is added at the end, the other rows keep their order and the second series stays open
 
 #### Scenario: DASH-S21 — Returning to the tab after afm has exited keeps the feed
 - GIVEN a tab with a loaded feed whose afm process has exited
@@ -188,11 +192,11 @@ Evidence: `afm:pkg/web/dashboard/src/hooks/use-event-feed/use-event-feed.ts` `us
 ### Requirement: DASH-R06 — An agent action has the same text live and in the history
 The event history MUST give an agent action the same text as the live event: a command or another tool's detail is
 limited by `executor.truncate_output` and is complete when it is 0, the default; the agent's own text and file names
-are never cut. Otherwise the dashboard would take the two copies for different events and show the action twice.
+are never cut. Otherwise the text of a row would depend on how the tab received it.
 
 Evidence: `afm:pkg/server/events_handler.go` `reconstructAgentActions`; `afm:cmd/afm/run.go` `executeFlow`;
 `afm:pkg/server/events_handler_test.go` `TestReconstructAgentActions_LimitsTheTextLikeTheLiveEvent`;
-`afm:cmd/afm/run_live_history_test.go` `TestLiveAndHistory_GiveAgentActionsTheSameText`.
+`afm:cmd/afm/run_live_history_test.go` `TestLiveAndHistory_GiveTheSameAgentActions`.
 
 #### Scenario: DASH-S22 — A long command is shown once after the history is read again
 - GIVEN the feed received a command longer than 200 characters live and `executor.truncate_output` is not set

@@ -1,9 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { useStageEvents } from './use-stage-events'
-import { toEvent, useEventFeed } from '../use-event-feed'
+import { toEvent } from '../use-event-feed'
 import { EventBuffer } from '../use-event-feed/event-buffer'
-import { FEED_FLUSH_MS } from '../use-event-feed/use-event-feed'
 import type { AfmEvent } from '../../types'
 
 const ev = (stage: string, seq: number): AfmEvent => ({
@@ -22,8 +21,8 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve }
 }
 
-// История сливается не сразу после ответа: без ожидания проверка «ответ отброшен» прошла бы сама собой.
-const historyMerged = () => new Promise((resolve) => setTimeout(resolve, FEED_FLUSH_MS * 2))
+// Ответ разбирается за несколько микрозадач: без ожидания проверка «ответ отброшен» прошла бы сама собой.
+const historyMerged = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('useStageEvents', () => {
   it('returns the fetched per-stage history merged with live global events', async () => {
@@ -249,107 +248,20 @@ describe('useStageEvents', () => {
     expect(result.current.map((e) => e.seq)).toEqual([1, 4])
   })
 
-  // Одна буква — одно действие без номера.
-  describe('repeated actions without numbers', () => {
-    const action = (data: string) => ({ type: 'agent_action', stage_id: 's1', data })
-    const stored = (letters: string) => [...letters].map((data) => ({ ...action(data), timestamp: '2026-01-01T00:00:00.000Z' }))
-    const received = (letters: string) => [...letters].map((data) => toEvent(action(data)))
-    const letters = (events: AfmEvent[]) => events.map((e) => e.payload).join('')
-    const answer = (rows: unknown[]) => ({ ok: true, json: async () => rows }) as Response
-    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
-    const renderStage = (window: AfmEvent[]) =>
-      renderHook(({ events }) => useStageEvents('s1', events, 'run-a'), { initialProps: { events: window } })
+  it('shows repeated actions once each after the global feed reads what was missed', async () => {
+    const action = (id: string) => ({ type: 'agent_action', stage_id: 's1', data: { id, detail: 'same' } })
+    const stored = (...ids: string[]) => ids.map((id) => ({ ...action(id), timestamp: '2026-01-01T00:00:00.000Z' }))
+    const idsOf = (events: AfmEvent[]) => events.map((e) => (e.payload as { id: string }).id)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(stored('1', '2'))))
+    const buffer = new EventBuffer()
+    buffer.push(toEvent(action('2')))
+    const { result, rerender } = renderHook(({ events }) => useStageEvents('s1', events, 'run-a'), { initialProps: { events: buffer.flush()! } })
+    await waitFor(() => expect(idsOf(result.current)).toEqual(['1', '2']))
 
-    beforeEach(() => {
-      vi.useFakeTimers()
-    })
-    afterEach(() => {
-      vi.useRealTimers()
-      vi.unstubAllGlobals()
-    })
+    buffer.push(toEvent(action('4')))
+    rerender({ events: buffer.merge(stored('2', '3', '4').map(toEvent)).events })
 
-    it('adds a repeat received after the history was read and keeps the earlier matches', async () => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(answer(stored('RR')))
-      const window = received('R')
-      const { result, rerender } = renderStage(window)
-      await advance(FEED_FLUSH_MS)
-      expect(letters(result.current)).toBe('RR')
-
-      rerender({ events: [...window, ...received('R')] })
-
-      expect(letters(result.current)).toBe('RRR')
-    })
-
-    it('shows once an action whose live copy comes shortly after the history response', async () => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(answer(stored('A')))
-      const { result, rerender } = renderStage([])
-      await advance(20)
-      rerender({ events: received('A') })
-      await advance(FEED_FLUSH_MS)
-
-      expect(letters(result.current)).toBe('A')
-    })
-
-    it('keeps a live repeat after the global feed re-reads a history without the older rows', async () => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(answer(stored('RX')))
-      const buffer = new EventBuffer()
-      received('X').forEach((e) => buffer.push(e))
-      const { result, rerender } = renderStage(buffer.flush()!)
-      await advance(FEED_FLUSH_MS)
-      received('R').forEach((e) => buffer.push(e))
-
-      rerender({ events: buffer.merge(stored('XRZ').map(toEvent)).events })
-
-      expect(letters(result.current)).toBe('RXRZ')
-    })
-
-    it.each([
-      { snapshot: 'BBA', duringRead: 'BBA', journal: 'BBABBB' },
-      { snapshot: 'BBA', duringRead: '', journal: 'BBABBB' },
-      { snapshot: 'ABA', duringRead: 'BA', journal: 'ABA' },
-    ])('snapshot $snapshot, $duringRead received during its read: the global feed then reads $journal', async ({ snapshot, duringRead, journal }) => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(answer(stored(snapshot)))
-      const buffer = new EventBuffer()
-      const { result, rerender } = renderStage([])
-      received(duringRead).forEach((e) => buffer.push(e))
-      rerender({ events: buffer.flush() ?? [] })
-      await advance(FEED_FLUSH_MS)
-      expect(letters(result.current)).toBe(snapshot)
-
-      rerender({ events: buffer.merge(stored(journal).map(toEvent)).events })
-
-      expect(letters(result.current)).toBe(journal)
-    })
-
-    it('follows the global feed: its later first history and the rows missed during sleep come once', async () => {
-      vi.stubGlobal('WebSocket', class { close() {} })
-      let journal = 'A'
-      let answerGlobal = () => {}
-      vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
-        const response = answer(stored(journal))
-        if (String(url).includes('?stage=')) return Promise.resolve(response)
-        return new Promise((resolve) => { answerGlobal = () => resolve(response) })
-      })
-      const { result } = renderHook(() => {
-        const feed = useEventFeed('/ws', 'run-a').events
-        return { feed, stage: useStageEvents('s1', feed, 'run-a') }
-      })
-      await advance(FEED_FLUSH_MS)
-      expect(letters(result.current.stage)).toBe('A')
-      expect(letters(result.current.feed)).toBe('')
-
-      answerGlobal()
-      await advance(FEED_FLUSH_MS)
-      expect(letters(result.current.feed)).toBe('A')
-      expect(letters(result.current.stage)).toBe('A')
-
-      journal = 'ABA'
-      act(() => { window.dispatchEvent(new Event('online')) })
-      answerGlobal()
-      await advance(FEED_FLUSH_MS)
-      expect(letters(result.current.feed)).toBe('ABA')
-      expect(letters(result.current.stage)).toBe('ABA')
-    })
+    expect(idsOf(result.current)).toEqual(['1', '2', '3', '4'])
   })
 
   describe('positional merge of a truncated history with the live window', () => {
@@ -413,69 +325,6 @@ describe('useStageEvents', () => {
       expect(result.current).toHaveLength(2000)
       expect(result.current[0]?.seq).toBe(1006)
       expect(result.current[1999]?.seq).toBe(3005)
-    })
-
-    it('F15: an out-of-order seq-less status keeps history order and live-only runs after history', async () => {
-      const t = '2026-01-01T00:00:00.000Z'
-      const rawStatus = { type: 'stage_status_changed', stage_id: 's1', data: { status: 'running' }, timestamp: t }
-      const liveStatus: AfmEvent = { type: 'stage_status_changed', stageId: 's1', payload: { status: 'running' }, timestamp: t }
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify([...rawNoSeq(1004, 2964), rawStatus, ...rawNoSeq(2965, 3000)])))
-      const live = [...liveNoSeq(1304, 3193), liveStatus, ...liveNoSeq(3194, 3300)]
-      const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
-      // The live tail already holds 3300 before history arrives.
-      await waitFor(() => {
-        const order = result.current.map((e) => (e.type === 'stage_status_changed' ? 'S' : nOf(e)))
-        const pos = order.indexOf('S')
-        expect(pos).toBeGreaterThanOrEqual(0)
-        expect(order.slice(pos + 1)).toEqual(Array.from({ length: 3300 - 2965 + 1 }, (_, i) => 2965 + i))
-      })
-    })
-
-    it('F16: a seq-less status high in history but first in live keeps older live actions before history', async () => {
-      const t = '2026-01-01T00:00:00.000Z'
-      const rawStatus = { type: 'stage_status_changed', stage_id: 's1', data: { status: 'running' }, timestamp: t }
-      const liveStatus: AfmEvent = { type: 'stage_status_changed', stageId: 's1', payload: { status: 'running' }, timestamp: t }
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify([...rawNoSeq(3001, 3212), rawStatus, ...rawNoSeq(3213, 3300)])))
-      const live = [liveStatus, ...liveNoSeq(2832, 3300)]
-      const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
-      await waitFor(() => {
-        const order = result.current.map((e) => (e.type === 'stage_status_changed' ? 'S' : nOf(e)))
-        const pos = order.indexOf('S')
-        expect(order.slice(pos)).toEqual(['S', ...Array.from({ length: 3300 - 3213 + 1 }, (_, i) => 3213 + i)])
-        const nums = order.filter((x): x is number => x !== 'S')
-        expect(nums[0]).toBe(2832)
-        expect(nums.every((n, i) => i === 0 || n > (nums[i - 1] as number))).toBe(true)
-      })
-    })
-
-    it('F17: a single outlier anchor keeps live-only events in the tail after history', async () => {
-      const t = '2026-01-01T00:00:00.000Z'
-      const rawStatus = { type: 'stage_status_changed', stage_id: 's1', data: { status: 'running' }, timestamp: t }
-      const liveStatus: AfmEvent = { type: 'stage_status_changed', stageId: 's1', payload: { status: 'running' }, timestamp: t }
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify([...rawNoSeq(1004, 2964), rawStatus, ...rawNoSeq(2965, 3000)])))
-      const live = [...liveNoSeq(3002, 3193), liveStatus, ...liveNoSeq(3194, 5000)]
-      const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
-      await waitFor(() => {
-        const order = result.current.map((e) => (e.type === 'stage_status_changed' ? 'S' : nOf(e)))
-        expect(order).toEqual([3000, ...Array.from({ length: 5000 - 3002 + 1 }, (_, i) => 3002 + i)])
-      })
-      expect(result.current).toHaveLength(2000)
-    })
-
-    it('F18: two shared status events do not displace live-only events from the tail', async () => {
-      const t = '2026-01-01T00:00:00.000Z'
-      const raw = (status: string) => ({ type: 'stage_status_changed', stage_id: 's1', data: { status }, timestamp: t })
-      const live_ = (status: string): AfmEvent => ({ type: 'stage_status_changed', stageId: 's1', payload: { status }, timestamp: t })
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(JSON.stringify([...rawNoSeq(1003, 2964), raw('paused'), raw('running'), ...rawNoSeq(2965, 3000)])),
-      )
-      const live = [...liveNoSeq(3003, 3193), live_('paused'), live_('running'), ...liveNoSeq(3194, 5000)]
-      const { result } = renderHook(() => useStageEvents('s1', live, 'run-a'))
-      await waitFor(() => {
-        const order = result.current.map((e) => (e.type === 'stage_status_changed' ? 'S' : nOf(e)))
-        expect(order).toEqual([2999, 3000, ...Array.from({ length: 5000 - 3003 + 1 }, (_, i) => 3003 + i)])
-      })
-      expect(result.current).toHaveLength(2000)
     })
 
     it('F19: a single genuine action anchor keeps older live actions before history', async () => {

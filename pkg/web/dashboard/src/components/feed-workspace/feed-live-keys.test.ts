@@ -80,3 +80,13 @@ describe('keys of live events without seq', () => {
     expect(headShift(rowKeys(texts), rowKeys(texts.slice(2)))).toBe(2)
   })
 })
+
+it.each(['agent_action', 'script_output'])('the key of %s is the same live and in every read of the history', (type) => {
+  // Время действия в истории приблизительное и меняется с каждым новым чтением.
+  const row = (timestamp?: string) => toEvent({ type, stage_id: 's1', data: { id: 'implementation:10:0', detail: 'same' }, timestamp })
+
+  const [live, first, second] = [row(), row('2026-01-01T10:00:00Z'), row('2026-01-01T10:00:07Z')].map((e) => keysOf([e]))
+
+  expect(first).toEqual(live)
+  expect(second).toEqual(live)
+})

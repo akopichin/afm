@@ -15,7 +15,7 @@ import (
 	"github.com/akopichin/afm/contracts/flow"
 )
 
-type feedAction struct{ Tool, Detail string }
+type feedAction struct{ ID, Tool, Detail string }
 
 // Агент ждёт файл go: вкладка успевает подключиться и получить действия живыми.
 const liveHistoryAgent = `#!/bin/sh
@@ -25,7 +25,7 @@ long=$(printf 'x%.0s' $(seq 1 300))
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"%s"}}]}}\n' "$long"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebSearch","input":{"query":"%s"}}]}}\n' "$long"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"%s"}}]}}\n' "$long"
-printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$long"
+printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s"},{"type":"tool_use","name":"Bash","input":{"command":"%s"}}]}}\n' "$long" "$long"
 echo '# ok' > "$AFM_STAGE_DIR/execution_summary.md"
 `
 
@@ -35,7 +35,7 @@ func agentActions(events []struct {
 }) []feedAction {
 	var out []feedAction
 	for _, e := range events {
-		var d struct{ Tool, Detail string }
+		var d struct{ ID, Tool, Detail string }
 		if e.Type == "agent_action" && json.Unmarshal(e.Data, &d) == nil {
 			out = append(out, feedAction(d))
 		}
@@ -43,8 +43,8 @@ func agentActions(events []struct {
 	return out
 }
 
-// Ключ дедупа ленты включает текст действия: live и история обязаны отдавать его одинаково при любом пределе.
-func TestLiveAndHistory_GiveAgentActionsTheSameText(t *testing.T) {
+// Лента узнаёт копию действия по номеру: live и история обязаны отдавать номер и текст одинаково при любом пределе.
+func TestLiveAndHistory_GiveTheSameAgentActions(t *testing.T) {
 	for _, limit := range []int{0, 50} {
 		t.Run(fmt.Sprintf("truncate_output=%d", limit), func(t *testing.T) {
 			fx := newExitOnFailFixture(t)
@@ -94,7 +94,7 @@ stages:
 				liveDone := make(chan struct{})
 				go func() {
 					defer close(liveDone)
-					for len(live) < 4 {
+					for len(live) < 5 {
 						_ = ws.SetReadDeadline(time.Now().Add(loopTestTimeout))
 						var e struct {
 							Type string          `json:"type"`
@@ -131,7 +131,7 @@ stages:
 					t.Fatal(err)
 				}
 				got := agentActions(history)
-				if len(live) != 4 || !slices.Equal(got, live) {
+				if len(live) != 5 || live[0].ID == "" || live[0].ID == live[4].ID || !slices.Equal(got, live) {
 					t.Errorf("history actions differ from live ones (limit %d)\nlive:    %v\nhistory: %v", limit, live, got)
 				}
 			})

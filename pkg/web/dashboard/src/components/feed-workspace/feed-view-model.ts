@@ -4,6 +4,7 @@ import { stepTooltip, type ExecutorLabel } from '../../lib/executor-label'
 import { presentVerifyStep } from '../../lib/verify-step'
 import { NO_SCOPE_NAMES, noticeText, type BudgetScopeNames } from '../../lib/budget-format'
 import { parseBudgetNotice } from '../../types/budget'
+import { actionId } from '../../hooks/use-event-feed'
 
 // Каждое реальное событие из events.jsonl превращается в FeedItem.
 
@@ -544,10 +545,12 @@ export function formatEventGap(tsMs: number, prevTsMs: number): string {
   return `${Math.floor(diffSec / 86400)}d`
 }
 
-// У live-события без seq это номер приёма, а не позиция, сдвигающаяся при вытеснении.
+// Ключ не меняется, когда live-событие заменяет копия из истории и когда старые события вытесняются.
 function itemKeyBase(event: AfmEvent, dedupeId: string | undefined): string {
   if (event.seq !== undefined) return `seq:${event.seq}`
   if (dedupeId !== undefined) return dedupeId
+  const id = actionId(event)
+  if (id !== undefined) return `${event.type}|${event.stageId}|${id}`
   if (event.receipt !== undefined) return `live:${event.receipt}`
   return `${event.timestamp}|${event.type}|${event.stageId}`
 }

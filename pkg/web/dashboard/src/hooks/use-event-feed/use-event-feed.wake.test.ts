@@ -23,7 +23,9 @@ class SleepySocket {
   }
 }
 
-const missed = { type: 'agent_action', stage_id: 's1', data: { tool: 'Bash', detail: 'while asleep' }, timestamp: '2027-01-02T10:00:00Z' }
+const action = (id: string) => ({ type: 'agent_action', stage_id: 's1', data: { id, tool: 'Bash', detail: 'same' } })
+const stored = (...ids: string[]) => ids.map((id) => ({ ...action(id), timestamp: '2027-01-02T10:00:00Z' }))
+const missed = stored('missed')[0]!
 
 function showTab() {
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
@@ -145,35 +147,22 @@ describe('useEventFeed after sleep', () => {
     expect(result.current.events.map((e) => e.payload)).toEqual([missed.data])
   })
 
-  test('a live copy that arrives shortly after the history response is one row', async () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useEventFeed('/ws', 'run-a'))
-    act(() => SleepySocket.instances[0]!.onopen?.())
-    await act(() => vi.advanceTimersByTimeAsync(FEED_FLUSH_MS))
-    history = [missed]
-
-    act(showTab)
-    await act(() => vi.advanceTimersByTimeAsync(20))
-    act(() => SleepySocket.instances[0]!.emitMessage({ type: 'agent_action', stage_id: 's1', data: missed.data }))
-    await act(() => vi.advanceTimersByTimeAsync(200))
-
-    expect(result.current.events.map((e) => e.payload)).toEqual([missed.data])
-  })
-
-  test('a repeat that arrived while the history was being read is kept', async () => {
+  test('actions received while the history is read or after it are one row each', async () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useEventFeed('/ws', 'run-a'))
     await act(() => vi.advanceTimersByTimeAsync(FEED_FLUSH_MS))
-    const action = (data: string) => ({ type: 'agent_action', stage_id: 's1', data })
-    history = [action('1'), action('R'), action('2'), action('R')].map((e) => ({ ...e, timestamp: missed.timestamp }))
+    history = stored('1', '2')
     act(() => SleepySocket.instances[0]!.onopen?.())
+    act(() => SleepySocket.instances[0]!.emitMessage(action('2')))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+
     act(() => {
+      SleepySocket.instances[0]!.emitMessage(action('1'))
       SleepySocket.instances[0]!.emitMessage(action('3'))
-      SleepySocket.instances[0]!.emitMessage(action('R'))
     })
-    await act(() => vi.advanceTimersByTimeAsync(FEED_FLUSH_MS * 2))
+    await act(() => vi.advanceTimersByTimeAsync(FEED_FLUSH_MS))
 
-    expect(result.current.events.map((e) => e.payload)).toEqual(['1', 'R', '2', 'R', '3', 'R'])
+    expect(result.current.events.map((e) => e.payload)).toEqual(stored('1', '2', '3').map((e) => e.data))
   })
 
   test('history reads finishing in reverse order keep every row and their order', async () => {
@@ -185,17 +174,14 @@ describe('useEventFeed after sleep', () => {
     act(showTab)
     // Чтения: монтирование, открытие сокета, возврат на вкладку.
     expect(reads).toHaveLength(3)
-    const action = (data: string) => ({ type: 'agent_action', stage_id: 's1', data, timestamp: missed.timestamp })
-    const shown = () => result.current.events.map((e) => e.payload)
 
-    reads[2]!(['1', 'R', '2', 'R'].map(action))
-    await act(() => vi.advanceTimersByTimeAsync(FEED_FLUSH_MS * 2))
-    expect(shown()).toEqual(['1', 'R', '2', 'R'])
+    reads[2]!(stored('1', '2', '3'))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    reads[0]!(stored('1', '2'))
+    reads[1]!(stored('1', '2'))
+    await act(() => vi.advanceTimersByTimeAsync(0))
 
-    reads[0]!(['1', 'R'].map(action))
-    reads[1]!(['1', 'R'].map(action))
-    await act(() => vi.advanceTimersByTimeAsync(FEED_FLUSH_MS * 2))
-    expect(shown()).toEqual(['1', 'R', '2', 'R'])
+    expect(result.current.events.map((e) => e.payload)).toEqual(stored('1', '2', '3').map((e) => e.data))
   })
 
   test('the feed stays when the history cannot be read after afm exited', async () => {
