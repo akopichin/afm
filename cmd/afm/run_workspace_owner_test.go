@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	implstate "github.com/akopichin/afm-engine/engine/inspection/state"
 	"github.com/akopichin/afm/contracts/config"
@@ -37,9 +38,7 @@ func TestExecuteFlow_ClosesTheWorkspaceOnceAfterTheRunClosed(t *testing.T) {
 	}
 	noTab := false
 	cfg := config.Config{Server: config.ServerConfig{Port: &port, OpenBrowser: &noTab}}
-	prevDrain := drainDashboard
-	drainDashboard = func(context.Context, func() int) {}
-	t.Cleanup(func() { drainDashboard = prevDrain })
+	setDashboardExitGrace(t, time.Millisecond)
 	ws := &observedWorkspace{onClose: func() string {
 		dirs := fx.runDirs()
 		if len(dirs) != 1 {

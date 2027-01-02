@@ -73,7 +73,7 @@ func (s *Server) reconstructEventHistory(stageID string) ([]feedEvent, error) {
 		if stageID != "" && id != stageID {
 			continue
 		}
-		out = append(out, reconstructAgentActions(s.runDir, id)...)
+		out = append(out, reconstructAgentActions(s.runDir, id, s.truncateOutput)...)
 	}
 
 	out = append(out, reconstructNotices(s.runDir, stageID, s.commandName)...)
@@ -114,7 +114,8 @@ func transitionToFeedEvents(t state.Transition) []feedEvent {
 }
 
 // Действия распределяются по времени равномерно между началом и концом фазы.
-func reconstructAgentActions(runDir, stageID string) []feedEvent {
+// Текст режется по limit так же, как live-событие: ключ дедупа ленты включает текст.
+func reconstructAgentActions(runDir, stageID string, limit int) []feedEvent {
 	root, err := os.OpenRoot(runDir)
 	if err != nil {
 		return nil
@@ -131,10 +132,11 @@ func reconstructAgentActions(runDir, stageID string) []feedEvent {
 		step := time.Second
 		start := end.Add(-time.Duration(len(lines)) * step)
 		for i, line := range lines {
-			toolName, detail, ok := implexecutor.ParseToolAction(line, 200)
+			toolName, detail, ok := implexecutor.ParseToolAction(line, 0)
 			if !ok {
 				continue
 			}
+			detail = limitActionText(toolName, detail, limit)
 			out = append(out, feedEvent{
 				Type:      "agent_action",
 				StageID:   stageID,
@@ -144,6 +146,22 @@ func reconstructAgentActions(runDir, stageID string) []feedEvent {
 		}
 	}
 	return out
+}
+
+// Имя инструмента, под которым приходит текст агента.
+const agentTextTool = "text"
+
+// Правило live-публикации движка: текст агента и файловые инструменты не режутся, остальное режется по limit.
+// limit 0 — без ограничения.
+func limitActionText(tool, detail string, limit int) string {
+	switch tool {
+	case agentTextTool, "Write", "Edit", "Read", "Glob", "Grep":
+		return detail
+	}
+	if limit > 0 && len(detail) > limit {
+		return detail[:limit] + "..."
+	}
+	return detail
 }
 
 // 2400 gives headroom above the 2000 per-stage cap.

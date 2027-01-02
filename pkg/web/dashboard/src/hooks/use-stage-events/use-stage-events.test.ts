@@ -1,6 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStageEvents } from './use-stage-events'
+import { toEvent, useEventFeed } from '../use-event-feed'
+import { EventBuffer } from '../use-event-feed/event-buffer'
+import { FEED_FLUSH_MS } from '../use-event-feed/use-event-feed'
 import type { AfmEvent } from '../../types'
 
 const ev = (stage: string, seq: number): AfmEvent => ({
@@ -18,6 +21,9 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   })
   return { promise, resolve }
 }
+
+// История сливается не сразу после ответа: без ожидания проверка «ответ отброшен» прошла бы сама собой.
+const historyMerged = () => new Promise((resolve) => setTimeout(resolve, FEED_FLUSH_MS * 2))
 
 describe('useStageEvents', () => {
   it('returns the fetched per-stage history merged with live global events', async () => {
@@ -64,7 +70,7 @@ describe('useStageEvents', () => {
 
     await act(async () => {
       a.resolve(new Response(JSON.stringify([{ type: 'agent_action', stage_id: 'a', seq: 1, timestamp: '2026-01-01T00:00:00.000Z' }])))
-      await a.promise
+      await historyMerged()
     })
     expect(result.current.length).toBe(1)
     expect(result.current[0]?.stageId).toBe('b')
@@ -110,7 +116,7 @@ describe('useStageEvents', () => {
       pending.resolve(
         new Response(JSON.stringify([{ type: 'agent_action', stage_id: 's1', seq: 1, timestamp: '2026-01-01T00:00:00.001Z' }])),
       )
-      await pending.promise
+      await historyMerged()
     })
     // Поздний резолв после переключения на null отбрасывается.
     expect(result.current).toEqual([])
@@ -195,7 +201,7 @@ describe('useStageEvents', () => {
 
     await act(async () => {
       a.resolve(new Response(JSON.stringify([{ type: 'agent_action', stage_id: 's1', seq: 1, timestamp: '2026-01-01T00:00:00.000Z' }])))
-      await a.promise
+      await historyMerged()
     })
     expect(result.current.map((e) => e.type)).toEqual(['approved'])
   })
@@ -242,6 +248,110 @@ describe('useStageEvents', () => {
     expect(result.current).not.toBe(before)
     expect(result.current.map((e) => e.seq)).toEqual([1, 4])
   })
+
+  // Одна буква — одно действие без номера.
+  describe('repeated actions without numbers', () => {
+    const action = (data: string) => ({ type: 'agent_action', stage_id: 's1', data })
+    const stored = (letters: string) => [...letters].map((data) => ({ ...action(data), timestamp: '2026-01-01T00:00:00.000Z' }))
+    const received = (letters: string) => [...letters].map((data) => toEvent(action(data)))
+    const letters = (events: AfmEvent[]) => events.map((e) => e.payload).join('')
+    const answer = (rows: unknown[]) => ({ ok: true, json: async () => rows }) as Response
+    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+    const renderStage = (window: AfmEvent[]) =>
+      renderHook(({ events }) => useStageEvents('s1', events, 'run-a'), { initialProps: { events: window } })
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    it('adds a repeat received after the history was read and keeps the earlier matches', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(answer(stored('RR')))
+      const window = received('R')
+      const { result, rerender } = renderStage(window)
+      await advance(FEED_FLUSH_MS)
+      expect(letters(result.current)).toBe('RR')
+
+      rerender({ events: [...window, ...received('R')] })
+
+      expect(letters(result.current)).toBe('RRR')
+    })
+
+    it('shows once an action whose live copy comes shortly after the history response', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(answer(stored('A')))
+      const { result, rerender } = renderStage([])
+      await advance(20)
+      rerender({ events: received('A') })
+      await advance(FEED_FLUSH_MS)
+
+      expect(letters(result.current)).toBe('A')
+    })
+
+    it('keeps a live repeat after the global feed re-reads a history without the older rows', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(answer(stored('RX')))
+      const buffer = new EventBuffer()
+      received('X').forEach((e) => buffer.push(e))
+      const { result, rerender } = renderStage(buffer.flush()!)
+      await advance(FEED_FLUSH_MS)
+      received('R').forEach((e) => buffer.push(e))
+
+      rerender({ events: buffer.merge(stored('XRZ').map(toEvent)).events })
+
+      expect(letters(result.current)).toBe('RXRZ')
+    })
+
+    it.each([
+      { snapshot: 'BBA', duringRead: 'BBA', journal: 'BBABBB' },
+      { snapshot: 'BBA', duringRead: '', journal: 'BBABBB' },
+      { snapshot: 'ABA', duringRead: 'BA', journal: 'ABA' },
+    ])('snapshot $snapshot, $duringRead received during its read: the global feed then reads $journal', async ({ snapshot, duringRead, journal }) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(answer(stored(snapshot)))
+      const buffer = new EventBuffer()
+      const { result, rerender } = renderStage([])
+      received(duringRead).forEach((e) => buffer.push(e))
+      rerender({ events: buffer.flush() ?? [] })
+      await advance(FEED_FLUSH_MS)
+      expect(letters(result.current)).toBe(snapshot)
+
+      rerender({ events: buffer.merge(stored(journal).map(toEvent)).events })
+
+      expect(letters(result.current)).toBe(journal)
+    })
+
+    it('follows the global feed: its later first history and the rows missed during sleep come once', async () => {
+      vi.stubGlobal('WebSocket', class { close() {} })
+      let journal = 'A'
+      let answerGlobal = () => {}
+      vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+        const response = answer(stored(journal))
+        if (String(url).includes('?stage=')) return Promise.resolve(response)
+        return new Promise((resolve) => { answerGlobal = () => resolve(response) })
+      })
+      const { result } = renderHook(() => {
+        const feed = useEventFeed('/ws', 'run-a').events
+        return { feed, stage: useStageEvents('s1', feed, 'run-a') }
+      })
+      await advance(FEED_FLUSH_MS)
+      expect(letters(result.current.stage)).toBe('A')
+      expect(letters(result.current.feed)).toBe('')
+
+      answerGlobal()
+      await advance(FEED_FLUSH_MS)
+      expect(letters(result.current.feed)).toBe('A')
+      expect(letters(result.current.stage)).toBe('A')
+
+      journal = 'ABA'
+      act(() => { window.dispatchEvent(new Event('online')) })
+      answerGlobal()
+      await advance(FEED_FLUSH_MS)
+      expect(letters(result.current.feed)).toBe('ABA')
+      expect(letters(result.current.stage)).toBe('ABA')
+    })
+  })
+
   describe('positional merge of a truncated history with the live window', () => {
     const rawSeq = (from: number, to: number) =>
       Array.from({ length: to - from + 1 }, (_, i) => ({ type: 'agent_action', stage_id: 's1', seq: from + i, timestamp: '2026-01-01T00:00:00.000Z' }))

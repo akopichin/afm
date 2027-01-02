@@ -24,7 +24,6 @@ import (
 	"github.com/akopichin/afm/contracts/docker"
 	"github.com/akopichin/afm/contracts/flow"
 	"github.com/akopichin/afm/contracts/lifecyclehooks"
-	"github.com/gorilla/websocket"
 )
 
 // Время жизни core после результата; сигнал и коды выхода проверяются дочерним процессом, без LLM.
@@ -78,15 +77,6 @@ func (fx *coreFixture) runDir(runID string) string {
 	return filepath.Join(fx.root, ".afm", "runs", runID)
 }
 
-func dialWS(t *testing.T, base string) *websocket.Conn {
-	t.Helper()
-	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(base, "http")+"/ws", nil)
-	if err != nil {
-		t.Fatalf("dial /ws: %v", err)
-	}
-	return conn
-}
-
 func requirePortFree(t *testing.T, port int) {
 	t.Helper()
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
@@ -96,7 +86,7 @@ func requirePortFree(t *testing.T, port int) {
 	_ = l.Close()
 }
 
-// Подмена drainDashboard мгновенным вызовом не должна отпустить executeFlow.
+// Короткий срок удержания dashboard не должен отпустить core.
 func TestExecuteFlow_CoreHoldsUntilContextCancel(t *testing.T) {
 	fx := newExitOnFailFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{}))
@@ -110,10 +100,7 @@ func TestExecuteFlow_CoreHoldsUntilContextCancel(t *testing.T) {
 	}
 	cfg := config.Config{Server: config.ServerConfig{Port: &port}}
 
-	var drains atomic.Int32
-	prevDrain := drainDashboard
-	drainDashboard = func(context.Context, func() int) { drains.Add(1) }
-	t.Cleanup(func() { drainDashboard = prevDrain })
+	setDashboardExitGrace(t, time.Millisecond)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -153,8 +140,8 @@ func TestExecuteFlow_CoreHoldsUntilContextCancel(t *testing.T) {
 	if !strings.Contains(stdout, holdingFinalState) {
 		t.Errorf("stdout lacks the hold line: %q", stdout)
 	}
-	if got := drains.Load(); got != 0 {
-		t.Errorf("drainDashboard called %d times in core, want 0: the hold has no timer or WS counter", got)
+	if strings.Contains(stdout, dashboardHoldLine) {
+		t.Errorf("core printed the dashboard hold line: %q", stdout)
 	}
 }
 
@@ -172,10 +159,7 @@ func TestExecuteFlow_CoreExitOnFailDoesNotHold(t *testing.T) {
 	}
 	cfg := config.Config{Server: config.ServerConfig{Port: &port}}
 
-	var drains atomic.Int32
-	prevDrain := drainDashboard
-	drainDashboard = func(context.Context, func() int) { drains.Add(1) }
-	t.Cleanup(func() { drainDashboard = prevDrain })
+	setDashboardExitGrace(t, time.Millisecond)
 
 	var runErr error
 	stdout, _ := captureOutput(t, func() {
@@ -186,8 +170,8 @@ func TestExecuteFlow_CoreExitOnFailDoesNotHold(t *testing.T) {
 	if !errors.As(runErr, &exitErr) || exitErr.Code != 1 {
 		t.Fatalf("executeFlow = %v, want ExitError{Code: 1}", runErr)
 	}
-	if drains.Load() != 0 || strings.Contains(stdout, "holding") {
-		t.Errorf("a failed run was held: drains=%d stdout=%q", drains.Load(), stdout)
+	if strings.Contains(stdout, "holding") {
+		t.Errorf("a failed run was held: stdout=%q", stdout)
 	}
 }
 

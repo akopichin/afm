@@ -60,15 +60,15 @@ policies".
 
 ### RUN-R43 Hold after the result depends on the mode
 After a non-failed result: core prints `api: holding the final state until interrupted` and holds until a stop request (SIGINT or SIGTERM),
-then exits 0; dashboard holds at least 5 s and while UI clients stay connected, at most 2 min; between `repeat`
+then exits 0; dashboard holds 5 s whether or not a tab is open ([dashboard](../dashboard/spec.md) DASH-R07); between `repeat`
 cycles both hold the short inter-cycle grace (`holding <api|dashboard> before the next cycle`) and reuse the port. A failure under exit-on-fail, an error result
 or a budget-held run without API does not hold.
 
 Evidence: `afm:cmd/afm/run_core_lifetime_test.go` `TestExecuteFlow_CoreHoldsUntilContextCancel`,
 `TestCoreChild_InterruptInFinalHoldExitsZero`, `TestCoreChild_RepeatTwoCyclesThenFinalHold`,
 `TestExecuteFlow_CoreExitOnFailDoesNotHold`, `TestCoreChild_ExitOnFailExitsOneWithoutHold`;
-`afm:cmd/afm/run_dashboard_drain_test.go` `TestWaitForDashboardDrain_NoClients_ReturnsAfterMinGrace`,
-`TestWaitForDashboardDrain_StopsAtMaxGraceIfClientNeverDisconnects`;
+`afm:cmd/afm/run_dashboard_drain_test.go` `TestHoldAfterResult_DashboardHoldsTheSameTimeWithAnOpenTab`,
+`TestHoldAfterResult_InterruptEndsTheDashboardHold`;
 `afm:cmd/afm/run_exit_on_fail_test.go` `TestExitOnFailDashboardDrain`; `afm:cmd/afm/run.go` `holdAfterResult`.
 
 #### RUN-S41 Interrupt during the final core hold

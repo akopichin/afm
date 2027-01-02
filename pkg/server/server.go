@@ -53,6 +53,7 @@ type Server struct {
 	uiBus              EventStream
 	accounting         accounting.CostProvider // nil = accounting unsupported
 	showMoney          bool                    // accounting.show_money
+	truncateOutput     int                     // executor.truncate_output; 0 = без ограничения
 	usageAnalytics     UsageAnalyticsSource    // nil = capability off
 	usageMode          UsageAnalyticsMode      // никогда не пустой (New подставляет time_only)
 	usageNow           func() time.Time        // подменяется в тестах
@@ -87,7 +88,7 @@ type Server struct {
 	wsPongWait         time.Duration
 	wsPingPeriod       time.Duration
 	wsWriteWait        time.Duration
-	// CLI смотрит их число перед гашением дашборда. http.Server после Upgrade их не знает, поэтому Close рвёт их сам.
+	// http.Server после Upgrade их не знает, поэтому Close рвёт их сам.
 	webSockets webSocketSet
 
 	// Закрывается в Shutdown, чтобы стрим-хендлеры не держали http.Server.Shutdown.
@@ -163,6 +164,8 @@ type Config struct {
 	Accounting accounting.CostProvider
 	// Токены отображаются всегда.
 	ShowMoney bool
+	// executor.truncate_output: предел текста действий агента в истории, как в live-событиях. 0 = без ограничения.
+	TruncateOutput int
 	// nil = capability off. Не зависит от Accounting: без него доступно время.
 	UsageAnalytics UsageAnalyticsSource
 	// Пустое значение читается как time_only.
@@ -254,6 +257,7 @@ func New(cfg Config) *Server {
 		uiBus:              cfg.UIBus,
 		accounting:         cfg.Accounting,
 		showMoney:          cfg.ShowMoney,
+		truncateOutput:     cfg.TruncateOutput,
 		usageAnalytics:     cfg.UsageAnalytics,
 		usageMode:          usageModeOrClosed(cfg.UsageMode),
 		usageNow:           time.Now,

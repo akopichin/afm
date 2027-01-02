@@ -79,7 +79,7 @@ Evidence: `engine:internal/orchestrator/runctx_test.go` `TestApprove_SpawnsAgent
 
 ### API-R19 `/ws` streams live events with keepalive
 `/ws` sends bus events to every connected client, a `{"type":"heartbeat"}` message every 30 s, and closes clients
-silent beyond the 60 s pong wait. The server tracks connected clients (used by the dashboard drain) and closes them on
+silent beyond the 60 s pong wait. The server tracks connected clients and closes them on
 `Shutdown`. A client frame over 4 KiB or a writer exit closes the connection at once
 ([http-api-guards](../http-api-guards/spec.md) API-R27), and a cross-origin upgrade is refused (API-R25).
 
@@ -91,7 +91,8 @@ Evidence: `afm:pkg/server/websocket_test.go` `TestWebSocket_ReceivesEvents`; `af
 `GET /api/events` replays stage transitions from the journal plus notices from `notices.jsonl` (dialog Q&A
 deduplicated by content, quota and verify notices included), with a global cap of 10000 and 2000 per stage filter;
 early-stage Q&A survives the global cap. Events with equal time keep the journal order. A journal read failure
-answers 500 JSON instead of a feed without transitions. Phase-log replay reads files as in API-R33. Live `/ws`
+answers 500 JSON instead of a feed without transitions. Phase-log replay reads files as in API-R33. An agent action has the same text as its live event, limited by `executor.truncate_output`
+([dashboard](../dashboard/spec.md) DASH-R06). Live `/ws`
 delivery is not replayed; the client re-reads history.
 
 Evidence: `afm:pkg/server/events_handler_test.go` `TestHandleEvents_ReplaysTransitionsAndNotices`,

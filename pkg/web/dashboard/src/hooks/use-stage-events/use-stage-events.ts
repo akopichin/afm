@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AfmEvent } from '../../types'
-import { mergeCapped, toEvent } from '../use-event-feed'
+import { mergeCapped, readHistory, toEvent, type HistoryRead } from '../use-event-feed'
 import { useRunEpoch } from '../use-run-epoch'
 import { isRunBudgetNotice } from '../../types/budget'
 
@@ -8,7 +8,7 @@ import { isRunBudgetNotice } from '../../types/budget'
 const MAX_STAGE_EVENTS = 2000
 
 // Независимо от глобального окна. Привязана к (stage, runEpoch): при авто-повторе stage ID тот же, seq свой.
-type StageHistory = { stageId: string; runEpoch: number; events: AfmEvent[] }
+type StageHistory = { stageId: string; runEpoch: number; events: AfmEvent[]; read?: HistoryRead }
 
 const EMPTY_HISTORY: StageHistory = { stageId: '', runEpoch: 0, events: [] }
 
@@ -26,16 +26,15 @@ export function useStageEvents(stageId: string | null, globalEvents: AfmEvent[],
       return
     }
 
-    fetch(`/api/events?stage=${encodeURIComponent(stageId)}`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((raw: unknown) => {
-        if (gen.current !== myGen || !Array.isArray(raw)) return
+    readHistory(`/api/events?stage=${encodeURIComponent(stageId)}`)
+      .then(({ rows, read }) => {
+        if (gen.current !== myGen) return
         // Старый сервер может игнорировать ?stage. Обрезаем до конвертации.
-        const events = raw
+        const events = rows
           .filter((item) => isFromStage(item, stageId))
           .slice(-MAX_STAGE_EVENTS)
           .map(toEvent)
-        setHistory({ stageId, runEpoch, events })
+        setHistory({ stageId, runEpoch, events, read })
       })
       .catch(() => {
         // Сеть или старый сервер: остаётся live-хвост.
@@ -56,7 +55,7 @@ export function useStageEvents(stageId: string | null, globalEvents: AfmEvent[],
     if (stageId === null) return []
     // history может ещё быть от прежней стадии или рана.
     const hist = history.stageId === stageId && history.runEpoch === runEpoch ? history : EMPTY_HISTORY
-    return mergeCapped(hist.events, live, MAX_STAGE_EVENTS)
+    return mergeCapped(hist.events, live, MAX_STAGE_EVENTS, hist.read)
   }, [stageId, runEpoch, history, live])
 }
 

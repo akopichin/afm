@@ -91,7 +91,7 @@ agent finishes; advisory helpers do not. The error names the stage and reason,
 and includes the run directory. The event log remains available for resume.
 
 afm cancels active work and waits for its agents to stop, without waiting for
-other stages to finish normally or for the dashboard's usual exit grace period.
+other stages to finish normally or for the dashboard's 5-second hold after the result.
 An active neighboring stage interrupted in its agent turn, retry backoff or verification keeps its status
 (`running`, `planning` or `retrying`) and continues on the next run.
 A `script_before` failure in `hook_failed` and a `script_after` failure on an
@@ -164,8 +164,8 @@ Between runs, the dashboard shows the completed run for about five seconds,
 then restarts on the same port without waiting for an open tab to disconnect.
 There is no configured pause between cycles. Each cycle [stops](#stopping-afm-run)
 before the next one starts, so the port is free again by then (a listening socket handed to afm by
-[`afm serve`](serve.md) stays bound for the whole process and serves every cycle). On final exit, the normal
-dashboard drain applies. An open tab follows the new run automatically; see
+[`afm serve`](serve.md) stays bound for the whole process and serves every cycle). On final exit, the usual
+5-second dashboard hold applies. An open tab follows the new run automatically; see
 [Web dashboard](dashboard.md#following-a-repeated-flow).
 
 ## Stopping afm run

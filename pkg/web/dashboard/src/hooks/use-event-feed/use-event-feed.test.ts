@@ -233,13 +233,15 @@ describe('useEventFeed', () => {
     act(() => {
       FakeWebSocket.last().emitOpen()
     })
+    const silent = FakeWebSocket.last()
 
-    // За порог WATCHDOG_SILENCE_MS (75с).
+    // За порог WATCHDOG_SILENCE_MS (45с).
     act(() => {
-      vi.advanceTimersByTime(80_000)
+      vi.advanceTimersByTime(50_000)
     })
 
-    expect(FakeWebSocket.last().closed).toBe(true)
+    expect(silent.closed).toBe(true)
+    expect(FakeWebSocket.last()).not.toBe(silent)
     expect(result.current.connected).toBe(false)
   })
 
@@ -315,15 +317,15 @@ describe('useEventFeed', () => {
     })
 
     act(() => {
-      vi.advanceTimersByTime(60_000)
+      vi.advanceTimersByTime(30_000)
     })
     act(() => {
       FakeWebSocket.last().emitMessage({ type: 'agent_action', stage_id: 's1' })
     })
 
-    // 120с от начала, но 60с с последней активности: меньше порога.
+    // 60с от начала, но 30с с последней активности: меньше порога.
     act(() => {
-      vi.advanceTimersByTime(60_000)
+      vi.advanceTimersByTime(30_000)
     })
 
     expect(FakeWebSocket.last().closed).toBe(false)
@@ -382,10 +384,8 @@ describe('useEventFeed', () => {
       FakeWebSocket.last().emitMessage({ type: 'agent_action', stage_id: 's1', data: { tool: 'Bash', detail: 'pwd' } })
     })
 
-    // Live-копия уже в ленте: ждём, пока история заменит её.
-    await waitFor(() => {
-      expect(result.current.events.some((e) => e.timestamp === '2026-07-27T10:00:00.000Z')).toBe(true)
-    })
+    // История без нового оставляет ленту как есть: копия остаётся одна, со временем приёма.
+    await act(() => new Promise((resolve) => setTimeout(resolve, FEED_FLUSH_MS * 3)))
     expect(result.current.events.filter((e) => e.type === 'agent_action')).toHaveLength(1)
   })
 
@@ -863,9 +863,10 @@ describe('useEventFeed', () => {
     act(() => {
       FakeWebSocket.last().emitOpen()
     })
-    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(FEED_FLUSH_MS) })
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    // Чтение при монтировании, при первом открытии и при повторном.
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(result.current.events.filter((e) => e.type === 'discussion_message')).toHaveLength(1)
   })
   describe('batching', () => {
@@ -1013,7 +1014,7 @@ describe('useEventFeed', () => {
       })
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(0)
+        await vi.advanceTimersByTimeAsync(FEED_FLUSH_MS)
       })
 
       expect(result.current.events.map((e) => e.payload)).toEqual(['h', 'live'])
@@ -1028,7 +1029,7 @@ describe('useEventFeed', () => {
       const { result } = renderCounted()
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(0)
+        await vi.advanceTimersByTimeAsync(FEED_FLUSH_MS)
       })
 
       expect(result.current.significantVersion).toBe(1)
@@ -1131,7 +1132,7 @@ describe('useEventFeed', () => {
 
       await act(async () => {
         resolveA({ ok: true, json: async () => [history('s1', 1), history('s1', 2)] })
-        await Promise.resolve()
+        await new Promise((resolve) => setTimeout(resolve, FEED_FLUSH_MS * 2))
       })
       expect(result.current.events.map((e) => e.seq)).toEqual([7])
     })

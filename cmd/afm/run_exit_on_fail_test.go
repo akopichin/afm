@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akopichin/afm-engine/host"
 	"github.com/akopichin/afm/contracts/config"
@@ -217,7 +218,7 @@ func TestExitOnFailSingleLineReason(t *testing.T) {
 func TestExitOnFailDashboardDrain(t *testing.T) {
 	fx := newExitOnFailFixture(t)
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{script: "exit 7"}))
-	drains := countDrains(t)
+	setDashboardExitGrace(t, time.Millisecond)
 	port, err := pickFreeLoopbackPort()
 	if err != nil {
 		t.Fatal(err)
@@ -243,8 +244,8 @@ func TestExitOnFailDashboardDrain(t *testing.T) {
 	if !errors.As(runErr, &exitErr) || exitErr.Code != 1 {
 		t.Fatalf("dashboard run = %v, want exit 1", runErr)
 	}
-	if drains.Load() != 0 || strings.Contains(stdout, "dashboard: holding") {
-		t.Fatalf("failure waited on dashboard: drains=%d stdout=%q", drains.Load(), stdout)
+	if strings.Contains(stdout, "dashboard: holding") {
+		t.Fatalf("failure waited on dashboard: stdout=%q", stdout)
 	}
 }
 

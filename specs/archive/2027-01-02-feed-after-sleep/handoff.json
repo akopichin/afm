@@ -1,0 +1,65 @@
+{
+  "schema_version": 2,
+  "baseline_head": "6fa79c210aafba41141f0f7f6e51383afb5cd1ef",
+  "delta_sha256": "e758535527f664b822fb2333bbe51cde7e129f59c1b060dd271accb44aba0f30",
+  "acceptance": "PASS",
+  "decision": "continue",
+  "criteria": [
+    {
+      "id": "L1",
+      "scenario": "DASH-S17",
+      "status": "PASS"
+    },
+    {
+      "id": "L2",
+      "scenario": "DASH-S15",
+      "status": "PASS"
+    },
+    {
+      "id": "L3",
+      "scenario": "DASH-S18",
+      "status": "PASS"
+    },
+    {
+      "id": "L4",
+      "scenario": "DASH-S20",
+      "status": "PASS"
+    },
+    {
+      "id": "L5",
+      "scenario": "DASH-S22",
+      "status": "PASS"
+    },
+    {
+      "id": "L10",
+      "scenario": "DASH-S27",
+      "status": "PASS"
+    },
+    {
+      "id": "L6",
+      "scenario": "DASH-S24",
+      "status": "PASS"
+    },
+    {
+      "id": "L7",
+      "scenario": "DASH-S25",
+      "status": "PASS"
+    },
+    {
+      "id": "L8",
+      "scenario": "DASH-S21",
+      "status": "PASS"
+    },
+    {
+      "id": "L9",
+      "scenario": "DASH-S26",
+      "status": "PASS"
+    }
+  ],
+  "non_live": [
+    "DASH-S16",
+    "DASH-S19",
+    "DASH-S23"
+  ],
+  "deferred_requirements": []
+}

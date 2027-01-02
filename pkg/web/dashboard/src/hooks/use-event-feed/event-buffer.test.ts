@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { AfmEvent } from '../../types'
+import { toEvent } from './use-event-feed'
 import { EventBuffer, ingestKey, mergeCapped } from './event-buffer'
 
 function event(type: string, payload: unknown = null, stageId = 's1', seq?: number): AfmEvent {
@@ -354,5 +355,112 @@ describe('mergeCapped positional merge', () => {
         expect(merged.map((e) => (e.type === 'stage_status_changed' ? statusOf(e) : (e.payload as { n: number }).n))).toEqual(['a', 'b', 1, 2, 3, 4])
       })
     })
+  })
+})
+
+// Одна буква — одно действие без номера: live получает номер приёма, история — время.
+describe.each(['agent_action', 'script_output'])('merging repeated %s rows without numbers', (type) => {
+  const live = (letter: string, stage = 's') => toEvent({ type, stage_id: stage, data: letter })
+  const history = (letters: string, stage = 's') =>
+    [...letters].map((data) => toEvent({ type, stage_id: stage, data, timestamp: '2027-01-02T10:00:00Z' }))
+  const letters = (events: AfmEvent[], stage = 's') => events.filter((e) => e.stageId === stage).map((e) => e.payload).join('')
+  const bufferWith = (events: AfmEvent[], cap = 100) => {
+    const buffer = new EventBuffer(cap)
+    for (const e of events) buffer.push(e)
+    return buffer
+  }
+  const readDuring = (received: AfmEvent[]) => ({ from: received[0]?.receipt ?? Infinity, until: Infinity })
+
+  test.each([
+    { name: 'nothing missed', before: 'AB', snapshot: 'AB', want: 'AB' },
+    { name: 'missed rows', before: 'AB', snapshot: 'ABAB', want: 'ABAB' },
+    { name: 'first load', before: '', snapshot: 'ABA', want: 'ABA' },
+    { name: 'empty history', before: 'AB', snapshot: '', want: 'AB' },
+    { name: 'a truncated snapshot keeps the older repeat', before: 'AXA', snapshot: 'XA', want: 'AXA' },
+    { name: 'a truncated snapshot with a missed row', before: 'AXA', snapshot: 'XAB', want: 'AXAB' },
+    { name: 'a row whose journal line is not written yet', before: 'ABC', snapshot: 'AB', want: 'ABC' },
+  ])('received before the request, $name: $before + $snapshot = $want', ({ before, snapshot, want }) => {
+    expect(letters(bufferWith([...before].map((l) => live(l))).merge(history(snapshot)).events)).toBe(want)
+  })
+
+  test.each([
+    { before: '', during: 'RAR', snapshot: 'RAR', want: 'RAR' },
+    { before: '', during: 'RAR', snapshot: 'AR', want: 'ARAR' },
+    { before: '', during: 'BAB', snapshot: 'AB', want: 'ABAB' },
+    { before: 'AB', during: 'BAB', snapshot: 'ABAB', want: 'ABABAB' },
+    { before: 'AB', during: 'AB', snapshot: 'AB', want: 'ABAB' },
+    { before: 'AAAB', during: 'B', snapshot: 'AAAB', want: 'AAABB' },
+    { before: '', during: '3R', snapshot: '1R2R', want: '1R2R3R' },
+    { before: '', during: '2R3', snapshot: '1R2R', want: '1R2R3' },
+    { before: '', during: 'R', snapshot: '1R2', want: '1R2R' },
+    { before: '1', during: 'R3', snapshot: '1R', want: '1R3' },
+    { before: 'R', during: 'R', snapshot: 'R', want: 'RR' },
+    { before: '', during: '12', snapshot: '', want: '12' },
+    { before: '1', during: '', snapshot: '12', want: '12' },
+  ])('feed $before, then $during during the read of $snapshot = $want', ({ before, during, snapshot, want }) => {
+    const shown = [...before].map((l) => live(l))
+    const received = [...during].map((l) => live(l))
+
+    expect(letters(bufferWith([...shown, ...received]).merge(history(snapshot), readDuring(received)).events)).toBe(want)
+  })
+
+  test('two stages keep their own snapshot boundaries', () => {
+    const received = [...'RAR'].flatMap((l) => [live(l, 's'), live(l, 't')])
+
+    const { events } = bufferWith(received).merge([...history('RAR', 's'), ...history('AR', 't')], readDuring(received))
+
+    expect(letters(events, 's')).toBe('RAR')
+    expect(letters(events, 't')).toBe('ARAR')
+  })
+
+  test('a repeat received after the read is always new', () => {
+    const [duringRead, later] = [live('R'), live('R')]
+    const read = { from: duringRead.receipt!, until: later.receipt! }
+
+    expect(letters(mergeCapped(history('RR'), [duringRead], 100, read))).toBe('RR')
+    expect(letters(mergeCapped(history('RR'), [duringRead, later], 100, read))).toBe('RRR')
+  })
+
+  test('a row replaced by its history copy keeps its receipt', () => {
+    const shown = live('A')
+
+    const { events } = bufferWith([shown]).merge(history('AB'))
+
+    expect(events.map((e) => [e.payload, e.receipt])).toEqual([['A', shown.receipt], ['B', undefined]])
+  })
+
+  test('rows received during the read take the last copies of the snapshot, not the missed ones', () => {
+    const received = [live('B'), live('A')]
+
+    const { events } = bufferWith(received).merge(history('ABA'), readDuring(received))
+
+    expect(events.map((e) => e.receipt)).toEqual([undefined, received[0]?.receipt, received[1]?.receipt])
+  })
+
+  test('the cap keeps the newest events', () => {
+    expect(letters(bufferWith([...'BAC'].map((l) => live(l)), 3).merge(history('DAB')).events)).toBe('BAC')
+  })
+
+  test('history with nothing new keeps the same array and publishes the queue', () => {
+    const buffer = bufferWith([...'AB'].map((l) => live(l)))
+    const shown = buffer.merge(history('BA')).events
+    expect(letters(shown)).toBe('AB')
+    expect(buffer.merge(history('AB')).events).toBe(shown)
+
+    buffer.push(live('A'))
+    expect(letters(buffer.merge(history('AB')).events)).toBe('ABA')
+    expect(buffer.flush()).toBeNull()
+  })
+
+  test('10000 repeated events on both sides merge quickly, each of them once', () => {
+    const payloads = Array.from({ length: 10000 }, (_, i) => `x${i % 50}`)
+    const shown = payloads.map((data) => live(data))
+    const snapshot = payloads.map((data) => toEvent({ type, stage_id: 's', data, timestamp: '2027-01-02T10:00:00Z' }))
+    const started = performance.now()
+
+    const merged = mergeCapped(snapshot, shown, 10000, readDuring(shown.slice(5000)))
+
+    expect(performance.now() - started).toBeLessThan(300)
+    expect(merged.map((e) => e.payload)).toEqual(payloads)
   })
 })

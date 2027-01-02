@@ -448,10 +448,8 @@ func TestRepeatLoop_DashboardOpensTabOncePerProcess(t *testing.T) {
 	prevGrace := interCycleDrainGrace
 	interCycleDrainGrace = 10 * time.Millisecond
 	t.Cleanup(func() { interCycleDrainGrace = prevGrace })
-	// Пауза dashboard тесту не нужна, а отмена контекста означает Ctrl+C: подменяем drainDashboard.
-	prevDrain := drainDashboard
-	drainDashboard = func(context.Context, func() int) {}
-	t.Cleanup(func() { drainDashboard = prevDrain })
+	// Пауза dashboard тесту не нужна, а отмена контекста означает Ctrl+C: сокращаем её.
+	setDashboardExitGrace(t, time.Millisecond)
 
 	t.Run("open_browser", func(t *testing.T) {
 		cfg := testCycleConfig()
@@ -867,16 +865,13 @@ func TestContainerInputs_ReadsTransportOnce(t *testing.T) {
 	}
 }
 
-func countDrains(t *testing.T) *atomic.Int32 {
+// Стенд для тестов с несколькими циклами: короткие паузы между циклами и в конце.
+func shortDashboardHolds(t *testing.T) {
 	t.Helper()
-	var n atomic.Int32
-	prev := drainDashboard
-	drainDashboard = func(context.Context, func() int) { n.Add(1) }
-	t.Cleanup(func() { drainDashboard = prev })
+	setDashboardExitGrace(t, time.Millisecond)
 	prevGrace := interCycleDrainGrace
 	interCycleDrainGrace = time.Millisecond
 	t.Cleanup(func() { interCycleDrainGrace = prevGrace })
-	return &n
 }
 
 func TestRepeatLoop_FinalDrainWhenReloadEndsRepeat(t *testing.T) {
@@ -892,7 +887,7 @@ func TestRepeatLoop_FinalDrainWhenReloadEndsRepeat(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			drains := countDrains(t)
+			shortDashboardHolds(t)
 			fx := newCycleFixture(t)
 			port, err := pickFreeLoopbackPort()
 			if err != nil {
@@ -907,19 +902,19 @@ func TestRepeatLoop_FinalDrainWhenReloadEndsRepeat(t *testing.T) {
 			}
 			fx.write("next.yaml", next)
 
-			err = fx.runWithTimeout(cfg)
+			out := captureStdout(t, func() { err = fx.runWithTimeout(cfg) })
 			if (tt.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("error = %v, want one mentioning %q", err, tt.wantErr)
 			}
-			if got := drains.Load(); got != 1 {
-				t.Fatalf("full dashboard drains = %d, want 1: the last cycle is the actual exit", got)
+			if got := strings.Count(out, dashboardHoldLine); got != 1 {
+				t.Fatalf("final dashboard holds = %d, want 1: the last cycle is the actual exit\n%s", got, out)
 			}
 		})
 	}
 }
 
 func TestRepeatLoop_ShortGraceBetweenCyclesFullDrainAtEnd(t *testing.T) {
-	drains := countDrains(t)
+	shortDashboardHolds(t)
 	fx := newCycleFixture(t)
 	port, err := pickFreeLoopbackPort()
 	if err != nil {
@@ -935,8 +930,8 @@ func TestRepeatLoop_ShortGraceBetweenCyclesFullDrainAtEnd(t *testing.T) {
 		}
 	})
 
-	if got := drains.Load(); got != 1 {
-		t.Fatalf("full dashboard drains over 3 cycles = %d, want 1 (only the last)", got)
+	if got := strings.Count(out, dashboardHoldLine); got != 1 {
+		t.Fatalf("final dashboard holds over 3 cycles = %d, want 1 (only the last)\n%s", got, out)
 	}
 	if got := strings.Count(out, "dashboard: holding 1ms before the next cycle"); got != 2 {
 		t.Fatalf("short inter-cycle grace printed %d times, want 2\n%s", got, out)
@@ -954,23 +949,13 @@ func TestRepeatLoop_CancelDuringFinalDrainInterrupts(t *testing.T) {
 	cfg.Server.Port = &port
 	fx.write("flow.yaml", fx.flowYAML(flowSpec{repeat: "{max_cycles: 1}"}))
 
-	draining := make(chan struct{})
-	prevDrain := drainDashboard
-	drainDashboard = func(ctx context.Context, _ func() int) {
-		close(draining)
-		<-ctx.Done()
-	}
-	t.Cleanup(func() { drainDashboard = prevDrain })
+	setDashboardExitGrace(t, time.Minute)
 
 	ctx, cancel := context.WithTimeout(context.Background(), loopTestTimeout)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- fx.run(ctx, cfg) }()
-	select {
-	case <-draining:
-	case <-time.After(loopTestTimeout):
-		t.Fatal("timed out waiting for the final dashboard drain to start")
-	}
+	waitFor(t, "the cycle to finish", func() bool { return len(fx.eventTypes()) == 2 })
 	cancel()
 
 	var exitErr *host.ExitError

@@ -167,7 +167,7 @@ func TestEventsReplay_DoesNotFollowASymlinkedPhaseLog(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(srv.runDir, testStageID, "planning.jsonl")); err != nil {
 		t.Fatal(err)
 	}
-	if out := reconstructAgentActions(srv.runDir, testStageID); len(out) != 0 {
+	if out := reconstructAgentActions(srv.runDir, testStageID, 0); len(out) != 0 {
 		t.Fatalf("a symlinked phase log was replayed: %+v", out)
 	}
 }

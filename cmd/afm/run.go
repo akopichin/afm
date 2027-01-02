@@ -590,6 +590,7 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 		SideAgent:         run.Assistant(),
 		CollaborationMode: run.Capabilities().Mode,
 		Budgets:           run.Budgets(),
+		TruncateOutput:    cfg.Executor.TruncateOutput,
 	}
 	wireCollaboration(&serverCfg, run.Capabilities(), run.Collaboration(), run.StageDiscussion)
 	if exporter != nil {
@@ -653,13 +654,13 @@ func executeFlow(ctx context.Context, f *flow.Flow, cfg config.Config, hooks []l
 	// Needed before the dashboard hold, to choose its length.
 	moreCycles := out.Completed && res.Budget == nil && opts.afterRun != nil && opts.afterRun()
 	if srv != nil {
-		holdAfterResult(ctx, srv, opts.launch, moreCycles)
+		holdAfterResult(ctx, opts.launch, moreCycles)
 	}
 	return out, nil
 }
 
 // Dashboard holds for a grace period; core's last hold ends only when the owner interrupts.
-func holdAfterResult(ctx context.Context, srv *server.Server, launch launchMode, moreCycles bool) {
+func holdAfterResult(ctx context.Context, launch launchMode, moreCycles bool) {
 	switch {
 	case moreCycles:
 		// The next cycle serves on the same port.
@@ -673,8 +674,8 @@ func holdAfterResult(ctx context.Context, srv *server.Server, launch launchMode,
 		fmt.Println("  api: holding the final state until interrupted (Ctrl+C)")
 		<-ctx.Done()
 	default:
-		fmt.Printf("  dashboard: holding at least %s for UI to render final state\n", dashboardExitGraceMinimum)
-		drainDashboard(ctx, srv.ConnectedClients)
+		fmt.Printf("  dashboard: holding %s for an open tab to show the final state, then stopping (Ctrl+C stops now)\n", dashboardExitGrace)
+		waitForDashboardGrace(ctx, dashboardExitGrace)
 	}
 }
 

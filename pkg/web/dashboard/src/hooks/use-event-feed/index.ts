@@ -1,2 +1,2 @@
-export { feedDedupeKey, mergeCapped, type ArrivalCounts } from './event-buffer'
-export { toEvent, useEventFeed } from './use-event-feed'
+export { feedDedupeKey, mergeCapped, type ArrivalCounts, type HistoryRead } from './event-buffer'
+export { readHistory, toEvent, useEventFeed } from './use-event-feed'

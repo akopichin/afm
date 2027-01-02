@@ -337,44 +337,13 @@ func launchHostBrowserOpener(port int) {
 const extYAML = ".yaml"
 const extYML = ".yml"
 
-// Пауза после успеха, чтобы dashboard успел показать результат.
-const dashboardExitGraceMinimum = 5 * time.Second
-
-// Верхняя граница ожидания, пока подключён хотя бы один WS-клиент.
-const dashboardExitGraceMaximum = 2 * time.Minute
-
-const dashboardDrainPoll = 2 * time.Second
-
-// Ctrl+C прерывает ожидание.
-func waitForDashboardDrain(ctx context.Context, connectedClients func() int) {
-	waitForDashboardDrainWithTiming(ctx, connectedClients, dashboardExitGraceMinimum, dashboardExitGraceMaximum, dashboardDrainPoll)
-}
-
-// Seam для тестов.
-var drainDashboard = waitForDashboardDrain
+// Пауза после успеха, чтобы dashboard успел показать результат; открытая вкладка её не продлевает.
+var dashboardExitGrace = 5 * time.Second
 
 // Ctrl+C прерывает ожидание.
 func waitForDashboardGrace(ctx context.Context, grace time.Duration) {
 	select {
 	case <-time.After(grace):
 	case <-ctx.Done():
-	}
-}
-
-// Длительности параметризованы для тестов.
-func waitForDashboardDrainWithTiming(ctx context.Context, connectedClients func() int, minGrace, maxGrace, pollInterval time.Duration) {
-	select {
-	case <-time.After(minGrace):
-	case <-ctx.Done():
-		return
-	}
-
-	deadline := time.Now().Add(maxGrace)
-	for connectedClients() > 0 && time.Now().Before(deadline) {
-		select {
-		case <-time.After(pollInterval):
-		case <-ctx.Done():
-			return
-		}
 	}
 }

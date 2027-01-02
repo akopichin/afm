@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akopichin/afm/contracts/config"
 	"github.com/akopichin/afm/contracts/docker"
@@ -110,9 +110,7 @@ func TestRunRegistry_ContainerDoesNotRegister(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The hold after a finished run would wait for a tab that never comes.
-	prevDrain := drainDashboard
-	drainDashboard = func(context.Context, func() int) {}
-	t.Cleanup(func() { drainDashboard = prevDrain })
+	setDashboardExitGrace(t, time.Millisecond)
 
 	var code int
 	captureOutput(t, func() {

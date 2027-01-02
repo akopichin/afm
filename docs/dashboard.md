@@ -24,6 +24,24 @@ This applies to Feed Chat/Restart with note, Team and run conversations, the Ass
 dialog answers, notes to agents, and plan, question, file and review-note editors.
 Creating stages, agents, helpers and Board tasks keeps its existing behavior.
 
+## Feed after sleep or a hidden tab
+
+When the tab becomes visible again or the browser reports that the network is
+back, the Feed reads the event history at once and adds the events it missed,
+each one once. The server sends a heartbeat every 30 seconds. If a visible tab
+has heard nothing for 45 seconds, it treats the connection as dead and opens a
+new one without waiting for the old one to close. A tab that received a message
+recently keeps its connection, so an ordinary switch between tabs does not
+reconnect. An agent action shows the same text in the Feed and in the history;
+its length is limited by `executor.truncate_output` (no limit by default).
+
+## After the run ends
+
+In dashboard mode, `afm run` keeps the dashboard up for 5 seconds after the final
+result, whether or not a tab is open, and then stops (Ctrl+C stops it at once).
+An open tab shows the final state of every stage and keeps what it has loaded.
+Once afm has exited, new plans and files cannot be opened in that tab.
+
 ## Following a repeated flow
 
 When [repeat](flow-reference.md#repeat-run-successful-flows-again) starts the next

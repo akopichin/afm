@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"sync"
+	"time"
 
 	"github.com/akopichin/afm-engine/engine"
 	"github.com/akopichin/afm/contracts/browser"
@@ -19,7 +20,7 @@ import (
 )
 
 // Вкладку не ждём: следующий цикл поднимет dashboard на том же порту, открытая вкладка найдёт новый run ID.
-var interCycleDrainGrace = dashboardExitGraceMinimum
+var interCycleDrainGrace = 5 * time.Second
 
 // Seam для тестов.
 var executeCycle = executeFlow

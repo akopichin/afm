@@ -75,8 +75,8 @@ Evidence: `afm:cmd/afm/core_mode_integration_test.go` `TestCoreMode_BusyPortFail
 
 ### API-R05 Final hold differs by mode
 After a result, core holds the API until the run context is cancelled (SIGINT or SIGTERM) and then exits 0;
-connecting/disconnecting WebSocket clients does not end the hold. Dashboard holds at least a minimum
-grace and up to a maximum while UI clients are connected. Between repeat cycles both hold a short fixed
+connecting/disconnecting WebSocket clients does not end the hold. Dashboard holds a fixed 5 s
+([dashboard](../dashboard/spec.md) DASH-R07). Between repeat cycles both hold a short fixed
 grace on the same port; the last cycle of core is held until interrupt. `--exit-on-fail` exits 1 without
 a hold. An interrupt between cycles exits 130.
 
@@ -84,7 +84,7 @@ Evidence: `afm:cmd/afm/run_core_lifetime_test.go` `TestExecuteFlow_CoreHoldsUnti
 `TestExecuteFlow_CoreExitOnFailDoesNotHold`, `TestCoreChild_ExitOnFailExitsOneWithoutHold`,
 `TestCoreChild_InterruptInFinalHoldExitsZero`, `TestCoreChild_RepeatTwoCyclesThenFinalHold`,
 `TestCoreChild_InterruptBetweenCyclesExits130`, `TestCoreChild_BrokenFlowAtLastCycleIsAnErrorAfterTheHold`;
-`afm:cmd/afm/run_dashboard_drain_test.go` `TestWaitForDashboardDrain_*`; `afm:cmd/afm/run.go` `holdAfterResult`
+`afm:cmd/afm/run_dashboard_drain_test.go` `TestHoldAfterResult_DashboardHoldsTheSameTimeWithAnOpenTab`; `afm:cmd/afm/run.go` `holdAfterResult`
 
 #### API-S05 core holds the final state
 - GIVEN a core run whose workflow finished

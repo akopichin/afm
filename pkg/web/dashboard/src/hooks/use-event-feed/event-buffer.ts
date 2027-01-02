@@ -96,15 +96,143 @@ function lastActionIndex(history: AfmEvent[]): number {
   return history.length - 1
 }
 
+// Номера приёма от запроса истории до её слияния: полученное до from в снимок уже попало, начиная с until новее него.
+export type HistoryRead = { from: number; until: number }
+
+const NOTHING_DURING_READ: HistoryRead = { from: Infinity, until: Infinity }
+
+const REPEATABLE_ACTIONS = new Set(['agent_action', 'script_output'])
+
+function isNumberlessAction(e: AfmEvent): boolean {
+  return REPEATABLE_ACTIONS.has(e.type) && e.seq === undefined
+}
+
+// -1: строка пришла из истории, а не вживую.
+function receiptOf(e: AfmEvent): number {
+  return e.receipt ?? -1
+}
+
+// Длина самого длинного начала received, которым кончается snapshot.
+function overlapLength(snapshot: string[], received: string[]): number {
+  for (let length = Math.min(snapshot.length, received.length); length > 0; length--) {
+    const start = snapshot.length - length
+    let same = 0
+    while (same < length && snapshot[start + same] === received[same]) same++
+    if (same === length) return length
+  }
+  return 0
+}
+
+type ActionStream = {
+  snapshot: { key: string; position: number }[]
+  lastBeforeRead: string
+  duringRead: { key: string; receipt: number }[]
+}
+
+// По номеру приёма: место в истории у полученного, которым снимок кончается, и то, чего в снимке ещё нет.
+type ReceivedActions = { covered: Map<number, number>; newer: Set<number> }
+
+// Движок пишет журнал раньше, чем публикует действие, поэтому новее снимка только полученное с момента запроса,
+// без самого длинного начала, которым снимок кончается.
+function compareWithSnapshot(history: AfmEvent[], live: AfmEvent[], read: HistoryRead): ReceivedActions {
+  // Порядок журнала и приёма совпадает только внутри одной стадии и типа.
+  const streams = new Map<string, ActionStream>()
+  const streamOf = (e: AfmEvent): ActionStream => {
+    const id = `${e.type}|${e.stageId}`
+    const stream = streams.get(id) ?? { snapshot: [], lastBeforeRead: '', duringRead: [] }
+    streams.set(id, stream)
+    return stream
+  }
+
+  const covered = new Map<number, number>()
+  const newer = new Set<number>()
+  history.forEach((e, position) => {
+    if (isNumberlessAction(e)) streamOf(e).snapshot.push({ key: feedDedupeKey(e), position })
+  })
+  for (const e of live.filter(isNumberlessAction)) {
+    const stream = streamOf(e)
+    const key = feedDedupeKey(e)
+    const receipt = receiptOf(e)
+    if (receipt >= read.until) newer.add(receipt)
+    else if (receipt >= read.from) stream.duringRead.push({ key, receipt })
+    else if (stream.duringRead.length === 0) stream.lastBeforeRead = key
+  }
+
+  for (const { snapshot, lastBeforeRead, duringRead } of streams.values()) {
+    // Полученное во время чтения стоит в снимке только после того, что лента показывала до запроса.
+    const unseen = snapshot.slice(snapshot.findIndex((row) => row.key === lastBeforeRead) + 1)
+    // Место строки в ленте могла сдвинуть история с пропущенными повторами, номер приёма не меняется.
+    duringRead.sort((a, b) => a.receipt - b.receipt)
+    const overlap = overlapLength(unseen.map((row) => row.key), duringRead.map((action) => action.key))
+    const snapshotEnd = unseen.slice(unseen.length - overlap)
+    duringRead.forEach(({ receipt }, i) => {
+      const row = snapshotEnd[i]
+      if (row === undefined) newer.add(receipt)
+      else covered.set(receipt, row.position)
+    })
+  }
+  return { covered, newer }
+}
+
+function countByKey(events: AfmEvent[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const e of events) counts.set(feedDedupeKey(e), (counts.get(feedDedupeKey(e)) ?? 0) + 1)
+  return counts
+}
+
+// Место каждого live-события в истории: одинаковые сопоставляются по одному и по порядку, лишние копии в ленте остаются.
+// spare — какие копии лишние: самые ранние (снимок обрезан с начала) или самые поздние (появились после снимка).
+function positionsInHistory(
+  history: AfmEvent[],
+  live: AfmEvent[],
+  { covered, newer }: ReceivedActions,
+  spare: 'earliest' | 'latest',
+): (number | undefined)[] {
+  const taken = new Set(covered.values())
+  const historyCopies = new Map<string, number[]>()
+  history.forEach((e, i) => {
+    if (taken.has(i)) return
+    const key = feedDedupeKey(e)
+    const indexes = historyCopies.get(key)
+    if (indexes === undefined) historyCopies.set(key, [i])
+    else indexes.push(i)
+  })
+  const isCompared = (e: AfmEvent) => covered.has(receiptOf(e)) || newer.has(receiptOf(e))
+  const liveCopies = countByKey(live.filter((e) => !isCompared(e)))
+
+  return live.map((e) => {
+    if (isCompared(e)) return covered.get(receiptOf(e))
+    const key = feedDedupeKey(e)
+    const indexes = historyCopies.get(key)
+    if (indexes === undefined) return undefined
+    // Статусы история знает все, их повторы в live лишние.
+    if (e.type === 'stage_status_changed') return indexes.at(-1)
+    const copiesLeft = liveCopies.get(key) ?? 0
+    liveCopies.set(key, copiesLeft - 1)
+    return spare === 'earliest' && copiesLeft > indexes.length ? undefined : indexes.shift()
+  })
+}
+
+function isSameSet(a: AfmEvent[], b: AfmEvent[]): boolean {
+  const counts = countByKey(b)
+  return a.length === b.length && [...countByKey(a)].every(([key, count]) => counts.get(key) === count)
+}
+
 // Live-only серия встаёт после предыдущего надёжного якоря, без него перед первым; после последнего якоря
 // или без якорей в хвост.
-export function mergeCapped(history: AfmEvent[], live: AfmEvent[], cap: number): AfmEvent[] {
-  const historyIndex = new Map<string, number>()
-  history.forEach((e, i) => historyIndex.set(feedDedupeKey(e), i))
-  const positions = live.map((e) => historyIndex.get(feedDedupeKey(e)))
-  // Статус никогда не якорь: сервер ставит его по времени.
-  const anchorPositions = live.map((e, i) => (e.type === 'stage_status_changed' ? undefined : positions[i]))
-  const reliable = reliableAnchors(anchorPositions)
+export function mergeCapped(history: AfmEvent[], live: AfmEvent[], cap: number, read = NOTHING_DURING_READ): AfmEvent[] {
+  const received = compareWithSnapshot(history, live, read)
+  const firstNewer = live.findIndex((e) => received.newer.has(receiptOf(e)))
+  // Статус никогда не якорь: сервер ставит его по времени. После первой строки новее снимка якорей нет: она идёт в хвост.
+  const isAnchor = (e: AfmEvent, i: number) => e.type !== 'stage_status_changed' && (firstNewer === -1 || i < firstNewer)
+  const align = (spare: 'earliest' | 'latest') => {
+    const positions = positionsInHistory(history, live, received, spare)
+    return { positions, reliable: reliableAnchors(live.map((e, i) => (isAnchor(e, i) ? positions[i] : undefined))) }
+  }
+  // Какие копии лишние, видно по порядку соседей: верно то сопоставление, где он совпал лучше.
+  const earliest = align('earliest')
+  const latest = align('latest')
+  const { positions, reliable } = latest.reliable.size > earliest.reliable.size ? latest : earliest
 
   // -1: в самое начало.
   const runsAfter = new Map<number, AfmEvent[]>()
@@ -127,9 +255,17 @@ export function mergeCapped(history: AfmEvent[], live: AfmEvent[], cap: number):
   })
   if (run.length > 0) insertAfter(lastActionIndex(history), run)
 
+  // Копия из истории сохраняет номер приёма: по нему лента стадии отличает новое, а строка держит свой ключ.
+  const receipts = new Map<number, number>()
+  positions.forEach((position, i) => {
+    const receipt = live[i]?.receipt
+    if (position !== undefined && receipt !== undefined) receipts.set(position, receipt)
+  })
+
   const merged: AfmEvent[] = [...(runsAfter.get(-1) ?? [])]
   history.forEach((e, i) => {
-    merged.push(e, ...(runsAfter.get(i) ?? []))
+    const receipt = receipts.get(i)
+    merged.push(receipt === undefined ? e : { ...e, receipt }, ...(runsAfter.get(i) ?? []))
   })
   return merged.slice(-cap)
 }
@@ -186,12 +322,15 @@ export class EventBuffer {
   }
 
   // Очередь после этого считается опубликованной.
-  merge(history: AfmEvent[]): { events: AfmEvent[]; hasNewSignificant: boolean } {
+  merge(history: AfmEvent[], read = NOTHING_DURING_READ): { events: AfmEvent[]; hasNewSignificant: boolean } {
     const live = this.pending.length === 0 ? this.window : this.window.concat(this.pending)
     const liveKeys = new Set(live.map(feedDedupeKey))
     const hasNewSignificant = history.some((e) => SIGNIFICANT_EVENT_TYPES.has(e.type) && !liveKeys.has(feedDedupeKey(e)))
 
-    this.window = mergeCapped(history, live, this.cap)
+    const merged = mergeCapped(history, live, this.cap, read)
+    // Ничего не добавилось: время действий в истории приблизительное, показанный порядок точнее.
+    if (isSameSet(merged, live.slice(-this.cap))) return { events: this.flush() ?? this.window, hasNewSignificant: false }
+    this.window = merged
     this.pending = []
     this.rebuildIndex()
     return { events: this.window, hasNewSignificant }

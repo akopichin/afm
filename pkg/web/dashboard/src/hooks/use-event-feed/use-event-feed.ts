@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SIGNIFICANT_EVENT_TYPES, type AfmEvent } from '../../types'
 import { parseAssistantActivity, type AssistantActivityEntry } from '../../types/assistant-activity'
 import { useRunEpoch } from '../use-run-epoch'
-import { EventBuffer, NO_ARRIVALS, type ArrivalCounts } from './event-buffer'
+import { EventBuffer, NO_ARRIVALS, type ArrivalCounts, type HistoryRead } from './event-buffer'
 
 const INITIAL_RECONNECT_DELAY_MS = 1000
 const MAX_RECONNECT_DELAY_MS = 10000
@@ -12,7 +12,7 @@ export const FEED_FLUSH_MS = 80
 const MAX_LIVE_ACTIVITY = 2000
 const ACTIVITY_EVENT_TYPE = 'assistant_activity'
 const WATCHDOG_INTERVAL_MS = 5000
-const WATCHDOG_SILENCE_MS = 75000
+const WATCHDOG_SILENCE_MS = 45000
 
 // Смена runId: сокет закрывается, лента грузится заново (seq у каждого рана свой). significantVersion растёт и
 // когда значимое событие не последнее в пачке.
@@ -81,13 +81,12 @@ export function useEventFeed(
     }
 
     function syncHistory() {
-      fetch('/api/events')
-        .then((r) => (r.ok ? r.json() : []))
-        .then((raw: unknown) => {
-          if (cancelledFetch || !Array.isArray(raw)) return
+      readHistory('/api/events')
+        .then(({ rows, read }) => {
+          if (cancelledFetch) return
           // Очередь событий входит в слияние, flush-таймер не нужен.
           stopFlushTimer()
-          const merged = buffer.merge(raw.map(toEvent))
+          const merged = buffer.merge(rows.map(toEvent), read)
           setEvents(merged.events)
           setArrivals(buffer.arrivals())
           flushActivity()
@@ -109,31 +108,35 @@ export function useEventFeed(
     let reconnectDelay = INITIAL_RECONNECT_DELAY_MS
     let lastMessageAt = Date.now()
     let cancelled = false
-    let hasConnectedBefore = false
 
     function connect() {
-      socket = new WebSocket(url)
+      clearTimeout(reconnectTimer)
+      reconnectTimer = undefined
+      const previous = socket
+      const ws = new WebSocket(url)
+      socket = ws
+      previous?.close()
       lastMessageAt = Date.now()
+      const isStale = () => cancelled || socket !== ws
 
-      socket.onopen = () => {
-        if (cancelled) return
+      ws.onopen = () => {
+        if (isStale()) return
+        lastMessageAt = Date.now()
         setConnected(true)
         reconnectDelay = INITIAL_RECONNECT_DELAY_MS
-
-        if (hasConnectedBefore) syncHistory()
-        hasConnectedBefore = true
+        syncHistory()
       }
 
-      socket.onclose = () => {
-        if (cancelled) return
+      ws.onclose = () => {
+        if (isStale()) return
         flush()
         setConnected(false)
         reconnectTimer = setTimeout(connect, reconnectDelay)
         reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY_MS)
       }
 
-      socket.onmessage = (message) => {
-        if (cancelled) return
+      ws.onmessage = (message) => {
+        if (isStale()) return
         lastMessageAt = Date.now()
 
         let raw: unknown
@@ -167,12 +170,26 @@ export function useEventFeed(
     }
 
     // Тишина по времени, а не по числу событий: иначе простой вызывал бы реконнект.
-    watchdogTimer = setInterval(() => {
-      if (cancelled) return
-      if (Date.now() - lastMessageAt > WATCHDOG_SILENCE_MS) {
-        socket?.close() // → onclose → backoff-реконнект
-      }
-    }, WATCHDOG_INTERVAL_MS)
+    function replaceSilentSocket() {
+      if (Date.now() - lastMessageAt <= WATCHDOG_SILENCE_MS) return
+      flush()
+      setConnected(false)
+      connect()
+    }
+
+    function onVisible() {
+      if (document.visibilityState === 'visible') catchUp()
+    }
+
+    function catchUp() {
+      syncHistory()
+      if (reconnectTimer !== undefined) connect()
+      else replaceSilentSocket()
+    }
+
+    watchdogTimer = setInterval(replaceSilentSocket, WATCHDOG_INTERVAL_MS)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', catchUp)
 
     connect()
 
@@ -183,6 +200,8 @@ export function useEventFeed(
       buffer.discardPending()
       if (reconnectTimer !== undefined) clearTimeout(reconnectTimer)
       if (watchdogTimer !== undefined) clearInterval(watchdogTimer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', catchUp)
       socket?.close()
     }
   }, [url, runEpoch])
@@ -199,6 +218,15 @@ function isActivityMessage(raw: unknown): raw is { type: string; data?: unknown 
 }
 
 let nextReceipt = 0
+
+export async function readHistory(url: string): Promise<{ rows: unknown[]; read: HistoryRead }> {
+  const from = nextReceipt
+  const response = await fetch(url)
+  const rows: unknown = response.ok ? await response.json() : []
+  // Сообщения, уже идущие по сокету, должны прийти раньше: у действий нет номера, копию узнаём только по live.
+  await new Promise((resolve) => setTimeout(resolve, FEED_FLUSH_MS))
+  return { rows: Array.isArray(rows) ? rows : [], read: { from, until: nextReceipt } }
+}
 
 export function toEvent(raw: unknown): AfmEvent {
   const obj = isRecord(raw) ? raw : {}

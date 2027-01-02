@@ -9,11 +9,13 @@ import (
 	implstagefiles "github.com/akopichin/afm-engine/testkit/orchestrator/stagefiles"
 
 	"encoding/json"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	implstate "github.com/akopichin/afm-engine/testkit/state"
@@ -334,7 +336,7 @@ func TestReconstructAgentActions_CoversAllPhasesIncludingAutonomous(t *testing.T
 		t.Fatal(err)
 	}
 
-	out := reconstructAgentActions(filepath.Dir(stageDir), filepath.Base(stageDir))
+	out := reconstructAgentActions(filepath.Dir(stageDir), filepath.Base(stageDir), 0)
 
 	if len(out) != 2 {
 		t.Fatalf("want 2 agent_action events (one per phase file), got %d: %+v", len(out), out)
@@ -368,9 +370,39 @@ func TestReconstructAgentActions_IgnoresVerifyStepLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out := reconstructAgentActions(filepath.Dir(stageDir), filepath.Base(stageDir))
+	out := reconstructAgentActions(filepath.Dir(stageDir), filepath.Base(stageDir), 0)
 	if len(out) != 1 || out[0].Data.(map[string]string)["tool"] != "AuthorTool" {
 		t.Fatalf("replayed actions = %+v, want only the author's", out)
+	}
+}
+
+func TestReconstructAgentActions_LimitsTheTextLikeTheLiveEvent(t *testing.T) {
+	long := strings.Repeat("x", 300)
+	toolLine := func(tool, key string) string {
+		return `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"` + tool + `","input":{"` + key + `":"` + long + `"}}]}}` + "\n"
+	}
+	textLine := `{"type":"assistant","message":{"content":[{"type":"text","text":"` + long + `"}]}}` + "\n"
+	stageDir := t.TempDir()
+	log := toolLine("Bash", "command") + toolLine("WebSearch", "query") + toolLine("Read", "file_path") + textLine
+	if err := os.WriteFile(filepath.Join(stageDir, "planning.jsonl"), []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		limit int
+		want  map[string]int // длина текста по имени инструмента
+	}{
+		{0, map[string]int{"Bash": 300, "WebSearch": 300, "Read": 300, "text": 300}},
+		{50, map[string]int{"Bash": 53, "WebSearch": 53, "Read": 300, "text": 300}},
+	} {
+		got := map[string]int{}
+		for _, e := range reconstructAgentActions(filepath.Dir(stageDir), filepath.Base(stageDir), tc.limit) {
+			data := e.Data.(map[string]string)
+			got[data["tool"]] = len(data["detail"])
+		}
+		if !maps.Equal(got, tc.want) {
+			t.Errorf("limit %d: text lengths = %v, want %v", tc.limit, got, tc.want)
+		}
 	}
 }
 
